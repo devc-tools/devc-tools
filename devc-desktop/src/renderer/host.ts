@@ -1,5 +1,5 @@
 // The host terminal page: devc web's tiles (`layout.js`, drawn by its `style.css`), each a pane of
-// the app's Herdr session (`host_terminal.ts`, through `window.hostTerm`, the host preload), and
+// the app's Herdr session (devc web's `host-terminal.js`, through `window.hostTerm`, the host preload), and
 // the Actions column beside them. Loaded from the app bundle in its own view; devc web cannot
 // reach it. It takes only code from devc web's checkout at build time, as the Containers pane does.
 // Closing a tile lets go of its pane, which keeps running; Close terminal… ends it. See
@@ -13,21 +13,16 @@ import {
   paneLabel,
   statusShort,
 } from 'devc-web/lib/sidebar.js';
-import {
-  badgeText,
-  type HostCommand,
-  hostShortcut,
-  MAX_SHELLS,
-  type PaneNews,
-} from '../main/policy.ts';
+import { type HostCommand, hostShortcut } from 'devc-web/lib/host_keys.js';
+import { badgeText, MAX_SHELLS, type PaneNews } from '../main/policy.ts';
 import { actionColumn } from './actions.ts';
 import {
   type HostTerminal,
   mountHostTerminal,
   type PaneApi,
   writeNote,
-} from './host_terminal.ts';
-import { type TermColors, termColors } from './term_colors.ts';
+} from 'devc-web/host-terminal.js';
+import { type TermColors, termColors } from 'devc-web/lib/term_colors.js';
 
 interface HostTerm extends PaneApi {
   /** A new pane: its id. */
@@ -52,7 +47,7 @@ interface HostTerm extends PaneApi {
       open: boolean;
       /** The user opened it (not a request). */
       byUser: boolean;
-      /** The terminals' colors: see `term_colors.ts`. */
+      /** The terminals' colors: see devc web's `lib/term_colors.js`. */
       color: unknown;
       /** Panes moved here before this page could hear of them. */
       adopt: string[];
@@ -61,7 +56,7 @@ interface HostTerm extends PaneApi {
   dragDrawer(dy: number): void;
   /** The drawer opened (`true`) or closed to its strip; `byUser`: not a request. */
   onShown(cb: (open: boolean, byUser: boolean) => void): void;
-  /** The terminals' colors changed: see `term_colors.ts`. */
+  /** The terminals' colors changed: see devc web's `lib/term_colors.js`. */
   onColor(cb: (colors: unknown) => void): void;
   /** The app moved a pane to `/main`'s layout: its tile goes (the pane keeps running). */
   onRemove(cb: (id: string) => void): void;

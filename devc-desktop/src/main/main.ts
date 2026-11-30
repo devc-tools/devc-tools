@@ -69,7 +69,6 @@ import {
   ACTION_LINES,
   actionCard,
   type ActionState,
-  ambiguousPress,
   appArgs,
   armed,
   baseName,
@@ -78,8 +77,8 @@ import {
   cellOf,
   clampDrawer,
   containersPermission,
-  type CoverChange,
   debugReason,
+  devcMainUrl,
   devcMayNavigate,
   devcOrigin,
   devcPermission,
@@ -115,13 +114,10 @@ import {
   type PaneNews,
   paneRequest,
   parseSlotEndLine,
-  parseSlotLine,
   parseTileOutLine,
   placeMenu,
-  placeSlot,
   pushOutcome,
   pushPlanFrom,
-  recentChanges,
   type Rect,
   REQUEST_KINDS_PARAM,
   requestsAnswer,
@@ -307,7 +303,16 @@ async function main(): Promise<void> {
     disableDialogs: true,
     partition: 'persist:devc',
   };
-  const devcView = new WebContentsView({ webPreferences: devcPrefs });
+  /**
+   * `/main`'s views (`devcView`, each tile window's): devc web's, plus the `/main`-only preload
+   * (`window.devcHost`), a host tile's way to its pane. Every call is checked here
+   * ({@link fromMain}); `/sidebar` and `/host-status` keep {@link devcPrefs}, with no preload.
+   */
+  const mainPrefs = {
+    ...devcPrefs,
+    preload: join(__dirname, 'preload-devc.js'),
+  };
+  const devcView = new WebContentsView({ webPreferences: mainPrefs });
   const sidebarView = new WebContentsView({ webPreferences: devcPrefs });
   const footerView = new WebContentsView({ webPreferences: devcPrefs });
   const containersView = new WebContentsView({
@@ -470,35 +475,23 @@ async function main(): Promise<void> {
   // ---- host tiles: state (the code is under "host tiles" below) ---------------------------------
 
   /**
-   * A host tile's view: one host shell over a `host` tile in `/main`'s layout, where `/main`'s
-   * slot lines say. See `.plans/archived/devc-desktop-host-tiles.md`.
+   * A host tile: one host shell in a `host` tile of a `/main` page's layout, drawn by that page
+   * through `window.devcHost`. See `.plans/devc-desktop-inpage-host-tiles.md`.
    */
   interface Slot {
     /** The slot id devc web's tile names; a new one on Restore Host Tiles. */
     id: string;
     /** Its pane of the app's Herdr session. */
     pane: string;
-    view: WebContentsView;
-    /** The tile's last line: its CSS rectangle, `null` for hidden, `undefined` until one came. */
-    line: Rect | null | undefined;
-    /** Where the view covers now, `null` while hidden. */
-    shown: Rect | null;
-    /** When it was last shown, in ms; 0 never. */
-    seenAt: number;
-    /** Its pane exited or was ended: the view goes once its tile does. */
+    /** Its pane exited or was ended: the slot goes once its page lets go of it. */
     ended: boolean;
-    /** Focus it when it is next shown: it is new, or was hidden while it had the focus. */
-    focusOnShow: boolean;
+    /** The `/main` page attached to its pane, or null. */
+    wc: Electron.WebContents | null;
+    /** When it was last let go (or made), in ms; 0 while attached. */
+    detachedAt: number;
   }
   /** By slot id. */
   const slots = new Map<string, Slot>();
-  /** `/main` says a tile or row is being dragged, or a menu is open: every slot hides. */
-  let slotDrag = false;
-  let slotOverlay = false;
-  /** The slots' recent coverage changes, for {@link ambiguousPress}. */
-  let coverChanges: CoverChange[] = [];
-  /** The view whose keys are dropped after an ambiguous press, until a press that is not. */
-  let muted: Electron.WebContents | null = null;
   /** Panes moved to the drawer before its page could hear of them: its `info` takes them. */
   const pendingAdopt: string[] = [];
   /**
@@ -515,9 +508,6 @@ async function main(): Promise<void> {
   let pendingTileWindows: SavedTileWindow[] | null = [];
   /** The drawer's page has asked for its `info`: it hears `host-term:adopt` from now on. */
   let hostPageReady = false;
-  /** A pending {@link applySlots}, and when it last ran. */
-  let slotTimer: ReturnType<typeof setTimeout> | null = null;
-  let slotsAppliedAt = 0;
 
   /** The rectangles last applied: the overlay menu and the drags measure against them. */
   let laid = layout({
@@ -655,8 +645,6 @@ async function main(): Promise<void> {
     } else {
       const keys = devcDialogs.get(view)!;
       devcDialogs.delete(view);
-      // Raised for the dialog, devc web's view is over the host tiles' views: they go back on top.
-      restackSlots();
       for (const key of [keys.spread, keys.reveal]) {
         if (key) void view.webContents.removeInsertedCSS(key);
       }
@@ -677,11 +665,8 @@ async function main(): Promise<void> {
       const toggle = wc.isFocused();
       if (e.message === 'devc-desktop:sidebar hide' && toggle) setColumn(false);
       if (e.message === 'devc-desktop:sidebar show' && toggle) setColumn(true);
-      // Host tiles live in `/main` only, as do the tile windows' lines.
-      if (view === devcView) {
-        slotLine(e.message);
-        tileWindowLine(win, e.message);
-      }
+      // The tile windows' lines come from `/main` only.
+      if (view === devcView) tileWindowLine(win, e.message);
       // The trash on a host tile's tab (`/main`) or its sidebar row (`/sidebar`).
       const endId = parseSlotEndLine(e.message);
       if (endId !== null) slotEndAsked(endId);
@@ -699,8 +684,6 @@ async function main(): Promise<void> {
       if (!d.isMainFrame || d.isSameDocument) return;
       devcDialogHidden.delete(view);
       if (devcDialogs.delete(view)) relayout();
-      // A new page: no host tile is placed until it says so again.
-      if (view === devcView) resetSlotLines();
     });
   }
 
@@ -747,7 +730,6 @@ async function main(): Promise<void> {
     hostView.setVisible(l.host !== null);
     if (l.host !== null) hostView.setBounds(l.host);
     placeDim();
-    applySlots();
   }
   win.on('resize', () => {
     hideMenu();
@@ -1422,16 +1404,18 @@ async function main(): Promise<void> {
     );
 
   /**
-   * Whether the sender may use shell `id`: the drawer's page any but a host tile's, a host tile's
-   * view its own alone.
+   * Whether the sender may use shell `id`: the drawer's page any but a host tile's, a `/main`
+   * page a live host tile's alone.
    */
   function mayUse(
     e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent,
     id: unknown,
   ): id is string {
     if (!isShellId(id)) return false;
-    const slot = slotOf(e);
-    if (slot !== undefined) return id === slot.pane && !slot.ended;
+    if (fromMain(e)) {
+      const slot = slotOfPane(id);
+      return slot !== undefined && !slot.ended;
+    }
     return fromHost(e) && slotOfPane(id) === undefined;
   }
 
@@ -1469,13 +1453,18 @@ async function main(): Promise<void> {
             attachments.delete(id);
             if (!wc.isDestroyed()) wc.send('host-term:closed', id, reason);
             const slot = slotOfPane(id);
-            if (slot !== undefined && slot.view.webContents === wc) {
-              slotEnded(slot);
-            }
+            if (slot !== undefined && slot.wc === wc) slotEnded(slot);
           },
         },
       );
       attachments.set(id, { wc, ctl });
+      // A host tile's page: the slot is shown there now (a takeover replaces the last page).
+      const slot = slotOfPane(id);
+      if (slot !== undefined && fromMain(e)) {
+        slot.wc = wc;
+        slot.detachedAt = 0;
+        updateRestoreItem();
+      }
       return { paneId: id, cwd: info.foreground_cwd };
     },
   );
@@ -1498,18 +1487,23 @@ async function main(): Promise<void> {
     },
   );
   ipcMain.on('host-term:release', (e, id: unknown) => {
-    if (!isShellId(id) || attachments.get(id)?.wc !== e.sender) return;
-    releasePane(id);
+    if (!isShellId(id)) return;
+    if (attachments.get(id)?.wc === e.sender) releasePane(id);
+    // A host tile's page lets go of its slot, its pane still running or over (no attachment then).
+    const slot = slotOfPane(id);
+    if (slot !== undefined && slot.wc === e.sender) slotDetached(slot);
   });
   // The drawer tab's trash button: the app asks first (the pages are granted no dialogs).
   ipcMain.on('host-term:end', (e, id: unknown) => {
     if (mayUse(e, id)) void closeTerminal(id);
   });
   ipcMain.on('host-term:open-file', (e, file: unknown) => {
-    if (!fromHost(e) && slotOf(e) === undefined) return;
+    const main = fromMain(e);
+    if (!fromHost(e) && !main) return;
     const f = openFileRequest(file);
     if (f === null) return;
-    setMainHash({
+    // A host tile's file opens in its own page's layout; the drawer's in the primary's.
+    setHashOf(main ? e.sender : null, {
       'open-host-file': f.path,
       ...(f.line !== undefined ? { 'open-line': String(f.line) } : {}),
       ...(f.column !== undefined ? { 'open-column': String(f.column) } : {}),
@@ -1564,7 +1558,7 @@ async function main(): Promise<void> {
     paneList.delete(id);
     const slot = slotOfPane(id);
     if (slot !== undefined) {
-      askToClose(slot.id);
+      askToClose(slot);
       dropSlot(slot);
     } else hostView.webContents.send('host-term:remove', id);
   }
@@ -1626,19 +1620,19 @@ async function main(): Promise<void> {
   // Whether a multi-line paste is shown before it goes in: while devc web runs `--live` (or the
   // app has not run it yet), when the page writing the clipboard is code agents can edit.
   ipcMain.handle('host-term:paste-guard', (e) => {
-    if (!fromHost(e) && slotOf(e) === undefined) throw new Error('refused');
+    if (!fromHost(e) && !fromMain(e)) throw new Error('refused');
     return runner === null || runner.live;
+  });
+  /** Who the host shells run as, why they are off, and their colors: each host page's header. */
+  const hostWho = () => ({
+    user: userInfo().username,
+    host: hostname().replace(/\.local$/, ''),
+    refused: refusal,
+    color: hostTerminalOptions(hostThemeNow(), uiMode()),
   });
   ipcMain.handle('host-term:info', async (e) => {
     await herdrReady;
-    const who = {
-      user: userInfo().username,
-      host: hostname().replace(/\.local$/, ''),
-      refused: refusal,
-      color: hostTerminalOptions(hostThemeNow(), uiMode()),
-    };
-    const slot = slotOf(e);
-    if (slot !== undefined) return { ...who, pane: slot.pane };
+    const who = hostWho();
     if (!fromHost(e)) throw new Error('refused');
     hostPageReady = true;
     return {
@@ -1737,21 +1731,28 @@ async function main(): Promise<void> {
   let menuPending = false;
   ipcMain.on('host-term:context-menu', (e, id: unknown) => {
     if (menuPending || !isShellId(id)) return;
-    const slot = slotOf(e);
-    if (slot !== undefined) {
-      if (id !== slot.pane) return;
+    let slot: Slot | null = null;
+    if (fromMain(e)) {
+      slot = slotOfPane(id) ?? null;
+      if (slot === null) return;
     } else if (!fromHost(e) || !drawerOpen || slotOfPane(id) !== undefined) {
       return;
     }
     menuPending = true;
-    void hostMenu(slot ?? null, id).finally(() => menuPending = false);
+    void hostMenu(slot, id, windowOf(e.sender)).finally(() =>
+      menuPending = false
+    );
   });
 
   /**
    * A host terminal's right-click menu, the drawer's or a host tile's (`hostMenuEntries`): splits,
    * the `cd` items, the move, **Close** (lets go of the pane) and **Close terminal…** (ends it).
    */
-  async function hostMenu(slot: Slot | null, id: string): Promise<void> {
+  async function hostMenu(
+    slot: Slot | null,
+    id: string,
+    at: BaseWindow,
+  ): Promise<void> {
     const cd = slot?.ended ? [] : await cdItems(id);
     const keys = (name: HostCommand): MenuItemConstructorOptions => ({
       accelerator: HOST_SHORTCUTS[name][IS_MAC ? 'mac' : 'other'],
@@ -1760,7 +1761,7 @@ async function main(): Promise<void> {
     /** A split or a new tab: the drawer's page makes it, or a new host tile beside this one. */
     const run = (name: Exclude<HostCommand, 'close'>) => {
       if (slot !== null) {
-        slotCommand(slot, name);
+        slotCommand(slot, name, slot.wc);
         return;
       }
       hostView.webContents.focus();
@@ -1845,7 +1846,7 @@ async function main(): Promise<void> {
       it.type !== 'separator' ||
       (i > 0 && i < items.length - 1 && items[i - 1].type !== 'separator')
     );
-    Menu.buildFromTemplate(trimmed).popup({ window: win });
+    Menu.buildFromTemplate(trimmed).popup({ window: at });
   }
 
   /** Checks again, and types the `cd` only if it still names the folder the item showed. */
@@ -1866,171 +1867,141 @@ async function main(): Promise<void> {
         'base64',
       ),
     });
-    (slotOfPane(id)?.view ?? hostView).webContents.focus();
+    (slotOfPane(id)?.wc ?? hostView.webContents).focus();
   }
 
   // ---- host tiles --------------------------------------------------------------------------------
-  // Host shells in `/main`'s own layout: the app menu's New Host Tile issues a slot id, asks
-  // `/main` (its hash) for a `host` tile, and lays a view of its own over the tile's content
-  // wherever `/main`'s slot lines say. devc web draws the tab and decides where the tile is, and
-  // nothing else: it cannot make a slot, end its shell, read it or type into it. A slot hides
-  // whenever devc web might draw over it (a dialog, a drag, a menu). A press on a point a slot
-  // just started or stopped covering is ambiguous: the view pressed gets no keys until a press
-  // that is not. See `.plans/archived/devc-desktop-host-tiles.md`.
-
-  const SLOT_URL = pageUrl('slot.html');
+  // Host shells in a `/main` page's own layout: the app menu's New Host Tile issues a slot id and
+  // asks `/main` (its hash) for a `host` tile, which the page draws itself through its preload
+  // (`window.devcHost`): it asks for its slot's pane (`host-term:slot-info`) and attaches it. The
+  // page cannot make a slot, end its shell or reach any pane but a live host tile's; every call is
+  // checked here ({@link fromMain}, {@link mayUse}), and host shell I/O never goes through devc
+  // web's server. See `.plans/devc-desktop-inpage-host-tiles.md`.
 
   function slotOfPane(paneId: string): Slot | undefined {
     for (const slot of slots.values()) if (slot.pane === paneId) return slot;
     return undefined;
   }
 
-  /** The host tile whose view's own page sent `e`, if any. */
-  function slotOf(
-    e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent,
-  ): Slot | undefined {
-    for (const slot of slots.values()) {
-      const wc = slot.view.webContents;
-      if (fromView(e, { webContents: wc, mainFrame: wc.mainFrame }, SLOT_URL)) {
-        return slot;
-      }
-    }
-    return undefined;
-  }
-
-  const sameRect = (a: Rect | null, b: Rect | null) =>
-    a === b ||
-    (a !== null && b !== null && a.x === b.x && a.y === b.y &&
-      a.width === b.width && a.height === b.height);
-
-  /** Shows a slot's view at `want`, or hides it, recording the change for ambiguous presses. */
-  function setShown(slot: Slot, want: Rect | null): void {
-    if (sameRect(slot.shown, want)) return;
-    const now = Date.now();
-    coverChanges = [
-      ...recentChanges(coverChanges, now),
-      { old: slot.shown, now: want, at: now },
-    ];
-    const wasHidden = slot.shown === null;
-    if (want === null && slot.view.webContents.isFocused()) {
-      slot.focusOnShow = true;
-    }
-    slot.shown = want;
-    if (want === null) {
-      slot.view.setVisible(false);
-    } else {
-      slot.view.setBounds(want);
-      slot.view.setVisible(true);
-      slot.seenAt = now;
-      if (wasHidden && slot.focusOnShow) {
-        slot.focusOnShow = false;
-        slot.view.webContents.focus();
-      }
-    }
-    updateRestoreItem();
-  }
-
-  /** Puts every slot where its line says, or hides it while devc web may draw over it. */
-  function applySlots(): void {
-    if (slotTimer !== null) {
-      clearTimeout(slotTimer);
-      slotTimer = null;
-    }
-    slotsAppliedAt = Date.now();
-    const blocked = !showingDevc || devcDialogs.size > 0 || paneDialog ||
-      slotDrag || slotOverlay;
-    const zoom = devcView.webContents.getZoomFactor();
-    for (const slot of slots.values()) {
-      const line = slot.line;
-      setShown(
-        slot,
-        blocked || line === undefined || line === null
-          ? null
-          : placeSlot(line, zoom, laid.main),
-      );
-    }
-  }
-
-  // Lines can come every frame: views move at most once per 16 ms, the latest place winning.
-  function scheduleSlots(): void {
-    if (slotTimer !== null) return;
-    slotTimer = setTimeout(
-      applySlots,
-      Math.max(0, 16 - (Date.now() - slotsAppliedAt)),
-    );
-  }
-
-  /** A `/main` console line: a host tile's place, or a drag or menu starting or ending. */
-  function slotLine(message: string): void {
-    if (!message.startsWith('devc-desktop:')) return;
-    const what = message.slice('devc-desktop:'.length);
-    if (what === 'drag start' || what === 'drag end') {
-      slotDrag = what === 'drag start';
-      applySlots();
-      return;
-    }
-    if (what === 'overlay open' || what === 'overlay closed') {
-      slotOverlay = what === 'overlay open';
-      applySlots();
-      return;
-    }
-    const parsed = parseSlotLine(message);
-    if (parsed === null) return;
-    let slot = slots.get(parsed.id);
-    // A host tile `/main` restored from its saved layout: its pane, if the app saved this id.
-    const pane = savedSlots.get(parsed.id);
-    if (
-      slot === undefined && pane !== undefined && refusal === null &&
-      slotOfPane(pane) === undefined && parsed.rect !== null
-    ) {
-      slot = makeSlot(parsed.id, pane);
-    }
-    // An id the app did not issue, or retired: nothing.
-    if (slot === undefined) return;
-    slot.line = parsed.rect;
-    if (parsed.rect === null) {
-      if (slot.ended) {
-        dropSlot(slot);
-        return;
-      }
-      applySlots();
-      return;
-    }
-    scheduleSlots();
-  }
-
-  /** `/main` is loading a new page: nothing is placed, dragged or open until it says so. */
-  function resetSlotLines(): void {
-    slotDrag = false;
-    slotOverlay = false;
-    for (const slot of slots.values()) slot.line = undefined;
-    applySlots();
-  }
-
-  /** The host tiles' views over devc web's, under the dimming and the overlay menu. */
-  function restackSlots(): void {
-    for (const slot of slots.values()) win.contentView.addChildView(slot.view);
-    win.contentView.addChildView(dimView);
-    win.contentView.addChildView(menuView);
+  /** The `/main` views: the primary's and each tile window's. */
+  function mainViews(): WebContentsView[] {
+    return [devcView, ...[...tileWindows.values()].map((t) => t.view)];
   }
 
   /**
-   * Asks `/main` for a `host` tile for slot `id`, by its hash alone (nothing reloads): beside the
-   * host tile of slot `place.at`, when given and still in the layout.
+   * Whether `e` comes from a `/main` page: sent by a `/main` view's own webContents, from its main
+   * frame, at devc web's `/main` (or `/safe/main`) on its current origin, read now.
+   */
+  function fromMain(
+    e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent,
+  ): boolean {
+    if (origin === null) return false;
+    const wc = e.sender;
+    if (!mainViews().some((v) => v.webContents === wc)) return false;
+    const frame = e.senderFrame;
+    return frame !== null && frame === wc.mainFrame &&
+      devcMainUrl(frame.url, origin);
+  }
+
+  /** The window that shows `wc`'s view: a tile window's, else the primary. */
+  function windowOf(wc: Electron.WebContents): BaseWindow {
+    for (const t of tileWindows.values()) {
+      if (t.view.webContents === wc) return t.win;
+    }
+    return win;
+  }
+
+  /**
+   * Sets `params` in the hash of the `/main` view whose webContents is `wc`: the primary's by
+   * {@link setMainHash} (also with `wc` null or not a `/main` view's), a tile window's by
+   * {@link setViewHash}.
+   */
+  function setHashOf(
+    wc: Electron.WebContents | null,
+    params: Record<string, string>,
+  ): void {
+    for (const t of tileWindows.values()) {
+      if (wc !== null && t.view.webContents === wc) {
+        setViewHash(t.view, params);
+        return;
+      }
+    }
+    setMainHash(params);
+  }
+
+  // A host tile's page asks for its slot's pane. A slot `/main` restored from its saved layout is
+  // made here, if the app saved that id and no slot has its pane yet.
+  ipcMain.handle('host-term:slot-info', async (e, id: unknown) => {
+    if (!fromMain(e)) throw new Error('refused');
+    await herdrReady;
+    const who = hostWho();
+    if (typeof id !== 'string' || !SLOT_ID.test(id)) {
+      return { ...who, pane: null };
+    }
+    let slot = slots.get(id);
+    const saved = savedSlots.get(id);
+    if (
+      slot === undefined && saved !== undefined && refusal === null &&
+      slotOfPane(saved) === undefined
+    ) {
+      slot = makeSlot(id, saved);
+    }
+    return {
+      ...who,
+      pane: slot === undefined || slot.ended ? null : slot.pane,
+    };
+  });
+
+  /** A slot's page let go of it: lost after 2 s with none, and gone if its pane is over. */
+  function slotDetached(slot: Slot): void {
+    slot.wc = null;
+    slot.detachedAt = Date.now();
+    if (slot.ended) dropSlot(slot);
+    else updateRestoreItem();
+  }
+
+  /**
+   * `/main` view `wc` is loading a new document or is gone: its panes are let go, and its slots
+   * are no longer shown there.
+   */
+  function mainPageGone(wc: Electron.WebContents): void {
+    for (const [id, a] of [...attachments]) {
+      if (a.wc === wc) releasePane(id);
+    }
+    for (const slot of [...slots.values()]) {
+      if (slot.wc === wc) slotDetached(slot);
+    }
+  }
+
+  /** Watches `/main` view `view` for {@link mainPageGone}. */
+  function watchMainPage(view: WebContentsView): void {
+    const wc = view.webContents;
+    wc.on('did-start-navigation', (d) => {
+      if (d.isMainFrame && !d.isSameDocument) mainPageGone(wc);
+    });
+    wc.on('destroyed', () => mainPageGone(wc));
+  }
+  watchMainPage(devcView);
+
+  /**
+   * Asks a `/main` page for a `host` tile for slot `id`, by its hash alone (nothing reloads):
+   * beside the host tile of slot `place.at`, when given and still in the layout. `wc` names the
+   * page (the primary by default).
    */
   function askForTile(
     id: string,
     place?: { at: string; where: 'right' | 'below' | 'stack' },
+    wc: Electron.WebContents | null = null,
   ): void {
-    setMainHash({
+    setHashOf(wc, {
       'host-slot': id,
       ...(place ? { 'host-at': place.at, 'host-where': place.where } : {}),
     });
   }
 
-  /** Asks `/main` to close the host tile of slot `id` (its shell went to the drawer). */
-  function askToClose(id: string): void {
-    setMainHash({ 'host-gone': id });
+  /** Asks the page that shows `slot` (the primary when none) to close its host tile. */
+  function askToClose(slot: Slot): void {
+    setHashOf(slot.wc, { 'host-gone': slot.id });
   }
 
   /**
@@ -2121,7 +2092,7 @@ async function main(): Promise<void> {
       backgroundColor: c.bg,
       autoHideMenuBar: !IS_MAC,
     });
-    const view = new WebContentsView({ webPreferences: devcPrefs });
+    const view = new WebContentsView({ webPreferences: mainPrefs });
     view.setBackgroundColor(c.bg);
     tw.contentView.addChildView(view);
     const fit = () => {
@@ -2136,6 +2107,7 @@ async function main(): Promise<void> {
     tw.on('moved', saveState);
     lockDownDevcView(view);
     tileWindows.set(id, { win: tw, view });
+    watchMainPage(view);
     const wc = view.webContents;
     wc.on('console-message', (e) => {
       if (e.frame === wc.mainFrame) tileWindowLine(tw, e.message, id);
@@ -2263,11 +2235,13 @@ async function main(): Promise<void> {
 
   /**
    * **New Host Tile** (the app menu, or a host tile's own split): a new pane (or `pane`, moved from
-   * the drawer) in `/main`'s layout, beside the host tile `place.at` names when given.
+   * the drawer) in a `/main` page's layout (`wc`'s, the primary's by default), beside the host
+   * tile `place.at` names when given.
    */
   async function newHostTile(
     place?: { at: string; where: 'right' | 'below' | 'stack' },
     pane?: string,
+    wc: Electron.WebContents | null = null,
   ): Promise<void> {
     if (!showingDevc || refusal !== null) {
       shell.beep();
@@ -2283,43 +2257,21 @@ async function main(): Promise<void> {
       }
     }
     const slot = makeSlot(randomBytes(16).toString('hex'), id);
-    askForTile(slot.id, place);
+    askForTile(slot.id, place, wc);
   }
 
-  /** A host tile's view for slot `id` on pane `pane`: placed once `/main`'s slot lines say. */
+  /** Host tile slot `id` on pane `pane`: shown once a `/main` page attaches it. */
   function makeSlot(id: string, pane: string): Slot {
-    const view = new WebContentsView({
-      webPreferences: {
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        partition: 'persist:host',
-        preload: join(__dirname, 'preload-host.js'),
-      },
-    });
-    view.setBackgroundColor(hostTermBg());
-    view.setVisible(false);
-    lockDownBundled(view, SLOT_URL, {
-      permission: hostPermission,
-      external: true,
-    });
-    watchPresses(view.webContents);
-    themed(view);
     const slot: Slot = {
       id,
       pane,
-      view,
-      line: undefined,
-      shown: null,
-      seenAt: 0,
       ended: false,
-      focusOnShow: true,
+      wc: null,
+      detachedAt: Date.now(),
     };
     slots.set(slot.id, slot);
     savedSlots.set(slot.id, slot.pane);
     saveState();
-    restackSlots();
-    void view.webContents.loadURL(SLOT_URL);
     updateRestoreItem();
     return slot;
   }
@@ -2329,10 +2281,13 @@ async function main(): Promise<void> {
     if (savedSlots.delete(id)) saveState();
   }
 
-  /** Live host tiles devc web shows nowhere: closed, or lost with a reload or a reset. */
+  /**
+   * Live host tiles no `/main` page shows: none has had the slot attached for 2 s (a page reload,
+   * or a tile moving between windows, takes less).
+   */
   function lostSlots(now: number): Slot[] {
     return [...slots.values()].filter((s) =>
-      !s.ended && s.shown === null && now - s.seenAt >= 2000
+      !s.ended && s.wc === null && now - s.detachedAt >= 2000
     );
   }
 
@@ -2342,13 +2297,14 @@ async function main(): Promise<void> {
    * as drawer tiles.
    */
   async function restoreHostTiles(): Promise<void> {
-    const lost = lostSlots(Date.now());
+    const now = Date.now();
+    const lost = lostSlots(now);
     lost.forEach((slot, i) => {
       slots.delete(slot.id);
       forgetSlot(slot.id);
       slot.id = randomBytes(16).toString('hex');
+      slot.detachedAt = now;
       savedSlots.set(slot.id, slot.pane);
-      slot.line = undefined;
       slots.set(slot.id, slot);
       setTimeout(() => askForTile(slot.id), i * 100);
     });
@@ -2365,42 +2321,42 @@ async function main(): Promise<void> {
     if (item) {
       // Unshown panes are only known by asking Herdr: with it running, the item is on.
       item.enabled = herdr !== null ||
-        [...slots.values()].some((s) => !s.ended && s.shown === null);
+        [...slots.values()].some((s) => !s.ended && s.wc === null);
     }
   }
 
-  /** A host tile's pane is over: its view stays, saying so, until its tile goes. */
+  /** A host tile's pane is over: the slot stays, its page saying so, until the page lets go. */
   function slotEnded(slot: Slot): void {
     slot.ended = true;
     forgetSlot(slot.id);
-    if (slot.line === null || slot.line === undefined) dropSlot(slot);
+    if (slot.wc === null) dropSlot(slot);
   }
 
-  /** Takes a host tile's view away; its pane, if any, keeps running (it is let go). */
+  /** Takes a host tile's slot away; its pane, if any, keeps running (it is let go). */
   function dropSlot(slot: Slot): void {
-    if (attachments.get(slot.pane)?.wc === slot.view.webContents) {
+    if (slot.wc !== null && attachments.get(slot.pane)?.wc === slot.wc) {
       releasePane(slot.pane);
     }
-    setShown(slot, null);
     slots.delete(slot.id);
     forgetSlot(slot.id);
-    if (muted === slot.view.webContents) muted = null;
-    win.contentView.removeChildView(slot.view);
-    slot.view.webContents.close();
     updateRestoreItem();
   }
 
   /** A host tile's **Close**: its tab closes in devc web, and its pane is let go. */
   function closeSlot(slot: Slot): void {
-    askToClose(slot.id);
+    askToClose(slot);
     dropSlot(slot);
   }
 
   /**
    * A split or a new tab from a host tile (its menu, or its page's shortcut): a new host tile,
-   * which `/main` places beside this one (`host-at`, `host-where`).
+   * which the page `wc` places beside this one (`host-at`, `host-where`).
    */
-  function slotCommand(slot: Slot, name: HostCommand): void {
+  function slotCommand(
+    slot: Slot,
+    name: HostCommand,
+    wc: Electron.WebContents | null,
+  ): void {
     const where = name === 'split-right'
       ? 'right'
       : name === 'split-below'
@@ -2409,14 +2365,15 @@ async function main(): Promise<void> {
       ? 'stack'
       : null;
     if (where === null) return;
-    void newHostTile({ at: slot.id, where });
+    void newHostTile({ at: slot.id, where }, undefined, wc);
   }
-  ipcMain.on('host-term:slot-command', (e, name: unknown) => {
-    const slot = slotOf(e);
+  ipcMain.on('host-term:slot-command', (e, id: unknown, name: unknown) => {
+    if (!fromMain(e) || typeof id !== 'string') return;
+    const slot = slots.get(id);
     if (
-      slot !== undefined &&
+      slot !== undefined && !slot.ended &&
       (name === 'split-right' || name === 'split-below' || name === 'new-tab')
-    ) slotCommand(slot, name);
+    ) slotCommand(slot, name, e.sender);
   });
 
   // ---- moving a pane between the drawer and `/main`'s layout --------------------------------------
@@ -2444,7 +2401,7 @@ async function main(): Promise<void> {
       return;
     }
     const id = slot.pane;
-    askToClose(slot.id);
+    askToClose(slot);
     dropSlot(slot);
     deliverToDrawer(id);
   }
@@ -2458,45 +2415,15 @@ async function main(): Promise<void> {
   }
 
   /**
-   * Presses and keys, for every view: a press where a host tile just appeared or vanished mutes
-   * the view it landed in (its keys are dropped) until a press anywhere that is not ambiguous.
-   * Focus is left where the press put it.
+   * Presses and focus, for every view: any press focuses the view it lands in, and a view taking
+   * the focus closes the overlay menu.
    */
   function watchPresses(wc: Electron.WebContents): void {
-    wc.on('input-event', (_e, input) => {
-      if (input.type !== 'mouseDown') return;
-      const c = screen.getCursorScreenPoint();
-      const b = win.getContentBounds();
-      const p = { x: c.x - b.x, y: c.y - b.y };
-      setMuted(ambiguousPress(coverChanges, p, Date.now()) ? wc : null);
-    });
-    wc.on('before-input-event', (e, input) => {
-      if (muted === wc && (input.type === 'keyDown' || input.type === 'char')) {
-        e.preventDefault();
-      }
-    });
-    wc.on('focus', () => {
-      hideMenu();
-      // Another view took the focus: a hidden host tile no longer gets it back when shown.
-      for (const slot of slots.values()) {
-        if (slot.view.webContents !== wc) slot.focusOnShow = false;
-      }
-    });
+    wc.on('focus', () => hideMenu());
     // As for the other views (see their loop below): any press focuses the view it lands in.
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseDown' && !wc.isFocused()) wc.focus();
     });
-  }
-
-  function setMuted(wc: Electron.WebContents | null): void {
-    if (muted === wc) return;
-    const was = muted;
-    muted = wc;
-    for (const slot of slots.values()) {
-      const v = slot.view.webContents;
-      if (v === was) v.send('host-term:guard', false);
-      if (v === wc) v.send('host-term:guard', true);
-    }
   }
 
   /** View → Host Terminal Color: the host terminals' theme, never devc web's business. */
@@ -3210,13 +3137,9 @@ async function main(): Promise<void> {
     return themeColors(hostThemeNow(), uiMode()).termBg;
   }
 
-  /** Whether `wc` is a host terminal's page (the drawer or a host tile), themed with the host theme. */
+  /** Whether `wc` is the host terminal's own page (the drawer), themed with the host theme. */
   function isHostPage(wc: Electron.WebContents): boolean {
-    if (wc === hostView.webContents) return true;
-    for (const slot of slots.values()) {
-      if (slot.view.webContents === wc) return true;
-    }
-    return false;
+    return wc === hostView.webContents;
   }
 
   /** A theme's variables in the current mode, over each page's own `:root`. */
@@ -3281,17 +3204,19 @@ async function main(): Promise<void> {
   }
 
   /**
-   * The host terminals' theme or mode changed: their pages' variables, their terminals' colors
-   * (`host-term:color`, replaced outright) and their views' own background.
+   * The host terminals' theme or mode changed: the drawer's variables and view background, and
+   * the terminals' colors (`host-term:color`, replaced outright) in the drawer and in every
+   * `/main` page with a host tile attached.
    */
   function rethemeHost(): void {
     const options = hostTerminalOptions(hostThemeNow(), uiMode());
-    const bg = hostTermBg();
-    const views = [hostView, ...[...slots.values()].map((s) => s.view)];
-    for (const v of views) {
-      v.setBackgroundColor(bg);
-      if (themeKeys.has(v.webContents)) themeView(v.webContents);
-      v.webContents.send('host-term:color', options);
+    hostView.setBackgroundColor(hostTermBg());
+    if (themeKeys.has(hostView.webContents)) themeView(hostView.webContents);
+    hostView.webContents.send('host-term:color', options);
+    const pages = new Set<Electron.WebContents>();
+    for (const slot of slots.values()) if (slot.wc !== null) pages.add(slot.wc);
+    for (const wc of pages) {
+      if (!wc.isDestroyed()) wc.send('host-term:color', options);
     }
   }
 

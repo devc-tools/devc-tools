@@ -2616,8 +2616,73 @@ button * {
   inset: 4px;
 }
 
-/* A host tile's placeholder (host-slots.js): devc-desktop covers it with its host terminal; it
-   shows only in a browser, or once the app's shell is gone. */
+/* A host tile inside devc-desktop (host-slots.js): its HOST strip, a paste bar while a multi-line
+   paste waits, and the host terminal. Its colors are View → Host Terminal Color's theme, which the
+   app sends (`--host-bg`, `--host-fg`, set on the tile from the terminal's theme): the trust
+   signal, with the strip. */
+.host-tile {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 20px auto minmax(0, 1fr);
+  background: var(--host-bg, var(--term-bg));
+  color: var(--host-fg, var(--text));
+}
+.host-strip {
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  box-shadow: inset 0 -1px 0
+    color-mix(in srgb, var(--host-fg, var(--text)) 20%, transparent);
+  font: 12px system-ui, sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  user-select: none;
+}
+/* Each in its own row: the paste bar is hidden most of the time, and a hidden item takes no row,
+   so the terminal would land in the bar's `auto` row, no taller than its own default 24 rows. */
+.host-paste {
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: 12px system-ui, sans-serif;
+}
+.host-paste[hidden] {
+  display: none;
+}
+.host-paste pre {
+  grid-column: 1 / -1;
+  max-height: 8em;
+  margin: 0;
+  overflow: auto;
+}
+.host-term {
+  grid-row: 3;
+  position: relative;
+  min-height: 0;
+}
+/* The renderer fills its own box: `renderer.js` fits the grid to it, as in a pane tile's `.term`. */
+.host-term-screen {
+  position: absolute;
+  inset: 4px;
+}
+.host-note {
+  margin: 8px;
+  color: var(--muted);
+}
+.host-note[hidden] {
+  display: none;
+}
+
+/* A host tile's placeholder (host-slots.js): only outside devc-desktop (a browser, VS Code), where
+   no host terminal can run. */
 .host-slot {
   position: relative;
   width: 100%;

@@ -615,16 +615,17 @@ is published from any container: the host server finds devcontainers with
   `/sidebar`) or `hidden` (on `/main`) draws the corner toggle that hides or
   shows devc-desktop's left column, in the top-left corner as on `/`; the app
   does the hiding. `/main#…&host-slot=<id>` (devc-desktop's **New Host Tile**)
-  adds a `host` tile: the app lays its own host terminal over the tile's
-  content, and the page only says where the tile is. Without `--live`, its tab
+  adds a `host` tile: inside devc-desktop the page draws the host terminal
+  itself, through `/main`'s preload (`window.devcHost`), never through the
+  server, and the app checks every call. Without `--live`, its tab
   reads like a terminal tile's: its folder (or the agent's name for it), the
   terminal's title, the agent's status, and its repo and branch with `host`
   where a terminal tile names its container. devc-desktop posts those facts
   (`POST /desktop/host-tiles`, the desktop token) and the server hands them to
   the page (`host_tiles`), keyed by slot id: never the app's Herdr session or a
   pane id, and nothing under `--live`, where the tab just says `host`. In a
-  browser, or once the app's shell is gone, the tile shows _Host terminal — not
-  running here_; close its tab. Inside devc-desktop the tab has a trash button,
+  browser (no `window.devcHost`) the tile shows _Host terminal — not running
+  here_; close its tab. A shell that is over says so in the tile. Inside devc-desktop the tab has a trash button,
   and In use lists the host tiles under **Host terminals**, each with a trash
   and a ×: the × closes the tile only (the shell keeps running), the trash asks
   the app, which confirms before it ends the shell. `/main#…&open-host-file=<path>[&open-line=<n>[&open-column=<n>]]`

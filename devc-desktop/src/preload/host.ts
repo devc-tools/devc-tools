@@ -1,6 +1,7 @@
-// The host views' bridge to the main process: `window.hostTerm`, the only door to the host
-// shells. Only the drawer and the host tiles' views load this; the devc views have no preload.
-// Every channel is checked on the main side against the sender (`fromView` in `policy.ts`).
+// The drawer's bridge to the main process: `window.hostTerm`. Only the drawer's view loads this.
+// `/main`'s host tiles reach their panes through their own, narrower preload (`devc.ts`,
+// `window.devcHost`); `/sidebar` and `/host-status` have none. Every channel is checked on the
+// main side against the sender (`fromView` and `devcMainUrl` in `policy.ts`).
 
 import { contextBridge, ipcRenderer } from 'electron';
 
@@ -52,17 +53,10 @@ contextBridge.exposeInMainWorld('hostTerm', {
   onAdopt: (cb: (id: string) => void) => {
     ipcRenderer.on('host-term:adopt', (_e, id: unknown) => cb(String(id)));
   },
-  // A host tile's split or new tab: a new host tile beside it.
-  command: (name: string) =>
-    ipcRenderer.send('host-term:slot-command', String(name)),
   // The terminals' colors in View → Host Terminal Color's theme and the current mode: xterm.js's
   // `theme` and `minimumContrastRatio`, to replace outright.
   onColor: (cb: (colors: unknown) => void) => {
     ipcRenderer.on('host-term:color', (_e, colors: unknown) => cb(colors));
-  },
-  // A host tile's view: input paused after an ambiguous press (the app drops its keys).
-  onGuard: (cb: (on: boolean) => void) => {
-    ipcRenderer.on('host-term:guard', (_e, on: unknown) => cb(on === true));
   },
   // The drawer opened or closed; `byUser`: the user opened it (not a request).
   onShown: (cb: (open: boolean, byUser: boolean) => void) => {

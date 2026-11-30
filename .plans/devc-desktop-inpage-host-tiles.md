@@ -24,27 +24,29 @@ Out of scope: retiring `--live` modes; moving the drawer into the page.
 
 ## Checklist
 
-- [ ] `devc/web/static/host-terminal.js` and `devc/web/static/lib/term_colors.js`, moved from
+- [x] `devc/web/static/host-terminal.js` and `devc/web/static/lib/term_colors.js`, moved from
       devc-desktop's `host_terminal.ts` and `term_colors.ts` (TypeScript types become JSDoc);
       the drawer imports them through the `devc-web/` alias
-- [ ] `devc/web/static/lib/host_keys.js`: `hostShortcut` and `HOST_SHORTCUTS` moved from
+- [x] `devc/web/static/lib/host_keys.js`: `hostShortcut` and `HOST_SHORTCUTS` moved from
       `policy.ts`, which re-exports both
-- [ ] `devc-desktop/src/preload/devc.ts`: `window.devcHost`; built by `build.mjs` as
+- [x] `devc-desktop/src/preload/devc.ts`: `window.devcHost`; built by `build.mjs` as
       `preload-devc.js`; set on `/main` views only (the primary `devcView` and each tile window's)
-- [ ] Main process: the slot model without views, the `/main` sender check, the IPC channels
+- [x] Main process: the slot model without views, the `/main` sender check, the IPC channels
       accepting `/main` senders, frames and colors to the attached page
-- [ ] Main process: delete the overlay machinery (list below)
-- [ ] devc web: a host tile mounts the terminal when `window.devcHost` exists, else the
+- [x] Main process: delete the overlay machinery (list below)
+- [x] devc web: a host tile mounts the terminal when `window.devcHost` exists, else the
       placeholder as today; the overlay console lines go
-- [ ] Tile windows: host tiles move (`{host}` drag payload); **Move to Bottom Panel** reaches
+- [x] Tile windows: host tiles move (`{host}` drag payload); **Move to Bottom Panel** reaches
       the window that has the tile
-- [ ] Delete `src/renderer/slot.html`, `slot.ts`, `slot.css` and their `build.mjs` entries
-- [ ] Tests: `policy.test.ts` (sender check, keys re-export), `web_view_test.ts` (`{host}`
+- [x] Delete `src/renderer/slot.html`, `slot.ts`, `slot.css` and their `build.mjs` entries
+- [x] Tests: `policy.test.ts` (sender check, keys re-export), `web_view_test.ts` (`{host}`
       payload), a new `devc/tests/web_host_keys_test.ts`
-- [ ] Docs: `devc-desktop/README.md` (**Host tiles**, **Why devc web cannot reach it**, **Tile
+- [x] Docs: `devc-desktop/README.md` (**Host tiles**, **Why devc web cannot reach it**, **Tile
       windows**), `devc/README.md` (the `host-slot` paragraph), header comments of
       `host-slots.js` and `preload/host.ts`
 - [ ] Mac apps rebuilt (`npm run build:mac` in `devc-desktop/`)
+      — not run here: `node_modules` holds the Mac esbuild and tsc. The changed entries bundle
+      with a Linux esbuild 0.28.2.
 
 ## Contracts
 
@@ -193,18 +195,19 @@ tile goes beside it (`host-at`, `host-where`) in the sender's own view. That is 
 
 ## Validation
 
-- [ ] `cd devc-desktop && npm test`. New cases:
+- [x] `cd devc-desktop && npm test`. New cases:
   - `devcMainUrl` accepts `/main` and `/safe/main` on the origin, and rejects `/sidebar`, another
     port and `file:`
   - `hostShortcut` (re-exported) keeps its existing cases
-- [ ] `cd devc-desktop && npm run check`
-- [ ] `deno test -A devc/tests/web_view_test.ts`: `parseDrag` round-trips `{host}` and rejects
+- [x] `cd devc-desktop && npm run check` (run in the container with a Linux build of the same
+      `tsc`, 7.0.2: the checkout's `node_modules` holds the Mac one)
+- [x] `deno test -A devc/tests/web_view_test.ts`: `parseDrag` round-trips `{host}` and rejects
       a malformed slot id
-- [ ] `deno test -A devc/tests/web_host_keys_test.ts`: the `hostShortcut` cases move here from
+- [x] `deno test -A devc/tests/web_host_keys_test.ts`: the `hostShortcut` cases move here from
       `policy.test.ts`
-- [ ] `deno task check`, `deno task test` (no new failures), and `deno fmt` and `deno lint` on
+- [x] `deno task check`, `deno task test` (no new failures), and `deno fmt` and `deno lint` on
       touched files; a throwaway `checkJs` run reports no new errors in `web/static/`
-- [ ] `grep -rn "slot.html\|parseSlotLine\|placeSlot\|ambiguousPress\|host-term:guard" devc-desktop/src devc/web/static`
+- [x] `grep -rn "slot.html\|parseSlotLine\|placeSlot\|ambiguousPress\|host-term:guard" devc-desktop/src devc/web/static`
       finds nothing
 - [ ] Live, in devc-desktop:
   - **New Host Tile** opens a working host terminal inside the tile, which stays visible while
@@ -216,7 +219,12 @@ tile goes beside it (`host-at`, `host-where`) in the sender's own view. That is 
 - [ ] Live: quit and relaunch: host tiles come back attached. Close a host tile's tab, and
       **Restore Host Tiles** brings it back after 2 s
 - [ ] Live: the host color changes apply to host tiles at once
-- [ ] Browser: `/main` shows the placeholder for a host tile, and nothing throws
+- [x] Browser: `/main` shows the placeholder for a host tile, and nothing throws
+- [x] Browser, with a fake `window.devcHost` (agent-browser): `#…&host-slot=` mounts the strip
+      and terminal on the pane `slotInfo` names, attaches and draws a frame; the split shortcut
+      calls `command(slot, 'split-right')`; closing the tab releases the pane; `open-tile` with
+      `{host}` opens it; **Move to New Window** says `tile-out new {"host":…}`. Not a live
+      devc-desktop: the **Live** checks above are not run
 
 ## Relevant Files
 

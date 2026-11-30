@@ -255,3 +255,89 @@ declare module 'devc-web/lib/input.js' {
   export function encodeInput(text: string): string;
   export function wrapPaste(text: string): string;
 }
+
+declare module 'devc-web/lib/term_colors.js' {
+  export interface TermColors {
+    theme: Record<string, string>;
+    minimumContrastRatio: number;
+  }
+  export function termColors(v: unknown): TermColors | null;
+}
+
+declare module 'devc-web/lib/host_keys.js' {
+  export type HostCommand = 'split-right' | 'split-below' | 'new-tab' | 'close';
+  export interface HostKey {
+    code: string;
+    metaKey: boolean;
+    ctrlKey: boolean;
+    altKey: boolean;
+    shiftKey: boolean;
+  }
+  export function hostShortcut(e: HostKey, isMac: boolean): HostCommand | null;
+  export const HOST_SHORTCUTS: Readonly<
+    Record<HostCommand, { mac: string; other: string }>
+  >;
+}
+
+declare module 'devc-web/host-terminal.js' {
+  import type { Renderer } from 'devc-web/renderer.js';
+  import type { TermColors } from 'devc-web/lib/term_colors.js';
+  type Cell = { column: number; row: number };
+  /** A frame from the main process (`herdr.ts`'s `Frame`): `bytes` base64. */
+  export interface Frame {
+    seq: unknown;
+    full: boolean;
+    cols: number;
+    rows: number;
+    bytes: string;
+  }
+  /** `policy.ts`'s `PaneNews`. */
+  export interface PaneNews {
+    paneId: string;
+    cwd: string;
+    shellCwd: string;
+    title: string;
+    agent: string;
+    agentStatus: string;
+    repo: string;
+    branch: string;
+  }
+  /** What a host terminal needs of the app's preload. */
+  export interface PaneApi {
+    attach(
+      paneId: string,
+      cols: number,
+      rows: number,
+    ): Promise<{ paneId: string; cwd: string }>;
+    paneCommand(paneId: string, cmd: unknown): void;
+    readSelection(paneId: string, anchor: Cell, cursor: Cell): Promise<string>;
+    release(paneId: string): void;
+    contextMenu(paneId: string): void;
+    openFile(file: { path: string; line?: number; column?: number }): void;
+    onFrame(cb: (paneId: string, frame: Frame) => void): void;
+    onClosed(cb: (paneId: string, reason: string) => void): void;
+    onPanes(cb: (panes: PaneNews[]) => void): void;
+  }
+  export interface HostTerminal {
+    readonly paneId: string;
+    renderer: Renderer;
+    focus(): void;
+    setColors(colors: TermColors): void;
+    paste(text: string): void;
+    dispose(release: boolean): void;
+  }
+  export function isLinkModifier(ev: MouseEvent | KeyboardEvent): boolean;
+  export function mountHostTerminal(
+    api: PaneApi,
+    el: HTMLElement,
+    paneId: string,
+    opts: {
+      colors: TermColors | null;
+      onGone(reason: string, attached: boolean): void;
+      onPane?(news: PaneNews): void;
+      onKey?(): void;
+      confirmPaste(text: string, send: (text: string) => void): void;
+    },
+  ): HostTerminal;
+  export function writeNote(t: { renderer: Renderer }, text: string): void;
+}

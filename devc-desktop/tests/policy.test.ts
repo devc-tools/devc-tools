@@ -3,7 +3,6 @@ import { deepStrictEqual as assertEquals } from 'node:assert/strict';
 import {
   actionCard,
   type ActionState,
-  ambiguousPress,
   appArgs,
   armed,
   badgeText,
@@ -12,9 +11,8 @@ import {
   cellOf,
   clampDrawer,
   CONTAINERS_DEFAULT_SHARE,
-  COVER_MS,
-  type CoverChange,
   debugReason,
+  devcMainUrl,
   devcMayNavigate,
   devcOrigin,
   devcPermission,
@@ -27,6 +25,7 @@ import {
   fromView,
   gitAt,
   HOST_PEEK,
+  HOST_SHORTCUTS,
   HOST_THEMES,
   hostFolder,
   hostMenuEntries,
@@ -49,15 +48,12 @@ import {
   PANE_MIN,
   paneRequest,
   parseSlotEndLine,
-  parseSlotLine,
   parseTileOutLine,
   placeMenu,
-  placeSlot,
   planWarnings,
   pushOutcome,
   pushPlanFrom,
   RAIL,
-  recentChanges,
   type Rect,
   REQUEST_KINDS_PARAM,
   requestsAnswer,
@@ -106,6 +102,35 @@ test("devcMayNavigate: devc web's own origin only", () => {
     ]
   ) {
     assertEquals(devcMayNavigate(bad, ORIGIN), false, bad);
+  }
+});
+
+test("devcMainUrl: devc web's /main and /safe/main on its origin only", () => {
+  for (
+    const ok of [
+      `${ORIGIN}/main#token=x&view=v`,
+      `${ORIGIN}/safe/main`,
+      `${ORIGIN}/main?x=1`,
+    ]
+  ) {
+    assertEquals(devcMainUrl(ok, ORIGIN), true, ok);
+  }
+  for (
+    const bad of [
+      `${ORIGIN}/sidebar#token=x`,
+      `${ORIGIN}/host-status`,
+      `${ORIGIN}/containers`,
+      `${ORIGIN}/`,
+      `${ORIGIN}/main/`,
+      `${ORIGIN}/safe/sidebar`,
+      'http://127.0.0.1:48229/main',
+      'http://localhost:48228/main',
+      'file:///main',
+      'about:blank',
+      'not a url',
+    ]
+  ) {
+    assertEquals(devcMainUrl(bad, ORIGIN), false, bad);
   }
 });
 
@@ -1053,151 +1078,16 @@ test('parseSlotEndLine: a slot id, nothing else', () => {
   assertEquals(parseSlotEndLine(`x devc-desktop:slot-end ${id}`), null);
 });
 
-test('hostShortcut: on a Mac, Cmd; elsewhere Ctrl+Shift, leaving Ctrl to the shell', () => {
-  const key = (code: string, over: object = {}) => ({
-    code,
-    metaKey: false,
-    ctrlKey: false,
-    altKey: false,
-    shiftKey: false,
-    ...over,
+// The cases themselves are devc web's (`devc/tests/web_host_keys_test.ts`): the main process and
+// the drawer read the shortcuts through `policy.ts`'s re-export.
+test("hostShortcut and HOST_SHORTCUTS: devc web's, re-exported", () => {
+  const key = { code: 'KeyD', metaKey: true, ctrlKey: false, altKey: false };
+  assertEquals(hostShortcut({ ...key, shiftKey: false }, true), 'split-right');
+  assertEquals(hostShortcut({ ...key, shiftKey: true }, true), 'split-below');
+  assertEquals(HOST_SHORTCUTS['new-tab'], {
+    mac: 'Cmd+T',
+    other: 'Ctrl+Shift+T',
   });
-  const cmd = { metaKey: true };
-  assertEquals(hostShortcut(key('KeyD', cmd), true), 'split-right');
-  assertEquals(
-    hostShortcut(key('KeyD', { ...cmd, shiftKey: true }), true),
-    'split-below',
-  );
-  assertEquals(hostShortcut(key('KeyT', cmd), true), 'new-tab');
-  assertEquals(hostShortcut(key('KeyW', cmd), true), 'close');
-  assertEquals(hostShortcut(key('KeyD', { ctrlKey: true }), true), null);
-  assertEquals(hostShortcut(key('KeyT', { ...cmd, altKey: true }), true), null);
-
-  const both = { ctrlKey: true, shiftKey: true };
-  assertEquals(hostShortcut(key('KeyD', both), false), 'split-right');
-  assertEquals(
-    hostShortcut(key('KeyD', { ...both, altKey: true }), false),
-    'split-below',
-  );
-  assertEquals(hostShortcut(key('KeyT', both), false), 'new-tab');
-  assertEquals(hostShortcut(key('KeyW', both), false), 'close');
-  // Ctrl+D is the shell's end of input, Ctrl+W its word rub-out.
-  assertEquals(hostShortcut(key('KeyD', { ctrlKey: true }), false), null);
-  assertEquals(hostShortcut(key('KeyW', { ctrlKey: true }), false), null);
-});
-
-// ---- host tiles ------------------------------------------------------------------------------
-
-const SLOT = '0123456789abcdef0123456789abcdef';
-
-test('parseSlotLine: a rectangle or hidden, for a well-formed id only', () => {
-  assertEquals(parseSlotLine(`devc-desktop:slot ${SLOT} 10 -20 300 200`), {
-    id: SLOT,
-    rect: { x: 10, y: -20, width: 300, height: 200 },
-  });
-  assertEquals(parseSlotLine(`devc-desktop:slot ${SLOT} hidden`), {
-    id: SLOT,
-    rect: null,
-  });
-  for (
-    const bad of [
-      `devc-desktop:slot ${SLOT.toUpperCase()} hidden`,
-      `devc-desktop:slot ${SLOT.slice(1)} hidden`,
-      `devc-desktop:slot ${SLOT}  10 20 300 200`,
-      `devc-desktop:slot ${SLOT} 10 20 300 200 `,
-      `devc-desktop:slot ${SLOT} 10 20 -300 200`,
-      `devc-desktop:slot ${SLOT} 123456 20 300 200`,
-      `devc-desktop:slot ${SLOT} 10 20 300`,
-      `devc-desktop:slot ${SLOT} 1.5 20 300 200`,
-      ` devc-desktop:slot ${SLOT} hidden`,
-      `devc-desktop:slots ${SLOT} hidden`,
-    ]
-  ) assertEquals(parseSlotLine(bad), null, bad);
-});
-
-test('placeSlot: zoom, offset by the view, cut to it, and the 80×40 minimum', () => {
-  const own = { x: 346, y: 32, width: 1000, height: 700 };
-  assertEquals(placeSlot({ x: 10, y: 20, width: 300, height: 200 }, 1, own), {
-    x: 356,
-    y: 52,
-    width: 300,
-    height: 200,
-  });
-  assertEquals(placeSlot({ x: 10, y: 20, width: 300, height: 200 }, 1.5, own), {
-    x: 361,
-    y: 62,
-    width: 450,
-    height: 300,
-  });
-  // Past the view's edges: cut.
-  assertEquals(placeSlot({ x: -50, y: 600, width: 300, height: 400 }, 1, own), {
-    x: 346,
-    y: 632,
-    width: 250,
-    height: 100,
-  });
-  // What is left is too small.
-  assertEquals(
-    placeSlot({ x: 950, y: 0, width: 300, height: 200 }, 1, own),
-    null,
-  );
-  assertEquals(placeSlot({ x: 0, y: 0, width: 300, height: 39 }, 1, own), null);
-  assertEquals(placeSlot({ x: 0, y: 0, width: 79, height: 300 }, 1, own), null);
-  // A nonsense zoom counts as 1.
-  assertEquals(
-    placeSlot({ x: 0, y: 0, width: 100, height: 100 }, 0, own),
-    { x: 346, y: 32, width: 100, height: 100 },
-  );
-});
-
-test('ambiguousPress: a point newly covered or uncovered within 500 ms, either way', () => {
-  const a = { x: 100, y: 100, width: 200, height: 200 };
-  const b = { x: 400, y: 100, width: 200, height: 200 };
-  const moved: CoverChange[] = [{ old: a, now: b, at: 1000 }];
-  // Uncovered by the move, and newly covered.
-  assertEquals(ambiguousPress(moved, { x: 150, y: 150 }, 1100), true);
-  assertEquals(ambiguousPress(moved, { x: 450, y: 150 }, 1100), true);
-  // Neither before nor after.
-  assertEquals(ambiguousPress(moved, { x: 350, y: 150 }, 1100), false);
-  // Too late.
-  assertEquals(
-    ambiguousPress(moved, { x: 450, y: 150 }, 1000 + COVER_MS + 1),
-    false,
-  );
-  assertEquals(
-    ambiguousPress(moved, { x: 450, y: 150 }, 1000 + COVER_MS),
-    true,
-  );
-  // Covered before and after (a resize that keeps the point inside).
-  const grown: CoverChange[] = [{
-    old: a,
-    now: { ...a, width: 300 },
-    at: 1000,
-  }];
-  assertEquals(ambiguousPress(grown, { x: 150, y: 150 }, 1100), false);
-  assertEquals(ambiguousPress(grown, { x: 350, y: 150 }, 1100), true);
-  // Hidden and shown.
-  const hidden: CoverChange[] = [{ old: a, now: null, at: 1000 }];
-  assertEquals(ambiguousPress(hidden, { x: 150, y: 150 }, 1200), true);
-  const shown: CoverChange[] = [{ old: null, now: a, at: 1000 }];
-  assertEquals(ambiguousPress(shown, { x: 150, y: 150 }, 1200), true);
-  assertEquals(ambiguousPress(shown, { x: 350, y: 150 }, 1200), false);
-  // A later change extends it.
-  const twice: CoverChange[] = [
-    { old: null, now: a, at: 1000 },
-    { old: a, now: null, at: 1400 },
-  ];
-  assertEquals(ambiguousPress(twice, { x: 150, y: 150 }, 1800), true);
-});
-
-test('recentChanges drops changes older than 500 ms', () => {
-  const r = { x: 0, y: 0, width: 100, height: 100 };
-  const changes: CoverChange[] = [
-    { old: null, now: r, at: 100 },
-    { old: r, now: null, at: 700 },
-  ];
-  assertEquals(recentChanges(changes, 1000), [changes[1]]);
-  assertEquals(recentChanges(changes, 1300), []);
 });
 
 test('hostThemeOf: Same as Theme or a theme, green for anything else', () => {

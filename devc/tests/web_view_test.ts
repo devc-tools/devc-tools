@@ -451,6 +451,20 @@ Deno.test('encodeDrag and parseDrag: a diff round-trips; a malformed one is null
   assertEquals(parseDrag(JSON.stringify({ diff: 'x' })), null);
 });
 
+Deno.test('encodeDrag and parseDrag: a host tile round-trips; a malformed slot id is null', () => {
+  const host = { host: '0123456789abcdef0123456789abcdef' };
+  assertEquals(parseDrag(encodeDrag(host)), host);
+  for (
+    const bad of [
+      { host: '0123456789ABCDEF0123456789ABCDEF' },
+      { host: '0123456789abcdef' },
+      { host: '0123456789abcdef0123456789abcdef0' },
+      { host: 7 },
+      { host: null },
+    ]
+  ) assertEquals(parseDrag(JSON.stringify(bad)), null, JSON.stringify(bad));
+});
+
 Deno.test('mainIdFromHash, windowsFromHash and openTileFromHash read a tile window', () => {
   assertEquals(mainIdFromHash('#token=t&view=devcd'), 'main');
   assertEquals(mainIdFromHash('#main=a:b'), 'main');

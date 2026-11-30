@@ -684,9 +684,11 @@ function strings(v) {
 export const DRAG_MIME = 'application/x-devc-web-tile';
 
 /**
- * What a row's (or a moved tile's) drag carries: the content a dropped tile shows.
+ * What a row's (or a moved tile's) drag carries: the content a dropped tile shows. `{host}` is a
+ * host tile's slot id, moved between devc-desktop's windows: devc-desktop decides whether the
+ * page that opens it may have its pane.
  *
- * @typedef {PaneRef | {file: FileRef} | {diff: DiffRef}} DragRef
+ * @typedef {PaneRef | {file: FileRef} | {diff: DiffRef} | {host: string}} DragRef
  */
 
 /**
@@ -700,7 +702,8 @@ export function encodeDrag(ref) {
 /**
  * A drag payload back, or null for anything that isn't one: a `PaneRef` (two non-empty strings),
  * `{file}` with a well-formed `FileRef` (as `layout_state.js`'s `fileRefFromState` accepts) or
- * `{diff}` with a well-formed `DiffRef` (`diffRefFromState`).
+ * `{diff}` with a well-formed `DiffRef` (`diffRefFromState`), or `{host}` with a slot id
+ * (`HOST_SLOT`).
  *
  * @param {string} text
  * @returns {DragRef | null}
@@ -722,6 +725,11 @@ export function parseDrag(text) {
   if ('diff' in value) {
     const diff = diffRefFromState(value.diff);
     return diff ? { diff } : null;
+  }
+  if ('host' in value) {
+    return typeof value.host === 'string' && HOST_SLOT.test(value.host)
+      ? { host: value.host }
+      : null;
   }
   return paneRefFromState(value);
 }

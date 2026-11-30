@@ -1,6 +1,6 @@
 # Plan Status
 
-Next: devc-desktop-inpage-host-tiles step 1 — move host_terminal.ts and term_colors.ts into devc/web/static as JS
+Next: devc-desktop-inpage-host-tiles — rebuild the Mac apps (`npm run build:mac`) and run its live checks in devc-desktop
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which

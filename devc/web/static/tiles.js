@@ -12,6 +12,7 @@ import { mountOrchestrator } from './orchestrator.js';
 import { createTiling } from './layout.js';
 import {
   askToEndHostSlot,
+  focusHostTile,
   hostTileList,
   hostTileVisibility,
   hostTileWithSlot,
@@ -294,15 +295,16 @@ export function openHostTile(id, place = null) {
   if (!tiling) return;
   const shown = hostTileWithSlot(id);
   if (shown) {
-    tiling.reveal(shown.id);
+    revealTile(shown.id);
     return;
   }
   const beside = place ? hostTileWithSlot(place.at) : null;
-  if (beside && place) {
-    tiling.addBeside(beside.id, { host: id }, place.where);
-    return;
-  }
-  tiling.addBeside(targetTile()?.id ?? null, { host: id }, 'below');
+  const tile = beside && place
+    ? tiling.addBeside(beside.id, { host: id }, place.where)
+    : tiling.addBeside(targetTile()?.id ?? null, { host: id }, 'below');
+  focusedTileId = tile.id;
+  focusSeq.set(tile.id, ++nextFocusSeq);
+  focusHostTile(tile.id);
 }
 
 /**
@@ -5729,6 +5731,7 @@ function revealTile(tileId) {
   focusedTileId = tileId;
   views.get(tileId)?.renderer.focus();
   fileViews.get(tileId)?.viewer?.focus();
+  focusHostTile(tileId);
 }
 
 /** Whether a tile's missing pane is one this page just created and Herdr hasn't listed yet. */
@@ -6905,6 +6908,11 @@ function hideDropIndicator() {
  */
 function openDropped(ref, place) {
   if (!tiling) return;
+  if ('host' in ref) {
+    // A host tile moved from another window: placed as a new host tile is, its pane the app's.
+    openHostTile(ref.host, null);
+    return;
+  }
   const at = place ? place.at : targetTile()?.id ?? null;
   const where = place?.where ?? 'stack';
   if (!('file' in ref) && !('diff' in ref)) {
@@ -7145,8 +7153,9 @@ export function mountTiles(root, opts) {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * What a tile's move carries (a drag payload), or null for one that does not move: a host tile, a
- * draft, a file tile with unsaved edits, an empty pane tile.
+ * What a tile's move carries (a drag payload), or null for one that does not move: a draft, a file
+ * tile with unsaved edits, an empty pane tile. A host tile carries its slot id: the window it
+ * moves to attaches the slot's pane, as devc-desktop allows.
  *
  * @param {string} id
  * @returns {import('./lib/view.js').DragRef | null}
@@ -7156,6 +7165,7 @@ function movePayload(id) {
   if (!tile) return null;
   if (tile.kind === 'pane') return tile.ref ?? null;
   if (tile.kind === 'diff') return tile.diff ? { diff: tile.diff } : null;
+  if (tile.kind === 'host') return tile.host ? { host: tile.host } : null;
   if (tile.kind !== 'file' || !tile.file || tile.draft) return null;
   const view = fileViews.get(id);
   return view && losesEdits(view) ? null : { file: tile.file };

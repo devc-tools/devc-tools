@@ -21,7 +21,7 @@ own browser instance (not frames of one page):
 
 | View                | Shows                                                                                                                                     | Can reach                                                                               |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| **devc web**        | `/sidebar` (Tasks, In use, pinned files), `/main` (the tiles) and `/host-status` (the status strip across the window's foot): three views | devc web's own server, and nothing else                                                 |
+| **devc web**        | `/sidebar` (Tasks, In use, pinned files), `/main` (the tiles) and `/host-status` (the status strip across the window's foot): three views | devc web's own server; `/main` also its host tiles' panes, through the app              |
 | **Containers pane** | devc web's Containers section, built into the app, under a zone divider                                                                   | devc web's `/ws` with the desktop token (the desktop role), and the app's confirm cards |
 | **rail**            | the divider between the left column and `/main`                                                                                           | its own drag, nothing else                                                              |
 | **overlay menu**    | the Containers pane's right-click menu, over every other view                                                                             | the pick, nothing else                                                                  |
@@ -283,14 +283,15 @@ viewer go light too. It is remembered, and set as Electron's
 
 **devc web → New Host Tile** (Cmd+Shift+J, Ctrl+Shift+\`) puts a host shell in `/main`'s own
 layout, as a `host` tile beside container panes, files and diffs. It splits, stacks, moves and
-maximizes like any tile. devc web draws the tab; the terminal under it is the app's own view,
-laid over the tile's content. It has the same paste bar as the drawer.
+maximizes like any tile, and moves to a tile window. devc web's `/main` page draws it, terminal
+and all, as it draws a container's; it reaches the shell only through the app (see **Why devc
+web cannot reach it**). It has the same paste bar as the drawer.
 
 - **The host color.** Every host terminal, in the drawer or in a tile, is themed exactly as
   devc web is, in the theme picked under **View → Host Terminal Color**: **Same as Theme**, or
   any theme (Green by default), in the current dark or light mode, terminal colors included.
-  A host tile has a `HOST · user@host` strip at its top. Both are drawn by the app. devc web
-  never learns the choice.
+  A host tile has a `HOST · user@host` strip at its top, in those colors. devc web's server
+  never learns the choice; `/main` draws a host tile in the colors the app sends it.
 - **Splitting.** Right-click in a host tile for the drawer's **Split vertically**, **Split
   horizontally** and **New terminal in this stack** (same shortcuts): each opens a new host
   shell beside it in the layout. The `cd` items are there too.
@@ -302,12 +303,8 @@ laid over the tile's content. It has the same paste bar as the drawer.
   trash on its tab or on its row in devc web's sidebar (In use → **Host terminals**); the trash
   only asks the app, which shows the same _Close terminal "…"?_ confirm. A shell that exited says
   so until you close the tab.
-- **While devc web draws over it** (a dialog, a menu, a tab being dragged), the terminal hides,
-  and comes back when it is done.
-- **Input paused.** A click on a spot a host terminal had just appeared on, or just left (within
-  half a second), types nothing: the terminal shows _Input paused: this terminal just moved.
-  Click it to type._ (In devc web's own view such a click's keys are dropped silently.) Click
-  again to type.
+- **Restore Host Tiles** counts a host tile as lost once no devc web page has had its shell for
+  2 s (a reload, or a move between windows, takes less).
 - The app's Herdr session holds at most 32 panes. Host tiles survive quitting: devc web's
   restored layout puts each back on its pane, when Herdr still has it.
 
@@ -319,8 +316,9 @@ instead, into that window's focused stack. A tile window holds devc web's tiles 
 sidebar stays in the main window and works every window's tiles. What it opens goes to the
 window you used last, which comes to the front.
 
-- **What moves.** Terminal, file and diff tiles. Host tiles, unsaved new files and files with
-  unsaved edits stay where they are (save first). A terminal keeps running as it moves.
+- **What moves.** Terminal, file, diff and host tiles. Unsaved new files and files with unsaved
+  edits stay where they are (save first). A terminal keeps running as it moves, a host shell
+  too: **Move to Bottom Panel** from a tile window works as from the main one.
 - **Closing.** Closing a tile window's last tile closes the window. Closing a window that has
   unsaved edits asks first (**Discard and Close** or **Cancel**).
 - **Across launches.** Open tile windows come back where they were, with their tiles. They
@@ -372,8 +370,9 @@ finished one. A request that fails the checks is greyed with its reason and can'
 An agent in a container can control devc web's page, for example through `--live` code from a
 checkout it can write, or a token it learns. So devc web's view is locked down:
 
-- **No access to the app:** no preload and no IPC. The page sees no `require`, no `process`,
-  and nothing of the app's own.
+- **No access to the app**, but for `/main`'s host tiles: `/sidebar` and `/host-status` have no
+  preload and no IPC. `/main` has one preload, `window.devcHost`, with only what a host tile
+  needs (below). No page sees `require`, `process`, or anything else of the app's own.
 - **No dialogs:** `alert`, `confirm` and `prompt` are off. devc web asks with its own in-page
   dialogs.
 - **No windows:** a `window.open` of an `http(s)` URL goes to your system browser, and anything
@@ -392,34 +391,34 @@ listener of its own. The drawer only opens from the app menu. Started with a deb
 (`--remote-debugging-port`, `--inspect`), the app keeps the host terminal off, because those
 would let any local process drive it.
 
-**Host tiles** let devc web decide where a host terminal is, and nothing else. `/main` reports
-each `host` tile's rectangle in a console line (`devc-desktop:slot <id> …`); the app places its
-own view there, cut to `/main`'s part of the window. It honors only slot ids it issued itself,
-from the app menu, and only from `/main`. devc web cannot open a host tile, end its pane, read
-it, type into it, or learn the host color. Its trash buttons (`devc-desktop:slot-end <id>`, from
-`/main` or `/sidebar`) only make the app ask _Close terminal "…"?_ in its own dialog, Cancel the
-default, one at a time. It can only **ask** for one (**Open Host
-Terminal…**, see Host actions), which opens when you confirm the app's own card (or at once,
-without `--live`). Without `--live` (no `--live`, `--live-yolo` or `--source` in the `devc web`
-arguments the app runs), the app also tells devc web what each host tile's tab should say, every
-2 s while one is open: its folder, the terminal's title and the agent's status (`POST
-/desktop/host-tiles`, keyed by slot id), so the tab reads like a terminal tile's. Never the Herdr
-session or a pane id, so this gives devc web no way into the shell; under `--live` the app sends
-none and the tab says `host`. What it **can** do:
+**Host tiles** are drawn by `/main` itself, through its preload (`window.devcHost`): it asks
+the app for its slot's pane, attaches it, types into it and reads it, on IPC channels the app
+checks one by one. Each must come from a `/main` view's own page, at devc web's `/main` (or
+`/safe/main`) on its origin as the app reads it at that moment, and name the pane of a live host
+tile; the drawer's panes are out of reach, and so are making and ending panes, the drawer and the
+actions. Host shell I/O goes only through the preload, **never through devc web's server**, so
+the page token is no key to a host shell. The app honors only slot ids it issued itself, from
+the app menu. devc web cannot open a host tile or end its pane. Its trash buttons
+(`devc-desktop:slot-end <id>`, from `/main` or `/sidebar`) only make the app ask _Close terminal
+"…"?_ in its own dialog, Cancel the default, one at a time. It can only **ask** for one (**Open
+Host Terminal…**, see Host actions), which opens when you confirm the app's own card (or at
+once, without `--live`). Without `--live` (no `--live`, `--live-yolo` or `--source` in the
+`devc web` arguments the app runs), the app also tells devc web's server what each host tile's
+tab should say, every 2 s while one is open: its folder, the terminal's title and the agent's
+status (`POST /desktop/host-tiles`, keyed by slot id), so the tab reads like a terminal tile's.
+Never the Herdr session or a pane id; under `--live` the app sends none and the tab says `host`.
 
-- **Hide or move it** inside its own area, or report it as hidden for good. That is a nuisance,
-  not a leak: focus never follows, and the drawer still works.
-- **Draw a fake one** in its own area, tab and all. The tab of a real host tile is devc web's
-  too, so it is no proof. The proof is inside: the host color and the `HOST · user@host` strip,
-  which only the app draws. With a handful of colors, a fake can guess yours, so the color is a
-  strong cue, not a secret. Typing into a fake sends your keys to devc web's page: look before
-  typing a password.
-- **Move a terminal under your pointer** just before you click, or hide it just as you click.
-  The app treats any press on a point a host tile started or stopped covering in the last 500 ms
-  as ambiguous: the view pressed gets no keys until a press that is not. It never moves focus
-  for this, and never drops keys from a view that already had focus, so devc web cannot cut
-  characters out of what you are typing. Measured with a hostile page: "Step 0 results" in
-  `.plans/archived/devc-desktop-host-tiles.md`.
+**Why that is acceptable.** The host tiles used to be the app's own views laid over `/main`,
+which guarded against devc web's page being taken over by content it renders (a sanitizer or
+library bug), never against its code: the page under `--live` and the app are built from the
+same checkout, and the host terminal already runs devc web's renderer and xterm.js on
+container-influenced output. The page's own defenses (allowlist sanitizers, a CSP with no inline
+script or eval, sandboxed previews) stay. What a page that is taken over **can** do:
+
+- **Use a host tile's shell**, as you could: type into it and read it. That is the trade made
+  here. It cannot reach a shell no host tile shows (the drawer's), or make or end one.
+- **Draw a fake one**, strip and all. The colors the app sends are no proof either. Typing into
+  a fake sends your keys to devc web's page: look before typing a password.
 
 **The right-click `cd`** gets its folder from devc web's server, never from devc web's page
 directly. The page tells the server which pane is focused, and the app asks the server
@@ -529,7 +528,8 @@ npm start       # bundle and run from source
   `launch.ts` finds `devc`, runs `devc web` and reads its ready and desktop lines, and runs
   `devc git` for the host actions. `policy.ts` holds the pure rules (navigation, windows,
   permissions, IPC senders, drawer geometry, and the host actions' checks and cards). `pty.ts` is the host shell.
-- `src/preload/`: the status, host, title bar, Containers pane, rail and overlay menu bridges.
+- `src/preload/`: the status, host (the drawer's), `/main`'s (`devc.ts`, `window.devcHost`),
+  title bar, Containers pane, rail and overlay menu bridges.
 - `src/renderer/`: the bundled pages. `containers.ts` is the Containers pane's entry: it imports
   devc web's own `containers.js` and what it imports (`devc-web/…`, mapped to
   `../devc/web/static/` by `build.mjs`). `actions.ts` draws the action cards the drawer and the
@@ -537,7 +537,8 @@ npm start       # bundle and run from source
 
 `build.mjs` bundles them with esbuild into `build/` (the pane, with devc web's `style.css`, into
 `build/containers/`), which electron-builder packs.
-The host terminals draw with devc web's `renderer.js` and its vendored xterm.js.
+The host terminals draw with devc web's `renderer.js` and its vendored xterm.js, through devc
+web's `host-terminal.js` (bundled into the drawer, loaded by `/main` for host tiles).
 
 **Versions:** exact, each at least two weeks old when added: Electron 44.5.0, esbuild 0.28.2,
 TypeScript 7.0.2,

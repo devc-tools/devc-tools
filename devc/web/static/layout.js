@@ -27,7 +27,7 @@ import { draftRefFromState } from './lib/drafts.js';
 /**
  * The component types: `pane`, whose state is a PaneRef (or `{}` for an empty tile), `file`,
  * whose state is a FileRef, `diff`, whose state is a DiffRef (a pull request file), and `host`,
- * whose state is `{hostSlot}` (devc-desktop's host terminal covers it); any but `host` with
+ * whose state is `{hostSlot}` (a devc-desktop host shell); any but `host` with
  * `preview: true` on a preview tile.
  */
 const COMPONENT_TYPES = /** @type {const} */ (['pane', 'file', 'diff', 'host']);

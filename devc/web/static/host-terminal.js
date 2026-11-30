@@ -1,69 +1,109 @@
-// One host terminal: a pane of the app's Herdr session, drawn by devc web's `renderer.js` and
-// driven by its `term_mouse.js`, as a container terminal in devc web is (both bundled at build
-// time; devc web cannot reach this page). The drawer (`host.ts`) and a host tile (`slot.ts`) only
-// place it. Everything goes through the host preload (`window.hostTerm`), and the main process
-// checks every pane id. See `.plans/archived/host-terminal-herdr.md` (D4, D5, D9, D11).
+// One host terminal: a pane of devc-desktop's own Herdr session, drawn by `renderer.js` and driven
+// by `term_mouse.js`, as a container terminal here is. Used by devc-desktop's drawer (bundled at
+// build time) and by `/main`'s host tiles (`host-slots.js`) inside devc-desktop. Everything goes
+// through `api`, the app's preload (`window.hostTerm` in the drawer, `window.devcHost` on `/main`):
+// never through devc web's server. The main process checks every pane id. See
+// `.plans/archived/host-terminal-herdr.md` (D4, D5, D9, D11) and
+// `.plans/devc-desktop-inpage-host-tiles.md`.
 
-import { createRenderer, type Renderer } from 'devc-web/renderer.js';
-import { attachTerminalMouse } from 'devc-web/term_mouse.js';
+import { createRenderer } from './renderer.js';
+import { attachTerminalMouse } from './term_mouse.js';
 import {
   createWheelAccumulator,
   decodeBase64,
   encodeInput,
   wrapPaste,
-} from 'devc-web/lib/input.js';
-import { type Link, resolvePath } from 'devc-web/lib/links.js';
-import type { PaneNews } from '../main/policy.ts';
-import type { TermColors } from './term_colors.ts';
+} from './lib/input.js';
+import { resolvePath } from './lib/links.js';
 
-/** A frame from the main process (`herdr.ts`'s `Frame`): `bytes` base64. */
-export interface Frame {
-  seq: unknown;
-  full: boolean;
-  cols: number;
-  rows: number;
-  bytes: string;
-}
+/** @typedef {import('./lib/term_colors.js').TermColors} TermColors */
+/** @typedef {import('./renderer.js').Renderer} Renderer */
+/** @typedef {{column: number, row: number}} Cell */
 
-type Cell = { column: number; row: number };
+/**
+ * A frame from the main process (devc-desktop's `herdr.ts` `Frame`): `bytes` base64.
+ *
+ * @typedef {object} Frame
+ * @property {unknown} seq
+ * @property {boolean} full
+ * @property {number} cols
+ * @property {number} rows
+ * @property {string} bytes
+ */
 
-/** What a host terminal needs of the host preload. */
-export interface PaneApi {
-  attach(
-    paneId: string,
-    cols: number,
-    rows: number,
-  ): Promise<{ paneId: string; cwd: string }>;
-  paneCommand(paneId: string, cmd: unknown): void;
-  readSelection(paneId: string, anchor: Cell, cursor: Cell): Promise<string>;
-  release(paneId: string): void;
-  contextMenu(paneId: string): void;
-  openFile(file: { path: string; line?: number; column?: number }): void;
-  onFrame(cb: (paneId: string, frame: Frame) => void): void;
-  onClosed(cb: (paneId: string, reason: string) => void): void;
-  onPanes(cb: (panes: PaneNews[]) => void): void;
-}
+/**
+ * What the app tells a host terminal's page of its pane every 2 s (`host-term:panes`):
+ * devc-desktop's `PaneNews` (`main/policy.ts`).
+ *
+ * @typedef {object} PaneNews
+ * @property {string} paneId
+ * @property {string} cwd  the foreground program's folder, else the shell's
+ * @property {string} shellCwd
+ * @property {string} title
+ * @property {string} agent
+ * @property {string} agentStatus
+ * @property {string} repo
+ * @property {string} branch
+ */
 
-const IS_MAC = navigator.platform.startsWith('Mac');
+/**
+ * What a host terminal needs of the app's preload.
+ *
+ * @typedef {object} PaneApi
+ * @property {(paneId: string, cols: number, rows: number) => Promise<{paneId: string, cwd: string}>} attach
+ * @property {(paneId: string, cmd: unknown) => void} paneCommand
+ * @property {(paneId: string, anchor: Cell, cursor: Cell) => Promise<string>} readSelection
+ * @property {(paneId: string) => void} release
+ * @property {(paneId: string) => void} contextMenu
+ * @property {(file: {path: string, line?: number, column?: number}) => void} openFile
+ * @property {(cb: (paneId: string, frame: Frame) => void) => void} onFrame
+ * @property {(cb: (paneId: string, reason: string) => void) => void} onClosed
+ * @property {(cb: (panes: PaneNews[]) => void) => void} onPanes
+ */
 
-/** Whether the key that opens terminal links is down: Cmd on a Mac, Ctrl elsewhere. */
-export function isLinkModifier(ev: MouseEvent | KeyboardEvent): boolean {
+/**
+ * @typedef {object} HostTerminal
+ * @property {string} paneId
+ * @property {Renderer} renderer
+ * @property {() => void} focus
+ * @property {(colors: TermColors) => void} setColors
+ * @property {(text: string) => void} paste  sends text as a paste (bracketed when it spans lines)
+ * @property {(release: boolean) => void} dispose  takes it down; `release` lets go of the pane
+ *   (it keeps running in Herdr)
+ */
+
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
+/**
+ * Whether the key that opens terminal links is down: Cmd on a Mac, Ctrl elsewhere.
+ *
+ * @param {MouseEvent | KeyboardEvent} ev
+ */
+export function isLinkModifier(ev) {
   return IS_MAC ? ev.metaKey : ev.ctrlKey;
 }
 const LINK_HINT = `${IS_MAC ? 'Cmd' : 'Ctrl'}+click to open`;
 
-interface Listener {
-  frame(f: Frame): void;
-  closed(reason: string): void;
-  panes(news: PaneNews): void;
-}
-const listeners = new Map<string, Listener>();
-let listening = false;
+/**
+ * @typedef {object} Listener
+ * @property {(f: Frame) => void} frame
+ * @property {(reason: string) => void} closed
+ * @property {(news: PaneNews) => void} panes
+ */
 
-/** Routes the main process's frames and pane news to each terminal, once per page. */
-function listen(api: PaneApi): void {
-  if (listening) return;
-  listening = true;
+/** @type {Map<string, Listener>} */
+const listeners = new Map();
+/** The preloads already listened to: once each per page. */
+const listening = new WeakSet();
+
+/**
+ * Routes the main process's frames and pane news to each terminal, once per page and preload.
+ *
+ * @param {PaneApi} api
+ */
+function listen(api) {
+  if (listening.has(api)) return;
+  listening.add(api);
   api.onFrame((id, f) => listeners.get(id)?.frame(f));
   api.onClosed((id, reason) => listeners.get(id)?.closed(reason));
   api.onPanes((panes) => {
@@ -71,39 +111,31 @@ function listen(api: PaneApi): void {
   });
 }
 
-export interface HostTerminal {
-  readonly paneId: string;
-  renderer: Renderer;
-  focus(): void;
-  setColors(colors: TermColors): void;
-  /** Sends text as a paste (bracketed when it spans lines), as devc web does. */
-  paste(text: string): void;
-  /** Takes it down; `release` lets go of the pane (it keeps running in Herdr). */
-  dispose(release: boolean): void;
-}
-
 /** Colors before the app has sent any: the renderer's own until `setColors`. */
-const NO_COLORS: TermColors = { theme: {}, minimumContrastRatio: 1 };
+const NO_COLORS = { theme: {}, minimumContrastRatio: 1 };
 
 /**
  * Mounts pane `paneId`'s terminal in `el` and attaches it once laid out. `onGone`: the pane went
  * away or could not be attached (`attached` false then). `onPane`: the app's news of the pane.
  * `confirmPaste`: a paste with a line break in it, shown before it goes in.
+ *
+ * @param {PaneApi} api
+ * @param {HTMLElement} el
+ * @param {string} paneId
+ * @param {{
+ *   colors: TermColors | null,
+ *   onGone(reason: string, attached: boolean): void,
+ *   onPane?(news: PaneNews): void,
+ *   onKey?(): void,
+ *   confirmPaste(text: string, send: (text: string) => void): void,
+ * }} opts
+ * @returns {HostTerminal}
  */
-export function mountHostTerminal(
-  api: PaneApi,
-  el: HTMLElement,
-  paneId: string,
-  opts: {
-    colors: TermColors | null;
-    onGone(reason: string, attached: boolean): void;
-    onPane?(news: PaneNews): void;
-    onKey?(): void;
-    confirmPaste(text: string, send: (text: string) => void): void;
-  },
-): HostTerminal {
+export function mountHostTerminal(api, el, paneId, opts) {
   listen(api);
   let attached = false;
+  /** It was attached once: a release on dispose lets the app drop a host tile's ended slot. */
+  let wasAttached = false;
   let gone = false;
   let cwd = '';
   let frames = 0;
@@ -113,7 +145,8 @@ export function mountHostTerminal(
     colors: opts.colors ?? NO_COLORS,
     openUrl: (url) => window.open(url, '_blank', 'noopener,noreferrer'),
   });
-  const send = (cmd: unknown) => {
+  /** @param {unknown} cmd */
+  const send = (cmd) => {
     if (attached && !gone) api.paneCommand(paneId, cmd);
   };
 
@@ -157,7 +190,7 @@ export function mountHostTerminal(
         if (text) return navigator.clipboard?.writeText(text);
       }).catch(() => {});
     },
-    openLink: (link: Link) => {
+    openLink: (link) => {
       if (link.kind === 'url') {
         window.open(link.url, '_blank', 'noopener,noreferrer');
         return;
@@ -176,7 +209,8 @@ export function mountHostTerminal(
     active: () => attached && !gone,
   });
 
-  const paste = (text: string) =>
+  /** @param {string} text */
+  const paste = (text) =>
     send({ type: 'terminal.input', bytes: encodeInput(wrapPaste(text)) });
   // Every paste is sent here, not typed by xterm.js: its bracketed-paste state is not the app's.
   el.addEventListener('paste', (e) => {
@@ -189,8 +223,10 @@ export function mountHostTerminal(
     } else paste(text);
   }, true);
 
-  let size: { cols: number; rows: number } | null = null;
-  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** @type {{cols: number, rows: number} | null} */
+  let size = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let resizeTimer;
   const fit = () => {
     if (el.clientHeight < 40 || el.clientWidth < 40) return;
     const next = renderer.resize();
@@ -216,6 +252,7 @@ export function mountHostTerminal(
         return;
       }
       attached = true;
+      wasAttached = true;
       cwd = r.cwd;
     }).catch((e) => {
       gone = true;
@@ -230,7 +267,7 @@ export function mountHostTerminal(
     setColors: (c) => renderer.setColors(c),
     paste,
     dispose: (release) => {
-      const was = attached && !gone;
+      const was = wasAttached;
       gone = true;
       attached = false;
       listeners.delete(paneId);
@@ -243,7 +280,12 @@ export function mountHostTerminal(
   };
 }
 
-/** Writes a dim note into a terminal (a gone pane, a refusal). */
-export function writeNote(t: { renderer: Renderer }, text: string): void {
+/**
+ * Writes a dim note into a terminal (a gone pane, a refusal).
+ *
+ * @param {{renderer: Renderer}} t
+ * @param {string} text
+ */
+export function writeNote(t, text) {
   t.renderer.write(new TextEncoder().encode(`\r\n\x1b[2m${text}\x1b[0m\r\n`));
 }

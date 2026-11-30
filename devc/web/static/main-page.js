@@ -56,7 +56,7 @@ connect();
 
 /**
  * devc-desktop's **New Host Tile** sets `#…&host-slot=<id>` (a hash change: nothing reloads): a
- * host tile for that slot, which the app then covers with its terminal. Its **Move to Bottom
+ * host tile for that slot, which draws its terminal through the app (`host-slots.js`). Its **Move to Bottom
  * Panel** sets `#…&host-gone=<id>`: that tile closes. A Cmd/Ctrl+click on a file path in a host
  * terminal sets `#…&open-host-file=<path>`: the file opens in the viewer if it is in a project's
  * repos. A tile moved from another of the app's windows comes as `#…&open-tile=<drag payload>`
