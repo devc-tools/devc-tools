@@ -44,9 +44,8 @@ Out of scope: retiring `--live` modes; moving the drawer into the page.
 - [x] Docs: `devc-desktop/README.md` (**Host tiles**, **Why devc web cannot reach it**, **Tile
       windows**), `devc/README.md` (the `host-slot` paragraph), header comments of
       `host-slots.js` and `preload/host.ts`
-- [ ] Mac apps rebuilt (`npm run build:mac` in `devc-desktop/`)
-      — not run here: `node_modules` holds the Mac esbuild and tsc. The changed entries bundle
-      with a Linux esbuild 0.28.2.
+- [x] Mac apps rebuilt (`npm run build:mac` in `devc-desktop/`, with `ESBUILD_BINARY_PATH`
+      pointing at a Linux esbuild 0.28.2: `node_modules` holds the Mac one)
 
 ## Contracts
 
