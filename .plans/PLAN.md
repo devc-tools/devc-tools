@@ -1,5 +1,7 @@
 # Plan Status
 
+Next: devc-desktop-inpage-host-tiles step 1 — move host_terminal.ts and term_colors.ts into devc/web/static as JS
+
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
 > became `devc/` — its config dir is `~/.config/devc/`, it no longer mirrors
