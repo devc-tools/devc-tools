@@ -97,6 +97,20 @@ export type ClientMessage =
    * change and after each `hello`. See `server.ts`'s `visibleFolders`.
    */
   | { type: 'visible_repos'; all: boolean; folders: string[] }
+  /**
+   * The host files the page's file tiles show, each with the hash it last read (`null`: none to
+   * compare, as a rendering's), replacing what it sent before: the server sends `file_changed`
+   * when one's hash differs. Sent on each change and after each `hello`. See `file_watch.ts`.
+   */
+  | {
+    type: 'watch_files';
+    files: {
+      localFolder: string;
+      root: string;
+      path: string;
+      hash: string | null;
+    }[];
+  }
   | {
     type:
       | 'start_project'
@@ -993,6 +1007,42 @@ function visibleFolders(m: Obj): string[] {
   return v;
 }
 
+/** The most files a `watch_files` lists, and the longest path. */
+export const MAX_WATCHED_FILES = 512;
+const MAX_WATCHED_PATH = 4096;
+
+/** `watch_files`'s `files`: up to {@link MAX_WATCHED_FILES} repo files with their hashes. */
+function watchedFiles(m: Obj) {
+  const v = m.files;
+  if (!Array.isArray(v) || v.length > MAX_WATCHED_FILES) {
+    throw new Invalid(`'files' must be at most ${MAX_WATCHED_FILES} files`);
+  }
+  return v.map((f) => {
+    if (typeof f !== 'object' || f === null || Array.isArray(f)) {
+      throw new Invalid(`'files' must hold objects`);
+    }
+    const o = f as Obj;
+    const localFolder = folder(o);
+    const root = absolute(o, 'root');
+    const path = str(o, 'path');
+    if (
+      [localFolder, root, path].some((p) => p.length > MAX_WATCHED_PATH)
+    ) {
+      throw new Invalid(
+        `'files' paths must be at most ${MAX_WATCHED_PATH} characters`,
+      );
+    }
+    const hash = o.hash ?? null;
+    if (
+      hash !== null &&
+      (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash))
+    ) {
+      throw new Invalid(`'hash' must be a SHA-256 in lowercase hex, or null`);
+    }
+    return { localFolder, root, path, hash };
+  });
+}
+
 /** Herdr's `pane.selection.read` takes a `u16` column. */
 const MAX_COLUMN = 65535;
 
@@ -1185,6 +1235,8 @@ function parseFields(m: Obj): ClientMessage {
         all: bool(m, 'all'),
         folders: visibleFolders(m),
       };
+    case 'watch_files':
+      return { type: 'watch_files', files: watchedFiles(m) };
     case 'page_state':
       return {
         type: 'page_state',

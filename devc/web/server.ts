@@ -58,6 +58,7 @@ import {
   readProjectFile,
 } from './files.ts';
 import { listRepoFiles } from './file_index.ts';
+import { FileWatch, hostFileOps } from './file_watch.ts';
 import {
   MAX_PREVIEW_BYTES,
   previewPath,
@@ -1177,6 +1178,11 @@ export async function startWeb(
     onChange: () => broadcastProjects(),
     clientsConnected: () => clients.size > 0,
     visible: (folder) => isVisible(visible, folder),
+  });
+  // The host files pages' file tiles show (`watch_files`): each page is told when one changes.
+  const fileWatch = new FileWatch<Client>({
+    ops: hostFileOps,
+    send: (c, msg) => c.send(JSON.stringify(msg)),
   });
   /** {@link changesWatch}'s readings by running project folder, for {@link buildProjects}. */
   const changesByFolder = () => {
@@ -4573,6 +4579,18 @@ export async function startWeb(
       updateVisible();
       return;
     }
+    if (msg.type === 'watch_files') {
+      // Only files `read_file` would read: in a listed project's repo.
+      const projects = projectsMessage().projects;
+      await fileWatch.set(
+        c,
+        msg.files.filter((f) =>
+          isListedProject(f.localFolder) &&
+          isProjectRepo(projects, f.localFolder, f.root)
+        ),
+      );
+      return;
+    }
     if (msg.type === 'page_state') {
       activity.focus(c.activityId, {
         visible: msg.visible,
@@ -5044,6 +5062,7 @@ export async function startWeb(
     socket.onclose = () => {
       clients.delete(client);
       updateVisible();
+      fileWatch.drop(client);
       deliver(views.leave(client));
       controllers.closeAll(client);
       lsp.detachAll(client);
@@ -5389,6 +5408,7 @@ export async function startWeb(
       liveStatic?.stop();
       gitWatch.stop();
       changesWatch.stop();
+      fileWatch.stop();
       projectsWatch.stop();
       pinnedFilesWatch.stop();
       dashboardWatch.stop();

@@ -710,8 +710,16 @@ is published from any container: the host server finds devcontainers with
   a Mac) saves, with a "Saved" toast. Its tab shows **●** until then, and editing a preview tile keeps it open. A save is
   written inside the container as its remote user, in place (owner and mode
   are kept). If the file changed on disk since the tile read it, you are asked
-  before it is overwritten. Reloading or closing a tile with unsaved edits
-  (its tab's ×, or **Close**) asks first, and so does leaving the page. While
+  before it is overwritten. A file tile follows its file: when it changes on
+  disk (an agent's or your editor's edit, in the container or on this machine)
+  the tile shows the new text in place, keeping where you were; a repo file is
+  watched on this machine (edits in the container reach it through the bind
+  mount), a container's own file is checked when its tile is shown or focused
+  or the window comes back. With unsaved edits the tile shows **Changed on
+  disk** with **Reload** and **Keep mine** instead. **Reload** is also on the
+  tab's menu and when you right-click the text. Reloading or closing a tile
+  with unsaved edits (its tab's ×, or **Close**) asks first, and so does
+  leaving the page. While
   the container is stopped, the tile is read-only. Right-click a file for **Open in editor**, which runs
   `$EDITOR` on it in a new terminal named after the file (unset, the first of
   `micro`, `nano` and `vi` that the container has). Right-click a

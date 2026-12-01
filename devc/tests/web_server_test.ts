@@ -1467,6 +1467,34 @@ Deno.test('parseClientMessage: visible_repos carries all and absolute folders', 
   }
 });
 
+Deno.test('parseClientMessage: watch_files carries repo files and their hashes', () => {
+  const hash = 'a'.repeat(64);
+  const f = { localFolder: '/p', root: '/p/r', path: 'src/x.ts', hash };
+  const r = parseClientMessage(
+    JSON.stringify({
+      type: 'watch_files',
+      files: [f, { localFolder: '/p', root: '/p/r', path: 'y.md' }],
+    }),
+  );
+  if (!r.ok) throw new Error('expected ok');
+  assertEquals(r.msg, {
+    type: 'watch_files',
+    files: [f, { localFolder: '/p', root: '/p/r', path: 'y.md', hash: null }],
+  });
+  for (
+    const bad of [
+      { type: 'watch_files' },
+      { type: 'watch_files', files: [1] },
+      { type: 'watch_files', files: [{ ...f, root: 'rel' }] },
+      { type: 'watch_files', files: [{ ...f, path: '' }] },
+      { type: 'watch_files', files: [{ ...f, hash: 'ABC' }] },
+      { type: 'watch_files', files: Array(513).fill(f) },
+    ]
+  ) {
+    assertEquals(parseClientMessage(JSON.stringify(bad)).ok, false);
+  }
+});
+
 Deno.test('parseClientMessage: page_state carries two booleans', () => {
   const r = parseClientMessage(
     JSON.stringify({ type: 'page_state', visible: true, focused: false }),

@@ -5017,3 +5017,32 @@ body.resizing-orchestrator {
   border-radius: 50%;
   background: var(--blocked);
 }
+
+/* A file tile's "changed on disk" bar (tiles.js's live reload): over the top of the editor while
+   the file changed under unsaved edits. */
+.disk-bar {
+  position: absolute;
+  top: 4px;
+  right: 14px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 28px);
+  padding: 3px 6px 3px 10px;
+  font-size: calc(var(--font-size) - 1px);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+.disk-bar > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.disk-bar[hidden] {
+  display: none;
+}

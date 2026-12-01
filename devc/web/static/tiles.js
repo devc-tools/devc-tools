@@ -417,6 +417,13 @@ const views = new Map();
  * @property {boolean} [draftUnkept]  a draft's text could not be kept: a reload would lose it
  * @property {HTMLElement} lspStatus  the language server's status line (`lsp.js`)
  * @property {boolean} [lspWanted]    whether it wanted a language server at the last sync
+ * @property {HTMLElement} diskBar    "changed on disk", while the file changed under unsaved edits
+ * @property {string | null} [diskHash]  the changed file's hash {@link diskBar} is about
+ * @property {boolean} [hidden]       its stack shows another tab
+ * @property {number} [checkSeq]      the latest {@link checkDisk}'s number
+ * @property {number} [checkedAt]     when {@link checkDisk} last read a container file
+ * @property {boolean} [recheck]      a change came during a save: checked once it is done
+ * @property {string | null} [keptHash]  a change on disk the user chose to keep their edits over
  */
 
 /**
@@ -525,8 +532,8 @@ function askable(tile) {
 
 /**
  * The menu a right-click on a file tile's text opens, in place of the browser's (Shift+right-click
- * still gets that): **Ask agent…**, about the selection or, with none, the file, and the
- * clipboard's items.
+ * still gets that): **Ask agent…**, about the selection or, with none, the file, the
+ * clipboard's items, and **Reload** as on its tab (not for a draft, which has no file).
  */
 function fileTextMenuItems(tile, viewer) {
   const cm = viewer.view;
@@ -565,12 +572,17 @@ function fileTextMenuItems(tile, viewer) {
   if (askable(tile)) {
     items.push(null, [LABELS.askAgent, () => askAgentFrom(tile.id)]);
   }
+  const view = fileViews.get(tile.id);
+  if (tile.file && view) {
+    items.push(null, ['Reload', () => void reloadFile(view)]);
+  }
   return items;
 }
 
 /**
  * The menu a right-click on a diff tile's text opens, in place of the browser's (Shift+right-click
- * still gets that): **Ask agent…**, about the selected text or, with none, the file, and Copy.
+ * still gets that): **Ask agent…**, about the selected text or, with none, the file, Copy, and
+ * **Reload** as on its tab.
  */
 function diffTextMenuItems(tile) {
   const text = pageSelection(tile);
@@ -586,6 +598,11 @@ function diffTextMenuItems(tile) {
   }
   if (tile.diff && diffSource(tile.diff) === 'pr' && askable(tile)) {
     items.push(null, [LABELS.askAgent, () => askAgentFrom(tile.id, selected)]);
+  }
+  const view = diffViews.get(tile.id);
+  // With nothing else, the caller shows the tile's menu, which has Reload already.
+  if (view && items.length) {
+    items.push(null, ['Reload', () => refreshDiff(view)]);
   }
   return items;
 }
@@ -665,12 +682,22 @@ function mountFileTile(tile) {
   const host = h('div', { class: 'file-view' });
   const overlay = h('div', { class: 'overlay' });
   const lspStatus = h('div', { class: 'lsp-status', hidden: '' });
-  const body = h('div', { class: 'tile-body' }, host, lspStatus, overlay);
+  const diskBar = h('div', { class: 'disk-bar', hidden: '' });
+  const body = h(
+    'div',
+    { class: 'tile-body' },
+    diskBar,
+    host,
+    lspStatus,
+    overlay,
+  );
   tile.element.append(body);
   tile.element.addEventListener('mousedown', () => {
     focusedTileId = tile.id;
     focusSeq.set(tile.id, ++nextFocusSeq);
     tile.focus();
+    const view = fileViews.get(tile.id);
+    if (view) checkContainerFile(view);
   }, true);
   body.addEventListener('contextmenu', (e) => {
     // The viewer's own text gets its text menu (Ask agent, the clipboard), Shift+right-click the
@@ -709,8 +736,10 @@ function mountFileTile(tile) {
     dirty: false,
     saving: false,
     lspStatus,
+    diskBar,
   };
   fileViews.set(tile.id, view);
+  syncWatchedFiles();
   const kind = tile.file && fileView(tile.file) === 'media'
     ? mediaKind(tile.file.path)
     : null;
@@ -766,20 +795,7 @@ async function loadFile(view) {
   }
   let result;
   try {
-    result = await call(
-      c
-        ? {
-          type: 'read_container_file',
-          container: c.id,
-          path: childPath('/', file.path),
-        }
-        : {
-          type: 'read_file',
-          localFolder: file.localFolder,
-          root: file.root,
-          path: file.path,
-        },
-    );
+    result = await call(fileReadRequest(file, c));
   } catch (e) {
     if (seq !== view.seq || !fileViews.has(view.tile.id)) return;
     view.state = 'error';
@@ -794,6 +810,9 @@ async function loadFile(view) {
   if (seq !== view.seq || !fileViews.has(view.tile.id)) return;
   const text = typeof result?.text === 'string' ? result.text : '';
   view.hash = typeof result?.hash === 'string' ? result.hash : null;
+  view.keptHash = null;
+  showDiskBar(view, null);
+  syncWatchedFiles();
   if (view.viewer) view.viewer.setText(text);
   else {
     view.viewer = createViewer(view.host, {
@@ -1363,6 +1382,187 @@ async function reloadFile(view) {
   loadFile(view);
 }
 
+/**
+ * The request that reads a file tile's file: from container `c` for a container file, else from
+ * its repo's folder on the host.
+ *
+ * @param {NonNullable<Tile['file']>} file @param {{id: string} | null} c
+ */
+function fileReadRequest(file, c) {
+  return c
+    ? {
+      type: 'read_container_file',
+      container: c.id,
+      path: childPath('/', file.path),
+    }
+    : {
+      type: 'read_file',
+      localFolder: file.localFolder,
+      root: file.root,
+      path: file.path,
+    };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Live reload: a file tile follows its file on disk. The server watches the host files the tiles
+// show (`watch_files`, `file_watch.ts`) and says when one changes (`file_changed`); a container
+// file is checked when its tile is shown or focused, the window comes back, or the page connects
+// again. A tile with no unsaved edits takes the new text in place (scroll and selection kept);
+// one with edits shows a bar offering Reload or Keep mine instead.
+// ---------------------------------------------------------------------------------------------
+
+/** `watch_files`' list as last sent on this connection, JSON; '' when not yet. */
+let sentWatchedFiles = '';
+let watchSyncQueued = false;
+/** How long a container file goes unchecked after a check, however often its tile is shown. */
+const CONTAINER_CHECK_MS = 2_000;
+/** `protocol.ts`'s `MAX_WATCHED_FILES`. */
+const MAX_WATCHED_FILES = 512;
+
+/**
+ * Tells the server which host files the file tiles show, with the hash each read (`null` for a
+ * rendering, which has none): once per task, and only when the list changed.
+ */
+function syncWatchedFiles() {
+  if (watchSyncQueued) return;
+  watchSyncQueued = true;
+  queueMicrotask(() => {
+    watchSyncQueued = false;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    /** @type {Map<string, {localFolder: string, root: string, path: string, hash: string | null}>} */
+    const byKey = new Map();
+    for (const view of fileViews.values()) {
+      const file = view.tile.file;
+      if (!file || file.container || view.tile.draft) continue;
+      const key = `${file.root}\0${file.path}`;
+      if (byKey.get(key)?.hash) continue;
+      byKey.set(key, {
+        localFolder: file.localFolder,
+        root: file.root,
+        path: file.path,
+        hash: view.media ? null : view.hash,
+      });
+    }
+    const files = [...byKey].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      .slice(0, MAX_WATCHED_FILES).map(([, f]) => f);
+    const json = JSON.stringify(files);
+    if (json === sentWatchedFiles) return;
+    sentWatchedFiles = json;
+    send({ type: 'watch_files', files });
+  });
+}
+
+/**
+ * A `file_changed`: each tile showing that host file checks it, a rendering draws it again.
+ *
+ * @param {{localFolder: string, root: string, path: string, hash: string | null}} msg
+ */
+function onFileChanged(msg) {
+  if (typeof msg.hash !== 'string') return;
+  for (const view of fileViews.values()) {
+    const file = view.tile.file;
+    if (
+      !file || file.container || file.localFolder !== msg.localFolder ||
+      file.root !== msg.root || file.path !== msg.path
+    ) continue;
+    if (view.media) {
+      if (view.state === 'ok') loadFile(view);
+    } else if (view.hash !== msg.hash) void checkDisk(view);
+  }
+}
+
+/**
+ * Reads a file tile's file again and, when it changed, takes the new text in (no unsaved edits)
+ * or shows {@link showDiskBar} (edits). A rendering, a tile still loading or in error, and a
+ * container file whose container isn't running are left as they are; one saving is checked once
+ * the save is done.
+ *
+ * @param {FileView} view
+ */
+async function checkDisk(view) {
+  const file = view.tile.file;
+  if (!file || view.media || view.state !== 'ok' || !view.viewer) return;
+  if (view.saving) {
+    view.recheck = true;
+    return;
+  }
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  const c = file.container ? containerByFolder(file.localFolder) : null;
+  if (file.container && !c) return;
+  const seq = view.seq;
+  const check = view.checkSeq = (view.checkSeq ?? 0) + 1;
+  if (file.container) view.checkedAt = Date.now();
+  let result;
+  try {
+    result = await call(fileReadRequest(file, c));
+  } catch {
+    return;
+  }
+  if (
+    seq !== view.seq || check !== view.checkSeq ||
+    !fileViews.has(view.tile.id) || !view.viewer
+  ) return;
+  if (view.saving) {
+    view.recheck = true;
+    return;
+  }
+  const hash = typeof result?.hash === 'string' ? result.hash : null;
+  if (hash === null || hash === view.hash) {
+    showDiskBar(view, null);
+    return;
+  }
+  if (view.dirty) {
+    if (hash !== view.keptHash) showDiskBar(view, hash);
+    return;
+  }
+  view.hash = hash;
+  view.keptHash = null;
+  showDiskBar(view, null);
+  view.viewer.setText(typeof result?.text === 'string' ? result.text : '');
+  syncWatchedFiles();
+  viewChanged();
+}
+
+/** {@link checkDisk} for a container file's tile, at most once per {@link CONTAINER_CHECK_MS}. */
+function checkContainerFile(/** @type {FileView} */ view) {
+  if (!view.tile.file?.container) return;
+  if (Date.now() - (view.checkedAt ?? 0) < CONTAINER_CHECK_MS) return;
+  void checkDisk(view);
+}
+
+/** Checks every shown container file's tile: the window came back, or the page reconnected. */
+function checkShownContainerFiles() {
+  for (const view of fileViews.values()) {
+    if (!view.hidden) checkContainerFile(view);
+  }
+}
+
+/**
+ * Shows the bar saying the file changed on disk while the tile has unsaved edits, about the file
+ * at `hash`, with Reload (which asks before discarding them) and Keep mine; `null` hides it.
+ *
+ * @param {FileView} view @param {string | null} hash
+ */
+function showDiskBar(view, hash) {
+  if (hash === view.diskHash || (hash === null && !view.diskHash)) return;
+  view.diskHash = hash;
+  view.diskBar.hidden = hash === null;
+  if (hash === null) {
+    view.diskBar.replaceChildren();
+    return;
+  }
+  view.diskBar.replaceChildren(
+    h('span', {}, 'Changed on disk. You have unsaved changes.'),
+    h('button', { onclick: () => void reloadFile(view) }, 'Reload'),
+    h('button', {
+      onclick: () => {
+        view.keptHash = hash;
+        showDiskBar(view, null);
+      },
+    }, 'Keep mine'),
+  );
+}
+
 /** Marks a file tile's save in flight, or not again: a spinner in its tab meanwhile. */
 function setFileSaving(/** @type {FileView} */ view, on) {
   view.saving = on;
@@ -1415,6 +1615,10 @@ async function saveFile(view, overwrite = false) {
     });
   } catch (e) {
     setFileSaving(view, false);
+    if (view.recheck) {
+      view.recheck = false;
+      void checkDisk(view);
+    }
     if (e?.code !== 'conflict') {
       errorToast(`Couldn't save ${name}: ${e?.message ?? e}`);
       return;
@@ -1430,8 +1634,15 @@ async function saveFile(view, overwrite = false) {
   }
   setFileSaving(view, false);
   view.hash = typeof result?.hash === 'string' ? result.hash : null;
+  view.keptHash = null;
+  showDiskBar(view, null);
+  syncWatchedFiles();
   // Edits typed while the save was on its way stay unsaved.
   if (view.viewer?.getText() === text) view.viewer.markClean();
+  if (view.recheck) {
+    view.recheck = false;
+    void checkDisk(view);
+  }
   toast(`Saved ${name}`);
   // Renderings of the file show what was just saved.
   for (const other of fileViews.values()) {
@@ -1647,6 +1858,7 @@ function unmountFileTile(tile) {
   view.viewer?.destroy();
   view.media?.dispose();
   fileViews.delete(tile.id);
+  syncWatchedFiles();
   focusSeq.delete(tile.id);
   if (focusedTileId === tile.id) focusedTileId = null;
   queueMicrotask(updatePlaceholder);
@@ -6489,6 +6701,11 @@ function tileVisibility(tile, visible) {
     hostTileVisibility(tile, visible);
     return;
   }
+  const file = fileViews.get(tile.id);
+  if (file) {
+    file.hidden = !visible;
+    if (visible) checkContainerFile(file);
+  }
   const diff = diffViews.get(tile.id);
   if (diff && visible) {
     requestAnimationFrame(() => {
@@ -6740,6 +6957,11 @@ function onTilesMessage(msg) {
       for (const view of fileViews.values()) {
         if (view.state === 'loading') loadFile(view);
       }
+      // Files may have changed while the page was away: the server compares the host ones' hashes.
+      sentWatchedFiles = '';
+      syncWatchedFiles();
+      for (const view of fileViews.values()) view.checkedAt = 0;
+      checkShownContainerFiles();
       for (const view of diffViews.values()) {
         if (view.state === 'loading') void loadDiff(view);
       }
@@ -6785,6 +7007,9 @@ function onTilesMessage(msg) {
     case 'result':
       onTileResult(msg);
       break;
+    case 'file_changed':
+      onFileChanged(msg);
+      return;
   }
   updateWindow();
 }
@@ -7102,9 +7327,13 @@ export function mountTiles(root, opts) {
   window.addEventListener('focus', () => {
     reportPageState();
     reportActivePane(true);
+    checkShownContainerFiles();
   });
   window.addEventListener('blur', reportPageState);
-  document.addEventListener('visibilitychange', reportPageState);
+  document.addEventListener('visibilitychange', () => {
+    reportPageState();
+    if (document.visibilityState === 'visible') checkShownContainerFiles();
+  });
   setLspHooks({
     openFile: (file) => openFile(file, 'preview'),
     changed: (key) => {
