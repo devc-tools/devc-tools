@@ -171,8 +171,10 @@ import {
   send,
   snapshots,
   socket,
+  socketOpen,
   TILE_WINDOWS,
   tileRepo,
+  VIEW_ID,
 } from './client.js';
 import {
   busyState,
@@ -5913,6 +5915,16 @@ function openPane(ref, { where = 'stack', at, created } = {}) {
     const shown = tileShowingPane(viewState(), ref);
     if (shown) {
       revealTile(shown.id);
+      return;
+    }
+    // Another window may show it: the server reveals it there, or sends the open back here.
+    if (TILE_WINDOWS && socketOpen()) {
+      send({
+        type: 'view_intent',
+        view: VIEW_ID,
+        name: 'openPane',
+        args: [ref, { where, ...(at === undefined ? {} : { at }), created }],
+      });
       return;
     }
   }

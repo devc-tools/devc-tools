@@ -205,8 +205,9 @@ export class ViewRegistry<M> {
   /**
    * A sidebar's or a Containers section's `ViewIntents` call, sent to the view's tiling areas:
    * one naming a tile to the main that has it (its id unprefixed), `openPane` with `at` likewise,
-   * the other opens to the target main, `prViewed` to every main. A `toast` goes to the target
-   * main, or back to the page that sent it while there is none.
+   * the other opens to the target main, `prViewed` to every main. An `openPane` of a reused pane
+   * a window shows already is a `reveal` there, from a tiling area too (its only intent here). A
+   * `toast` goes to the target main, or back to the page that sent it while there is none.
    */
   viewIntent(
     member: M,
@@ -222,10 +223,26 @@ export class ViewRegistry<M> {
       const out = m ? this.#to(m.v, 'tiles', msg, m.v.target) : [];
       return out.length > 0 ? out : [{ to: member, msg }];
     }
-    if (!m) return [];
+    if (!m) {
+      const tiles = name === 'openPane'
+        ? this.#memberOf(member, view, 'tiles')
+        : undefined;
+      return tiles ? this.#openPaneFromTiles(tiles, view, args) : [];
+    }
     const v = m.v;
     const send = (main: string | null, a: unknown[]) =>
       this.#to(v, 'tiles', { type: 'view_intent', view, name, args: a }, main);
+    if (name === 'openPane') {
+      const shown = this.#reusedShown(v, args);
+      if (shown) {
+        return this.#to(v, 'tiles', {
+          type: 'view_intent',
+          view,
+          name: 'reveal',
+          args: [shown.id],
+        }, shown.main);
+      }
+    }
     if (name === 'prViewed') return send(null, args);
     if (BY_ID.has(name)) {
       if (typeof args[0] !== 'string' || args[0] === WINDOWS_ROOT) return [];
@@ -248,6 +265,72 @@ export class ViewRegistry<M> {
     }
     return send(v.target, args);
   }
+  /**
+   * A tiling area's `openPane` of a reused pane it doesn't show (`[ref, {created: 'reused', …}]`):
+   * revealed in the window that shows it, else opened back in the asking main, without `created`
+   * so it doesn't ask again. Its `at` is the asking main's own tile id.
+   */
+  #openPaneFromTiles(
+    tiles: { v: View<M>; main: string },
+    view: string,
+    args: unknown[],
+  ): Delivery<M>[] {
+    const { v, main } = tiles;
+    const shown = this.#reusedShown(v, args);
+    if (shown) {
+      return this.#to(v, 'tiles', {
+        type: 'view_intent',
+        view,
+        name: 'reveal',
+        args: [shown.id],
+      }, shown.main);
+    }
+    const opts = args[1];
+    if (typeof opts !== 'object' || opts === null) return [];
+    const { created: _created, ...rest } = opts as Record<string, unknown>;
+    return this.#to(v, 'tiles', {
+      type: 'view_intent',
+      view,
+      name: 'openPane',
+      args: [args[0], rest],
+    }, main);
+  }
+
+  /**
+   * Where an `openPane` of a reused pane (`[ref, {created: 'reused'}]`) is shown already: a main
+   * with a page open whose last state has a tile of it (the target main first), and that tile's
+   * own id. Null otherwise, or for a pane not reused.
+   */
+  #reusedShown(
+    v: View<M>,
+    args: unknown[],
+  ): { main: string; id: string } | null {
+    const ref = args[0] as Record<string, unknown> | null;
+    const opts = args[1] as Record<string, unknown> | null | undefined;
+    if (
+      typeof ref !== 'object' || ref === null ||
+      typeof opts !== 'object' || opts === null || opts.created !== 'reused'
+    ) {
+      return null;
+    }
+    const mains = [...v.mains.keys()].sort((a, b) =>
+      Number(b === v.target) - Number(a === v.target)
+    );
+    for (const main of mains) {
+      if (!this.#hasMain(v, main)) continue;
+      const tiles = v.mains.get(main)?.tiles;
+      if (!Array.isArray(tiles)) continue;
+      const tile = tiles.find((t) =>
+        typeof t === 'object' && t !== null &&
+        typeof t.id === 'string' &&
+        t.ref?.localFolder === ref.localFolder &&
+        t.ref?.pane_id === ref.pane_id
+      );
+      if (tile) return { main, id: tile.id };
+    }
+    return null;
+  }
+
   /**
    * A sidebar's `ContainersIntents` call (In use → Containers), sent to the view's Containers
    * sections.

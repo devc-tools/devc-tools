@@ -404,3 +404,69 @@ Deno.test('views: a toast goes to the target main, else back to its sender', () 
   reg.leave('main1');
   assertEquals(toast('side1'), ['side1:view_intent']);
 });
+
+Deno.test('views: a reused pane another window shows is revealed there', () => {
+  const { reg } = setup();
+  reg.join('primary', 'v', 'tiles');
+  reg.join('extra', 'v', 'tiles', 'w2');
+  reg.join('side', 'v', 'sidebar');
+  const ref = { localFolder: '/p', pane_id: 'agent' };
+  reg.state('primary', 'v', {
+    tiles: [{ id: 'f1', file: { path: 'a.ts' } }],
+    tree: null,
+    focused: 'f1',
+  });
+  reg.state('extra', 'v', {
+    tiles: [{ id: 't9', ref }],
+    tree: null,
+    focused: 't9',
+  });
+  const reveal = {
+    type: 'view_intent',
+    view: 'v',
+    name: 'reveal',
+    args: ['t9'],
+  };
+  // From the primary's Ask agent: revealed in the other window, nothing opened here.
+  const asked = reg.viewIntent('primary', 'v', 'openPane', [
+    ref,
+    { where: 'right', at: 'f1', created: 'reused' },
+  ]);
+  assertEquals(asked, [{ to: 'extra', msg: reveal }]);
+  // From a sidebar, likewise.
+  assertEquals(
+    reg.viewIntent('side', 'v', 'openPane', [ref, { created: 'reused' }]),
+    [{ to: 'extra', msg: reveal }],
+  );
+  // Shown nowhere: opened back in the asking main, `created` dropped.
+  const other = { localFolder: '/p', pane_id: 'other' };
+  assertEquals(
+    reg.viewIntent('primary', 'v', 'openPane', [
+      other,
+      { where: 'right', at: 'f1', created: 'reused' },
+    ]),
+    [{
+      to: 'primary',
+      msg: {
+        type: 'view_intent',
+        view: 'v',
+        name: 'openPane',
+        args: [other, { where: 'right', at: 'f1' }],
+      },
+    }],
+  );
+  // A tiling area's other intents still go nowhere; a new pane from a sidebar opens as before.
+  assertEquals(reg.viewIntent('primary', 'v', 'reveal', ['t9']), []);
+  assertEquals(
+    who(reg.viewIntent('side', 'v', 'openPane', [ref, { created: 'new' }])),
+    ['primary:view_intent'],
+  );
+  // The other window gone: its tile no longer counts.
+  reg.leave('extra');
+  assertEquals(
+    who(
+      reg.viewIntent('primary', 'v', 'openPane', [ref, { created: 'reused' }]),
+    ),
+    ['primary:view_intent'],
+  );
+});
