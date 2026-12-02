@@ -110,6 +110,52 @@ export function markBooted() {
   /** @type {any} */ (window).__devcBooted?.();
 }
 
+/**
+ * The endless animations (`style.css`'s `spin` and `pulse`) and the elements that may run one.
+ * A render draws its rows anew, and a new element's animation starts from the beginning: a
+ * spinner drawn again while it spins would jump back. Each one is started at the document
+ * timeline's origin instead, so every copy is at the same point of its turn as the one it
+ * replaces, whatever drew it.
+ */
+const ENDLESS = new Set(['spin', 'pulse']);
+const ENDLESS_SELECTOR = '.spinner, .badge';
+
+/** Puts `el`'s endless animations, its pseudo-elements' and its descendants', in phase. */
+function phaseLock(/** @type {Element} */ el) {
+  for (const a of el.getAnimations({ subtree: true })) {
+    if (
+      a instanceof CSSAnimation && ENDLESS.has(a.animationName) &&
+      a.startTime !== 0
+    ) {
+      a.startTime = 0;
+    }
+  }
+}
+
+// Run before the next paint (a microtask after the change), so no frame shows a fresh start.
+new MutationObserver((records) => {
+  for (const r of records) {
+    for (const n of r.addedNodes) {
+      if (!(n instanceof Element) || !n.isConnected) continue;
+      if (n.matches(ENDLESS_SELECTOR) || n.querySelector(ENDLESS_SELECTOR)) {
+        phaseLock(n);
+      }
+    }
+    // A class or attribute that starts one on an element already there (`data-status`).
+    if (
+      r.type === 'attributes' && r.target instanceof Element &&
+      r.target.matches(ENDLESS_SELECTOR)
+    ) {
+      phaseLock(r.target);
+    }
+  }
+}).observe(document.documentElement, {
+  childList: true,
+  subtree: true,
+  attributes: true,
+  attributeFilter: ['class', 'data-status'],
+});
+
 window.addEventListener('error', (e) => {
   if (booted && e.message) errorToast(e.message);
 });
