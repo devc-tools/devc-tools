@@ -12,9 +12,9 @@
  */
 export const CONN_TEXT = {
   'no-token': 'No token: open the URL devc web printed, with its #token=… part',
-  connecting: 'Connecting to devc web',
-  open: 'Connected to devc web',
-  closed: 'Disconnected from devc web: reconnecting',
+  connecting: 'Connecting to brIDE',
+  open: 'Connected to brIDE',
+  closed: 'Disconnected from brIDE: reconnecting',
 };
 
 /** The active marker keepawake's default command leaves while it holds the host awake. */

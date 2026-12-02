@@ -253,7 +253,7 @@ void app.whenReady().then(main);
 /** Everything after Electron is ready: the window, its views, devc web and the host terminal. */
 async function main(): Promise<void> {
   const win = new BaseWindow({
-    title: 'devcd',
+    title: 'brIDE',
     width: 1400,
     height: 900,
     backgroundColor: '#0d0f14',
@@ -737,17 +737,17 @@ async function main(): Promise<void> {
   });
 
   // The window's title is devc web's page title (the active tile's repo, branch and pane title)
-  // while it shows, and `devcd` otherwise: a BaseWindow doesn't follow its views' titles by itself.
+  // while it shows, and `brIDE` otherwise: a BaseWindow doesn't follow its views' titles by itself.
   // The title bar view shows the same.
-  let devcTitle = 'devcd';
+  let devcTitle = 'brIDE';
   function updateTitle(): void {
-    const title = showingDevc ? devcTitle : 'devcd';
+    const title = showingDevc ? devcTitle : 'brIDE';
     win.setTitle(title);
     titleBarView.webContents.send('titlebar:title', title);
   }
   titleBarView.webContents.on('did-finish-load', updateTitle);
   devcView.webContents.on('page-title-updated', (_e, title) => {
-    devcTitle = title || 'devcd';
+    devcTitle = title || 'brIDE';
     updateTitle();
   });
 
@@ -895,7 +895,7 @@ async function main(): Promise<void> {
       if (a.phase !== 'running' && a.phase !== 'done') actions.delete(id);
     }
     actionsChanged();
-    devcTitle = 'devcd';
+    devcTitle = 'brIDE';
     hideMenu();
     void containersView.webContents.loadURL('about:blank');
     for (const t of tileWindows.values()) {
@@ -1030,7 +1030,7 @@ async function main(): Promise<void> {
       origin = devcOrigin(url);
       devcWebToken = devcToken(url);
       showingDevc = true;
-      devcTitle = 'devcd';
+      devcTitle = 'brIDE';
       relayout();
       updateTitle();
       void devcView.webContents.loadURL(mainPage()!);
@@ -2087,7 +2087,7 @@ async function main(): Promise<void> {
   function openTileWindow(id: string, bounds: Rect, payload?: string): void {
     const c = themeColors(uiTheme, uiMode());
     const tw = new BaseWindow({
-      title: 'devcd',
+      title: 'brIDE',
       ...onScreen(bounds),
       backgroundColor: c.bg,
       autoHideMenuBar: !IS_MAC,

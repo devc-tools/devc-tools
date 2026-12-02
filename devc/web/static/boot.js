@@ -31,8 +31,8 @@
       'background:#161922;border:1px solid #ff6b6b;';
     var title = document.createElement('div');
     title.textContent = safe
-      ? 'The last good devc web UI failed to start'
-      : 'devc web failed to start';
+      ? 'The last good brIDE UI failed to start'
+      : 'brIDE failed to start';
     title.style.cssText = 'font-weight:600;font-size:16px;margin-bottom:8px;';
     var detail = document.createElement('pre');
     detail.textContent = message;

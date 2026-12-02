@@ -103,7 +103,7 @@ export function paneTitle(pane) {
  */
 export function windowTitle(repo, branch, paneTitle) {
   const head = repo && branch ? `${repo}:${branch}` : repo;
-  return [head, paneTitle, 'devcd'].filter((s) => s).join(' — ');
+  return [head, paneTitle, 'brIDE'].filter((s) => s).join(' — ');
 }
 
 /**

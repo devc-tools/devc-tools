@@ -446,28 +446,28 @@ Deno.test('collapseContainersState sets only fields the saved sidebar state has'
   }
 });
 
-Deno.test('windowTitle: repo:branch — pane title — devcd, leaving out what is missing', () => {
+Deno.test('windowTitle: repo:branch — pane title — brIDE, leaving out what is missing', () => {
   assertEquals(
     windowTitle('devc-tools', 'main', '✳ Fixing the title'),
-    'devc-tools:main — ✳ Fixing the title — devcd',
+    'devc-tools:main — ✳ Fixing the title — brIDE',
   );
-  assertEquals(windowTitle('devc-tools', 'main'), 'devc-tools:main — devcd');
+  assertEquals(windowTitle('devc-tools', 'main'), 'devc-tools:main — brIDE');
   assertEquals(
     windowTitle('devc-tools', 'main', ''),
-    'devc-tools:main — devcd',
+    'devc-tools:main — brIDE',
   );
   assertEquals(
     windowTitle('app', 'feature/x'),
-    'app:feature/x — devcd',
+    'app:feature/x — brIDE',
   );
   assertEquals(
     windowTitle('app', undefined, 'Claude Code'),
-    'app — Claude Code — devcd',
+    'app — Claude Code — brIDE',
   );
-  assertEquals(windowTitle('app', ''), 'app — devcd');
-  assertEquals(windowTitle(undefined, 'main'), 'devcd');
-  assertEquals(windowTitle(undefined, undefined, 'vim'), 'vim — devcd');
-  assertEquals(windowTitle(), 'devcd');
+  assertEquals(windowTitle('app', ''), 'app — brIDE');
+  assertEquals(windowTitle(undefined, 'main'), 'brIDE');
+  assertEquals(windowTitle(undefined, undefined, 'vim'), 'vim — brIDE');
+  assertEquals(windowTitle(), 'brIDE');
 });
 
 Deno.test('repoAt: the innermost repo whose container folder holds the path', () => {

@@ -324,11 +324,11 @@ body.resizing-sidebar {
   letter-spacing: -0.3px;
 }
 
-.brand::first-letter {
+.brand-br {
   color: #a5c6b9;
 }
 
-:root[data-mode='light'] .brand::first-letter {
+:root[data-mode='light'] .brand-br {
   color: var(--done);
 }
 

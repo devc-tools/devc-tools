@@ -331,7 +331,7 @@ export function mountOrchestrator(app, opts) {
       detach();
       // Before the first `containers` message nothing is listed yet: that one starts it.
       note(
-        containersListed ? 'No running container.' : 'Connecting to devc web…',
+        containersListed ? 'No running container.' : 'Connecting to brIDE…',
       );
       return;
     }
@@ -472,7 +472,7 @@ export function mountOrchestrator(app, opts) {
   // Before the first `hello`, no container is known: `hello` starts it.
   $panel.hidden = !open;
   renderPicker();
-  if (open) note('Connecting to devc web…');
+  if (open) note('Connecting to brIDE…');
   layout();
   renderButton();
   mounted = toggle;

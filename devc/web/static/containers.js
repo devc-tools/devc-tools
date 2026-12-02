@@ -260,7 +260,7 @@ function sectionRows(cards) {
       h(
         'div',
         { class: 'empty' },
-        socket ? 'No running dev containers.' : 'Waiting for devc web…',
+        socket ? 'No running dev containers.' : 'Waiting for brIDE…',
       ),
     );
   }
