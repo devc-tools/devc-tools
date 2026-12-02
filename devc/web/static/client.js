@@ -215,6 +215,11 @@ export function basename(path) {
 // WebSocket
 // ---------------------------------------------------------------------------------------------
 
+/** Whether the socket is open: what {@link send} sends now goes out. */
+export function socketOpen() {
+  return !protocolMismatch && socket?.readyState === WebSocket.OPEN;
+}
+
 export function send(msg) {
   if (protocolMismatch) return;
   if (socket && socket.readyState === WebSocket.OPEN) {

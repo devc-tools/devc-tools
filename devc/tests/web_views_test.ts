@@ -381,3 +381,26 @@ Deno.test("views: a Containers section gets the merged state; the primary's outl
     3,
   );
 });
+
+Deno.test('views: a toast goes to the target main, else back to its sender', () => {
+  const { reg } = setup();
+  const toast = (from: string) =>
+    who(reg.viewIntent(from, 'v1', 'toast', ['Committed abc', false]));
+  // No tiling area yet, or not joined at all: back to the page that sent it.
+  reg.join('side1', 'v1', 'sidebar');
+  assertEquals(toast('side1'), ['side1:view_intent']);
+  assertEquals(toast('stranger'), ['stranger:view_intent']);
+  reg.join('main1', 'v1', 'tiles');
+  reg.join('cont1', 'v1', 'containers');
+  assertEquals(toast('side1'), ['main1:view_intent']);
+  assertEquals(toast('cont1'), ['main1:view_intent']);
+  const out = reg.viewIntent('side1', 'v1', 'toast', ['Committed abc', true]);
+  assertEquals(out[0].msg, {
+    type: 'view_intent',
+    view: 'v1',
+    name: 'toast',
+    args: ['Committed abc', true],
+  });
+  reg.leave('main1');
+  assertEquals(toast('side1'), ['side1:view_intent']);
+});

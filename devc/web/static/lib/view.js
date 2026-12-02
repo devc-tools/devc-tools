@@ -368,7 +368,10 @@ export function nodeTiles(state, node) {
 // The contracts on the wire: `/sidebar` and `/main`, relayed by the server
 // ---------------------------------------------------------------------------------------------
 
-/** The {@link ViewIntents} a `view_intent` may name (the server checks the same list). */
+/**
+ * The {@link ViewIntents} a `view_intent` may name (the server checks the same list), and
+ * `toast` (`[message, error]`): a `/sidebar` or `/containers` page's toast, shown by `/main`.
+ */
 export const VIEW_INTENT_NAMES = Object.freeze([
   'openPane',
   'openFile',
@@ -383,6 +386,7 @@ export const VIEW_INTENT_NAMES = Object.freeze([
   'restartLanguage',
   'languageSettings',
   'revealLine',
+  'toast',
 ]);
 
 /** The {@link SidebarIntents} a `sidebar_intent` may name. */

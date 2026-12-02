@@ -3,6 +3,7 @@ import {
   canPushPlan,
   pushPlanText,
   pushPlanWarnings,
+  refusalWarning,
 } from '../web/static/lib/push_plan.js';
 
 const plan = (over: Record<string, unknown> = {}) => ({
@@ -57,4 +58,37 @@ Deno.test('push plan: more than five workflow paths are counted', () => {
     pushPlanWarnings(plan({ guarded })),
     ['Changes workflows: w0, w1, w2, w3, w4 and 2 more'],
   );
+});
+
+Deno.test("push plan: gh-push's refusal is a short line, or none when a warning says it", () => {
+  const workflow =
+    'gh-push: refused: feat changes .github/workflows/release.yml relative to both main and the remote feat';
+  assertEquals(
+    refusalWarning(
+      workflow,
+      plan({ guarded: ['.github/workflows/release.yml'] }),
+    ),
+    null,
+  );
+  assertEquals(
+    refusalWarning(workflow, plan()),
+    'Changes workflows: .github/workflows/release.yml',
+  );
+  const main =
+    'gh-push: refused: main is the default branch of origin — gh-push publishes only a non-default branch; on the host, check out another branch';
+  assertEquals(refusalWarning(main, plan({ defaultBranch: true })), null);
+  assertEquals(refusalWarning(main, plan()), 'Pushes the default branch');
+  assertEquals(
+    refusalWarning(
+      'refused: feat adds a Git LFS pointer, and LFS content cannot be published this way',
+      plan({ lfs: true }),
+    ),
+    null,
+  );
+  assertEquals(
+    refusalWarning('refused: could not diff feat against main', plan()),
+    'Workflow changes not checked',
+  );
+  assertEquals(refusalWarning('something else', plan()), 'Something else');
+  assertEquals(refusalWarning('', plan()), null);
 });

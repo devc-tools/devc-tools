@@ -40,6 +40,34 @@ export function pushPlanWarnings(/** @type {PushPlan} */ plan) {
 }
 
 /**
+ * The push dialog's line for `refused`, the container's own `gh-push` refusal the user's push
+ * waives (`gh-push: refused: <why>`), said as what the push does; null when `plan`'s warnings
+ * already say it.
+ *
+ * @param {string} refused @param {PushPlan} plan
+ * @returns {string | null}
+ */
+export function refusalWarning(refused, plan) {
+  const why = refused.replace(/^(gh-push: )?refused: /, '').split(' — ')[0]
+    .trim();
+  if (why === '') return null;
+  if (/ is the default branch /.test(why)) {
+    return plan.ok && plan.defaultBranch ? null : 'Pushes the default branch';
+  }
+  const changes = / changes (.+?) relative to /.exec(why);
+  if (changes) {
+    return plan.ok && plan.guarded.length > 0
+      ? null
+      : `Changes workflows: ${changes[1]}`;
+  }
+  if (/LFS/.test(why)) {
+    return plan.ok && plan.lfs ? null : 'Adds an LFS pointer';
+  }
+  if (/could not diff/.test(why)) return 'Workflow changes not checked';
+  return why[0].toUpperCase() + why.slice(1);
+}
+
+/**
  * The dialog's heading, and its commit lines (`<sha7> <subject> — <author>`, then `and N more`).
  * @param {Extract<PushPlan, {ok: true}>} plan
  */

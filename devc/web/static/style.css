@@ -3241,12 +3241,50 @@ body:is(.lm_dragging, .resizing-sidebar) .media-view iframe {
 }
 
 .toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   max-width: 420px;
-  white-space: pre-line;
-  padding: 8px 12px;
+  padding: 8px 6px 8px 12px;
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 6px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+}
+
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.toast-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.toast-close:hover {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.toast-close svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
 }
 
 .toast.error {
@@ -3254,7 +3292,7 @@ body:is(.lm_dragging, .resizing-sidebar) .media-view iframe {
 }
 
 .toast-action {
-  margin-left: 8px;
+  flex: none;
   padding: 1px 10px;
 }
 

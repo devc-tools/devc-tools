@@ -11,6 +11,7 @@ import {
   canPushPlan,
   pushPlanText,
   pushPlanWarnings,
+  refusalWarning,
 } from './lib/push_plan.js';
 import { hostOs } from './client.js';
 
@@ -33,13 +34,54 @@ export function h(tag, attrs = {}, ...children) {
 }
 
 /**
- * A message in the corner for a few seconds. With `action`, it carries a button that runs it
- * (and dismisses the toast), and stays a little longer. Returns the toast's element.
+ * Where a page whose tiling area is another page's (`/sidebar`, `/containers`) sends its toasts,
+ * so they show in the app's corner rather than over its own part of the window: returns false
+ * when none can take it, and the toast shows here. Set by {@link setToastRelay}.
+ *
+ * @type {((message: string, error: boolean) => boolean) | null}
+ */
+let toastRelay = null;
+
+/** Sends this page's toasts (those without an action) to `relay` while it takes them. */
+export function setToastRelay(
+  /** @type {(message: string, error: boolean) => boolean} */ relay,
+) {
+  toastRelay = relay;
+}
+
+/**
+ * A message in the corner for a few seconds, with a close button that dismisses it. With `action`, it
+ * carries a button that runs it (and dismisses the toast), and stays a little longer. A page
+ * with a {@link setToastRelay} sends one without an action there instead.
  *
  * @param {string} message @param {{label: string, run: () => void}} [action]
  */
 export function toast(message, action) {
-  const el = h('div', { class: 'toast' }, message);
+  if (!action && toastRelay?.(message, false)) return;
+  showToast(message, action, false);
+}
+
+/** A {@link toast} for a failure: outlined as an error. @param {string} message */
+export function errorToast(message) {
+  if (toastRelay?.(message, true)) return;
+  showToast(message, undefined, true);
+}
+
+/**
+ * A toast on this page, whatever the relay: `/main` shows those relayed to it with this.
+ *
+ * @param {string} message @param {{label: string, run: () => void} | undefined} action
+ * @param {boolean} error
+ */
+export function showToast(message, action, error) {
+  const el = h(
+    'div',
+    {
+      class: error ? 'toast error' : 'toast',
+      role: error ? 'alert' : 'status',
+    },
+    h('span', { class: 'toast-text' }, message),
+  );
   if (action) {
     el.append(h('button', {
       type: 'button',
@@ -50,14 +92,15 @@ export function toast(message, action) {
       },
     }, action.label));
   }
+  el.append(h('button', {
+    type: 'button',
+    class: 'toast-close',
+    title: 'Dismiss',
+    'aria-label': 'Dismiss',
+    onclick: () => el.remove(),
+  }, svgIcon('close')));
   $toasts.append(el);
   setTimeout(() => el.remove(), action ? 12000 : 6000);
-  return el;
-}
-
-/** A {@link toast} for a failure: outlined as an error. @param {string} message */
-export function errorToast(message) {
-  toast(message).classList.add('error');
 }
 
 /** Releases `boot.js`'s guard: from here on, errors are toasts, not its overlay. */
@@ -125,9 +168,6 @@ export const LABELS = {
   pushUnavailable: (reason) => `Push unavailable: ${reason}`,
   /** A push the server sent to devc-desktop for the user's confirmation. */
   pushAsked: (problem) => `needs your confirmation in devc-desktop: ${problem}`,
-  /** The push dialog's first warning when the container's own `gh-push` refused the push. */
-  pushWaives: (problem) =>
-    `The container's gh-push refused this (${problem}); pushing it yourself waives that`,
   pull: 'Pull',
   /** A PR branch's menu item (`upstream` its `<remote>/<branch>` or `<owner>/<name>:<branch>`). */
   resetTo: (upstream) => `Reset to ${upstream}`,
@@ -629,9 +669,9 @@ export function reviewDialog(prUrl) {
 }
 
 /**
- * A trusted page's Push (`push: 'user'`): what the push would send (`push_plan`'s answer), its
- * warnings, and `refused`, the container's own `gh-push` refusal this push would waive, when
- * there is one. **Push** is offered only when the recipe would take it. Resolves true on Push,
+ * A trusted page's Push (`push: 'user'`): what the push would send (`push_plan`'s answer) and
+ * its warnings, `refused` (the container's own `gh-push` refusal this push would waive, when
+ * there is one) among them as what the push does (`refusalWarning`). **Push** is offered only when the recipe would take it. Resolves true on Push,
  * false on Cancel or Escape. Everything from the repo is text, never markup.
  *
  * @param {Extract<import('./lib/push_plan.js').PushPlan, {ok: true}>} plan
@@ -642,8 +682,9 @@ export function pushDialog(plan, refused) {
   return new Promise((resolve) => {
     let answer = false;
     const { heading, commits } = pushPlanText(plan);
+    const waived = refused ? refusalWarning(refused, plan) : null;
     const warnings = [
-      ...(refused ? [LABELS.pushWaives(refused)] : []),
+      ...(waived ? [waived] : []),
       ...pushPlanWarnings(plan),
     ];
     const pushable = canPushPlan(plan);

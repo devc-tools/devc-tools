@@ -205,7 +205,8 @@ export class ViewRegistry<M> {
   /**
    * A sidebar's or a Containers section's `ViewIntents` call, sent to the view's tiling areas:
    * one naming a tile to the main that has it (its id unprefixed), `openPane` with `at` likewise,
-   * the other opens to the target main, `prViewed` to every main.
+   * the other opens to the target main, `prViewed` to every main. A `toast` goes to the target
+   * main, or back to the page that sent it while there is none.
    */
   viewIntent(
     member: M,
@@ -215,6 +216,12 @@ export class ViewRegistry<M> {
   ): Delivery<M>[] {
     const m = this.#memberOf(member, view, 'sidebar') ??
       this.#memberOf(member, view, 'containers');
+    if (name === 'toast') {
+      // To the target main, else back to the page that sent it, which shows it itself.
+      const msg = { type: 'view_intent', view, name, args };
+      const out = m ? this.#to(m.v, 'tiles', msg, m.v.target) : [];
+      return out.length > 0 ? out : [{ to: member, msg }];
+    }
     if (!m) return [];
     const v = m.v;
     const send = (main: string | null, a: unknown[]) =>

@@ -4,11 +4,18 @@
 // page's (`remoteContainers`), and on `/containers`, an In use that is another page's
 // (`remoteInUse`). The server relays between pages with the same view id (`VIEW_ID`) as
 // `view_state`, `view_intent`, `sidebar_intent`, `containers_intent` and `inuse_intent`
-// messages; see `.plans/archived/devc-web-sidebar-main-routes.md` and
+// messages (`/sidebar`'s and `/containers`' toasts too, shown by `/main`); see `.plans/archived/devc-web-sidebar-main-routes.md` and
 // `.plans/archived/devc-web-containers-module.md`. `/` wires the halves in-process and never
 // loads this.
 
-import { MAIN_ID, onServerMessage, send, VIEW_ID } from './client.js';
+import {
+  MAIN_ID,
+  onServerMessage,
+  send,
+  socketOpen,
+  VIEW_ID,
+} from './client.js';
+import { setToastRelay, showToast } from './ui.js';
 import {
   CONTAINERS_INTENT_NAMES,
   DRAG_MIME,
@@ -83,11 +90,47 @@ export function serveTileArea(tileArea, onIntent) {
       VIEW_ID,
       VIEW_INTENT_NAMES,
     );
-    if (intent) {
+    if (intent?.name === 'toast') showRelayedToast(intent.args);
+    else if (intent) {
       /** @type {any} */ (tileArea)[intent.name](...intent.args);
       onIntent?.(intent.name);
     }
   });
+}
+
+/** The longest toast text relayed; the rest is cut, well under the server's message cap. */
+const MAX_TOAST = 2000;
+
+/**
+ * Sends this page's toasts to the view's tiling area (`view_intent` `toast`), so they show in its
+ * corner, the app's, rather than over this page's part of the window; the server sends one back
+ * while no tiling area is there, and {@link onToastBack} shows it here. Shown here while the
+ * socket is down.
+ */
+function relayToasts() {
+  setToastRelay((message, error) => {
+    if (!socketOpen()) return false;
+    send({
+      type: 'view_intent',
+      view: VIEW_ID,
+      name: 'toast',
+      args: [message.slice(0, MAX_TOAST), error],
+    });
+    return true;
+  });
+}
+
+/** A relayed toast, `[message, error]`, shown on this page. @param {unknown[]} args */
+function showRelayedToast(args) {
+  showToast(String(args[0] ?? ''), undefined, args[1] === true);
+}
+
+/** Whether `msg` is this page's own toast sent back (no tiling area took it): shows it if so. */
+function onToastBack(/** @type {any} */ msg) {
+  const intent = relayedIntent(msg, 'view_intent', VIEW_ID, VIEW_INTENT_NAMES);
+  if (intent?.name !== 'toast') return false;
+  showRelayedToast(intent.args);
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -169,7 +212,9 @@ function nativeDragSource(el, ref, title) {
  *   state: () => {inUse: string[], pinned: string[]}}}} sidebar
  */
 export function serveSidebar(remote, sidebar) {
+  relayToasts();
   onServerMessage((msg) => {
+    if (onToastBack(msg)) return;
     if (msg.type === 'hello') {
       send({ type: 'view_join', view: VIEW_ID, role: 'sidebar' });
       sendInUse(sidebar.inUse.state());
@@ -288,7 +333,9 @@ export function remoteInUse() {
  * @param {ContainersIntents & {onViewState: (state: ViewState) => void}} section
  */
 export function serveContainers(remote, inUse, section) {
+  relayToasts();
   onServerMessage((msg) => {
+    if (onToastBack(msg)) return;
     if (msg.type === 'hello') {
       send({ type: 'view_join', view: VIEW_ID, role: 'containers' });
       return;
