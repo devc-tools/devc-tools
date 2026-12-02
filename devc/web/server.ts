@@ -1790,6 +1790,11 @@ export async function startWeb(
   const resetStarts = new Map<string, number>();
   /** Each repo folder's last `push_repo` start, for its rate limit. */
   const pushStarts = new Map<string, number>();
+  /**
+   * Each repo folder's last `push_user` start, for its own rate limit: a `push_repo` refused for
+   * what only the user may waive comes moments before it, and must not hold it back.
+   */
+  const userPushStarts = new Map<string, number>();
 
   /**
    * The running session and in-environment path of a project's repo (`fetch_repo`,
@@ -2402,7 +2407,8 @@ export async function startWeb(
    * from the host through the push mirror, as `devc git push-plan` / `devc git push --sha` do:
    * the user confirmed it in the page's push dialog. Only while the page is trusted
    * (`projectStarts`: not `--live`); under `--live` Push asks devc-desktop instead. Needs no
-   * running environment, and works for host projects. Rate-limited with `push_repo`.
+   * running environment, and works for host projects. Rate-limited apart from `push_repo`, whose
+   * refusal (code 3) leads here moments later.
    */
   const userPushFor = async (
     c: Client,
@@ -2432,7 +2438,7 @@ export async function startWeb(
           ...o,
         }),
       );
-    if (!startAllowed(pushStarts, msg.folder)) {
+    if (!startAllowed(userPushStarts, msg.folder)) {
       answer({ ok: false, problem: PUSHED_MOMENTS_AGO });
       return;
     }
