@@ -368,7 +368,9 @@ export function renderPass(fill) {
   const view = tileArea.state();
   shownLayout = layoutSignature(view);
   shownMarks = tileMarks(view);
+  const hoverKey = hoveredTreeKey();
   fill(repoCards());
+  keepHover(hoverKey);
   for (const el of $root.querySelectorAll('.card-section')) {
     const box = /** @type {HTMLElement} */ (el);
     const top = sectionScroll.get(box.dataset.sectionKey);
@@ -407,6 +409,37 @@ export function renderPass(fill) {
     fileRows.delete(key);
   }
   updateCurrent();
+}
+
+/**
+ * The hovered row's tree key, or that of the row a render kept hovered ({@link keepHover}) while
+ * the pointer has not moved since.
+ */
+function hoveredTreeKey() {
+  const rows = $root.querySelectorAll('[data-tree-key]:hover, .hover-kept');
+  const row = /** @type {HTMLElement | undefined} */ (rows[rows.length - 1]);
+  return row?.dataset.treeKey ?? null;
+}
+
+/**
+ * Draws the row with tree key `key` hovered (`.hover-kept`) until the pointer moves or leaves.
+ * A row drawn anew under a still pointer has no `:hover` until the pointer moves, so a render
+ * (as data comes in) would otherwise blink its hover buttons and background off.
+ *
+ * @param {string | null} key
+ */
+function keepHover(key) {
+  if (key === null) return;
+  const row = treeRowByKey($root, key);
+  if (!row || row.matches(':hover')) return;
+  row.classList.add('hover-kept');
+  const drop = () => {
+    row.classList.remove('hover-kept');
+    $root.removeEventListener('mousemove', drop);
+    $root.removeEventListener('mouseleave', drop);
+  };
+  $root.addEventListener('mousemove', drop);
+  $root.addEventListener('mouseleave', drop);
 }
 
 /**
@@ -2431,7 +2464,23 @@ function changedFileRow(fr, ref, treeKey, state, r, stat, extra = {}) {
       r.dir ? h('span', { class: 'pr-file-dir' }, ...markedText(r.dir)) : '',
     ),
     h('span', { class: 'pr-stat' }, stat),
-    ...(extra.hover ? [hoverActions(...extra.hover)] : []),
+    hoverActions(
+      ...(file.status === 'removed' ? [] : [openFileButton(fr, file.path)]),
+      ...(extra.hover ?? []),
+    ),
+  );
+}
+
+/**
+ * A changed file's hover button opening the file as it is now, as its menu's Open file does.
+ *
+ * @param {FileRoot} fr @param {string} path
+ */
+function openFileButton(fr, path) {
+  return iconButton(
+    'openFile',
+    'Open file',
+    () => openFileTile(fr, path, 'stack'),
   );
 }
 
@@ -3625,6 +3674,9 @@ function prFileRow(fr, result, node, depth) {
         title: file.since ? LABELS.linesSinceViewed : undefined,
       }, diffStat(file)),
   ));
+  if (file.status !== 'removed') {
+    row.append(hoverActions(openFileButton(fr, file.path)));
+  }
   return row;
 }
 

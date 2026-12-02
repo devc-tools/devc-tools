@@ -834,7 +834,8 @@ body.resizing-zones {
 }
 
 .row.commit-row:hover,
-.row.commit-file:hover {
+.row.commit-file:hover,
+.row.commit-file.hover-kept {
   --row-bg: var(--row-hover);
   background: var(--row-bg);
 }
@@ -1597,6 +1598,7 @@ body.resizing-zones {
 }
 
 .row:hover .row-hover,
+.row.hover-kept .row-hover,
 .row:focus-within .row-hover,
 .row-hover:has(> [aria-busy='true']) {
   display: flex;
@@ -1828,7 +1830,8 @@ html[data-busy] {
 .row.pane:hover,
 .row.layout-node:hover,
 .row.tree-row:hover,
-.row.agent-session:hover {
+.row.agent-session:hover,
+.row.tree-row.hover-kept {
   --row-bg: var(--row-hover);
   background: var(--row-bg);
 }

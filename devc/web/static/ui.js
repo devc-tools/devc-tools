@@ -375,6 +375,8 @@ const ICON_PATHS = {
   agent: 'M3 6h10v7H3zM8 3v3M6 9.5v.01M10 9.5v.01M1.5 9v1.5M14.5 9v1.5',
   // A page with a folded corner: a file tile.
   file: 'M4 1.5h5l3 3v10H4zM9 1.5v3h3',
+  // A page with an arrow through its side: open a changed file as it is now.
+  openFile: 'M10.5 7.5V4.5l-3-3h-5v13h8v-2M7.5 1.5v3h3M6 10h8.5M12.5 8l2 2-2 2',
   // A page of lines: send a task for a plan.
   plan: 'M4 2h8v12H4zM6 5h4M6 7.5h4M6 10h2.5',
   // `</>`: send a task to be implemented.
