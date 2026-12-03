@@ -163,7 +163,7 @@ import {
   submitPendingReview,
   tileMenuItems,
 } from './menus.js';
-import { onRepoColorsChange, repoColor } from './repo-colors.js';
+import { onRepoColorsChange, repoColor, tileRepoColor } from './repo-colors.js';
 import { newTaskIn } from './task-dialog.js';
 import { askToEndHostSlot } from './host-slots.js';
 import {
@@ -1781,7 +1781,8 @@ function layoutDiffTileRow(tile, active, depth) {
 /**
  * A host tile's row: devc-desktop's host terminal, named as its tab is (devc-desktop's facts about
  * its shell, `host_tiles`), with its agent's badge. Its trash, inside the app only, asks the app to
- * end the shell (`askToEndHostSlot`); its × closes the tile and leaves the shell running.
+ * end the shell (`askToEndHostSlot`); its × closes the tile and leaves the shell running. It takes
+ * the color of the repo its shell's folder is in, as its tab does (`tileRepoColor`).
  */
 function layoutHostTileRow(tile, active, depth) {
   const slot = tile.host ?? null;
@@ -1795,6 +1796,7 @@ function layoutHostTileRow(tile, active, depth) {
       class: tileRowClass(tile, active),
       style: `--depth: ${depth}`,
       'data-tile': tile.id,
+      'data-repo-color': tileRepoColor(tile) ?? undefined,
       title: [
         LABELS.hostTileTooltip,
         label ? labelText(label) : '',
@@ -1824,7 +1826,8 @@ function layoutHostTileRow(tile, active, depth) {
 
 /**
  * In use's box of host tiles, in layout order, under the cards; none when the layout has none.
- * They belong to no repo card: devc web never learns which repo a host shell is for.
+ * They belong to no repo card: a host shell may be in any repo, or none, and move between them.
+ * So the box takes no repo's color, and each row takes its own shell's.
  *
  * @param {ViewState} view
  */

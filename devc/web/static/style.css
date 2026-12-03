@@ -2369,6 +2369,23 @@ html[data-busy] {
   --card-bg: color-mix(in srgb, var(--repo-hue) 26%, var(--bg));
 }
 
+/* A host terminal's row in Host terminals: the color of the repo its shell is in. The box itself
+   holds every repo's shells, so it takes none. */
+.host-terminals .row[data-repo-color] {
+  --row-bg: color-mix(in srgb, var(--repo-hue) 16%, var(--card-bg));
+  border-color: color-mix(in srgb, var(--repo-hue) 40%, transparent);
+  background: var(--row-bg);
+}
+
+.host-terminals .row[data-repo-color]:hover {
+  --row-bg: color-mix(in srgb, var(--repo-hue) 26%, var(--card-bg));
+}
+
+.host-terminals .row[data-repo-color][data-current] {
+  --row-bg: color-mix(in srgb, var(--repo-hue) 26%, var(--row-current));
+  border-color: var(--row-current-line);
+}
+
 /* The tab of a tile in a marked repo: its body in the repo's color, the front one's too (its
    flares follow). */
 .lm_header .lm_tab[data-repo-color] {
