@@ -2665,6 +2665,14 @@ html[data-busy] {
   opacity: 0.15;
 }
 
+/*
+ * A tab dragged out of the page, to another of devc-desktop's windows: that window shows where it
+ * would land, so Golden Layout's indicator, left at the last place it could drop here, goes.
+ */
+body.tile-drag-out .lm_dropTargetIndicator {
+  display: none !important;
+}
+
 /* A `/sidebar` row dragged over a `/main` page's tiling area: where it would land (`tiles.js`). */
 .tile-body.drop-target {
   outline: 2px solid var(--accent);

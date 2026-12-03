@@ -13,6 +13,10 @@
 //                                                     this tile (a drag payload, `lib/view.js`)
 //   devc-desktop:tile-out drop <payload>              a tab let go outside the page: the window
 //                                                     under the pointer takes it, else a new one
+//   devc-desktop:tile-drag out                        a tab that can move is dragged outside the
+//                                                     page: the app shows the window under the
+//                                                     pointer where it would land (`onTileDrag`)
+//   devc-desktop:tile-drag end                        that drag came back in, or ended
 //   devc-desktop:window raise                         a relayed intent showed a tile here
 //   devc-desktop:window empty                         a tile window's last tile closed
 // The tile-window lines only with `#…&windows=1` (`tiles.js`, `main-page.js`).
@@ -44,6 +48,7 @@ import { termColors } from './lib/term_colors.js';
  *   command(slot: string, name: string): void,
  *   pasteGuard(): Promise<boolean>,
  *   onColor(cb: (colors: unknown) => void): void,
+ *   onTileDrag?(cb: (at: unknown) => void): void,
  * }} DevcHost
  */
 
@@ -75,6 +80,26 @@ let colors = null;
  * @param {string} line
  */
 export const tellDesktop = (line) => console.debug(`devc-desktop:${line}`);
+
+/**
+ * Calls `cb` while a tab dragged out of another of the app's windows (or this one) is over this
+ * window: with the pointer's point in this page's CSS pixels (outside the viewport when over the
+ * window's other parts), or null once it has left or been let go. Never in a browser, nor with an
+ * app whose preload has no `onTileDrag`.
+ *
+ * @param {(at: {x: number, y: number} | null) => void} cb
+ */
+export function onTileDrag(cb) {
+  devcHost?.onTileDrag?.((at) => {
+    const p = /** @type {{x?: unknown, y?: unknown} | null} */ (at);
+    cb(
+      p && typeof p.x === 'number' && typeof p.y === 'number' &&
+        Number.isFinite(p.x) && Number.isFinite(p.y)
+        ? { x: p.x, y: p.y }
+        : null,
+    );
+  });
+}
 
 /**
  * Asks devc-desktop to end slot `id`'s shell: its own confirm (**Close terminal…**) decides. Also

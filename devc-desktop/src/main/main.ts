@@ -2025,6 +2025,7 @@ async function main(): Promise<void> {
         'open-column',
         'orchestrator',
         'open-tile',
+        'open-tile-at',
       ]
     ) {
       hash.delete(k);
@@ -2102,7 +2103,10 @@ async function main(): Promise<void> {
     fit();
     tw.on('resize', fit);
     // The keys go to the page with the window, so its `focus` (its `view_focus`) follows.
-    tw.on('focus', () => view.webContents.focus());
+    tw.on('focus', () => {
+      focused(tw);
+      view.webContents.focus();
+    });
     tw.on('resized', saveState);
     tw.on('moved', saveState);
     lockDownDevcView(view);
@@ -2132,6 +2136,8 @@ async function main(): Promise<void> {
     wc.on('destroyed', () => {
       closing = true;
       if (tileWindows.get(id)?.view === view) tileWindows.delete(id);
+      const order = focusOrder.indexOf(tw);
+      if (order >= 0) focusOrder.splice(order, 1);
       if (!tw.isDestroyed()) tw.destroy();
       if (stopping) return;
       saveState();
@@ -2183,27 +2189,139 @@ async function main(): Promise<void> {
   const within = (p: { x: number; y: number }, r: Rect) =>
     p.x >= r.x && p.y >= r.y && p.x < r.x + r.width && p.y < r.y + r.height;
 
+  /** The app's windows, the most recently focused first: the best guess at their stacking. */
+  const focusOrder: BaseWindow[] = [win];
+  function focused(w: BaseWindow): void {
+    const i = focusOrder.indexOf(w);
+    if (i >= 0) focusOrder.splice(i, 1);
+    focusOrder.unshift(w);
+  }
+  win.on('focus', () => focused(win));
+
   /**
-   * A tile moved out of window `from`: `drop` goes to the app's window under the pointer, if any
-   * other; else, and for `new`, a new tile window opens with it, at the pointer for a drop, just
-   * below and right of `from` for a menu's move.
+   * The `/main` view of the app's window at screen point `p`, and its owner: of those that hold
+   * it, the most recently focused, which is most likely the one on top.
+   */
+  function mainViewAt(
+    p: { x: number; y: number },
+  ): { win: BaseWindow; view: WebContentsView } | null {
+    const all = [
+      { win, view: devcView },
+      ...tileWindows.values(),
+    ].filter((t) =>
+      !t.win.isDestroyed() && t.win.isVisible() && !t.win.isMinimized() &&
+      within(p, t.win.getBounds())
+    );
+    const rank = (w: BaseWindow) => {
+      const i = focusOrder.indexOf(w);
+      return i < 0 ? focusOrder.length : i;
+    };
+    all.sort((a, b) => rank(a.win) - rank(b.win));
+    return all[0] ?? null;
+  }
+
+  /** Screen point `p` in `view`'s page, in CSS pixels; outside its viewport off the view. */
+  function pagePoint(
+    owner: BaseWindow,
+    view: WebContentsView,
+    p: { x: number; y: number },
+  ): { x: number; y: number } {
+    const content = owner.getContentBounds();
+    const at = view.getBounds();
+    const zoom = view.webContents.getZoomFactor() || 1;
+    return {
+      x: Math.round((p.x - content.x - at.x) / zoom),
+      y: Math.round((p.y - content.y - at.y) / zoom),
+    };
+  }
+
+  /**
+   * A tab dragged out of a `/main` page (`tile-drag out`, until `tile-drag end` or its
+   * `tile-out drop`): the pointer is followed, and the `/main` page of the window under it hears
+   * where (`tile-drag:over`), to show where the tile would land. The page that sent it hears
+   * nothing of the drag inside its own viewport: Golden Layout shows that.
+   */
+  let tileDrag: {
+    timer: ReturnType<typeof setInterval>;
+    over: Electron.WebContents | null;
+    last: string;
+    since: number;
+  } | null = null;
+  /** A drag the page never ended (a lost `end`) stops being followed after this long. */
+  const TILE_DRAG_LIMIT_MS = 5 * 60_000;
+
+  function tellTileDrag(
+    wc: Electron.WebContents | null,
+    at: { x: number; y: number } | null,
+  ): void {
+    if (wc !== null && !wc.isDestroyed()) wc.send('tile-drag:over', at);
+  }
+
+  function followTileDrag(): void {
+    const d = tileDrag;
+    if (d === null) return;
+    if (!showingDevc || Date.now() - d.since > TILE_DRAG_LIMIT_MS) {
+      endTileDrag();
+      return;
+    }
+    const cursor = screen.getCursorScreenPoint();
+    const under = mainViewAt(cursor);
+    const wc = under?.view.webContents ?? null;
+    if (wc !== d.over) {
+      tellTileDrag(d.over, null);
+      d.over = wc;
+      d.last = '';
+    }
+    if (under === null) return;
+    const at = pagePoint(under.win, under.view, cursor);
+    const key = `${at.x},${at.y}`;
+    if (key === d.last) return;
+    d.last = key;
+    tellTileDrag(wc, at);
+  }
+
+  function startTileDrag(): void {
+    if (tileDrag !== null || !showingDevc) return;
+    tileDrag = {
+      timer: setInterval(followTileDrag, 30),
+      over: null,
+      last: '',
+      since: Date.now(),
+    };
+    followTileDrag();
+  }
+
+  function endTileDrag(): void {
+    const d = tileDrag;
+    if (d === null) return;
+    tileDrag = null;
+    clearInterval(d.timer);
+    tellTileDrag(d.over, null);
+  }
+
+  /**
+   * A tile moved out of window `from`: `drop` goes to the app's window under the pointer, if any;
+   * else, and for `new`, a new tile window opens with it, at the pointer for a drop, just below and
+   * right of `from` for a menu's move.
    */
   function tileOut(from: BaseWindow, how: 'new' | 'drop', payload: string) {
+    endTileDrag();
     if (!showingDevc) return;
     const cursor = screen.getCursorScreenPoint();
     if (how === 'drop') {
-      // Over one of the app's windows: that one takes it, the sender's own included (let go over
-      // its sidebar or its title bar), the tile then coming back into its focused stack.
-      for (const t of tileWindows.values()) {
-        if (!t.win.isVisible() || t.win.isMinimized()) continue;
-        if (!within(cursor, t.win.getBounds())) continue;
-        setViewHash(t.view, { 'open-tile': payload });
-        t.win.focus();
-        return;
-      }
-      if (!win.isMinimized() && within(cursor, win.getBounds())) {
-        setMainHash({ 'open-tile': payload });
-        win.focus();
+      // Over one of the app's windows: that one takes it where the pointer let it go, as its
+      // page showed while it was dragged over (`open-tile-at`). The sender's own included (let go
+      // over its sidebar or its title bar), the tile then coming back into its focused stack.
+      const under = mainViewAt(cursor);
+      if (under !== null) {
+        const at = pagePoint(under.win, under.view, cursor);
+        const params = {
+          'open-tile': payload,
+          'open-tile-at': `${at.x},${at.y}`,
+        };
+        if (under.view === devcView) setMainHash(params);
+        else setViewHash(under.view, params);
+        under.win.focus();
         return;
       }
     }
@@ -2222,6 +2340,14 @@ async function main(): Promise<void> {
     const out = parseTileOutLine(message);
     if (out !== null) {
       tileOut(from, out.how, out.payload);
+      return;
+    }
+    if (message === 'devc-desktop:tile-drag out') {
+      startTileDrag();
+      return;
+    }
+    if (message === 'devc-desktop:tile-drag end') {
+      endTileDrag();
       return;
     }
     if (message === 'devc-desktop:window raise') {

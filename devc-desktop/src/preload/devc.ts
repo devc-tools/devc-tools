@@ -47,4 +47,9 @@ contextBridge.exposeInMainWorld('devcHost', {
   onColor: (cb: (colors: unknown) => void) => {
     ipcRenderer.on('host-term:color', (_e, colors: unknown) => cb(colors));
   },
+  // A tab dragged out of a `/main` page is over this window: the pointer's point in this page's
+  // CSS pixels (`{x, y}`), or null once it has left or been let go.
+  onTileDrag: (cb: (at: unknown) => void) => {
+    ipcRenderer.on('tile-drag:over', (_e, at: unknown) => cb(at));
+  },
 });

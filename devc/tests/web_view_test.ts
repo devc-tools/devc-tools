@@ -16,6 +16,7 @@ import {
   MAX_VIEW_FILTER,
   nodeById,
   nodeTiles,
+  openTileAtFromHash,
   openTileFromHash,
   parseDrag,
   previewTileNear,
@@ -481,4 +482,17 @@ Deno.test('mainIdFromHash, windowsFromHash and openTileFromHash read a tile wind
   assertEquals(openTileFromHash('#open-tile=%7Bjunk'), null);
   assertEquals(openTileFromHash('#token=t'), null);
   assertEquals(withoutHostSlot(`#${params}`), '#token=t');
+});
+
+Deno.test('openTileAtFromHash reads where a moved tile was let go', () => {
+  assertEquals(openTileAtFromHash('#open-tile-at=120,48'), { x: 120, y: 48 });
+  assertEquals(openTileAtFromHash('open-tile-at=-30,7.5'), { x: -30, y: 7.5 });
+  for (const bad of ['', '1', '1,', 'a,b', '1,2,3', 'Infinity,1']) {
+    assertEquals(openTileAtFromHash(`#open-tile-at=${bad}`), null, bad);
+  }
+  assertEquals(openTileAtFromHash('#token=t'), null);
+  assertEquals(
+    withoutHostSlot('#token=t&open-tile=%7B%7D&open-tile-at=1%2C2'),
+    '#token=t',
+  );
 });

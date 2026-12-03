@@ -17,6 +17,7 @@ import {
   hostTileVisibility,
   hostTileWithSlot,
   mountHostTile,
+  onTileDrag,
   tellDesktop,
   unmountHostTile,
 } from './host-slots.js';
@@ -7096,34 +7097,72 @@ function onTilesConnection(state) {
 // `DRAG_MIME`). `/`'s own rows drag through Golden Layout instead (`tileArea.dragSource`).
 // ---------------------------------------------------------------------------------------------
 
+/** @typedef {{at: string, where: 'right' | 'below' | 'stack', rect: DOMRect}} DropPlace */
+
 /**
  * Where a drop at the pointer lands: over a tile (its body or its tab), that tile, split right in
  * its body's right quarter, below in its bottom quarter, else in its stack. Over no tile, null.
  *
  * @param {DragEvent} e
- * @returns {{at: string, where: 'right' | 'below' | 'stack', rect: DOMRect} | null}
+ * @returns {DropPlace | null}
  */
 function dropPlace(e) {
-  if (!tiling) return null;
-  const target = /** @type {Element} */ (e.target);
+  return placeAt(/** @type {Element} */ (e.target), e.clientX, e.clientY);
+}
+
+/**
+ * {@link dropPlace} for the element `target` at viewport point (`x`, `y`).
+ *
+ * @param {Element | null} target @param {number} x @param {number} y
+ * @returns {DropPlace | null}
+ */
+function placeAt(target, x, y) {
+  if (!tiling || !target) return null;
   const tiles = tiling.tiles();
   const tab = /** @type {HTMLElement | null} */ (target.closest?.('.lm_tab'));
   let tile = tab ? tiles.find((t) => t.id === tab.dataset.tile) : undefined;
   tile ??= tiles.find((t) => t.element.contains(target));
   if (!tile) return null;
-  // The region is the body showing in the tile's stack: a background tab's own body is hidden.
-  const stack = tile.element.closest('.lm_stack');
-  const shown =
-    tiles.find((t) =>
-      stack?.contains(t.element) && t.element.getClientRects().length > 0
-    ) ?? tile;
-  const rect = shown.element.getBoundingClientRect();
-  const where = e.clientX >= rect.right - rect.width / 4
+  const rect = shownRect(tile);
+  const where = x >= rect.right - rect.width / 4
     ? 'right'
-    : e.clientY >= rect.bottom - rect.height / 4
+    : y >= rect.bottom - rect.height / 4
     ? 'below'
     : 'stack';
   return { at: tile.id, where, rect };
+}
+
+/**
+ * The body showing in `tile`'s stack: a background tab's own body is hidden.
+ *
+ * @param {Tile} tile
+ */
+function shownRect(tile) {
+  const stack = tile.element.closest('.lm_stack');
+  const shown =
+    tiling?.tiles().find((t) =>
+      stack?.contains(t.element) && t.element.getClientRects().length > 0
+    ) ?? tile;
+  return shown.element.getBoundingClientRect();
+}
+
+/**
+ * Where a tile moved from another window lands with the pointer at viewport point `at`: as a
+ * drop there would, else (outside the viewport, over no tile, or no point) in the focused
+ * stack, as {@link openDropped} puts it. Null in an empty layout.
+ *
+ * @param {{x: number, y: number} | null} at
+ * @returns {DropPlace | null}
+ */
+function movedPlace(at) {
+  if (
+    at && at.x >= 0 && at.y >= 0 && at.x < innerWidth && at.y < innerHeight
+  ) {
+    const place = placeAt(document.elementFromPoint(at.x, at.y), at.x, at.y);
+    if (place) return place;
+  }
+  const tile = targetTile();
+  return tile ? { at: tile.id, where: 'stack', rect: shownRect(tile) } : null;
 }
 
 /** The translucent region a native drop would fill, while one is dragged over. */
@@ -7393,7 +7432,10 @@ export function mountTiles(root, opts) {
   restoreFocus();
   setZen(startingZen(), { save: false });
   updateWindow();
-  if (TILE_WINDOWS) watchTabDragOut();
+  if (TILE_WINDOWS) {
+    watchTabDragOut();
+    watchTileDragIn();
+  }
   checkEmptyWindow();
   return tileArea;
 }
@@ -7448,13 +7490,28 @@ function moveTileOut(id, how) {
 }
 
 /**
- * Opens a tile another window moved here (`#…&open-tile=`, from `main-page.js`): in the focused
- * stack, focused.
+ * Opens a tile another window moved here (`#…&open-tile=`, from `main-page.js`), focused: where
+ * the pointer let it go (`at`, from `#…&open-tile-at=`), as {@link movedPlace} shows it while it is
+ * dragged over, else in the focused stack.
  *
  * @param {import('./lib/view.js').DragRef} ref
+ * @param {{x: number, y: number} | null} [at]
  */
-export function openMovedTile(ref) {
-  openDropped(ref, null);
+export function openMovedTile(ref, at = null) {
+  hideDropIndicator();
+  openDropped(ref, at ? movedPlace(at) : null);
+}
+
+/**
+ * A tab dragged out of another of the app's windows (or out of this page, over the rest of this
+ * window): devc-desktop says where the pointer is over this window (`onTileDrag`), and the drop
+ * indicator shows where letting go would put the tile.
+ */
+function watchTileDragIn() {
+  onTileDrag((at) => {
+    if (at === null) hideDropIndicator();
+    else showDropIndicator(movedPlace(at));
+  });
 }
 
 /**
@@ -7465,6 +7522,25 @@ export function openMovedTile(ref) {
 function watchTabDragOut() {
   /** @type {string | null} */
   let pressed = null;
+  /** The pressed tab, able to move, is dragged outside the viewport now. */
+  let away = false;
+  /** @param {PointerEvent} e */
+  const outside = (e) =>
+    e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth ||
+    e.clientY >= innerHeight;
+  /**
+   * While a tab that can move is outside the page, Golden Layout's own indicator (the last place
+   * it could drop in this page) is hidden, and devc-desktop shows the window under the pointer
+   * where the tile would land.
+   *
+   * @param {boolean} now
+   */
+  const setAway = (now) => {
+    if (now === away) return;
+    away = now;
+    document.body.classList.toggle('tile-drag-out', now);
+    tellDesktop(`tile-drag ${now ? 'out' : 'end'}`);
+  };
   document.addEventListener('pointerdown', (e) => {
     const target = /** @type {HTMLElement} */ (e.target);
     const tab = /** @type {HTMLElement | null} */ (target.closest?.('.lm_tab'));
@@ -7472,13 +7548,26 @@ function watchTabDragOut() {
       ? tab.dataset.tile ?? null
       : null;
   }, true);
+  document.addEventListener('pointermove', (e) => {
+    if (!pressed || !document.body.classList.contains('lm_dragging')) return;
+    setAway(outside(e) && canMoveTile(pressed));
+  }, true);
   document.addEventListener('pointerup', (e) => {
     const id = pressed;
     pressed = null;
-    if (!id || !document.body.classList.contains('lm_dragging')) return;
-    const out = e.clientX < 0 || e.clientY < 0 ||
-      e.clientX >= innerWidth || e.clientY >= innerHeight;
-    if (out) setTimeout(() => moveTileOut(id, 'drop'), 0);
+    const dragging = document.body.classList.contains('lm_dragging');
+    if (id && dragging && outside(e) && canMoveTile(id)) {
+      // devc-desktop ends its pointer watch on the move itself.
+      away = false;
+      document.body.classList.remove('tile-drag-out');
+      setTimeout(() => moveTileOut(id, 'drop'), 0);
+      return;
+    }
+    setAway(false);
+  }, true);
+  document.addEventListener('pointercancel', () => {
+    pressed = null;
+    setAway(false);
   }, true);
 }
 

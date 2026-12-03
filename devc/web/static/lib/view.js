@@ -451,6 +451,21 @@ export function openTileFromHash(hash) {
 }
 
 /**
+ * Where a tile moved from another window was let go (`#…&open-tile-at=<x>,<y>`, CSS pixels in
+ * the page's viewport, set with `open-tile`), or null when none or not two finite numbers.
+ *
+ * @param {string} hash  `location.hash`, `#` included or not
+ * @returns {{x: number, y: number} | null}
+ */
+export function openTileAtFromHash(hash) {
+  const text = new URLSearchParams(hash.replace(/^#/, '')).get('open-tile-at');
+  const m = text === null
+    ? null
+    : /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(text);
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+}
+
+/**
  * Whether a `/sidebar` page's URL hash says its Containers section is drawn elsewhere
  * (`#…&containers=external`: devc-desktop's own Containers pane): the page then draws none, and
  * Reveal in Containers goes out to the view's Containers sections only.
@@ -546,7 +561,7 @@ export function hostOpenFromHash(hash) {
 
 /**
  * The hash without `host-slot` (nor `host-at`, `host-where`, `host-gone`, `open-host-file`,
- * `open-line`, `open-column`, `open-tile`), the other parameters
+ * `open-line`, `open-column`, `open-tile`, `open-tile-at`), the other parameters
  * kept in order, `#` included (or `''` when none is left).
  *
  * @param {string} hash
@@ -561,6 +576,7 @@ export function withoutHostSlot(hash) {
   params.delete('open-line');
   params.delete('open-column');
   params.delete('open-tile');
+  params.delete('open-tile-at');
   const rest = params.toString();
   return rest ? `#${rest}` : '';
 }

@@ -21,6 +21,7 @@ import {
   hostOpenFromHash,
   hostPlacementFromHash,
   hostSlotFromHash,
+  openTileAtFromHash,
   openTileFromHash,
   statusExternalFromHash,
   withoutHostSlot,
@@ -60,7 +61,8 @@ connect();
  * Panel** sets `#…&host-gone=<id>`: that tile closes. A Cmd/Ctrl+click on a file path in a host
  * terminal sets `#…&open-host-file=<path>`: the file opens in the viewer if it is in a project's
  * repos. A tile moved from another of the app's windows comes as `#…&open-tile=<drag payload>`
- * (with `#…&windows=1` only): it opens in the focused stack. The parameters are taken out again, so
+ * (with `#…&windows=1` only): it opens where `#…&open-tile-at=<x>,<y>` was let go, as a drop there
+ * would, else in the focused stack. The parameters are taken out again, so
  * a reload does not act on them twice.
  */
 function takeHostSlot() {
@@ -68,6 +70,7 @@ function takeHostSlot() {
   const gone = hostGoneFromHash(location.hash);
   const file = hostOpenFromHash(location.hash);
   const moved = TILE_WINDOWS ? openTileFromHash(location.hash) : null;
+  const movedAt = openTileAtFromHash(location.hash);
   const hasMove = new URLSearchParams(location.hash.slice(1)).has('open-tile');
   if (id === null && gone === null && file === null && !hasMove) return;
   const place = hostPlacementFromHash(location.hash);
@@ -79,7 +82,7 @@ function takeHostSlot() {
   if (gone !== null) closeHostTile(gone);
   if (id !== null) openHostTile(id, place);
   if (file !== null) openHostFile(file);
-  if (moved !== null) openMovedTile(moved);
+  if (moved !== null) openMovedTile(moved, movedAt);
 }
 takeHostSlot();
 window.addEventListener('hashchange', takeHostSlot);
