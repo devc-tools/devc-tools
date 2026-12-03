@@ -895,11 +895,15 @@ async function deriveRemoteEnv(
   );
 }
 
+/** The outcome `description` the CLI gives when `initializeCommand` exits non-zero. */
+const INIT_FAILED = 'The initializeCommand in the devcontainer.json failed.';
+
 /**
  * The lines a failed `up`'s error gains when a bind mount source is missing on the host, or `''`.
- * Names the cause where the check in `initializeCommand` was skipped (an object-form command,
- * win32), and replaces the CLI's bare `The initializeCommand in the devcontainer.json failed.`
- * with the reason where it was not.
+ * Added after the CLI's own message, which is kept: where the check in `initializeCommand` was
+ * skipped (an object-form command, win32), the failure is a later one (the image build, the
+ * container create) and that message names it. A failed `initializeCommand` is told apart in
+ * {@link startContainer}, whose error is then this note alone.
  */
 function missingSourcesNote(merged: MergedConfig, localFolder: string): string {
   const missing = missingMountSources(merged.config, localFolder);
@@ -1020,6 +1024,16 @@ export async function startContainer(
   }
 
   if (result.outcome !== 'success') {
+    // `initializeCommand` failed with a source missing: devc's own check stopped it, or the
+    // project's command (which runs first) did. Either way the CLI's `message` is only
+    // `Command failed: <the whole command text>`, with no output or status, and stdout holds
+    // nothing but that outcome; what the command printed is above, on the CLI's stderr. So
+    // neither is repeated, and the error says only what failed and which sources are missing,
+    // without claiming which of the two stopped it.
+    const missing = missingSourcesNote(merged, localFolder);
+    if (result.description === INIT_FAILED && missing !== '') {
+      throw new Error(`devcontainer up failed: ${INIT_FAILED}${missing}`);
+    }
     dumpBuildOutput(text);
     throw new Error(
       `devcontainer up failed: ${result.message ?? JSON.stringify(result)}${

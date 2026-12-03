@@ -18,7 +18,7 @@ printf '%s\\n' "$*" >> "$DOCKER_LOG"
 async function start(
   dir: string,
   mounts: string[],
-): Promise<{ message: string; log: string[] }> {
+): Promise<{ message: string; log: string[]; stderr: string }> {
   const bin = `${dir}/bin`;
   const proj = `${dir}/proj`;
   const log = `${dir}/docker.log`;
@@ -64,7 +64,8 @@ async function start(
       DOCKER_LOG: log,
     },
   }).output();
-  assertEquals(code, 0, new TextDecoder().decode(stderr));
+  const errText = new TextDecoder().decode(stderr);
+  assertEquals(code, 0, errText);
   const lines = new TextDecoder().decode(stdout).trim().split('\n');
   const { message } = JSON.parse(lines[lines.length - 1]);
   let logText = '';
@@ -73,17 +74,38 @@ async function start(
   } catch (e) {
     if (!(e instanceof Deno.errors.NotFound)) throw e;
   }
-  return { message, log: logText.split('\n').filter(Boolean) };
+  return {
+    message,
+    log: logText.split('\n').filter(Boolean),
+    stderr: errText,
+  };
 }
 
 Deno.test('startContainer: a missing bind source stops up after initializeCommand, before any build', async () => {
   await withTemp(async (dir) => {
     const missing = `${dir}/nonexistent/devc-check`;
-    const { message, log } = await start(dir, [
+    const { message, log, stderr } = await start(dir, [
       `type=bind,source=${missing},target=/x`,
     ]);
-    assertStringIncludes(message, 'bind mount source(s) missing on the host:');
-    assertStringIncludes(message, `  ${missing} (target /x)`);
+    // Only what failed and which sources are missing: not the CLI's `Command failed: <script>`,
+    // nor the dump of its outcome.
+    assertEquals(
+      message,
+      [
+        'devcontainer up failed: The initializeCommand in the devcontainer.json failed.',
+        'bind mount source(s) missing on the host:',
+        `  ${missing} (target /x)`,
+      ].join('\n'),
+    );
+    assert(
+      !stderr.includes('--- devcontainer up output ---'),
+      'want no outcome dump',
+    );
+    // The check's own lines still reach the terminal, on the CLI's stderr.
+    assertStringIncludes(
+      stderr,
+      `devc: bind mount source does not exist: ${missing} (target /x)`,
+    );
     // The CLI did run (its container lookup is logged), and stopped before touching anything.
     // `buildx version` is its capability probe, run before `initializeCommand`; not a build.
     assert(log.length > 0, 'want the CLI to have run');
