@@ -2604,8 +2604,8 @@ html[data-busy] {
 
 /*
  * A stack's only tab fills its header, so the status sits at the right, by the controls, and
- * the tab's own × stands in for the stack's (which skips the unsaved-file check), last in the
- * row: placed against the header rather than the tab, past the maximise button.
+ * the tab's own × is last in the row: placed against the header rather than the tab, past the
+ * maximise button.
  */
 .lm_header .lm_tab:only-child {
   flex: 1 1 auto;
@@ -2638,7 +2638,9 @@ html[data-busy] {
   margin-right: calc(46px + var(--zen-room, 0px));
 }
 
-.lm_header:has(.lm_tab:only-child) .lm_controls .lm_close {
+/* No × for the whole stack, beside the last tab's own, where it was clicked by mistake: the
+   stack header's menu has Close stack. */
+.lm_header .lm_controls .lm_close {
   display: none;
 }
 
