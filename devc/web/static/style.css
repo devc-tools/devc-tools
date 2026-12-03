@@ -59,6 +59,15 @@
   --font-size: 13px;
   --code-font-size: 13px;
   --tile-gap: 10px;
+  /* Repo colors' hues (`lib/repo_colors.js`), mixed into the theme's colors where used. */
+  --repo-red: #e5534b;
+  --repo-orange: #e0823d;
+  --repo-yellow: #d4b13a;
+  --repo-green: #4fae5f;
+  --repo-teal: #33a9a0;
+  --repo-blue: #4d8fe0;
+  --repo-purple: #9a6ce0;
+  --repo-pink: #d9619e;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: var(--font-size);
   color-scheme: dark;
@@ -2311,6 +2320,94 @@ html[data-busy] {
   top: 50%;
   right: 8px;
   transform: translateY(-50%);
+}
+
+/*
+ * Repo colors (`lib/repo_colors.js`): a marked repo's card, the tabs of the tiles in it, and the
+ * swatches of the Color… menu. Each is a hue mixed into the theme's own colors, so it reads in
+ * every theme, dark or light.
+ */
+[data-repo-color='red'] {
+  --repo-hue: var(--repo-red);
+}
+
+[data-repo-color='orange'] {
+  --repo-hue: var(--repo-orange);
+}
+
+[data-repo-color='yellow'] {
+  --repo-hue: var(--repo-yellow);
+}
+
+[data-repo-color='green'] {
+  --repo-hue: var(--repo-green);
+}
+
+[data-repo-color='teal'] {
+  --repo-hue: var(--repo-teal);
+}
+
+[data-repo-color='blue'] {
+  --repo-hue: var(--repo-blue);
+}
+
+[data-repo-color='purple'] {
+  --repo-hue: var(--repo-purple);
+}
+
+[data-repo-color='pink'] {
+  --repo-hue: var(--repo-pink);
+}
+
+/* A marked repo's card: its background and border in the repo's color, its rows on it. */
+.repo-card[data-repo-color] {
+  --card-bg: color-mix(in srgb, var(--repo-hue) 16%, var(--bg));
+  border-color: color-mix(in srgb, var(--repo-hue) 55%, var(--tile-border));
+}
+
+.repo-card[data-repo-color]:has(> .row.repo-card-head:not(.inert):hover) {
+  --card-bg: color-mix(in srgb, var(--repo-hue) 26%, var(--bg));
+}
+
+/* The tab of a tile in a marked repo: its body in the repo's color, the front one's too (its
+   flares follow). */
+.lm_header .lm_tab[data-repo-color] {
+  --tab-tint: color-mix(in srgb, var(--repo-hue) 30%, var(--tile-head));
+  isolation: isolate;
+}
+
+.lm_header .lm_tab[data-repo-color]::before {
+  content: '';
+  position: absolute;
+  inset: 3px 0 0;
+  z-index: -1;
+  border-radius: 5px 5px 0 0;
+  background: var(--tab-tint);
+}
+
+.lm_header .lm_tabs:has(.lm_tab + .lm_tab) .lm_tab[data-repo-color]::before {
+  inset: 3px var(--tab-flare) 0;
+}
+
+.lm_header .lm_tabs:has(.lm_tab + .lm_tab) .lm_tab.lm_active[data-repo-color] {
+  --tab-tint: color-mix(in srgb, var(--repo-hue) 30%, var(--term-bg));
+  --flare: transparent var(--tab-flare), var(--tab-tint) calc(var(--tab-flare) + 0.5px);
+}
+
+.lm_header .lm_tabs:has(.lm_tab + .lm_tab) .lm_tab.lm_active[data-repo-color]::before {
+  inset: 0 var(--tab-flare);
+  background: var(--tab-tint);
+}
+
+/* A Color… menu item's swatch, before its name. */
+.menu button .repo-color-swatch {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.5em;
+  border-radius: 3px;
+  vertical-align: -0.05em;
+  background: var(--repo-hue);
 }
 
 /* One line, cut with an ellipsis: the tab is a flex row, so min-width lets the title shrink. */

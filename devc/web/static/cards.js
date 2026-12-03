@@ -156,12 +156,14 @@ import {
   previewable,
   projectMenuGroups,
   renamePaneItem,
+  repoColorItem,
   requestPush,
   requestTerminal,
   reviewBusyKey,
   submitPendingReview,
   tileMenuItems,
 } from './menus.js';
+import { onRepoColorsChange, repoColor } from './repo-colors.js';
 import { newTaskIn } from './task-dialog.js';
 import { askToEndHostSlot } from './host-slots.js';
 import {
@@ -214,6 +216,8 @@ export function mountCards(opts) {
   $root = opts.root;
   render = opts.render;
   watchScrolling($root);
+  // A repo marked with a color, here or in another page (a tile's tab menu on `/main`).
+  onRepoColorsChange(() => renderTree());
   // A project's Stop or Remove, or a review's Submit or Discard, shows on its row while in flight.
   onBusyChange((key) => {
     if (key.startsWith('project\n') || key.startsWith('review\n')) {
@@ -1460,6 +1464,7 @@ export function repoCard(
                   side,
                 ),
                 pinnedCardItem(key, side),
+                ...(side.tag ? [repoColorItem(key)] : []),
               ],
             },
             repo
@@ -1658,7 +1663,11 @@ export function repoCard(
   });
   return h(
     'div',
-    { class: 'repo-card', 'data-card-key': key },
+    {
+      class: 'repo-card',
+      'data-card-key': key,
+      'data-repo-color': repoColor(key) ?? undefined,
+    },
     ...withDividers,
   );
 }

@@ -62,6 +62,9 @@ const COMPONENT_TYPES = /** @type {const} */ (['pane', 'file', 'diff', 'host']);
  * @property {(el: Node | null) => void} setActions   buttons last in the tile's tab, left of its ×
  * @property {(el: Node | null) => void} setContext   where the tile is (repo, branch, container),
  *   after its title in the tab
+ * @property {string | null} color      the color of the repo it is in (`lib/repo_colors.js`),
+ *   which tints its tab; null for none
+ * @property {(color: string | null) => void} setColor
  * @property {() => void} focus
  */
 
@@ -416,6 +419,8 @@ export function createTiling(root, hooks) {
     // app.js finds the tile a tab's × closes by it.
     tab.element.dataset.tile = tile.id;
     tab.element.classList.toggle('tile-preview', tile.preview);
+    if (tile.color) tab.element.dataset.repoColor = tile.color;
+    else delete tab.element.dataset.repoColor;
     // Golden Layout writes the title as plain text, muted part and all: the title element keeps
     // the label, and after it come the context, the muted part (the first to give way when the
     // tab is short of room) and the badge.
@@ -512,6 +517,12 @@ export function createTiling(root, hooks) {
           applyBadge(container, tile);
           // A new context widens or narrows the tab: the active one is scrolled back into view.
           if (changed) container.parent?.parentItem?.header?.updateTabSizes();
+        },
+        color: null,
+        setColor(color) {
+          if (tile.color === color) return;
+          tile.color = color;
+          applyBadge(container, tile);
         },
         focus() {
           container.focus();

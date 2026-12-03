@@ -317,6 +317,18 @@ export const LABELS = {
   tagAs: (tag) => `Tag “${tag}”`,
   taggedAs: (tag) => `Tag: ${tag}`,
   tagPrompt: (name) => `Tag for ${name} (In use can group cards by tag)`,
+  repoColor: 'Color…',
+  noRepoColor: 'No color',
+  repoColorNames: {
+    red: 'Red',
+    orange: 'Orange',
+    yellow: 'Yellow',
+    green: 'Green',
+    teal: 'Teal',
+    blue: 'Blue',
+    purple: 'Purple',
+    pink: 'Pink',
+  },
   showCommits: 'Show commits and uncommitted changes',
   worktreesHidden: (n) => `${n} worktree${n === 1 ? '' : 's'} hidden`,
   copySessionId: 'Copy session id',
@@ -893,6 +905,7 @@ export function openMenu(e, items) {
  * @param {MenuItem[]} items
  */
 export function openMenuAt(x, y, items) {
+  lastMenuAt = { x, y };
   if (menuHost) {
     menuHost(x, y, trimDividers(items));
     return;
@@ -949,6 +962,21 @@ export function openMenuAt(x, y, items) {
   $menu.style.top = `${
     Math.max(4, Math.min(y, innerHeight - rect.height - 4))
   }px`;
+}
+
+/** Where the last menu opened ({@link openMenuAt}). */
+let lastMenuAt = { x: 0, y: 0 };
+
+/**
+ * A menu where the last one opened: an item's next choices (**Color…**'s colors), in place of the
+ * menu it closed.
+ *
+ * @param {MenuItem[]} items
+ */
+export function openMenuAgain(items) {
+  const { x, y } = lastMenuAt;
+  // After the click that closed the last menu has run its course: its mousedown closes menus.
+  setTimeout(() => openMenuAt(x, y, items));
 }
 
 /**

@@ -14,6 +14,8 @@ import {
   paneTitle,
   projectActions,
 } from './lib/sidebar.js';
+import { REPO_COLORS } from './lib/repo_colors.js';
+import { repoColor, setRepoColor, tileRepoKey } from './repo-colors.js';
 import { menuOf } from './lib/menu.js';
 import { jiraKeys, jiraUrl } from './lib/jira.js';
 import { defaultView, fileView, mediaKind } from './lib/media.js';
@@ -26,6 +28,7 @@ import {
   h,
   LABELS,
   openMenu,
+  openMenuAgain,
   promptDialog,
   reviewDialog,
   toast,
@@ -346,7 +349,7 @@ export function paneOpenItems(c, folder, branch) {
  * @param {TileState} tile @returns {MenuItem[]}
  */
 export function tileMenuItems(tile) {
-  return menuOf(tileMenuGroups(tile));
+  return menuOf(tileMenuGroups(tile), { organize: tileColorItems(tile) });
 }
 
 /**
@@ -434,8 +437,61 @@ function tileMenuGroups(tile) {
 export function tileOwnMenuItems(tile) {
   return menuOf(tileMenuGroups(tile), {
     create: [newDraftItem()],
-    organize: [...moveToWindowItems(tile), ...zenItems()],
+    organize: [
+      ...tileColorItems(tile),
+      ...moveToWindowItems(tile),
+      ...zenItems(),
+    ],
   });
+}
+
+/**
+ * **Color…** for a tile in a repo: it marks the repo, whose card and tiles' tabs all take the
+ * color. None for a tile in no repo.
+ *
+ * @param {TileState} tile @returns {MenuItem[]}
+ */
+function tileColorItems(tile) {
+  const key = tileRepoKey(tile);
+  return key ? [repoColorItem(key)] : [];
+}
+
+/**
+ * **Color…**: opens a menu of the colors repo card `key` can be marked with (the one it has left
+ * out), and **No color** while it has one.
+ *
+ * @param {string} key @returns {MenuItem}
+ */
+export function repoColorItem(key) {
+  return [LABELS.repoColor, () => openMenuAgain(repoColorChoices(key))];
+}
+
+/** @param {string} key @returns {MenuItem[]} */
+function repoColorChoices(key) {
+  const current = repoColor(key);
+  return [
+    ...REPO_COLORS.filter((c) => c !== current).map((
+      c,
+    ) => /** @type {MenuItem} */ ([
+      LABELS.repoColorNames[c],
+      () => setRepoColor(key, c),
+      false,
+      h('span', {
+        class: 'repo-color-swatch',
+        'data-repo-color': c,
+        'aria-hidden': 'true',
+      }),
+    ])),
+    ...(current
+      ? [
+        null,
+        /** @type {MenuItem} */ ([
+          LABELS.noRepoColor,
+          () => setRepoColor(key, null),
+        ]),
+      ]
+      : []),
+  ];
 }
 
 /**

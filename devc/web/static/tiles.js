@@ -61,6 +61,7 @@ import {
   sameFile,
 } from './lib/layout_state.js';
 import { draftKey, isNewFileShortcut, nextDraftName } from './lib/drafts.js';
+import { onRepoColorsChange, tileRepoColor } from './repo-colors.js';
 import { openDraftSaveDialog } from './draft-dialog.js';
 import {
   DRAG_MIME,
@@ -6279,7 +6280,15 @@ function renderTileTitles() {
     view.tile.setContext(tileContext(view.tile, name));
   }
   for (const tile of hostTileList()) renderHostTileTitle(tile);
+  paintTileColors();
 }
+
+/** Each tile's tab in the color of the repo it is in (`repo-colors.js`), none for no repo. */
+function paintTileColors() {
+  for (const tile of tiling?.tiles() ?? []) tile.setColor(tileRepoColor(tile));
+}
+
+onRepoColorsChange(paintTileColors);
 
 /** A host tile's name, as its tab's title: its label, else `host`. @param {Tile} tile */
 function hostTileName(tile) {
@@ -6406,6 +6415,8 @@ function refit(view) {
 
 /** Builds the live view (renderer, overlay, input handlers) inside a new tile. */
 function mountTile(tile) {
+  // Once the tiling area holds it: its tab takes its repo's color.
+  queueMicrotask(paintTileColors);
   if (tile.kind === 'host') {
     mountHostTile(tile);
     renderHostTileTitle(tile);
