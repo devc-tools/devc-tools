@@ -1,14 +1,15 @@
 // Repo colors as this browser keeps them (see `lib/repo_colors.js`): read, marked, and followed,
 // here and in every other devc web page of the browser (`/main`, `/sidebar`, a tile window),
-// which a `storage` event tells. A tile's color is its repo's (`tileRepoColor`).
+// which a `storage` event tells. A tile's color is its repo's (`tileRepoColor`), a host tile's
+// the repo its shell's folder is in.
 
 import {
   parseRepoColors,
   REPO_COLORS_KEY,
   withRepoColor,
 } from './lib/repo_colors.js';
-import { repoCardKey } from './lib/sidebar.js';
-import { tileRepo } from './client.js';
+import { hostRepoAt, repoCardKey } from './lib/sidebar.js';
+import { hostTileFacts, projectRepos, projects, tileRepo } from './client.js';
 
 /** @typedef {import('./lib/repo_colors.js').RepoColor} RepoColor */
 
@@ -40,22 +41,47 @@ export function repoColor(key) {
   return colors.get(key) ?? null;
 }
 
+/** @typedef {{kind: string, ref: any, file: any, diff: any, host?: string | null}} TileLike */
+
 /**
- * The repo card key of the repo a tile is in, null for one in none (an empty tile, a host tile).
+ * The repo card keys of the repo a tile is in: none for an empty tile, or a host tile whose
+ * folder is in no project's repo. A host tile's folder is on this machine, and the same repo
+ * folder may be mounted in several projects: one key for each, in `projects` order.
  *
- * @param {{kind: string, ref: any, file: any, diff: any}} tile
- * @returns {string | null}
+ * @param {TileLike} tile @returns {string[]}
  */
-export function tileRepoKey(tile) {
-  if (tile.kind === 'host') return null;
+function tileRepoKeys(tile) {
+  if (tile.kind === 'host') {
+    const facts = tile.host ? hostTileFacts.get(tile.host) : undefined;
+    const path = facts ? facts.foreground_cwd || facts.cwd : '';
+    if (!path) return [];
+    const found = [...projects.keys()].flatMap((localFolder) => {
+      const repo = hostRepoAt(projectRepos(localFolder), path);
+      return repo ? [{ localFolder, repo }] : [];
+    });
+    // The innermost repo only, when they nest.
+    const depth = Math.max(0, ...found.map((f) => f.repo.folder.length));
+    return found.filter((f) => f.repo.folder.length === depth).map((f) =>
+      repoCardKey(f.localFolder, f.repo.folder)
+    );
+  }
   const { localFolder, repo } = tileRepo(tile);
-  return localFolder ? repoCardKey(localFolder, repo?.folder) : null;
+  return localFolder ? [repoCardKey(localFolder, repo?.folder)] : [];
 }
 
-/** The color of the repo a tile is in, null for none. @returns {RepoColor | null} */
-export function tileRepoColor(
-  /** @type {Parameters<typeof tileRepoKey>[0]} */ tile,
-) {
+/**
+ * The repo card key of the repo a tile is in, null for none: for a host tile whose repo is in
+ * several projects, the first that is marked with a color, else the first.
+ *
+ * @param {TileLike} tile @returns {string | null}
+ */
+export function tileRepoKey(tile) {
+  const keys = tileRepoKeys(tile);
+  return keys.find((k) => colors.has(k)) ?? keys[0] ?? null;
+}
+
+/** The color of the repo a tile is in, null for none. @param {TileLike} tile */
+export function tileRepoColor(tile) {
   const key = tileRepoKey(tile);
   return key ? repoColor(key) : null;
 }

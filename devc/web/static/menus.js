@@ -447,7 +447,7 @@ export function tileOwnMenuItems(tile) {
 
 /**
  * **Color…** for a tile in a repo: it marks the repo, whose card and tiles' tabs all take the
- * color. None for a tile in no repo.
+ * color (a host tile's: the repo its shell's folder is in). None for a tile in no repo.
  *
  * @param {TileState} tile @returns {MenuItem[]}
  */
