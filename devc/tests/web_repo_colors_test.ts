@@ -1,9 +1,15 @@
 import { assertEquals } from 'jsr:@std/assert';
 import {
+  autoMark,
+  autoRepoColor,
+  isAutoMark,
   isRepoColor,
+  markColor,
+  NO_REPO_COLOR,
   parseRepoColors,
   REPO_COLORS,
   withRepoColor,
+  withRepoColors,
 } from '../web/static/lib/repo_colors.js';
 
 Deno.test('isRepoColor takes only the listed colors', () => {
@@ -46,4 +52,66 @@ Deno.test('withRepoColor marks, changes and clears a repo', () => {
   assertEquals(JSON.parse(withRepoColor(colors, 'a', null)), { b: 'blue' });
   // The map it was given is left as it was.
   assertEquals(colors.get('a'), 'red');
+});
+
+Deno.test('parseRepoColors keeps a cleared repo as none', () => {
+  assertEquals(
+    [...parseRepoColors(JSON.stringify({ a: 'none', b: 'red' }))],
+    [['a', NO_REPO_COLOR], ['b', 'red']],
+  );
+});
+
+Deno.test('withRepoColor marks a repo cleared, and withRepoColors several', () => {
+  const colors = parseRepoColors(JSON.stringify({ a: 'red', b: 'none' }));
+  assertEquals(
+    JSON.parse(withRepoColor(colors, 'a', NO_REPO_COLOR)),
+    { a: 'none', b: 'none' },
+  );
+  assertEquals(
+    JSON.parse(withRepoColors(colors, [['b', null], ['c', 'teal']])),
+    { a: 'red', c: 'teal' },
+  );
+});
+
+Deno.test('autoRepoColor takes the color fewest repos have, first in menu order', () => {
+  assertEquals(autoRepoColor(new Map()), 'red');
+  assertEquals(
+    autoRepoColor(parseRepoColors(JSON.stringify({ a: 'red', b: 'none' }))),
+    'orange',
+  );
+  const all = Object.fromEntries(REPO_COLORS.map((c) => [c, c]));
+  assertEquals(autoRepoColor(parseRepoColors(JSON.stringify(all))), 'red');
+  assertEquals(
+    autoRepoColor(
+      parseRepoColors(JSON.stringify({ ...all, x: 'red', y: 'orange' })),
+    ),
+    'yellow',
+  );
+});
+
+Deno.test('parseRepoColors keeps colors Auto gave, apart from chosen ones', () => {
+  assertEquals(
+    [...parseRepoColors(
+      JSON.stringify({ a: 'auto:teal', b: 'auto:magenta', c: 'auto:' }),
+    )],
+    [['a', 'auto:teal']],
+  );
+});
+
+Deno.test('markColor reads a chosen color and one Auto gave; none for No color', () => {
+  assertEquals(markColor('red'), 'red');
+  assertEquals(markColor(autoMark('blue')), 'blue');
+  assertEquals(isAutoMark(autoMark('blue')), true);
+  assertEquals(isAutoMark('blue'), false);
+  assertEquals(markColor(NO_REPO_COLOR), null);
+  assertEquals(markColor(null), null);
+});
+
+Deno.test('autoRepoColor counts colors Auto gave as used', () => {
+  assertEquals(
+    autoRepoColor(
+      parseRepoColors(JSON.stringify({ a: 'auto:red', b: 'orange' })),
+    ),
+    'yellow',
+  );
 });

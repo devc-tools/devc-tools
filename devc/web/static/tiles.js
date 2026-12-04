@@ -62,7 +62,11 @@ import {
   sameFile,
 } from './lib/layout_state.js';
 import { draftKey, isNewFileShortcut, nextDraftName } from './lib/drafts.js';
-import { onRepoColorsChange, tileRepoColor } from './repo-colors.js';
+import {
+  autoColorRepos,
+  onRepoColorsChange,
+  tileRepoColor,
+} from './repo-colors.js';
 import { openDraftSaveDialog } from './draft-dialog.js';
 import {
   DRAG_MIME,
@@ -6284,9 +6288,14 @@ function renderTileTitles() {
   paintTileColors();
 }
 
-/** Each tile's tab in the color of the repo it is in (`repo-colors.js`), none for no repo. */
+/**
+ * Each tile's tab in the color of the repo it is in (`repo-colors.js`), none for no repo. A repo
+ * with a tile and no color yet is given one first; that change paints them again.
+ */
 function paintTileColors() {
-  for (const tile of tiling?.tiles() ?? []) tile.setColor(tileRepoColor(tile));
+  const tiles = tiling?.tiles() ?? [];
+  if (autoColorRepos(tiles)) return;
+  for (const tile of tiles) tile.setColor(tileRepoColor(tile));
 }
 
 onRepoColorsChange(paintTileColors);

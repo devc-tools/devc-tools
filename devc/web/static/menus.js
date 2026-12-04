@@ -14,8 +14,13 @@ import {
   paneTitle,
   projectActions,
 } from './lib/sidebar.js';
-import { REPO_COLORS } from './lib/repo_colors.js';
-import { repoColor, setRepoColor, tileRepoKey } from './repo-colors.js';
+import {
+  isAutoMark,
+  isRepoColor,
+  NO_REPO_COLOR,
+  REPO_COLORS,
+} from './lib/repo_colors.js';
+import { repoMark, setRepoColor, tileRepoKey } from './repo-colors.js';
 import { menuOf } from './lib/menu.js';
 import { jiraKeys, jiraUrl } from './lib/jira.js';
 import { defaultView, fileView, mediaKind } from './lib/media.js';
@@ -457,8 +462,9 @@ function tileColorItems(tile) {
 }
 
 /**
- * **Color…**: opens a menu of the colors repo card `key` can be marked with (the one it has left
- * out), and **No color** while it has one.
+ * **Color…**: opens a menu of the colors repo card `key` can be marked with (the one chosen for it
+ * left out), then **Auto** (the default: a color picked for it while it has a tile) unless it is
+ * on Auto, and **No color** unless it has that.
  *
  * @param {string} key @returns {MenuItem}
  */
@@ -468,9 +474,11 @@ export function repoColorItem(key) {
 
 /** @param {string} key @returns {MenuItem[]} */
 function repoColorChoices(key) {
-  const current = repoColor(key);
+  const mark = repoMark(key);
+  const chosen = isRepoColor(mark) ? mark : null;
+  const auto = mark === null || isAutoMark(mark);
   return [
-    ...REPO_COLORS.filter((c) => c !== current).map((
+    ...REPO_COLORS.filter((c) => c !== chosen).map((
       c,
     ) => /** @type {MenuItem} */ ([
       LABELS.repoColorNames[c],
@@ -482,15 +490,19 @@ function repoColorChoices(key) {
         'aria-hidden': 'true',
       }),
     ])),
-    ...(current
-      ? [
-        null,
-        /** @type {MenuItem} */ ([
-          LABELS.noRepoColor,
-          () => setRepoColor(key, null),
-        ]),
-      ]
-      : []),
+    null,
+    ...(auto ? [] : [
+      /** @type {MenuItem} */ ([
+        LABELS.autoRepoColor,
+        () => setRepoColor(key, null),
+      ]),
+    ]),
+    ...(mark === NO_REPO_COLOR ? [] : [
+      /** @type {MenuItem} */ ([
+        LABELS.noRepoColor,
+        () => setRepoColor(key, NO_REPO_COLOR),
+      ]),
+    ]),
   ];
 }
 

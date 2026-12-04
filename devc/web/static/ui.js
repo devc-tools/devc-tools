@@ -318,6 +318,7 @@ export const LABELS = {
   taggedAs: (tag) => `Tag: ${tag}`,
   tagPrompt: (name) => `Tag for ${name} (In use can group cards by tag)`,
   repoColor: 'Color…',
+  autoRepoColor: 'Auto',
   noRepoColor: 'No color',
   repoColorNames: {
     red: 'Red',
