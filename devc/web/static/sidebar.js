@@ -673,7 +673,8 @@ function renderTree() {
  * its own under its name, there by repo (see `repoSubruns`), each repo's under its name. Cards come most urgent agent first (see `statusRank`), those with no
  * agent last, then in the layout order of their first tile, then those with none in their
  * container's card order; containers where their first card is. Grouped by tag (the header's
- * toggle, `inUseGroup`), a box per card tag under its name, the untagged last; by repo, a box per
+ * toggle, `inUseGroup`), a box per card tag under its name, in order of its most urgent card,
+ * the untagged after those as urgent; by repo, a box per
  * primary repo with its linked worktrees, whatever their containers; not grouped,
  * every card shares one box in that order. Either way each card names its container; by repo,
  * a card leaves out its repo's name, which its box's heading shows.
@@ -733,6 +734,7 @@ function inUseRows(cards, only, empty = 'Nothing open') {
           name: repoDisplayName(card.localFolder, card.repo),
         }
         : null,
+    (card) => rank.get(card),
   );
   for (const run of runs) {
     // Not by container: each card names its container itself.

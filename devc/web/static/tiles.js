@@ -6700,6 +6700,8 @@ async function attachImages(view, target, images, source) {
 
 /** Tears a tile's view down; the pane closes on the server with the last tile showing it. */
 function unmountTile(tile) {
+  // Once the tiling area has let it go: Auto may take its repo's color back (`autoColorRepos`).
+  queueMicrotask(paintTileColors);
   if (tile.kind === 'host') {
     unmountHostTile(tile);
     return;

@@ -1,21 +1,26 @@
 // Repo colors as this browser keeps them (see `lib/repo_colors.js`): read, marked, and followed,
 // here and in every other devc web page of the browser (`/main`, `/sidebar`, a tile window),
 // which a `storage` event tells. A tile's color is its repo's (`tileRepoColor`), a host tile's
-// the repo its shell's folder is in. A repo with an open tile and no mark is given one
-// (`autoColorRepos`).
+// the repo its shell's folder is in. A repo with an open tile and no mark is given one, and a
+// color so given is taken back once no page has a tile in its repo (`autoColorRepos`).
 
 import {
   autoMark,
   autoRepoColor,
   markColor,
+  parseRepoClaims,
   parseRepoColors,
   REPO_COLORS_KEY,
+  REPO_TILES_KEY,
+  withoutUnclaimedAuto,
   withRepoColor,
   withRepoColors,
 } from './lib/repo_colors.js';
+import { PRIMARY_MAIN } from './lib/view.js';
 import { hostRepoAt, repoCardKey } from './lib/sidebar.js';
 import {
   hostTileFacts,
+  MAIN_ID,
   projectRepos,
   projects,
   resolveRef,
@@ -136,28 +141,122 @@ export function setRepoColor(key, mark) {
 }
 
 /**
- * Auto: gives each repo `tiles` are in that has no mark the color fewest repos have (`autoRepoColor`), over the marks saved now. A tile whose repo isn't known yet
- * waits for a later call. Whether it marked any: their change has been told.
+ * Whether a tile's repo is known: an empty tile's (none), a host tile's once devc-desktop told its
+ * shell's folder, another's once its repo is found or it is known to be outside them all.
+ *
+ * @param {TileLike} tile
+ */
+function tileRepoKnown(tile) {
+  if (tile.kind === 'host') {
+    const facts = tile.host ? hostTileFacts.get(tile.host) : undefined;
+    return Boolean(facts);
+  }
+  const { localFolder, repo } = tileRepo(tile);
+  return !localFolder || Boolean(repo) || outsideEveryRepo(tile, localFolder);
+}
+
+/**
+ * Auto, for this page's `tiles`: gives each repo they are in that has no mark the color fewest
+ * repos have (`autoRepoColor`), and takes back a color it gave a repo no page has a tile in any
+ * more, over the marks saved now. Each page claims the repos its tiles are in
+ * (`REPO_TILES_KEY`); a tile window's claim goes with its layout, which devc-desktop removes when
+ * it closes. While a tile's repo isn't known yet this page keeps what it claimed before, so a
+ * reload doesn't take a color back and give another. Whether it changed any mark: their change
+ * has been told.
  *
  * @param {Iterable<TileLike>} tiles @returns {boolean}
  */
 export function autoColorRepos(tiles) {
   const now = read();
-  /** @type {Map<string, RepoMark>} */
+  const claims = readClaims();
+  /** @type {Set<string>} */
+  const mine = new Set();
+  let allKnown = true;
+  /** @type {Map<string, RepoMark | null>} */
   const marks = new Map();
   for (const tile of tiles) {
+    if (!tileRepoKnown(tile)) allKnown = false;
     const keys = tileRepoKeys(tile, true);
+    for (const k of keys) mine.add(k);
     if (
       !keys.length ||
       keys.some((k) => now.has(k) || colors.has(k) || marks.has(k))
     ) {
       continue;
     }
-    marks.set(keys[0], autoMark(autoRepoColor(new Map([...now, ...marks]))));
+    marks.set(
+      keys[0],
+      autoMark(
+        autoRepoColor(
+          /** @type {Map<string, RepoMark>} */ (new Map([...now, ...marks])),
+        ),
+      ),
+    );
+  }
+  if (!allKnown) { for (const k of claims.get(MAIN_ID) ?? []) mine.add(k); }
+  claims.set(MAIN_ID, [...mine].sort());
+  saveClaims(claims);
+  if (withoutUnclaimedAuto(now, new Set([...claims.values()].flat())).length) {
+    clearTimeout(releaseTimer);
+    releaseTimer = setTimeout(releaseUnclaimed, RELEASE_DELAY_MS);
   }
   if (!marks.size) return false;
   save(withRepoColors(now, marks));
   return true;
+}
+
+/**
+ * How long a color Auto gave stays after its repo's last tile goes: a tile moved to another
+ * window is claimed there a moment after it leaves here.
+ */
+const RELEASE_DELAY_MS = 3000;
+/** @type {number | undefined} */
+let releaseTimer;
+
+/** Takes back the colors Auto gave repos no page (still open) claims now. */
+function releaseUnclaimed() {
+  const claims = readClaims();
+  let pruned = false;
+  for (const id of [...claims.keys()]) {
+    if (id !== MAIN_ID && !pageAlive(id)) pruned = claims.delete(id);
+  }
+  if (pruned) saveClaims(claims);
+  const now = read();
+  const drops = withoutUnclaimedAuto(now, new Set([...claims.values()].flat()));
+  if (drops.length) save(withRepoColors(now, drops));
+}
+
+/** The pages' repo claims saved now. */
+function readClaims() {
+  try {
+    return parseRepoClaims(localStorage.getItem(REPO_TILES_KEY));
+  } catch {
+    return /** @type {Map<string, string[]>} */ (new Map());
+  }
+}
+
+/** Saves the pages' repo claims, when they changed. @param {Map<string, string[]>} claims */
+function saveClaims(claims) {
+  const text = JSON.stringify(Object.fromEntries(claims));
+  try {
+    if (localStorage.getItem(REPO_TILES_KEY) === text) return;
+    localStorage.setItem(REPO_TILES_KEY, text);
+  } catch { /* storage unavailable: Auto then keeps the colors it gave */ }
+}
+
+/**
+ * Whether page `id` may still have tiles: the primary always (its layout outlives it), a tile
+ * window while its layout is saved (devc-desktop removes it as the window closes).
+ *
+ * @param {string} id
+ */
+function pageAlive(id) {
+  if (id === PRIMARY_MAIN) return true;
+  try {
+    return localStorage.getItem(`devc-web-layout-v2:${id}`) !== null;
+  } catch {
+    return true;
+  }
 }
 
 /** Saves the marks as `text` and tells them. @param {string} text */

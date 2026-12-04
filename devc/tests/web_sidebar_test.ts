@@ -1045,6 +1045,36 @@ Deno.test('inUseRuns groups by container, by tag (untagged last), or not at all'
   assertEquals(inUseRuns([], 'tag', tagOf, name), []);
 });
 
+Deno.test('inUseRuns by tag: Untagged goes where its most urgent card ranks', () => {
+  // As In use sorts them: most urgent first.
+  const cards = [
+    { key: 'u', localFolder: '/a', rank: 0 },
+    { key: 'w', localFolder: '/a', rank: 1 },
+    { key: 'p', localFolder: '/a', rank: 3 },
+  ];
+  const tags = new Map([['w', 'web'], ['p', 'api']]);
+  const tagOf = (c: { key: string }) => tags.get(c.key) ?? null;
+  const rankOf = (c: { rank: number }) => c.rank;
+  const names = (rank: (c: { key: string; rank: number }) => number) =>
+    inUseRuns(cards, 'tag', tagOf, (f) => f, () => null, rank).map((r) =>
+      r.name
+    );
+  assertEquals(names(rankOf), ['Untagged', 'web', 'api']);
+  // Tied with a tag's box: after it.
+  assertEquals(names((c) => (c.key === 'u' ? 1 : c.rank)), [
+    'web',
+    'Untagged',
+    'api',
+  ]);
+  // Least urgent, or no ranks given: last.
+  assertEquals(names((c) => (c.key === 'u' ? 9 : c.rank)), [
+    'web',
+    'api',
+    'Untagged',
+  ]);
+  assertEquals(names(() => 0), ['web', 'api', 'Untagged']);
+});
+
 Deno.test('inUseRuns by repo: a primary with its worktrees, across containers', () => {
   const cards = [
     { key: 'wt1', localFolder: '/b', main: '/r/x' },

@@ -336,8 +336,9 @@ export function savedCardTokens(v) {
 /**
  * In use's boxes for `cards` (already in the order they show), as `group` groups them: `key`
  * tells boxes apart, `name` heads one (`null`: no heading). By container, a box per
- * `card.localFolder` named by `containerName`; by tag, a box per `tagOf(card)` named by it, with
- * the untagged (`Untagged`) last; by repo, a box per `repoOf(card).key` named by its `name`, a
+ * `card.localFolder` named by `containerName`; by tag, a box per `tagOf(card)` named by it, the
+ * untagged (`Untagged`) after every box whose first card ranks as high (`rankOf`, lower first:
+ * as the cards are sorted); by repo, a box per `repoOf(card).key` named by its `name`, a
  * card outside every repo (`repoOf` null) in its container's box, named by `containerName`; else
  * one box, unnamed. Boxes go in order of each one's first card; cards keep their order within one.
  *
@@ -346,6 +347,7 @@ export function savedCardTokens(v) {
  * @param {(card: C) => string | null} tagOf
  * @param {(localFolder: string) => string} containerName
  * @param {(card: C) => {key: string, name: string} | null} [repoOf]
+ * @param {(card: C) => number} [rankOf]
  * @returns {{key: string, name: string | null, cards: C[]}[]}
  */
 export function inUseRuns(
@@ -354,6 +356,7 @@ export function inUseRuns(
   tagOf,
   containerName,
   repoOf = () => null,
+  rankOf = () => 0,
 ) {
   /** @type {Map<string, {key: string, name: string | null, cards: C[]}>} */
   const runs = new Map();
@@ -389,7 +392,11 @@ export function inUseRuns(
   }
   const out = [...runs.values()];
   const untagged = out.findIndex((r) => r.key === 'untagged');
-  if (untagged >= 0) out.push(...out.splice(untagged, 1));
+  if (untagged < 0) return out;
+  const [run] = out.splice(untagged, 1);
+  const rank = rankOf(run.cards[0]);
+  const at = out.findIndex((r) => rankOf(r.cards[0]) > rank);
+  out.splice(at < 0 ? out.length : at, 0, run);
   return out;
 }
 

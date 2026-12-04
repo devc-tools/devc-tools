@@ -6,8 +6,10 @@ import {
   isRepoColor,
   markColor,
   NO_REPO_COLOR,
+  parseRepoClaims,
   parseRepoColors,
   REPO_COLORS,
+  withoutUnclaimedAuto,
   withRepoColor,
   withRepoColors,
 } from '../web/static/lib/repo_colors.js';
@@ -113,5 +115,34 @@ Deno.test('autoRepoColor counts colors Auto gave as used', () => {
       parseRepoColors(JSON.stringify({ a: 'auto:red', b: 'orange' })),
     ),
     'yellow',
+  );
+});
+
+Deno.test('parseRepoClaims keeps each page’s string keys', () => {
+  assertEquals(
+    parseRepoClaims(JSON.stringify({ main: ['a', 3, 'b'], w1: 'x', w2: [] })),
+    new Map([['main', ['a', 'b']], ['w2', []]]),
+  );
+  assertEquals(parseRepoClaims('nope'), new Map());
+  assertEquals(parseRepoClaims(null), new Map());
+  assertEquals(parseRepoClaims('[1]'), new Map());
+});
+
+Deno.test('withoutUnclaimedAuto drops only unclaimed Auto colors', () => {
+  const colors = new Map(
+    [
+      ['open', autoMark('red')],
+      ['gone', autoMark('blue')],
+      ['chosen', 'teal'],
+      ['none', NO_REPO_COLOR],
+    ] as const,
+  );
+  assertEquals(
+    withoutUnclaimedAuto(new Map(colors), new Set(['open'])),
+    [['gone', null]],
+  );
+  assertEquals(
+    withoutUnclaimedAuto(new Map(colors), new Set(['open', 'gone'])),
+    [],
   );
 });

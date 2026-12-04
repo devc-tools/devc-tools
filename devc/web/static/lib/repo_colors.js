@@ -138,3 +138,49 @@ export function autoRepoColor(colors) {
   }
   return best;
 }
+
+/**
+ * Where each page with tiles (a `/main` page: the primary, or a devc-desktop tile window) keeps
+ * the repo card keys its tiles are in: `{[mainId]: cardKey[]}`. Auto takes back a color it gave
+ * a repo no page claims ({@link withoutUnclaimedAuto}).
+ */
+export const REPO_TILES_KEY = 'devc-web-repo-tiles-v1';
+
+/**
+ * The repo claims saved as `text` (JSON), by main id; anything unreadable is none.
+ *
+ * @param {string | null} text @returns {Map<string, string[]>}
+ */
+export function parseRepoClaims(text) {
+  /** @type {Map<string, string[]>} */
+  const out = new Map();
+  let v;
+  try {
+    v = JSON.parse(text ?? 'null');
+  } catch {
+    return out;
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const [id, keys] of Object.entries(v)) {
+    if (Array.isArray(keys)) {
+      out.set(id, keys.filter((k) => typeof k === 'string'));
+    }
+  }
+  return out;
+}
+
+/**
+ * The marks of `colors` that change once no page claims a repo: each color Auto gave a repo in
+ * none of `claimed`, dropped (back to Auto with no color given). Chosen colors and No color stay.
+ *
+ * @param {Map<string, RepoMark>} colors @param {Set<string>} claimed
+ * @returns {[string, null][]}
+ */
+export function withoutUnclaimedAuto(colors, claimed) {
+  /** @type {[string, null][]} */
+  const out = [];
+  for (const [key, mark] of colors) {
+    if (isAutoMark(mark) && !claimed.has(key)) out.push([key, null]);
+  }
+  return out;
+}
