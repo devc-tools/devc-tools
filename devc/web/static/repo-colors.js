@@ -2,7 +2,8 @@
 // here and in every other devc web page of the browser (`/main`, `/sidebar`, a tile window),
 // which a `storage` event tells. A tile's color is its repo's (`tileRepoColor`), a host tile's
 // the repo its shell's folder is in. A repo with an open tile and no mark is given one, and a
-// color so given is taken back once no page has a tile in its repo (`autoColorRepos`).
+// color so given is taken back once no page has a tile in its repo (`autoColorRepos`). A repo's
+// card shows its color only while some page has a tile in it (`repoCardColor`).
 
 import {
   autoMark,
@@ -30,6 +31,9 @@ import {
 /** @typedef {import('./lib/repo_colors.js').RepoColor} RepoColor */
 /** @typedef {import('./lib/repo_colors.js').RepoMark} RepoMark */
 
+/** A tile window's saved layout's key, before its id. */
+const LAYOUT_KEY_PREFIX = 'devc-web-layout-v2:';
+
 /** The marks as last read. */
 let colors = read();
 /** @type {Set<() => void>} */
@@ -48,14 +52,29 @@ function changed() {
 }
 
 addEventListener('storage', (e) => {
-  if (e.key !== REPO_COLORS_KEY && e.key !== null) return;
-  colors = read();
-  changed();
+  if (e.key === REPO_COLORS_KEY || e.key === null) {
+    colors = read();
+    claimed = readClaimed();
+    changed();
+  } else if (e.key === REPO_TILES_KEY || e.key.startsWith(LAYOUT_KEY_PREFIX)) {
+    // Another page's tiles changed repos, or a tile window closed (its layout removed).
+    refreshClaimed();
+  }
 });
 
 /** Repo card `key`'s color, null for none. @param {string} key @returns {RepoColor | null} */
 export function repoColor(key) {
   return markColor(colors.get(key));
+}
+
+/**
+ * The color repo card `key` shows, null for none: its color while some page has a tile in its
+ * repo, else none, even when one was chosen (it comes back with a tile).
+ *
+ * @param {string} key @returns {RepoColor | null}
+ */
+export function repoCardColor(key) {
+  return claimed.has(key) ? repoColor(key) : null;
 }
 
 /** Repo card `key`'s mark, null for none (Auto with no color given yet). @param {string} key */
@@ -226,6 +245,25 @@ function releaseUnclaimed() {
   if (drops.length) save(withRepoColors(now, drops));
 }
 
+/** The repo card keys some page (still open) has a tile in, as last read. */
+let claimed = readClaimed();
+
+function readClaimed() {
+  return new Set(
+    [...readClaims()].flatMap(([id, keys]) => pageAlive(id) ? keys : []),
+  );
+}
+
+/** Reads the claimed repos again, and tells a change. */
+function refreshClaimed() {
+  const now = readClaimed();
+  if (now.size === claimed.size && [...now].every((k) => claimed.has(k))) {
+    return;
+  }
+  claimed = now;
+  changed();
+}
+
 /** The pages' repo claims saved now. */
 function readClaims() {
   try {
@@ -242,6 +280,7 @@ function saveClaims(claims) {
     if (localStorage.getItem(REPO_TILES_KEY) === text) return;
     localStorage.setItem(REPO_TILES_KEY, text);
   } catch { /* storage unavailable: Auto then keeps the colors it gave */ }
+  refreshClaimed();
 }
 
 /**
@@ -253,7 +292,7 @@ function saveClaims(claims) {
 function pageAlive(id) {
   if (id === PRIMARY_MAIN) return true;
   try {
-    return localStorage.getItem(`devc-web-layout-v2:${id}`) !== null;
+    return localStorage.getItem(`${LAYOUT_KEY_PREFIX}${id}`) !== null;
   } catch {
     return true;
   }

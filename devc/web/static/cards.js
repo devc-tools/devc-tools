@@ -163,7 +163,11 @@ import {
   submitPendingReview,
   tileMenuItems,
 } from './menus.js';
-import { onRepoColorsChange, repoColor, tileRepoColor } from './repo-colors.js';
+import {
+  onRepoColorsChange,
+  repoCardColor,
+  tileRepoColor,
+} from './repo-colors.js';
 import { newTaskIn } from './task-dialog.js';
 import { askToEndHostSlot } from './host-slots.js';
 import {
@@ -1666,7 +1670,7 @@ export function repoCard(
     {
       class: 'repo-card',
       'data-card-key': key,
-      'data-repo-color': repoColor(key) ?? undefined,
+      'data-repo-color': repoCardColor(key) ?? undefined,
     },
     ...withDividers,
   );
