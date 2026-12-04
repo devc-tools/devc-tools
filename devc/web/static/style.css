@@ -1055,7 +1055,7 @@ body.resizing-zones {
 /* Its sync mark ends the row, hovered or not, so its push and pull never move under the pointer.
    Hovered, its strip takes the toggles' place left of the mark rather than covering the row, and
    the name gives way. */
-.row.repo-card-head:is(:hover, :focus-within) .row-toggles {
+.row.repo-card-head:is(:hover, :focus-visible, :has(:focus-visible)) .row-toggles {
   display: none;
 }
 
@@ -1608,7 +1608,7 @@ body.resizing-zones {
 
 .row:hover .row-hover,
 .row.hover-kept .row-hover,
-.row:focus-within .row-hover,
+.row:is(:focus-visible, :has(:focus-visible)) .row-hover,
 .row-hover:has(> [aria-busy='true']) {
   display: flex;
 }
