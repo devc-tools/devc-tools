@@ -2284,23 +2284,54 @@ html[data-busy] {
 }
 
 .lm_header .lm_tabs:has(.lm_tab + .lm_tab) .lm_tab.lm_active {
-  --flare: transparent var(--tab-flare), var(--term-bg) calc(var(--tab-flare) + 0.5px);
+  /* A flare's square, the outline's width taller and wider than the flare itself. */
+  --tab-foot: calc(var(--tab-flare) + var(--tab-line));
+  --tab-ring:
+    transparent var(--tab-flare),
+    var(--tab-line-color) calc(var(--tab-flare) + 0.5px),
+    var(--tab-line-color) var(--tab-foot),
+    var(--tab-tint, var(--term-bg)) calc(var(--tab-foot) + 0.5px);
   isolation: isolate;
   background-image:
-    radial-gradient(circle at 0 0, var(--flare)),
-    radial-gradient(circle at 100% 0, var(--flare));
-  background-position: left bottom, right bottom;
-  background-size: var(--tab-flare) var(--tab-flare);
+    radial-gradient(circle at 0 0, var(--tab-ring)),
+    radial-gradient(circle at 100% 0, var(--tab-ring)),
+    linear-gradient(var(--tab-tint, var(--term-bg)), var(--tab-tint,
+    var(--term-bg)));
+  background-position: left bottom, right bottom, center bottom;
+  background-size:
+    var(--tab-foot) var(--tab-foot),
+    var(--tab-foot) var(--tab-foot),
+    calc(100% - 2 * var(--tab-flare)) var(--tab-foot);
   background-repeat: no-repeat;
 }
 
 .lm_header .lm_tabs:has(.lm_tab + .lm_tab) .lm_tab.lm_active::before {
   content: '';
   position: absolute;
-  inset: 0 var(--tab-flare);
+  inset: 0 var(--tab-flare) var(--tab-foot);
   z-index: -1;
   border-radius: 5px 5px 0 0;
-  background: var(--term-bg);
+  background: var(--tab-tint, var(--term-bg));
+  box-shadow:
+    inset 0 var(--tab-line) 0 var(--tab-line-color),
+    inset var(--tab-line) 0 0 var(--tab-line-color),
+    inset calc(-1 * var(--tab-line)) 0 0 var(--tab-line-color);
+}
+
+/*
+ * Among several tabs, one line outlines the front tab: up its side, over its top, down the other
+ * side, sloping out along its flares into the header's bottom line, which runs under every other
+ * tab. It takes the front tab's repo color, or the theme's accent for a tile in no marked repo.
+ * The front tab's body ends at its flares' squares, so the line passes under it; a back tab's
+ * stops short of it.
+ */
+.lm_header {
+  --tab-line: 1px;
+  --tab-line-color: var(--repo-hue, var(--accent));
+}
+
+.lm_header:has(.lm_tabs > .lm_tab + .lm_tab) {
+  box-shadow: inset 0 calc(-1 * var(--tab-line)) 0 var(--tab-line-color);
 }
 
 /* A faint divider between back tabs, as a browser's: none beside the front tab, whose body
@@ -2323,39 +2354,47 @@ html[data-busy] {
 }
 
 /*
- * Repo colors (`lib/repo_colors.js`): a marked repo's card, the tabs of the tiles in it, and the
- * swatches of the Color… menu. Each is a hue mixed into the theme's own colors, so it reads in
+ * Repo colors (`lib/repo_colors.js`): a marked repo's card, the tabs of the tiles in it (and the
+ * header whose front tab is one), and the swatches of the Color… menu. Each is a hue mixed into the theme's own colors, so it reads in
  * every theme, dark or light.
  */
-[data-repo-color='red'] {
+[data-repo-color='red'],
+.lm_header:has(.lm_tab.lm_active[data-repo-color='red']) {
   --repo-hue: var(--repo-red);
 }
 
-[data-repo-color='orange'] {
+[data-repo-color='orange'],
+.lm_header:has(.lm_tab.lm_active[data-repo-color='orange']) {
   --repo-hue: var(--repo-orange);
 }
 
-[data-repo-color='yellow'] {
+[data-repo-color='yellow'],
+.lm_header:has(.lm_tab.lm_active[data-repo-color='yellow']) {
   --repo-hue: var(--repo-yellow);
 }
 
-[data-repo-color='green'] {
+[data-repo-color='green'],
+.lm_header:has(.lm_tab.lm_active[data-repo-color='green']) {
   --repo-hue: var(--repo-green);
 }
 
-[data-repo-color='teal'] {
+[data-repo-color='teal'],
+.lm_header:has(.lm_tab.lm_active[data-repo-color='teal']) {
   --repo-hue: var(--repo-teal);
 }
 
-[data-repo-color='blue'] {
+[data-repo-color='blue'],
+.lm_header:has(.lm_tab.lm_active[data-repo-color='blue']) {
   --repo-hue: var(--repo-blue);
 }
 
-[data-repo-color='purple'] {
+[data-repo-color='purple'],
+.lm_header:has(.lm_tab.lm_active[data-repo-color='purple']) {
   --repo-hue: var(--repo-purple);
 }
 
-[data-repo-color='pink'] {
+[data-repo-color='pink'],
+.lm_header:has(.lm_tab.lm_active[data-repo-color='pink']) {
   --repo-hue: var(--repo-pink);
 }
 
@@ -2387,9 +2426,10 @@ html[data-busy] {
 }
 
 /* The tab of a tile in a marked repo: its body in the repo's color, the front one's too (its
-   flares follow). */
+   flares follow). A back tab takes a faint share of it, so the front one's stronger color sets
+   it apart. */
 .lm_header .lm_tab[data-repo-color] {
-  --tab-tint: color-mix(in srgb, var(--repo-hue) 30%, var(--tile-head));
+  --tab-tint: color-mix(in srgb, var(--repo-hue) 13%, var(--tile-head));
   isolation: isolate;
 }
 
@@ -2403,17 +2443,15 @@ html[data-busy] {
 }
 
 .lm_header .lm_tabs:has(.lm_tab + .lm_tab) .lm_tab[data-repo-color]::before {
-  inset: 3px var(--tab-flare) 0;
+  inset: 3px var(--tab-flare) var(--tab-line);
 }
 
 .lm_header .lm_tabs:has(.lm_tab + .lm_tab) .lm_tab.lm_active[data-repo-color] {
-  --tab-tint: color-mix(in srgb, var(--repo-hue) 30%, var(--term-bg));
-  --flare: transparent var(--tab-flare), var(--tab-tint) calc(var(--tab-flare) + 0.5px);
+  --tab-tint: color-mix(in srgb, var(--repo-hue) 34%, var(--term-bg));
 }
 
 .lm_header .lm_tabs:has(.lm_tab + .lm_tab) .lm_tab.lm_active[data-repo-color]::before {
-  inset: 0 var(--tab-flare);
-  background: var(--tab-tint);
+  inset: 0 var(--tab-flare) var(--tab-foot);
 }
 
 /* A Color… menu item's swatch, before its name. */
@@ -2434,6 +2472,12 @@ html[data-busy] {
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 600;
+}
+
+/* Among several tabs, a back tab's label is regular: with repo colors behind them, the front
+   tab's bold, brighter label is what sets it apart. */
+.lm_header .lm_tabs:has(.lm_tab + .lm_tab) .lm_tab:not(.lm_active) .lm_title {
+  font-weight: 400;
 }
 
 /* A preview tile's tab: italic until it is pinned (double-click, typing, dragging, Keep open). */
