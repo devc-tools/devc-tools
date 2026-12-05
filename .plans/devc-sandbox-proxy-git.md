@@ -1,0 +1,258 @@
+# devc-sandbox-proxy-git — the Go proxy, with git push and fetch rules
+
+The first piece of devc-sandbox (design: `.plans/design/devc-sandbox.md`): a Go HTTP proxy that
+MITMs GitHub's hosts, recognizes the sandbox's placeholder token, enforces per-repo push rules on
+git's smart-HTTP protocol, and injects the real credential on what it allows. It is built and
+tested on its own — the CLI that starts it is devc-sandbox-cli — against the policy file defined
+here and a fake upstream in tests.
+
+api.github.com is refused in this plan (403, see Contracts); devc-sandbox-gh-api opens it.
+
+## Checklist
+
+- [ ] `devc-sandbox/proxy/` Go module (`go.mod`, module
+      `github.com/devc-tools/devc-tools/devc-sandbox/proxy`, Go 1.27), `cmd/devc-sandbox-proxy`
+- [ ] Policy file: JSON Schema at `devc-sandbox/schema/policy.schema.json`, Go loader, reload on
+      SIGHUP and on file change
+- [ ] CA: load or create in `--state-dir`, export the public cert
+- [ ] Listener: HTTP proxy with CONNECT; MITM for the GitHub hosts, tunnel for others, egress
+      allowlist
+- [ ] Placeholder recognition and credential injection (git Basic auth, `Authorization` token
+      forms); strip placeholders on anything not injected
+- [ ] git smart HTTP: fetch (`git-upload-pack`) and push (`git-receive-pack`) routing per repo
+- [ ] Push ref rules: branch and tag rule matching, default branch lookup, create/update/force/delete
+- [ ] Check clones: fetch, add the pushed pack in quarantine, ancestry check, warm on first fetch
+- [ ] Refusals as git report-status so `git push` prints the reason
+- [ ] Logging: one line per decision
+- [ ] `Dockerfile` (multi-stage; final image has `git`)
+- [ ] Shared fixtures `devc-sandbox/schema/fixtures/` and Go tests over them
+- [ ] `devc-sandbox/proxy/README.md`
+- [ ] Repo wiring: CI runs `go vet`, `go test ./...`, `gofmt -l` for the module
+
+## Existing touchpoints
+
+None in code: this is a new module. Read for behavior to match, not to import:
+
+- `devc-bridge/builtin/gh-push` and `docs/bridge-github.md` — today's push policy (default branch
+  refused, fast-forward only, no tags/deletes). The proxy's rules replace that policy with a
+  configurable one; its refusal wording should be as plain.
+- `.github/workflows/release.yml` — where a Go job sits beside the Deno jobs (CI wiring only; image
+  publishing is a later plan).
+
+## Contracts
+
+### Command line
+
+```
+devc-sandbox-proxy --policy <file> --state-dir <dir> [--listen :3128] [--credential-file <file>]
+devc-sandbox-proxy ca-cert --state-dir <dir>      # print the CA's public PEM to stdout, create if missing
+devc-sandbox-proxy version
+```
+
+- `--credential-file` (default `/run/devc-sandbox/github-token`): the real GitHub token, one line.
+  Read at start and on reload. Never logged, never in an error message.
+- `--state-dir` (container default `/var/lib/devc-sandbox`, the `devc-sandbox-proxy-cache` volume):
+  holds `ca/ca.key` (0600), `ca/ca.crt`, and `clones/<owner>/<repo>.git`.
+- Exit 0 on SIGTERM after in-flight requests finish (bounded, 30 s); exit 2 on a bad policy at
+  start; at reload a bad policy is logged and the old one kept.
+
+### Resolved policy file (`policy.json`)
+
+The CLI writes it; the proxy only reads it. JSON (no comments). Schema in
+`devc-sandbox/schema/policy.schema.json`; unknown keys are an error.
+
+```json
+{
+  "version": 1,
+  "placeholder": "devcsbx_3n8Qk…",
+  "github": {
+    "repos": {
+      "emeraldwalk/devc-tools": {
+        "read": true,
+        "push": [
+          { "branch": "*", "force": true, "delete": false },
+          { "branch": "main", "default": true, "force": false, "delete": false }
+        ],
+        "tags": [
+          { "tag": "v*", "force": false, "delete": false }
+        ]
+      }
+    },
+    "unlisted": "refuse"
+  },
+  "egress": { "mode": "open", "allow": [] }
+}
+```
+
+- `placeholder`: `devcsbx_` + 40 base62 chars; one per sandbox.
+- Repo keys are `owner/repo`, compared case-insensitively (GitHub's own rule).
+- `read` defaults to `true` for a listed repo; `push` and `tags` to `[]`; `force`, `delete`,
+  `default` to `false`.
+- `github.unlisted`: `"refuse"` (default) or `"anonymous"`. What happens to a github.com /
+  api.github.com request for a repo with no entry (below).
+- `egress.allow`: host names, exact or `*.suffix`. The GitHub hosts are always allowed.
+
+### Hosts
+
+- **MITM**: `github.com`, `api.github.com`, `uploads.github.com`. Leaf certs minted on the fly from
+  the CA, cached in memory.
+- **Tunnel** (CONNECT passthrough, no MITM, no credential): every other host under `open`; under
+  `allowlist`, only `egress.allow` plus `objects.githubusercontent.com`, `codeload.github.com`,
+  `raw.githubusercontent.com` (signed or public URLs GitHub redirects to). Anything else: 403 on
+  CONNECT.
+- Plain-HTTP (non-CONNECT) requests are forwarded under the same allow rules, never with a
+  credential.
+
+### Placeholder and injection
+
+A request **carries the placeholder** when its `Authorization` is any of `Basic` (the password, or
+the username, equal to the placeholder), `token <placeholder>`, `Bearer <placeholder>`.
+
+- Allowed and carries the placeholder → the header is replaced with
+  `Authorization: Basic base64("x-access-token:" + realToken)` on github.com git paths, and
+  `Authorization: token <realToken>` on api.github.com / uploads.github.com.
+- Not allowed → refused (below). Never forwarded with the placeholder.
+- Carries some other credential (not the placeholder) → forwarded unchanged. The sandbox has no
+  real credential to send; a token the agent found elsewhere is not the proxy's to judge.
+- Unlisted repo: refused (403) under `unlisted: "refuse"`. Under `"anonymous"`, forwarded with the
+  `Authorization` header removed: public repos clone, private ones get GitHub's own 401/404, and
+  nothing is ever pushed.
+- The real token never appears in a response, log line or error.
+
+### git smart HTTP on github.com
+
+Paths: `/<owner>/<repo>[.git]/info/refs?service=git-upload-pack|git-receive-pack`,
+`/<owner>/<repo>[.git]/git-upload-pack`, `/<owner>/<repo>[.git]/git-receive-pack`. Other
+github.com paths that name a repo (`/<owner>/<repo>/…`: release downloads, archives, raw files)
+follow the same listed/unlisted rule but never get a credential; github.com paths that name no
+repo are forwarded without a credential.
+
+| Request                          | Listed, `read: true`        | Listed, `read: false` | Unlisted            |
+| -------------------------------- | --------------------------- | --------------------- | ------------------- |
+| upload-pack (`info/refs` + POST) | inject                      | 403                   | 403, or strip and forward under `"anonymous"` |
+| receive-pack `info/refs`         | inject if any `push` rule   | 403                   | 403                 |
+| receive-pack POST                | ref rules (below)           | 403                   | 403                 |
+
+- Request bodies may be `Content-Encoding: gzip`; decode for inspection, forward the original.
+- The receive-pack POST body is: pkt-line commands `<old> <new> <ref>` (the first carrying
+  `\0<capabilities>`), a flush-pkt, optional push-options, then the pack. Only the commands are
+  needed to decide; the pack is needed only for an ancestry check. A push of only deletes has no
+  pack.
+
+### Ref rules (receive-pack)
+
+For each command, classify: **create** (old is 40 zeros), **delete** (new is 40 zeros), otherwise
+**update**, which is **fast-forward** iff old is an ancestor of new.
+
+- `refs/tags/<t>`: pick the tag rule from `tags`, matched like branch rules (`*` across `/`, exact
+  beats glob, most literal characters, then earliest); no default-branch step. No rule → refuse.
+  Then: create → allow; any update (a tag has no fast-forward) → allow iff `force`; delete →
+  allow iff `delete`.
+- `refs/heads/<b>`: pick the rule (below). No rule → refuse. Then: create → allow; fast-forward
+  update → allow; non-fast-forward → allow iff `force`; delete → allow iff `delete`.
+- Any other ref (`refs/notes/*`, `refs/pull/*`, …) → refuse.
+- **All or nothing:** one refused command refuses the whole push, and nothing is sent upstream.
+
+**Rule selection for branch `b`:**
+
+1. The **default branch** `D` (from `GET https://api.github.com/repos/<owner>/<repo>`,
+   `default_branch`, with the real credential; cached 5 minutes, refetched on a cache miss at push
+   time if older than 60 s). If `b == D`, only a rule with `default: true` and `branch` exactly `D`
+   matches. A rule naming `D` without `default: true` does not, and the refusal says to add it.
+   A failed lookup refuses the push (it never assumes a branch is not the default).
+2. Otherwise, among rules whose `branch` matches `b`: `*` matches any run of characters including
+   `/`; everything else is literal. An exact (no `*`) match wins; then the pattern with the most
+   literal characters; then the earliest in the list. A `default: true` rule matches only `D`.
+
+**Ancestry (non-force rules only):** when every rule that could match is `force: true`, skip it.
+Otherwise:
+
+1. Bring the check clone up to date (fetch from GitHub with the real credential).
+2. Index the request's pack into a quarantine object directory that borrows the clone's objects
+   (thin packs fixed against the clone; blobs missing from a partial clone fetched on demand).
+3. `merge-base --is-ancestor old new` against clone + quarantine.
+4. Drop the quarantine. Never move its objects into the clone (the next fetch brings what GitHub
+   accepted).
+
+Old not present after the fetch → refuse ("<b> moved on GitHub; fetch and retry").
+
+### Check clones
+
+- Bare, partial (`--filter=blob:none`), at `<state-dir>/clones/<owner>/<repo>.git`, remote
+  `https://github.com/<owner>/<repo>.git`. The credential is passed per command (env/`-c`
+  `http.extraHeader`), never written to the clone's config.
+- Every git command the proxy runs in a check clone runs with hooks disabled
+  (`core.hooksPath=/dev/null`), no system/global config (`GIT_CONFIG_NOSYSTEM=1`,
+  `GIT_CONFIG_GLOBAL=/dev/null`), and `protocol.allow=never` except `https`.
+- Warmed: the first upload-pack request for a listed repo with a non-force rule starts a
+  background fetch. A push arriving first fetches inline.
+- One writer per clone: a per-repo lock (file lock in the volume, since several proxy containers
+  share it).
+
+### Refusals
+
+- **Push refused:** HTTP 200 with a valid receive-pack response: `unpack ok`, then `ng <ref> <reason>`
+  for every command (the refused ones with their reason, the rest with
+  `devc-sandbox: push refused (another ref was refused)`), in side-band channel 1 when the client
+  asked for `side-band-64k`, and the reasons also on channel 2. Every reason starts
+  `devc-sandbox: `. git then prints `! [remote rejected] <ref> (devc-sandbox: …)`.
+  Reasons (exact prefixes after `devc-sandbox: `):
+  - `no push rule for <b> in <owner/repo>`
+  - `<b> is the default branch of <owner/repo>; a rule needs "default": true`
+  - `not a fast-forward and the rule for <b> does not allow force`
+  - `the rule for <b> does not allow delete`
+  - `no tag rule for <t> in <owner/repo>`
+  - `the rule for tag <t> does not allow moving it` / `the rule for tag <t> does not allow delete`
+  - `ref <ref> is not a branch or tag`
+  - `could not look up the default branch of <owner/repo>: <short error>`
+  - `<b> moved on GitHub; fetch and retry`
+- **Other refusals** (read refused, receive-pack on a non-pushable repo, api.github.com in this
+  plan): HTTP 403, `Content-Type: text/plain`, body `devc-sandbox: <reason>\n`.
+
+### Log line
+
+One JSON object per decision on stderr:
+`{"t":"<RFC3339>","host":"github.com","repo":"o/r","op":"push|fetch|api|tunnel","refs":[{"ref":"…","kind":"create|update|force|delete","verdict":"allow|refuse","reason":"…"}],"verdict":"allow|refuse"}`.
+No headers, no bodies, no tokens.
+
+### Image
+
+`devc-sandbox/proxy/Dockerfile`: build stage on the Go toolchain; final stage a small base with the
+`git` CLI and CA certificates, running as a non-root user, `ENTRYPOINT ["devc-sandbox-proxy"]`,
+`EXPOSE 3128`. Local tag `devc-sandbox-proxy:dev`.
+
+## Concept boundaries
+
+- **Check clone** (here) vs **mirror** (`devc-bridge/builtin/gh-push`'s host-owned mirror) vs
+  **workspace mirror** (`devc-core/workspace_mirror.ts`, container path mirroring). Do not call the
+  check clone a mirror anywhere.
+- **Placeholder** (here) vs the bridge's **token** (`/run/devc-bridge/token`, authorizes bridge
+  calls). Different things; never reuse the bridge token as a placeholder.
+- **Push rule** (here) vs the bridge's **pin** and **capability/grant**. A rule is a pattern in
+  config; a pin is a branch recorded at `devc up`.
+- `devc-sandbox/schema/` is shared by Go and Deno; it is not devc-core's config schema.
+
+## .gitignore
+
+- `devc-sandbox/proxy/devc-sandbox-proxy` (a local `go build` output) and `devc-sandbox/proxy/dist/`.
+
+## Tests
+
+- Fixtures `devc-sandbox/schema/fixtures/<name>/`: `policy.json` plus `cases.json`, a list of
+  `{ "repo", "default_branch", "commands": [[old,new,ref]], "ancestry": {"<old>..<new>": bool},
+  "expect": [{"ref","verdict","reason_prefix"}] }`. The Deno side (plan 2) validates the same
+  policies against the schema.
+- Go unit tests: tag rules (create, move needs `force`, delete needs `delete`); unlisted repos
+  under both `unlisted` values; rule selection (exact vs glob, `*` across `/`, default branch only by
+  `default: true`, ties), placeholder recognition in every header form, pkt-line parsing (gzip,
+  capabilities, push-options, delete-only), report-status encoding with and without side-band.
+- Go integration test: a local `git http-backend` behind a test TLS server standing in for
+  github.com (the proxy takes an upstream override for tests only, not a user flag), real `git`
+  client through the proxy: clone, ff push allowed, non-ff refused then allowed under a force rule,
+  delete refused, default branch refused without `default: true`, refusal text in git's stderr.
+
+## Validation
+
+- `cd devc-sandbox/proxy && gofmt -l . && go vet ./... && go test ./...` clean.
+- `docker build -t devc-sandbox-proxy:dev devc-sandbox/proxy` succeeds;
+  `docker run --rm devc-sandbox-proxy:dev version` prints a version.

@@ -13,6 +13,26 @@ Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (th
 
 ### Pending
 
+- [devc-sandbox-proxy-git](devc-sandbox-proxy-git.md) — **ready.** First of devc-sandbox
+  (design: [design/devc-sandbox.md](design/devc-sandbox.md)): a Go MITM proxy
+  (`devc-sandbox/proxy/`, shipped as an image) that swaps a sandbox's placeholder token for the
+  real GitHub credential only on requests its per-repo rules allow. git push rules: no rules → no
+  push; `*` matches every branch but the default, which needs `"default": true`; force and delete
+  per rule. The proxy checks fast-forward pushes in its own blobless clones, fetched from GitHub.
+  api.github.com stays refused until devc-sandbox-gh-api.
+
+- [devc-sandbox-cli](devc-sandbox-cli.md) — **ready**, after devc-sandbox-proxy-git: the
+  separate `devc-sandbox up [folder]` command (cwd by default), driven by one global
+  `~/.config/devc-sandbox/config.jsonc` and nothing in the folder (its `.devcontainer/` is never
+  read). Starts the proxy sidecar and the sandbox on an internal Docker network and trusts the
+  proxy's CA. Mounts the folder at its own path, read-only on top, each repo and worktree
+  read-write with `.git/config`, `hooks` and worktree pointers frozen, and audits git metadata at
+  `down`. Clones go in a configurable Docker volume (`/clones`), never on the host disk.
+
+- [devc-sandbox-gh-api](devc-sandbox-gh-api.md) — **not ready (capture pass first).** Opens
+  api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
+  then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
+
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
   only) and a media view with frame playback, tags and layer toggles. Normal blend only at first;
