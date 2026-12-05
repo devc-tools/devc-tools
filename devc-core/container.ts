@@ -787,13 +787,42 @@ export function buildUpArgs(input: {
   mergedConfigPath: string;
   /** Which flag carries it — see above. */
   mode: ConfigMode;
+  /**
+   * `name=value` labels passed as `--id-label`, which replace the CLI's own
+   * `devcontainer.local_folder` / `devcontainer.config_file` identity: the container carries these
+   * instead and `up` finds an existing one by them. devc never sets this (its containers are found
+   * by `local_folder`); a consumer whose containers devc must not pick up does.
+   */
+  idLabels?: readonly string[];
 }): string[] {
   const args = ['up', '--workspace-folder', input.localFolder, '--no-lockfile'];
   if (input.worktree) args.push('--mount-git-worktree-common-dir');
   if (input.rebuild) args.push('--remove-existing-container');
   if (input.noCache) args.push('--build-no-cache');
+  for (const label of input.idLabels ?? []) args.push('--id-label', label);
   args.push(...configFlag(input.mode, input.mergedConfigPath));
   return args;
+}
+
+/**
+ * The outcome object `devcontainer up` prints as its final stdout line, or null when there is no
+ * output or that line is not JSON. Whether it says `success` is the caller's to check (its
+ * `outcome` field); on success it carries `containerId`, `remoteUser` and
+ * `remoteWorkspaceFolder`. Pure/exported for a consumer that runs `up` through
+ * {@link buildUpArgs} itself.
+ */
+export function parseUpOutcome(text: string): Record<string, unknown> | null {
+  const lines = text.trim().split('\n').filter(Boolean);
+  if (lines.length === 0) return null;
+  try {
+    const result = JSON.parse(lines[lines.length - 1]);
+    return typeof result === 'object' && result !== null &&
+        !Array.isArray(result)
+      ? result
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** How the merged config is delivered — see {@link buildUpArgs}. */
@@ -998,8 +1027,7 @@ export async function startContainer(
   const { code, stdout: text } = await runner.run(args);
 
   // devcontainer up emits one JSON object per line; the final line is the outcome
-  const lines = text.trim().split('\n').filter(Boolean);
-  if (lines.length === 0) {
+  if (text.trim() === '') {
     dumpBuildOutput(text);
     throw new Error(
       `devcontainer up failed with exit code ${code} (no output)${
@@ -1009,13 +1037,10 @@ export async function startContainer(
   }
 
   // deno-lint-ignore no-explicit-any
-  let result: any;
-  try {
-    result = JSON.parse(lines[lines.length - 1]);
-  } catch {
+  const result: any = parseUpOutcome(text);
+  if (result === null) {
     // The final line wasn't the expected outcome JSON — surface everything so
     // the real error (build/postCreate failure, etc.) isn't lost.
-    dumpBuildOutput(text);
     throw new Error(
       `devcontainer up failed with exit code ${code} (unparseable output)${
         missingSourcesNote(merged, localFolder)

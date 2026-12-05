@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert@^1';
-import { buildUpArgs } from '../container.ts';
+import { buildUpArgs, parseUpOutcome } from '../container.ts';
 
 const BASE = {
   localFolder: '/home/me/src/p',
@@ -121,4 +121,42 @@ Deno.test('each optional flag appears only when asked for', () => {
     true,
   );
   assertEquals(buildUpArgs(BASE).includes('--build-no-cache'), false);
+});
+
+// A consumer whose containers devc must not pick up (devc-sandbox) names them by its own labels,
+// which the CLI then uses instead of `devcontainer.local_folder`.
+Deno.test('idLabels become --id-label pairs before the config flag', () => {
+  assertEquals(
+    buildUpArgs({
+      ...BASE,
+      mode: 'zero-config',
+      idLabels: ['a.id=1', 'a.role=x'],
+    }),
+    [
+      'up',
+      '--workspace-folder',
+      '/home/me/src/p',
+      '--no-lockfile',
+      '--id-label',
+      'a.id=1',
+      '--id-label',
+      'a.role=x',
+      '--config',
+      '/home/me/.cache/devc/projects/p-0badf00d/devcontainer.json',
+    ],
+  );
+  assertEquals(buildUpArgs(BASE).includes('--id-label'), false);
+});
+
+Deno.test('parseUpOutcome reads the final JSON line, or null', () => {
+  assertEquals(
+    parseUpOutcome(
+      '{"progress":1}\n{"outcome":"success","containerId":"abc"}\n',
+    ),
+    { outcome: 'success', containerId: 'abc' },
+  );
+  assertEquals(parseUpOutcome(''), null);
+  assertEquals(parseUpOutcome('  \n'), null);
+  assertEquals(parseUpOutcome('building...\nnot json'), null);
+  assertEquals(parseUpOutcome('[1]'), null);
 });
