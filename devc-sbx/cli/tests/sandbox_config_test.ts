@@ -1,0 +1,206 @@
+import { assertEquals, assertStringIncludes } from '@std/assert';
+import { validateConfig } from '../config.ts';
+import { planFolder } from '../folder.ts';
+import {
+  AGENTS_FEATURE,
+  buildDevcontainerConfig,
+  dockerfileText,
+  featuresFor,
+  GH_FEATURE,
+  gitconfigText,
+  NODE_FEATURE,
+  type SandboxSpec,
+} from '../sandbox_config.ts';
+import { makeRepo, withTemp } from './helpers.ts';
+
+const PLACEHOLDER = 'devcsbx_' + 'A'.repeat(40);
+
+async function spec(f: string, raw: unknown = {}): Promise<SandboxSpec> {
+  return {
+    config: validateConfig(raw),
+    plan: await planFolder(f, { home: '/nonexistent-home' }),
+    placeholder: PLACEHOLDER,
+    network: 'devc-sbx-abc-int',
+    containerName: 'devc-sbx-abc-sandbox',
+    labels: { 'devc-sbx.folder': f, 'devc-sbx.profile': 'default' },
+    clonesVolume: 'devc-sbx-abc-clones',
+    caCertPath: '/h/.cache/devc-sbx/abc/ca.crt',
+    gitconfigPath: '/h/.cache/devc-sbx/abc/gitconfig',
+    agentNotePath: '/h/.cache/devc-sbx/abc/agent-note.md',
+  };
+}
+
+Deno.test('the merged config: env, mounts, network; no secrets in the sandbox', async () => {
+  await withTemp(async (f) => {
+    await makeRepo(`${f}/a`);
+    const c = buildDevcontainerConfig(await spec(f));
+    assertEquals(c.workspaceFolder, f);
+    assertEquals(
+      c.workspaceMount,
+      `type=bind,source=${f},target=${f},readonly`,
+    );
+    assertEquals(c.build, { dockerfile: 'Dockerfile', context: '.' });
+    assertEquals(c.containerEnv, {
+      HTTPS_PROXY: 'http://devc-sbx-proxy:3128',
+      HTTP_PROXY: 'http://devc-sbx-proxy:3128',
+      https_proxy: 'http://devc-sbx-proxy:3128',
+      http_proxy: 'http://devc-sbx-proxy:3128',
+      NO_PROXY: 'localhost,127.0.0.1',
+      no_proxy: 'localhost,127.0.0.1',
+      GH_TOKEN: PLACEHOLDER,
+      DEVC_SBX_TOKEN: PLACEHOLDER,
+      DEVC_SBX_CLONES: '/clones',
+      NODE_EXTRA_CA_CERTS: '/etc/devc-sbx/ca.crt',
+    });
+    const env = c.containerEnv as Record<string, string>;
+    // SSL_CERT_FILE would replace the trust store and break tunneled hosts.
+    assertEquals('SSL_CERT_FILE' in env, false);
+    assertEquals(c.runArgs, [
+      '--network=devc-sbx-abc-int',
+      '--name=devc-sbx-abc-sandbox',
+      `--label=devc-sbx.folder=${f}`,
+      '--label=devc-sbx.profile=default',
+    ]);
+    const mounts = c.mounts as string[];
+    assertEquals(
+      mounts.includes(`type=bind,source=${f}/a,target=${f}/a`),
+      true,
+    );
+    assertEquals(
+      mounts.includes(
+        'type=volume,source=devc-sbx-abc-clones,target=/clones',
+      ),
+      true,
+    );
+    assertEquals(
+      mounts.includes(
+        'type=bind,source=/h/.cache/devc-sbx/abc/ca.crt,target=/etc/devc-sbx/ca.crt,readonly',
+      ),
+      true,
+    );
+    assertEquals(
+      mounts.includes(
+        'type=bind,source=/h/.cache/devc-sbx/abc/gitconfig,target=/etc/gitconfig,readonly',
+      ),
+      true,
+    );
+    for (const m of mounts) {
+      assertEquals(m.includes('secrets'), false, m);
+      assertEquals(m.includes('policy.json'), false, m);
+    }
+    assertEquals(JSON.stringify(c).includes('initializeCommand'), false);
+  });
+});
+
+Deno.test("the folder's own .devcontainer/ is never read", async () => {
+  await withTemp(async (f) => {
+    await makeRepo(f);
+    await Deno.mkdir(`${f}/.devcontainer`);
+    await Deno.writeTextFile(
+      `${f}/.devcontainer/devcontainer.json`,
+      JSON.stringify({
+        initializeCommand: 'touch /tmp/pwned',
+        mounts: ['type=bind,source=/,target=/host'],
+        runArgs: ['--privileged'],
+        image: 'evil',
+      }),
+    );
+    const text = JSON.stringify(buildDevcontainerConfig(await spec(f)));
+    for (const s of ['pwned', '/host', 'privileged', 'evil']) {
+      assertEquals(text.includes(s), false, s);
+    }
+  });
+});
+
+Deno.test('Features follow agents and herdr', () => {
+  assertEquals(featuresFor(validateConfig({})), {
+    [GH_FEATURE]: {},
+    [AGENTS_FEATURE]: {
+      installClaudeCli: true,
+      installCopilotCli: false,
+      installPiCli: false,
+      installOpencodeCli: false,
+      installHerdr: true,
+    },
+  });
+  const withPi = featuresFor(validateConfig({ agents: ['pi'], herdr: false }));
+  assertEquals(Object.keys(withPi), [GH_FEATURE, NODE_FEATURE, AGENTS_FEATURE]);
+  assertEquals(featuresFor(validateConfig({ agents: [], herdr: false })), {
+    [GH_FEATURE]: {},
+  });
+});
+
+Deno.test('the Claude note is mounted only when claude is an agent', async () => {
+  await withTemp(async (f) => {
+    const note = (raw: unknown) =>
+      buildDevcontainerConfig({ ...(raw as SandboxSpec) }).mounts as string[];
+    const s = await spec(f);
+    assertEquals(note(s).some((m) => m.includes('CLAUDE.md')), true);
+    const s2 = await spec(f, { agents: ['copilot'] });
+    assertEquals(note(s2).some((m) => m.includes('CLAUDE.md')), false);
+  });
+});
+
+Deno.test('the Dockerfile trusts the CA at build time and opens the clones dir', () => {
+  const text = dockerfileText('ubuntu:24.04', '/clones');
+  assertStringIncludes(text, 'FROM ubuntu:24.04\n');
+  assertStringIncludes(
+    text,
+    'COPY ca.crt /usr/local/share/ca-certificates/devc-sbx-proxy.crt',
+  );
+  assertStringIncludes(text, 'update-ca-certificates');
+  assertStringIncludes(text, 'chmod 1777 /clones');
+});
+
+async function gitConfigGet(file: string, ...args: string[]): Promise<string> {
+  const out = await new Deno.Command('git', {
+    args: ['config', '--file', file, ...args],
+    stdout: 'piped',
+  }).output();
+  return new TextDecoder().decode(out.stdout).replace(/\n$/, '');
+}
+
+Deno.test('the gitconfig parses: credential helper, SSH rewrites, identity', async () => {
+  await withTemp(async (t) => {
+    const file = `${t}/gitconfig`;
+    await Deno.writeTextFile(
+      file,
+      gitconfigText({ name: 'A "Q" B\\', email: 'a@b.c' }),
+    );
+    assertEquals(await gitConfigGet(file, '--get', 'user.name'), 'A "Q" B\\');
+    assertEquals(await gitConfigGet(file, '--get', 'user.email'), 'a@b.c');
+    assertEquals(
+      await gitConfigGet(
+        file,
+        '--get-all',
+        'url.https://github.com/.insteadOf',
+      ),
+      'git@github.com:\nssh://git@github.com/',
+    );
+    const helpers = (await gitConfigGet(
+      file,
+      '--get-all',
+      'credential.https://github.com.helper',
+    )).split('\n');
+    assertEquals(helpers[0], '');
+    // The helper answers with the placeholder from the environment.
+    const helper = helpers[1].slice(1);
+    const out = await new Deno.Command('sh', {
+      args: ['-c', `${helper} "$@"`, 'sh', 'get'],
+      env: { DEVC_SBX_TOKEN: PLACEHOLDER },
+      stdout: 'piped',
+    }).output();
+    assertEquals(
+      new TextDecoder().decode(out.stdout),
+      `username=x-access-token\npassword=${PLACEHOLDER}\n`,
+    );
+    const store = await new Deno.Command('sh', {
+      args: ['-c', `${helper} "$@"`, 'sh', 'store'],
+      stdout: 'piped',
+    }).output();
+    assertEquals(new TextDecoder().decode(store.stdout), '');
+
+    await Deno.writeTextFile(file, gitconfigText({}));
+    assertEquals(await gitConfigGet(file, '--get', 'user.name'), '');
+  });
+});

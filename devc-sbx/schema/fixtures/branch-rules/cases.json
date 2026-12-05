@@ -1,0 +1,354 @@
+[
+  {
+    "name": "create under *",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic/a"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic/a",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "repo names ignore case",
+    "repo": "EmeraldWalk/DEVC-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic/a"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic/a",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "* crosses / and allows force with no ancestry check",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/a/b/c"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/a/b/c",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "delete needs delete",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "0000000000000000000000000000000000000000",
+        "refs/heads/topic/a"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic/a",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: the rule for topic/a does not allow delete"
+      }
+    ]
+  },
+  {
+    "name": "default branch fast-forward",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": true
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/main",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "default branch not a fast-forward",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": false
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/main",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: not a fast-forward and the rule for main does not allow force"
+      }
+    ]
+  },
+  {
+    "name": "default branch moved on GitHub",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": "moved"
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/main",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: main moved on GitHub; fetch and retry"
+      }
+    ]
+  },
+  {
+    "name": "default branch delete",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "0000000000000000000000000000000000000000",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/main",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: the rule for main does not allow delete"
+      }
+    ]
+  },
+  {
+    "name": "glob rule without force",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/release/v2"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": false
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/release/v2",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: not a fast-forward and the rule for release/v2 does not allow force"
+      }
+    ]
+  },
+  {
+    "name": "exact beats glob",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "0000000000000000000000000000000000000000",
+        "refs/heads/release/v1"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/release/v1",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "more literal characters win",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/release/v2-rc"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/release/v2-rc",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "ties go to the earliest rule",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/feat/x"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": false
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/feat/x",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: not a fast-forward and the rule for feat/x does not allow force"
+      }
+    ]
+  },
+  {
+    "name": "other refs are refused",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/notes/commits"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/notes/commits",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: ref refs/notes/commits is not a branch or tag"
+      }
+    ]
+  },
+  {
+    "name": "all or nothing",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic/a"
+      ],
+      [
+        "1111111111111111111111111111111111111111",
+        "0000000000000000000000000000000000000000",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic/a",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: push refused (another ref was refused)"
+      },
+      {
+        "ref": "refs/heads/main",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: the rule for main does not allow delete"
+      }
+    ]
+  },
+  {
+    "name": "a failed default branch lookup refuses",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": null,
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic/a"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic/a",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: could not look up the default branch of emeraldwalk/devc-tools: "
+      }
+    ]
+  },
+  {
+    "name": "several allowed refs",
+    "repo": "emeraldwalk/devc-tools",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic/a"
+      ],
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": true
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/topic/a",
+        "verdict": "allow",
+        "reason_prefix": ""
+      },
+      {
+        "ref": "refs/heads/main",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  }
+]

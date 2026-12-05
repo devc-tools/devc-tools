@@ -1,0 +1,404 @@
+// The one global config, `~/.config/devc-sbx/config.jsonc`: read, validated, defaulted.
+// Nothing in the sandbox's folder is ever read as configuration.
+
+import { parse, type ParseError, printParseErrorCode } from 'jsonc-parser';
+import { isNotFound } from '@devc-tools/core/errors.ts';
+import { configPathForProfile, DEFAULT_PROFILE } from './paths.ts';
+import { usageError } from './errors.ts';
+
+export interface BranchRule {
+  branch: string;
+  default?: boolean;
+  force?: boolean;
+  delete?: boolean;
+}
+
+export interface TagRule {
+  tag: string;
+  force?: boolean;
+  delete?: boolean;
+}
+
+export interface RepoEntry {
+  read?: boolean;
+  push?: BranchRule[];
+  tags?: TagRule[];
+  /** Allow pushes that bring new versions of `.github/workflows` or `.github/actions` files. */
+  workflows?: boolean;
+}
+
+export type Unlisted = 'refuse' | 'anonymous';
+export type EgressMode = 'open' | 'allowlist';
+
+/** The agent CLIs the sandbox can install, and the agents Feature option for each. */
+export const AGENTS: Record<string, string> = {
+  claude: 'installClaudeCli',
+  copilot: 'installCopilotCli',
+  pi: 'installPiCli',
+  opencode: 'installOpencodeCli',
+};
+
+export const DEFAULT_IMAGE = 'mcr.microsoft.com/devcontainers/base:ubuntu';
+
+/** The validated config with every default filled in. */
+export interface SandboxConfig {
+  github: { repos: Record<string, RepoEntry>; unlisted: Unlisted };
+  egress: { mode: EgressMode; allow: string[] };
+  clones: { path: string; volume: string };
+  agents: string[];
+  herdr: boolean;
+  git: { name?: string; email?: string };
+  image: string;
+}
+
+/** `owner/repo`, as the policy schema's `propertyNames` has it. */
+export const REPO_KEY_RE =
+  /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
+/** A ref pattern: no character git refuses in a ref name, as the policy schema has it. */
+// deno-lint-ignore no-control-regex
+export const REF_PATTERN_RE = /^[^\x00-\x20\x7f~^:?[\\]+$/;
+/** An egress host: exact or `*.suffix`, lower case, as the policy schema has it. */
+export const HOST_RE =
+  /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+/** Docker's volume-name syntax. */
+export const VOLUME_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
+
+type Obj = Record<string, unknown>;
+
+function isObj(v: unknown): v is Obj {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function fail(key: string, why: string): never {
+  throw usageError(`config: ${key}: ${why}`);
+}
+
+function onlyKeys(obj: Obj, allowed: readonly string[], where: string): void {
+  for (const k of Object.keys(obj)) {
+    if (!allowed.includes(k)) {
+      fail(where === '' ? k : `${where}.${k}`, 'unknown key');
+    }
+  }
+}
+
+function bool(v: unknown, key: string): boolean | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'boolean') fail(key, 'must be true or false');
+  return v;
+}
+
+function obj(v: unknown, key: string): Obj {
+  if (v === undefined) return {};
+  if (!isObj(v)) fail(key, 'must be an object');
+  return v;
+}
+
+function arr(v: unknown, key: string): unknown[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) fail(key, 'must be a list');
+  return v;
+}
+
+function str(v: unknown, key: string): string {
+  if (typeof v !== 'string' || v === '') {
+    fail(key, 'must be a non-empty string');
+  }
+  return v;
+}
+
+function pattern(v: unknown, key: string): string {
+  const s = str(v, key);
+  if (!REF_PATTERN_RE.test(s)) {
+    fail(
+      key,
+      `"${s}" has a character git does not allow in a ref (space, control, ~ ^ : ? [ \\)`,
+    );
+  }
+  return s;
+}
+
+function readRepo(v: unknown, key: string): RepoEntry {
+  const o = obj(v, key);
+  onlyKeys(o, ['read', 'push', 'tags', 'workflows'], key);
+  const entry: RepoEntry = {};
+  const read = bool(o.read, `${key}.read`);
+  if (read !== undefined) entry.read = read;
+  const workflows = bool(o.workflows, `${key}.workflows`);
+  if (workflows !== undefined) entry.workflows = workflows;
+  if (o.push !== undefined) {
+    entry.push = arr(o.push, `${key}.push`).map((r, i) => {
+      const k = `${key}.push[${i}]`;
+      const rule = obj(r, k);
+      onlyKeys(rule, ['branch', 'default', 'force', 'delete'], k);
+      const out: BranchRule = { branch: pattern(rule.branch, `${k}.branch`) };
+      for (const f of ['default', 'force', 'delete'] as const) {
+        const b = bool(rule[f], `${k}.${f}`);
+        if (b !== undefined) out[f] = b;
+      }
+      if (out.default === true && out.branch.includes('*')) {
+        fail(
+          `${k}.branch`,
+          'a "default": true rule must name the default branch exactly (no *)',
+        );
+      }
+      return out;
+    });
+  }
+  if (o.tags !== undefined) {
+    entry.tags = arr(o.tags, `${key}.tags`).map((r, i) => {
+      const k = `${key}.tags[${i}]`;
+      const rule = obj(r, k);
+      onlyKeys(rule, ['tag', 'force', 'delete'], k);
+      const out: TagRule = { tag: pattern(rule.tag, `${k}.tag`) };
+      for (const f of ['force', 'delete'] as const) {
+        const b = bool(rule[f], `${k}.${f}`);
+        if (b !== undefined) out[f] = b;
+      }
+      return out;
+    });
+  }
+  return entry;
+}
+
+/** True when `value` reads as a host path rather than a volume name. */
+export function looksLikeHostPath(value: string): boolean {
+  return value.startsWith('/') || value.startsWith('~') ||
+    value.startsWith('.');
+}
+
+/** An absolute, normalized container path that is not `/`. */
+function containerPath(v: unknown, key: string): string {
+  const s = str(v, key);
+  if (!s.startsWith('/')) fail(key, `"${s}" must be an absolute path`);
+  if (s === '/') fail(key, 'must not be /');
+  const parts = s.slice(1).split('/');
+  if (parts.some((p) => p === '' || p === '.' || p === '..')) {
+    fail(key, `"${s}" must be a plain path (no //, ., .. or trailing /)`);
+  }
+  if (/[,"\s]/.test(s)) {
+    fail(key, `"${s}" must not contain a comma, quote or space`);
+  }
+  return s;
+}
+
+/** One git identity value: a single line. */
+function identity(v: unknown, key: string): string | undefined {
+  if (v === undefined) return undefined;
+  const s = str(v, key);
+  // deno-lint-ignore no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(s)) fail(key, 'must be one line of text');
+  return s;
+}
+
+/**
+ * Validates parsed config JSON and fills defaults. Every error is exit 2 and names the key.
+ */
+export function validateConfig(raw: unknown): SandboxConfig {
+  if (!isObj(raw)) fail('(top level)', 'must be an object');
+  onlyKeys(
+    raw,
+    ['github', 'egress', 'clones', 'agents', 'herdr', 'git', 'image'],
+    '',
+  );
+
+  const github = obj(raw.github, 'github');
+  onlyKeys(github, ['repos', 'unlisted'], 'github');
+  const reposRaw = obj(github.repos, 'github.repos');
+  const repos: Record<string, RepoEntry> = {};
+  const seen = new Map<string, string>();
+  for (const [name, entry] of Object.entries(reposRaw)) {
+    const key = `github.repos["${name}"]`;
+    if (!REPO_KEY_RE.test(name)) {
+      fail(key, 'a repo key must be shaped owner/repo');
+    }
+    const lower = name.toLowerCase();
+    const other = seen.get(lower);
+    if (other !== undefined) {
+      fail(key, `listed twice (also as "${other}"); repo names ignore case`);
+    }
+    seen.set(lower, name);
+    repos[name] = readRepo(entry, key);
+  }
+  const unlisted = github.unlisted ?? 'refuse';
+  if (unlisted !== 'refuse' && unlisted !== 'anonymous') {
+    fail('github.unlisted', 'must be "refuse" or "anonymous"');
+  }
+
+  const egressRaw = obj(raw.egress, 'egress');
+  onlyKeys(egressRaw, ['mode', 'allow'], 'egress');
+  const mode = egressRaw.mode ?? 'open';
+  if (mode !== 'open' && mode !== 'allowlist') {
+    fail('egress.mode', 'must be "open" or "allowlist"');
+  }
+  const allow = arr(egressRaw.allow, 'egress.allow').map((h, i) => {
+    const k = `egress.allow[${i}]`;
+    const host = str(h, k).toLowerCase();
+    if (!HOST_RE.test(host)) {
+      fail(k, `"${h}" must be a host name, exact or *.suffix`);
+    }
+    return host;
+  });
+
+  const clonesRaw = obj(raw.clones, 'clones');
+  onlyKeys(clonesRaw, ['path', 'volume'], 'clones');
+  const clonesPath = clonesRaw.path === undefined
+    ? '/clones'
+    : containerPath(clonesRaw.path, 'clones.path');
+  const volume = clonesRaw.volume === undefined
+    ? 'per-sandbox'
+    : str(clonesRaw.volume, 'clones.volume');
+  if (looksLikeHostPath(volume)) {
+    fail(
+      'clones.volume',
+      `"${volume}" looks like a host path; clones live in a Docker volume, never on the host disk (a writable .git there would be read by host git). Use "per-sandbox", "shared" or a volume name`,
+    );
+  }
+  if (
+    volume !== 'per-sandbox' && volume !== 'shared' &&
+    !VOLUME_NAME_RE.test(volume)
+  ) {
+    fail(
+      'clones.volume',
+      `"${volume}" must be "per-sandbox", "shared" or a Docker volume name ([a-zA-Z0-9][a-zA-Z0-9_.-]*)`,
+    );
+  }
+
+  const agents = raw.agents === undefined
+    ? ['claude']
+    : arr(raw.agents, 'agents').map((a, i) => {
+      const k = `agents[${i}]`;
+      const name = str(a, k);
+      if (!(name in AGENTS)) {
+        fail(k, `"${name}" is not one of ${Object.keys(AGENTS).join(', ')}`);
+      }
+      return name;
+    });
+  if (new Set(agents).size !== agents.length) {
+    fail('agents', 'lists an agent twice');
+  }
+
+  const herdr = bool(raw.herdr, 'herdr') ?? true;
+
+  const gitRaw = obj(raw.git, 'git');
+  onlyKeys(gitRaw, ['name', 'email'], 'git');
+  const git: SandboxConfig['git'] = {};
+  const gname = identity(gitRaw.name, 'git.name');
+  if (gname !== undefined) git.name = gname;
+  const gemail = identity(gitRaw.email, 'git.email');
+  if (gemail !== undefined) git.email = gemail;
+
+  const image = raw.image === undefined
+    ? DEFAULT_IMAGE
+    : str(raw.image, 'image');
+  if (/\s/.test(image)) fail('image', 'must not contain whitespace');
+
+  return {
+    github: { repos, unlisted },
+    egress: { mode, allow },
+    clones: { path: clonesPath, volume },
+    agents,
+    herdr,
+    git,
+    image,
+  };
+}
+
+/** Parses JSONC text (comments and trailing commas allowed) and validates it. */
+export function parseConfig(text: string, where: string): SandboxConfig {
+  const errors: ParseError[] = [];
+  const raw = parse(text, errors, {
+    allowTrailingComma: true,
+    disallowComments: false,
+  });
+  if (errors.length > 0) {
+    const e = errors[0];
+    const line = text.slice(0, e.offset).split('\n').length;
+    throw usageError(
+      `${where}: line ${line}: ${printParseErrorCode(e.error)}`,
+    );
+  }
+  return validateConfig(raw);
+}
+
+/** Loads the config for `profile`. Missing file → exit 2 pointing at `devc-sbx init`. */
+export async function loadConfig(
+  home: string,
+  profile: string = DEFAULT_PROFILE,
+): Promise<{ config: SandboxConfig; path: string }> {
+  const path = configPathForProfile(profile, home);
+  let text: string;
+  try {
+    text = await Deno.readTextFile(path);
+  } catch (err) {
+    if (isNotFound(err)) {
+      throw usageError(
+        `no config at ${path}. Run "devc-sbx init" to write a starter, then list the GitHub repos the sandbox may use.`,
+      );
+    }
+    throw err;
+  }
+  return { config: parseConfig(text, path), path };
+}
+
+/** The commented starter `devc-sbx init` writes. It validates as is. */
+export const STARTER_CONFIG =
+  `// devc-sbx config: the only file devc-sbx reads. Every sandbox uses it.
+// Nothing inside the folder you sandbox is read as configuration.
+{
+  "github": {
+    // The GitHub repos the sandbox may fetch from, and push to under the rules you list.
+    // A repo not listed here is refused (see "unlisted").
+    "repos": {
+      // "your-name/your-repo": {
+      //   // Push rules. No rules: fetch only, no pushes.
+      //   // "*" matches every branch except the default branch, which needs its own
+      //   // rule with "default": true. "force" allows non-fast-forward pushes, "delete"
+      //   // allows deleting the branch.
+      //   "push": [
+      //     { "branch": "*", "force": true },
+      //     { "branch": "main", "default": true }
+      //   ],
+      //   // Tag rules: creating is allowed; "force" allows moving, "delete" removing.
+      //   "tags": [{ "tag": "v*" }],
+      //   // A push that brings a new version of anything under .github/workflows or
+      //   // .github/actions is refused (GitHub runs it with the repo's secrets) unless the
+      //   // branch already has that version on GitHub or it matches the default branch's.
+      //   // true allows such pushes.
+      //   "workflows": false
+      // }
+    },
+    // "refuse": repos not listed above are refused.
+    // "anonymous": public repos not listed above can be cloned, without your credential.
+    "unlisted": "refuse"
+  },
+  // "open": the sandbox can reach any other site (not through your GitHub credential).
+  // "allowlist": only GitHub and the hosts in "allow", e.g. ["registry.npmjs.org", "*.pypi.org"].
+  "egress": { "mode": "open", "allow": [] },
+  // Where the sandbox clones other repos: a path in the sandbox backed by a Docker volume.
+  // "per-sandbox" (one volume per folder), "shared" (one for all sandboxes) or a volume name.
+  "clones": { "path": "/clones", "volume": "per-sandbox" },
+  // Agent CLIs to install: any of "claude", "copilot", "pi", "opencode".
+  "agents": ["claude"],
+  // Install the Herdr terminal multiplexer.
+  "herdr": true
+  // Commit name and email in the sandbox. Default: your own git config's user.name/email.
+  // "git": { "name": "Your Name", "email": "you@example.com" },
+  // The base image the sandbox is built from.
+  // "image": "${DEFAULT_IMAGE}"
+}
+`;
+
+/** Writes the starter config. Never overwrites: an existing file is exit 2. */
+export async function initConfig(home: string): Promise<string> {
+  const path = configPathForProfile(DEFAULT_PROFILE, home);
+  await Deno.mkdir(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+  try {
+    await Deno.writeTextFile(path, STARTER_CONFIG, { createNew: true });
+  } catch (err) {
+    if (err instanceof Deno.errors.AlreadyExists) {
+      throw usageError(`${path} already exists; edit it instead`);
+    }
+    throw err;
+  }
+  return path;
+}

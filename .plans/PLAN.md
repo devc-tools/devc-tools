@@ -13,7 +13,7 @@ Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (th
 
 ### Pending
 
-- [devc-sandbox-gh-api](devc-sandbox-gh-api.md) — **not ready (capture pass first).** Opens
+- [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
   then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
 
@@ -237,19 +237,19 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 
 ### Completed
 
-- [devc-sandbox-push-workflows](devc-sandbox-push-workflows.md) — a per-repo `"workflows"`
+- [devc-sbx-push-workflows](devc-sbx-push-workflows.md) — a per-repo `"workflows"`
   switch in the proxy's policy (schema, Go loader, CLI config), default `false`: a push (branch or
   tag, force rules included; never a delete) that brings a version of a file under
   `.github/workflows/` or `.github/actions/` that is neither the default branch's nor the ref's
   current one on GitHub is refused, as `gh-push` does. Checked with plumbing tree diffs in the
   check clone; a per-push check session fetches the clone and indexes the pack into the
   quarantine once. Reason and a `"workflows"` log field name the paths. Shared fixtures in
-  `devc-sandbox/schema/fixtures/workflows/` (new optional `guarded` case key). Go tests pass
+  `devc-sbx/schema/fixtures/workflows/` (new optional `guarded` case key). Go tests pass
   (integration test through real git); Deno tests 59 pass. No new host checks.
 
-- [devc-sandbox-cli](devc-sandbox-cli.md) — the Deno CLI of devc-sandbox
-  (`devc-sandbox/cli/`, on devc-core): `init`, `up [folder]`, `down`, `status`, `audit`,
-  `reload`, `exec`. One global `~/.config/devc-sandbox/config.jsonc` (validated, keys named in
+- [devc-sbx-cli](devc-sbx-cli.md) — the Deno CLI of devc-sbx
+  (`devc-sbx/cli/`, on devc-core): `init`, `up [folder]`, `down`, `status`, `audit`,
+  `reload`, `exec`. One global `~/.config/devc-sbx/config.jsonc` (validated, keys named in
   errors) resolved to the proxy's `policy.json` (checked against the shared schema) with a fresh
   placeholder; the `gh auth token` in a 0600 file only the proxy mounts. Internal network, proxy
   sidecar (built from the checkout when missing), CA trusted at image build, the folder mounted at
@@ -257,19 +257,19 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   pointers frozen; found by reading files only), clones volume, git metadata audit at `up`/`down`.
   The sandbox carries its own `--id-label`s (devc-core's `buildUpArgs` gained `idLabels`), so devc
   never sees it; exec goes through devc-core's `dockerExecArgv`. Unit tests over a fake runner (58
-  pass). Host e2e passed on 2026-12-05 (`DEVC_SANDBOX_E2E=1` against a throwaway repo: 60 pass).
+  pass). Host e2e passed on 2026-12-05 (`DEVC_SBX_E2E=1` against a throwaway repo: 60 pass).
   **Still to run by the user:** a manual `up` on a real folder (commit and push from a repo and a worktree, clone into `/clones`, only the
   placeholder in `env`, clean audit at `down`).
 
-- [devc-sandbox-proxy-git](devc-sandbox-proxy-git.md) — the Go proxy of devc-sandbox
-  (`devc-sandbox/proxy/`, stdlib only): MITM of github.com with a CA in its state dir, the
+- [devc-sbx-proxy-git](devc-sbx-proxy-git.md) — the Go proxy of devc-sbx
+  (`devc-sbx/proxy/`, stdlib only): MITM of github.com with a CA in its state dir, the
   sandbox's placeholder swapped for the real token only where per-repo rules allow, git push rules
   (branch/tag patterns, default branch only by `"default": true`, force/delete per rule,
   all-or-nothing) with fast-forward checks in blobless check clones and a quarantine, refusals as
   git report-status, JSON decision log, egress open/allowlist tunnels; api.github.com and
-  uploads.github.com refused. Policy schema and shared fixtures in `devc-sandbox/schema/`;
+  uploads.github.com refused. Policy schema and shared fixtures in `devc-sbx/schema/`;
   Dockerfile; CI job in `release.yml`. Go tests pass (integration test: real git through the proxy
-  against git-http-backend). Host check done 2026-12-05: the image was built and run by devc-sandbox-cli's host e2e.
+  against git-http-backend). Host check done 2026-12-05: the image was built and run by devc-sbx-cli's host e2e.
 
 - [devc-desktop-tile-windows](archived/devc-desktop-tile-windows.md) — a tile moves to a devcd window of
   its own (**Move to New Window**, or its tab dragged out of the window), a `/main` alone; the

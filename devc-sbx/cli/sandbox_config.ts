@@ -1,0 +1,173 @@
+// The sandbox container's devcontainer config, built from devc-sbx's own defaults and the
+// global config only — never devc's overlays, never the folder's `.devcontainer/` — and merged
+// with devc-core's `mergeConfigs`, as devc layers its own.
+
+import { type ConfigObject, mergeConfigs } from '@devc-tools/core/merge.ts';
+import { AGENTS, type SandboxConfig } from './config.ts';
+import type { FolderPlan } from './folder.ts';
+import { PROXY_ALIAS, PROXY_PORT, SANDBOX_CA_PATH } from './resources.ts';
+
+export const AGENTS_FEATURE = 'ghcr.io/devc-tools/features/agents:0';
+export const NODE_FEATURE = 'ghcr.io/devcontainers/features/node:1';
+/** The GitHub CLI, always installed: `GH_TOKEN` is the placeholder, so its calls go through the proxy. */
+export const GH_FEATURE = 'ghcr.io/devcontainers/features/github-cli:1';
+/** Agents that install with npm and so need Node in the image. */
+const NEEDS_NODE = new Set(['pi']);
+/** Where the agents Feature's `~/.claude` lives (a literal, as in that Feature). */
+export const CLAUDE_NOTE_PATH = '/home/vscode/.claude/CLAUDE.md';
+
+export interface SandboxSpec {
+  config: SandboxConfig;
+  plan: FolderPlan;
+  placeholder: string;
+  network: string;
+  containerName: string;
+  labels: Record<string, string>;
+  clonesVolume: string;
+  caCertPath: string;
+  gitconfigPath: string;
+  agentNotePath: string;
+}
+
+/** The sandbox's environment. The placeholder is the only token in it. */
+export function sandboxEnv(
+  placeholder: string,
+  clonesPath: string,
+): Record<string, string> {
+  const proxy = `http://${PROXY_ALIAS}:${PROXY_PORT}`;
+  const noProxy = 'localhost,127.0.0.1';
+  return {
+    HTTPS_PROXY: proxy,
+    HTTP_PROXY: proxy,
+    https_proxy: proxy,
+    http_proxy: proxy,
+    NO_PROXY: noProxy,
+    no_proxy: noProxy,
+    GH_TOKEN: placeholder,
+    DEVC_SBX_TOKEN: placeholder,
+    DEVC_SBX_CLONES: clonesPath,
+    NODE_EXTRA_CA_CERTS: SANDBOX_CA_PATH,
+  };
+}
+
+/**
+ * The Features layer: the GitHub CLI always, the agents Feature for `agents` and `herdr`, plus
+ * Node when one needs it.
+ */
+export function featuresFor(config: SandboxConfig): Record<string, unknown> {
+  const features: Record<string, unknown> = { [GH_FEATURE]: {} };
+  if (config.agents.some((a) => NEEDS_NODE.has(a))) {
+    features[NODE_FEATURE] = { version: 'lts' };
+  }
+  if (config.agents.length > 0 || config.herdr) {
+    const options: Record<string, unknown> = {};
+    for (const [name, option] of Object.entries(AGENTS)) {
+      options[option] = config.agents.includes(name);
+    }
+    options.installHerdr = config.herdr;
+    features[AGENTS_FEATURE] = options;
+  }
+  return features;
+}
+
+/**
+ * The merged devcontainer config. Layers: devc-sbx's defaults (the build, Features), then the
+ * sandbox layer (folder mounts, clones volume, CA, gitconfig, env, network). Pure.
+ */
+export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
+  const { config, plan } = spec;
+  const defaults: ConfigObject = {
+    name: `devc-sbx ${plan.folder.slice(plan.folder.lastIndexOf('/') + 1)}`,
+    build: { dockerfile: 'Dockerfile', context: '.' },
+    features: featuresFor(config),
+  };
+  const mounts = [
+    ...plan.mounts,
+    `type=volume,source=${spec.clonesVolume},target=${config.clones.path}`,
+    `type=bind,source=${spec.caCertPath},target=${SANDBOX_CA_PATH},readonly`,
+    `type=bind,source=${spec.gitconfigPath},target=/etc/gitconfig,readonly`,
+  ];
+  if (config.agents.includes('claude')) {
+    mounts.push(
+      `type=bind,source=${spec.agentNotePath},target=${CLAUDE_NOTE_PATH},readonly`,
+    );
+  }
+  const sandbox: ConfigObject = {
+    workspaceMount: plan.workspaceMount,
+    workspaceFolder: plan.folder,
+    mounts,
+    containerEnv: sandboxEnv(spec.placeholder, config.clones.path),
+    runArgs: [
+      `--network=${spec.network}`,
+      `--name=${spec.containerName}`,
+      ...Object.entries(spec.labels).map(([k, v]) => `--label=${k}=${v}`),
+    ],
+  };
+  return mergeConfigs([defaults, sandbox]);
+}
+
+/**
+ * The sandbox image: `image`, with the proxy's CA in the system trust store (so it is trusted
+ * before any process in the container runs) and the clones mount point open to every user (a new
+ * volume takes the mode of the directory it is first mounted on).
+ */
+export function dockerfileText(image: string, clonesPath: string): string {
+  return `# Written by devc-sbx up; rewritten on every up.
+FROM ${image}
+USER root
+COPY ca.crt /usr/local/share/ca-certificates/devc-sbx-proxy.crt
+RUN if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates; \\
+    else echo "devc-sbx: the image has no update-ca-certificates, so the proxy's CA cannot be trusted" >&2; exit 1; fi \\
+ && mkdir -p ${clonesPath} && chmod 1777 ${clonesPath}
+`;
+}
+
+/** A git config value, quoted. Validation keeps newlines out. */
+function gitValue(value: string): string {
+  return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+}
+
+/**
+ * The sandbox's `/etc/gitconfig`: the placeholder as github.com's credential, SSH remotes
+ * rewritten to HTTPS (SSH cannot go through the proxy), and the commit identity.
+ */
+export function gitconfigText(
+  identity: { name?: string; email?: string },
+): string {
+  const lines = [
+    '# Written by devc-sbx up. The token is a placeholder: the proxy swaps it for the real one.',
+    '[credential "https://github.com"]',
+    '\thelper =',
+    `\thelper = "!f() { test \\"$1\\" = get || exit 0; echo username=x-access-token; echo \\"password=$DEVC_SBX_TOKEN\\"; }; f"`,
+    '[url "https://github.com/"]',
+    '\tinsteadOf = git@github.com:',
+    '\tinsteadOf = ssh://git@github.com/',
+  ];
+  if (identity.name !== undefined || identity.email !== undefined) {
+    lines.push('[user]');
+    if (identity.name !== undefined) {
+      lines.push(`\tname = ${gitValue(identity.name)}`);
+    }
+    if (identity.email !== undefined) {
+      lines.push(`\temail = ${gitValue(identity.email)}`);
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+/** The note the agents read. */
+export function agentNoteText(clonesPath: string): string {
+  return `# devc-sbx
+
+You are in a devc-sbx container.
+
+- Clone other repos into \`$DEVC_SBX_CLONES\` (${clonesPath}), e.g.
+  \`git clone https://github.com/<owner>/<repo> $DEVC_SBX_CLONES/<repo>\`. The top of the
+  sandbox folder is read-only, so new repos cannot go there.
+- git fetch and push, and \`gh\`, go through a proxy that applies the user's rules. The token in
+  this container is a placeholder; only the proxy holds the real one.
+- When the proxy refuses something, the message starts with \`devc-sbx:\`. Report the refusal
+  to the user; do not try to work around it.
+- \`.git/config\` and \`.git/hooks\` are read-only on purpose.
+`;
+}

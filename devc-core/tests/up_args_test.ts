@@ -123,7 +123,7 @@ Deno.test('each optional flag appears only when asked for', () => {
   assertEquals(buildUpArgs(BASE).includes('--build-no-cache'), false);
 });
 
-// A consumer whose containers devc must not pick up (devc-sandbox) names them by its own labels,
+// A consumer whose containers devc must not pick up (devc-sbx) names them by its own labels,
 // which the CLI then uses instead of `devcontainer.local_folder`.
 Deno.test('idLabels become --id-label pairs before the config flag', () => {
   assertEquals(

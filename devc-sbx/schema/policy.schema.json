@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devc-tools/devc-tools/devc-sbx/schema/policy.schema.json",
+  "title": "devc-sbx resolved policy",
+  "description": "The file devc-sbx's CLI writes and devc-sbx-proxy reads. JSON, no comments; unknown keys are an error.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "placeholder", "github"],
+  "properties": {
+    "version": { "const": 1 },
+    "placeholder": {
+      "description": "The sandbox's placeholder token: devcsbx_ and 40 base62 characters.",
+      "type": "string",
+      "pattern": "^devcsbx_[0-9A-Za-z]{40}$"
+    },
+    "github": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repos"],
+      "properties": {
+        "repos": {
+          "description": "Listed repos, keyed owner/repo (compared case-insensitively; a name listed twice in different case is an error).",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$"
+          },
+          "additionalProperties": { "$ref": "#/$defs/repo" }
+        },
+        "unlisted": {
+          "description": "What happens to a request for a repo with no entry.",
+          "enum": ["refuse", "anonymous"],
+          "default": "refuse"
+        }
+      }
+    },
+    "egress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "default": { "mode": "open", "allow": [] },
+      "properties": {
+        "mode": { "enum": ["open", "allowlist"] },
+        "allow": {
+          "description": "Host names, exact or *.suffix (lower case). The GitHub hosts are always allowed.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string",
+            "pattern": "^(?:\\*\\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "pattern": {
+      "description": "A ref name pattern: '*' matches any run of characters including '/'; everything else is literal.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x20\\x7f~^:?\\[\\\\]+$"
+    },
+    "repo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "read": { "type": "boolean", "default": true },
+        "push": {
+          "type": "array",
+          "default": [],
+          "items": { "$ref": "#/$defs/branchRule" }
+        },
+        "tags": {
+          "type": "array",
+          "default": [],
+          "items": { "$ref": "#/$defs/tagRule" }
+        },
+        "workflows": {
+          "description": "Allows pushes that bring a new version of anything under .github/workflows or .github/actions. Off: such a push is refused unless the ref already carries that version on GitHub or it matches the default branch.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "branchRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["branch"],
+      "properties": {
+        "branch": { "$ref": "#/$defs/pattern" },
+        "default": {
+          "description": "Only a rule with default: true, naming the default branch exactly, matches the default branch.",
+          "type": "boolean",
+          "default": false
+        },
+        "force": { "type": "boolean", "default": false },
+        "delete": { "type": "boolean", "default": false }
+      },
+      "if": {
+        "properties": { "default": { "const": true } },
+        "required": ["default"]
+      },
+      "then": { "properties": { "branch": { "not": { "pattern": "\\*" } } } }
+    },
+    "tagRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tag"],
+      "properties": {
+        "tag": { "$ref": "#/$defs/pattern" },
+        "force": {
+          "description": "Allows moving an existing tag.",
+          "type": "boolean",
+          "default": false
+        },
+        "delete": { "type": "boolean", "default": false }
+      }
+    }
+  }
+}

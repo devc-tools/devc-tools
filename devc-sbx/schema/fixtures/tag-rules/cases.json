@@ -1,0 +1,142 @@
+[
+  {
+    "name": "create",
+    "repo": "o/r",
+    "default_branch": null,
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/tags/v2.0"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/tags/v2.0",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "move needs force",
+    "repo": "o/r",
+    "default_branch": null,
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/tags/v2.0"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/tags/v2.0",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: the rule for tag v2.0 does not allow moving it"
+      }
+    ]
+  },
+  {
+    "name": "move with force",
+    "repo": "o/r",
+    "default_branch": null,
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/tags/v1.2"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/tags/v1.2",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "delete needs delete",
+    "repo": "o/r",
+    "default_branch": null,
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "0000000000000000000000000000000000000000",
+        "refs/tags/v2.0"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/tags/v2.0",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: the rule for tag v2.0 does not allow delete"
+      }
+    ]
+  },
+  {
+    "name": "delete with delete",
+    "repo": "o/r",
+    "default_branch": null,
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "0000000000000000000000000000000000000000",
+        "refs/tags/nightly"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/tags/nightly",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "no tag rule",
+    "repo": "o/r",
+    "default_branch": null,
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/tags/x"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/tags/x",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: no tag rule for x in o/r"
+      }
+    ]
+  },
+  {
+    "name": "no branch rules",
+    "repo": "o/r",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: no push rule for topic in o/r"
+      }
+    ]
+  }
+]
