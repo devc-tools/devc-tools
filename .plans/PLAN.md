@@ -257,9 +257,8 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   pointers frozen; found by reading files only), clones volume, git metadata audit at `up`/`down`.
   The sandbox carries its own `--id-label`s (devc-core's `buildUpArgs` gained `idLabels`), so devc
   never sees it; exec goes through devc-core's `dockerExecArgv`. Unit tests over a fake runner (58
-  pass). **Host checks still to run by the user:** `DEVC_SANDBOX_E2E=1
-  DEVC_SANDBOX_E2E_REPO=<owner>/<repo> deno task test` in `devc-sandbox/cli/`, and a manual `up`
-  on a real folder (commit and push from a repo and a worktree, clone into `/clones`, only the
+  pass). Host e2e passed on 2026-12-05 (`DEVC_SANDBOX_E2E=1` against a throwaway repo: 60 pass).
+  **Still to run by the user:** a manual `up` on a real folder (commit and push from a repo and a worktree, clone into `/clones`, only the
   placeholder in `env`, clean audit at `down`).
 
 - [devc-sandbox-proxy-git](devc-sandbox-proxy-git.md) — the Go proxy of devc-sandbox
@@ -270,8 +269,7 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   git report-status, JSON decision log, egress open/allowlist tunnels; api.github.com and
   uploads.github.com refused. Policy schema and shared fixtures in `devc-sandbox/schema/`;
   Dockerfile; CI job in `release.yml`. Go tests pass (integration test: real git through the proxy
-  against git-http-backend). **Host checks still to run by the user:** `docker build -t
-  devc-sandbox-proxy:dev devc-sandbox/proxy` and `docker run --rm devc-sandbox-proxy:dev version`.
+  against git-http-backend). Host check done 2026-12-05: the image was built and run by devc-sandbox-cli's host e2e.
 
 - [devc-desktop-tile-windows](archived/devc-desktop-tile-windows.md) — a tile moves to a devcd window of
   its own (**Move to New Window**, or its tab dragged out of the window), a `/main` alone; the
