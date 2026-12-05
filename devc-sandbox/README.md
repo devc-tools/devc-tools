@@ -30,7 +30,7 @@ alias devc-sandbox="deno run --allow-run --allow-read --allow-write --allow-env 
 ```
 
 If you already source `scripts/bash_aliases.sh` for this repo's other tools, it defines
-`devc-sandbox2`, the same command run from source.
+`devc-sbx2`, the same command run from source.
 
 The first `up` also builds the proxy (a small program in a container image) from
 `devc-sandbox/proxy/`, which takes a minute or two.
