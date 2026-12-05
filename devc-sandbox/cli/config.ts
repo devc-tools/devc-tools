@@ -23,6 +23,8 @@ export interface RepoEntry {
   read?: boolean;
   push?: BranchRule[];
   tags?: TagRule[];
+  /** Allow pushes that bring new versions of `.github/workflows` or `.github/actions` files. */
+  workflows?: boolean;
 }
 
 export type Unlisted = 'refuse' | 'anonymous';
@@ -117,10 +119,12 @@ function pattern(v: unknown, key: string): string {
 
 function readRepo(v: unknown, key: string): RepoEntry {
   const o = obj(v, key);
-  onlyKeys(o, ['read', 'push', 'tags'], key);
+  onlyKeys(o, ['read', 'push', 'tags', 'workflows'], key);
   const entry: RepoEntry = {};
   const read = bool(o.read, `${key}.read`);
   if (read !== undefined) entry.read = read;
+  const workflows = bool(o.workflows, `${key}.workflows`);
+  if (workflows !== undefined) entry.workflows = workflows;
   if (o.push !== undefined) {
     entry.push = arr(o.push, `${key}.push`).map((r, i) => {
       const k = `${key}.push[${i}]`;
@@ -355,7 +359,12 @@ export const STARTER_CONFIG =
       //     { "branch": "main", "default": true }
       //   ],
       //   // Tag rules: creating is allowed; "force" allows moving, "delete" removing.
-      //   "tags": [{ "tag": "v*" }]
+      //   "tags": [{ "tag": "v*" }],
+      //   // A push that brings a new version of anything under .github/workflows or
+      //   // .github/actions is refused (GitHub runs it with the repo's secrets) unless the
+      //   // branch already has that version on GitHub or it matches the default branch's.
+      //   // true allows such pushes.
+      //   "workflows": false
       // }
     },
     // "refuse": repos not listed above are refused.

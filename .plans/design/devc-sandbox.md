@@ -84,6 +84,10 @@ host
 - **Push rules per repo.** No rules → no pushes. `*` matches every branch but the default; the
   default branch needs a rule naming it with `"default": true`. Force and delete are per rule.
   Tags have rules of their own, with the same `force` (move) and `delete` switches.
+- **Workflow files per repo** (devc-sandbox-push-workflows): `"workflows": false` (the default)
+  refuses a push that brings a new version of anything under `.github/workflows/` or
+  `.github/actions/` (neither the default branch's nor the ref's current one on GitHub), checked
+  in the check clone; `true` allows it. Same rule as devc-bridge's `gh-push`.
 - **The proxy keeps its own check clones**, fetched from GitHub, never from the mounted folder or
   the sandbox's clones.
 
@@ -98,7 +102,8 @@ host
           { "branch": "*", "force": true },
           { "branch": "main", "default": true }
         ],
-        "tags": [{ "tag": "v*" }]          // create only; "force"/"delete" allow moving/removing
+        "tags": [{ "tag": "v*" }],         // create only; "force"/"delete" allow moving/removing
+        "workflows": false                 // default; true allows new .github/workflows|actions files
       },
       "emeraldwalk/other": {}            // listed: fetch with credential, no pushes
     },
@@ -119,7 +124,7 @@ rest is in devc-sandbox-cli.
 - GitHub App installation tokens minted by the proxy, scoped to configured repos.
 - Jira: a second host family behind the same per-host rule interface.
 - Publishing `ghcr.io/devc-tools/devc-sandbox-proxy` from `release.yml`, version pinned by the CLI.
-- Content checks on push (workflow files, LFS pointers), run in the check clone.
+- Content checks on push (LFS pointers), run in the check clone.
 - Reading a safe subset of a folder's `.devcontainer/devcontainer.json`, opt-in.
 - `--only <repo>` to narrow one sandbox's access.
 - **Named profiles** (deferred by the user; build the default with them in mind):

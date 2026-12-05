@@ -41,15 +41,51 @@ type RefVerdict struct {
 	Kind    string `json:"kind"`
 	Verdict string `json:"verdict"`
 	Reason  string `json:"reason,omitempty"`
+
+	// Workflows are the guarded paths that refused the command (logged at the top level).
+	Workflows []string `json:"-"`
 }
 
-// Checker answers the questions a push decision needs from GitHub. Both are asked lazily: the
-// default branch only when a branch is pushed, ancestry only when every cheaper check passed.
+// WorkflowPaths are the guarded paths of a repo with "workflows": false: every file below them,
+// at any depth. GitHub runs workflows, and the local actions they use, from the pushed commit's
+// own copy, with the repo's secrets.
+var WorkflowPaths = []string{".github/workflows", ".github/actions"}
+
+// Checker answers the questions a push decision needs from GitHub. All are asked lazily: the
+// default branch only when a branch is pushed or workflow files are checked, ancestry and
+// workflow diffs only when every cheaper check passed.
 type Checker interface {
 	DefaultBranch() (string, error)
 	// IsAncestor reports whether old is an ancestor of new for the push of ref. It returns
 	// ErrMoved when old is not GitHub's current value of ref.
 	IsAncestor(ref, old, new string) (bool, error)
+	// GuardedDiff lists the files under WorkflowPaths that differ between the default branch
+	// def's tip on GitHub and new (vsDefault), and between old and new (vsRemote; nil when old
+	// is the zero id). A tag object is compared as the commit it peels to; a target that is
+	// not a commit has no files. It returns ErrMoved when ref is a branch and old is not
+	// GitHub's current value of it.
+	GuardedDiff(ref, old, new, def string) (vsDefault, vsRemote []string, err error)
+}
+
+// NewGuardedPaths is the workflow rule: the paths a push brings as new versions are those that
+// differ from the default branch's and also from the ref's current version on GitHub (every
+// one of them for a ref that does not exist there yet). A branch may keep a change it already
+// carries on GitHub, and pick up the default branch's, but nothing new comes in through a push.
+func NewGuardedPaths(vsDefault, vsRemote []string, hasRemote bool) []string {
+	if !hasRemote {
+		return vsDefault
+	}
+	differs := make(map[string]bool, len(vsRemote))
+	for _, p := range vsRemote {
+		differs[p] = true
+	}
+	var out []string
+	for _, p := range vsDefault {
+		if differs[p] {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // IsZeroOID reports whether oid is the all-zeros object name git uses for "no object".
@@ -61,7 +97,8 @@ func IsZeroOID(oid string) bool {
 // command is refused, the others with ReasonOtherRefused.
 func Decide(repo *Repo, cmds []Command, c Checker) []RefVerdict {
 	out := make([]RefVerdict, len(cmds))
-	needs := make([]bool, len(cmds))
+	needs := make([]bool, len(cmds)) // ancestry
+	wf := make([]bool, len(cmds))    // workflow files
 	refused := false
 
 	var (
@@ -93,6 +130,9 @@ func Decide(repo *Repo, cmds []Command, c Checker) []RefVerdict {
 			v.Reason = ReasonPrefix + fmt.Sprintf(format, a...)
 			refused = true
 		}
+		// Every command that brings a commit is checked for workflow files once the cheaper
+		// checks pass; a delete brings none.
+		wf[i] = !repo.Workflows && v.Kind != KindDelete
 
 		if t, ok := strings.CutPrefix(cmd.Ref, "refs/tags/"); ok && t != "" {
 			rule := MatchTag(repo.Tags, t)
@@ -152,28 +192,37 @@ func Decide(repo *Repo, cmds []Command, c Checker) []RefVerdict {
 
 	if !refused {
 		for i, cmd := range cmds {
-			if !needs[i] {
+			if !needs[i] && !wf[i] {
 				continue
 			}
 			v := &out[i]
-			b := strings.TrimPrefix(cmd.Ref, "refs/heads/")
-			ff, err := c.IsAncestor(cmd.Ref, cmd.Old, cmd.New)
-			switch {
-			case errors.Is(err, ErrMoved):
-				v.Verdict, v.Reason = Refuse, ReasonPrefix+b+" moved on GitHub; fetch and retry"
-				refused = true
-			case err != nil:
-				v.Verdict, v.Reason = Refuse, ReasonPrefix+"could not check that "+b+" is a fast-forward: "+shortError(err)
-				refused = true
-			case ff:
-				v.Verdict = Allow
-			default:
-				v.Kind = KindForce
-				v.Verdict, v.Reason = Refuse, ReasonPrefix+"not a fast-forward and the rule for "+b+" does not allow force"
-				refused = true
+			if needs[i] {
+				b := strings.TrimPrefix(cmd.Ref, "refs/heads/")
+				ff, err := c.IsAncestor(cmd.Ref, cmd.Old, cmd.New)
+				switch {
+				case errors.Is(err, ErrMoved):
+					v.Verdict, v.Reason = Refuse, ReasonPrefix+b+" moved on GitHub; fetch and retry"
+					refused = true
+				case err != nil:
+					v.Verdict, v.Reason = Refuse, ReasonPrefix+"could not check that "+b+" is a fast-forward: "+shortError(err)
+					refused = true
+				case ff:
+					v.Verdict = Allow
+				default:
+					v.Kind = KindForce
+					v.Verdict, v.Reason = Refuse, ReasonPrefix+"not a fast-forward and the rule for "+b+" does not allow force"
+					refused = true
+				}
+				if refused {
+					break
+				}
 			}
-			if refused {
-				break
+			if wf[i] {
+				checkWorkflows(repo, cmd, v, c, defaultBranch)
+				if v.Verdict == Refuse {
+					refused = true
+					break
+				}
 			}
 		}
 	}
@@ -186,6 +235,42 @@ func Decide(repo *Repo, cmds []Command, c Checker) []RefVerdict {
 		}
 	}
 	return out
+}
+
+// checkWorkflows refuses v when the command brings a new version of a guarded path. Any failure
+// of the check refuses too.
+func checkWorkflows(repo *Repo, cmd Command, v *RefVerdict, c Checker, defaultBranch func() (string, error)) {
+	cantCheck := func(err error) {
+		v.Verdict = Refuse
+		v.Reason = ReasonPrefix + "could not check workflow files in " + cmd.Ref + ": " + shortError(err)
+	}
+	def, err := defaultBranch()
+	if err != nil {
+		cantCheck(fmt.Errorf("could not look up the default branch of %s: %s", repo.Name, shortError(err)))
+		return
+	}
+	vsDefault, vsRemote, err := c.GuardedDiff(cmd.Ref, cmd.Old, cmd.New, def)
+	if errors.Is(err, ErrMoved) {
+		b := strings.TrimPrefix(cmd.Ref, "refs/heads/")
+		v.Verdict, v.Reason = Refuse, ReasonPrefix+b+" moved on GitHub; fetch and retry"
+		return
+	}
+	if err != nil {
+		cantCheck(err)
+		return
+	}
+	paths := NewGuardedPaths(vsDefault, vsRemote, !IsZeroOID(cmd.Old))
+	if len(paths) == 0 {
+		v.Verdict = Allow
+		return
+	}
+	v.Verdict = Refuse
+	v.Workflows = paths
+	v.Reason = ReasonPrefix + cmd.Ref + " changes " + paths[0]
+	if len(paths) > 1 {
+		v.Reason += fmt.Sprintf(" and %d more", len(paths)-1)
+	}
+	v.Reason += " (workflow files are not allowed in " + repo.Name + ")"
 }
 
 // MatchBranch picks the rule for branch b, given the repo's default branch def.

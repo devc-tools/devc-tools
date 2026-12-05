@@ -14,12 +14,15 @@ import (
 const schemaDir = "../../../schema"
 
 type fixtureCase struct {
-	Name          string            `json:"name"`
-	Repo          string            `json:"repo"`
-	DefaultBranch *string           `json:"default_branch"`
-	Commands      [][3]string       `json:"commands"`
-	Ancestry      map[string]any    `json:"ancestry"`
-	Expect        []fixtureExpected `json:"expect"`
+	Name          string         `json:"name"`
+	Repo          string         `json:"repo"`
+	DefaultBranch *string        `json:"default_branch"`
+	Commands      [][3]string    `json:"commands"`
+	Ancestry      map[string]any `json:"ancestry"`
+	// Guarded answers GuardedDiff, keyed "<old>..<new>": an object with "vs_default" and
+	// "vs_remote" path lists, or "moved" or "error".
+	Guarded map[string]json.RawMessage `json:"guarded"`
+	Expect  []fixtureExpected          `json:"expect"`
 }
 
 type fixtureExpected struct {
@@ -58,6 +61,37 @@ func (f fixtureChecker) IsAncestor(_, old, new string) (bool, error) {
 	}
 	f.t.Fatalf("%s: bad ancestry value %v", f.c.Name, v)
 	return false, nil
+}
+
+func (f fixtureChecker) GuardedDiff(_, old, new, def string) ([]string, []string, error) {
+	if f.c.DefaultBranch == nil || def != *f.c.DefaultBranch {
+		f.t.Errorf("%s: GuardedDiff given default branch %q", f.c.Name, def)
+	}
+	raw, ok := f.c.Guarded[old+".."+new]
+	if !ok {
+		f.t.Errorf("%s: workflow files of %s..%s asked but not in the case", f.c.Name, old[:7], new[:7])
+		return nil, nil, errors.New("not in the case")
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		switch s {
+		case "moved":
+			return nil, nil, ErrMoved
+		case "error":
+			return nil, nil, errors.New("git diff-tree: fatal: bad object")
+		}
+		f.t.Fatalf("%s: bad guarded value %q", f.c.Name, s)
+	}
+	var d struct {
+		VsDefault []string `json:"vs_default"`
+		VsRemote  []string `json:"vs_remote"`
+	}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&d); err != nil {
+		f.t.Fatalf("%s: bad guarded value: %v", f.c.Name, err)
+	}
+	return d.VsDefault, d.VsRemote, nil
 }
 
 func TestFixtures(t *testing.T) {
@@ -131,7 +165,7 @@ func TestDefaults(t *testing.T) {
 		t.Errorf("defaults: unlisted %q, egress %q", p.GitHub.Unlisted, p.Egress.Mode)
 	}
 	r := p.Repo("o/r")
-	if r == nil || !r.CanRead() || r.CanPush() || r.Name != "O/R" {
+	if r == nil || !r.CanRead() || r.CanPush() || r.Name != "O/R" || r.Workflows {
 		t.Fatalf("repo defaults wrong: %+v", r)
 	}
 	if p.Repo("o/other") != nil {
@@ -139,6 +173,36 @@ func TestDefaults(t *testing.T) {
 	}
 	if _, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{}}} {}`)); err == nil {
 		t.Error("trailing data accepted")
+	}
+}
+
+func TestWorkflowsKey(t *testing.T) {
+	p, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{"o/a":{"workflows":true},"o/b":{"workflows":false}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Repo("o/a").Workflows || p.Repo("o/b").Workflows {
+		t.Error("workflows not read")
+	}
+	if _, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{"o/a":{"workflows":"yes"}}}}`)); err == nil {
+		t.Error("a non-boolean workflows accepted")
+	}
+}
+
+func TestNewGuardedPaths(t *testing.T) {
+	for _, c := range []struct {
+		def, rem  []string
+		hasRemote bool
+		want      []string
+	}{
+		{nil, nil, false, nil},
+		{[]string{"a", "b"}, nil, false, []string{"a", "b"}},
+		{[]string{"a", "b"}, []string{"b", "c"}, true, []string{"b"}},
+		{[]string{"a"}, nil, true, nil},
+	} {
+		if got := NewGuardedPaths(c.def, c.rem, c.hasRemote); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("NewGuardedPaths(%v, %v, %v) = %v, want %v", c.def, c.rem, c.hasRemote, got, c.want)
+		}
 	}
 }
 

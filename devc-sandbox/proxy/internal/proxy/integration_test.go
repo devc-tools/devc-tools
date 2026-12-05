@@ -619,3 +619,113 @@ func TestEgress(t *testing.T) {
 	}
 	h.checkLogs()
 }
+
+func TestWorkflowsThroughProxy(t *testing.T) {
+	repos := func(workflows bool) string {
+		return fmt.Sprintf(`{"o/r":{"push":[{"branch":"*","force":true,"delete":true},{"branch":"main","default":true}],"tags":[{"tag":"v*"},{"tag":"n*","force":true}],"workflows":%v}}`, workflows)
+	}
+	h := newHarness(t, policyJSON(repos(false), "refuse", openEgress))
+	h.upstreamRepo("o/r")
+	work := filepath.Join(h.dir, "work")
+	h.git("", "clone", "--quiet", "https://github.com/o/r.git", work)
+
+	write := func(path, content, msg string) string {
+		t.Helper()
+		full := filepath.Join(work, filepath.FromSlash(path))
+		os.MkdirAll(filepath.Dir(full), 0o755)
+		os.WriteFile(full, []byte(content), 0o644)
+		h.git(work, "add", "--", path)
+		h.git(work, "commit", "--quiet", "-m", msg)
+		return h.git(work, "rev-parse", "HEAD")
+	}
+	pushFails := func(want string, args ...string) {
+		t.Helper()
+		out, err := h.gitTry(work, append([]string{"push"}, args...)...)
+		if err == nil {
+			t.Fatalf("git push %v succeeded, want refused\n%s", args, out)
+		}
+		if !strings.Contains(out, want) {
+			t.Fatalf("git push %v: output lacks %q:\n%s", args, want, out)
+		}
+	}
+	const ci = ".github/workflows/ci.yml"
+
+	// A branch without workflow changes goes through the check.
+	h.git(work, "checkout", "--quiet", "-b", "clean")
+	write("src/a.txt", "a\n", "clean")
+	h.git(work, "push", "--quiet", "origin", "clean")
+
+	// A new workflow file on a new branch is refused, with the reason in git's stderr.
+	h.git(work, "checkout", "--quiet", "-b", "feat", "main")
+	c1 := write(ci, "on: push\n", "add ci")
+	pushFails("devc-sandbox: refs/heads/feat changes "+ci+" (workflow files are not allowed in o/r)", "origin", "feat")
+	if got := h.upstreamRef("o/r", "refs/heads/feat"); got != "" {
+		t.Fatalf("a refused push created feat at %s", got)
+	}
+	if !strings.Contains(h.logs.String(), `"workflows":["`+ci+`"]`) {
+		t.Errorf("no workflows field in the log:\n%s", h.logs.String())
+	}
+
+	// The same push after "workflows": true and a reload.
+	h.setPolicy(policyJSON(repos(true), "refuse", openEgress))
+	h.git(work, "push", "--quiet", "origin", "feat")
+	if got := h.upstreamRef("o/r", "refs/heads/feat"); got != c1 {
+		t.Fatalf("feat on GitHub = %q, want %s", got, c1)
+	}
+	h.setPolicy(policyJSON(repos(false), "refuse", openEgress))
+
+	// The branch keeps the change it already carries on GitHub.
+	c2 := write("src/b.txt", "b\n", "more")
+	h.git(work, "push", "--quiet", "origin", "feat")
+	if got := h.upstreamRef("o/r", "refs/heads/feat"); got != c2 {
+		t.Fatalf("feat after ff = %q, want %s", got, c2)
+	}
+
+	// A force push under a force: true rule is still checked (its pack is indexed).
+	os.WriteFile(filepath.Join(work, ci), []byte("on: [push, pull_request]\n"), 0o644)
+	h.git(work, "commit", "--quiet", "--amend", "-a", "-m", "edit ci")
+	pushFails("devc-sandbox: refs/heads/feat changes "+ci, "--force", "origin", "feat")
+	if got := h.upstreamRef("o/r", "refs/heads/feat"); got != c2 {
+		t.Fatalf("a refused force push moved feat to %s", got)
+	}
+	h.git(work, "reset", "--quiet", "--hard", c2)
+
+	// A local action is guarded too.
+	h.git(work, "checkout", "--quiet", "-b", "act", "main")
+	write(".github/actions/x/action.yml", "runs: {using: node20}\n", "action")
+	pushFails("devc-sandbox: refs/heads/act changes .github/actions/x/action.yml", "origin", "act")
+
+	// The default branch's own change (pushed while allowed) is picked up by a new branch.
+	h.setPolicy(policyJSON(repos(true), "refuse", openEgress))
+	h.git(work, "checkout", "--quiet", "main")
+	write(".github/workflows/main.yml", "on: push\n", "main workflow")
+	h.git(work, "push", "--quiet", "origin", "main")
+	h.setPolicy(policyJSON(repos(false), "refuse", openEgress))
+	h.git(work, "checkout", "--quiet", "-b", "rebased", "main")
+	write("src/c.txt", "c\n", "on new main")
+	h.git(work, "push", "--quiet", "origin", "rebased")
+
+	// Tags: an annotated tag at a commit with a workflow change unknown to main is refused;
+	// one at main is allowed.
+	h.git(work, "tag", "-a", "-m", "v1", "v1", c2)
+	pushFails("devc-sandbox: refs/tags/v1 changes "+ci, "origin", "v1")
+	h.git(work, "tag", "-a", "-m", "v2", "v2", "main")
+	h.git(work, "push", "--quiet", "origin", "v2")
+
+	// A tag move: the old value is an annotated tag only on GitHub (the check clone has no
+	// tags), peeled to compare.
+	h.git(work, "tag", "-a", "-m", "n", "nightly", "main")
+	h.git(work, "push", "--quiet", "origin", "nightly")
+	h.git(work, "tag", "-f", "-a", "-m", "n2", "nightly", "rebased")
+	h.git(work, "push", "--quiet", "--force", "origin", "nightly")
+	h.git(work, "tag", "-f", "-a", "-m", "n3", "nightly", c2)
+	pushFails("devc-sandbox: refs/tags/nightly changes "+ci, "--force", "origin", "nightly")
+
+	// A delete is never checked.
+	h.git(work, "push", "--quiet", "origin", ":clean")
+
+	if left, _ := os.ReadDir(filepath.Join(h.dir, "state", "tmp")); len(left) != 0 {
+		t.Errorf("left in tmp: %v", left)
+	}
+	h.checkLogs()
+}

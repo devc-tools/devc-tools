@@ -16,6 +16,8 @@ type entry struct {
 	Refs    []policy.RefVerdict `json:"refs,omitempty"`
 	Verdict string              `json:"verdict"`
 	Reason  string              `json:"reason,omitempty"`
+	// Workflows are the guarded paths that refused a push (paths only, never contents).
+	Workflows []string `json:"workflows,omitempty"`
 }
 
 func (s *Server) logLine(e entry) {

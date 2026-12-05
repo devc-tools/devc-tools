@@ -20,7 +20,7 @@ import (
 )
 
 // clones keeps the proxy's check clones: bare, blobless clones of listed repos, fetched from
-// GitHub with the real credential, used only to check that a push is a fast-forward. Nothing
+// GitHub with the real credential, used only to check a push (fast-forward, workflow files). Nothing
 // from the sandbox is ever written into one; a push's objects go in a quarantine dir that is
 // dropped after the check.
 type clones struct {
@@ -196,57 +196,99 @@ func (c *clones) warm(repo, token string) {
 	}()
 }
 
-// isAncestor checks old..new for a push of ref: fetch the check clone, require old to be
-// GitHub's current value of ref (policy.ErrMoved otherwise), index the push's pack into a
-// quarantine borrowing the clone's objects, and ask merge-base.
-func (c *clones) isAncestor(ctx context.Context, repo, token, ref, old, new string, pack func() (io.Reader, func(), error)) (bool, error) {
+// emptyTree is git's empty tree (SHA-1), known to git without being stored.
+const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+// checkSession is one push's view of a check clone: the clone brought up to date once, under
+// the repo's lock, and the push's objects indexed once into a quarantine that borrows the
+// clone's objects. Nothing is written into the clone; the quarantine goes at close.
+type checkSession struct {
+	c      *clones
+	ctx    context.Context
+	token  string
+	p      string   // the check clone
+	q      string   // the quarantine dir
+	qenv   []string // git env pointing at the quarantine
+	unlock func()
+}
+
+// open fetches repo's check clone and indexes the push's pack (nil: no pack) into a fresh
+// quarantine. The caller must close the session.
+func (c *clones) open(ctx context.Context, repo, token string, pack func() (io.Reader, func(), error)) (*checkSession, error) {
 	if token == "" {
-		return false, errors.New("the proxy has no GitHub credential")
+		return nil, errors.New("the proxy has no GitHub credential")
 	}
 	unlock, err := c.lock(repo)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	defer unlock()
+	s := &checkSession{c: c, ctx: ctx, token: token, p: c.path(repo), unlock: unlock}
 	if err := c.update(ctx, repo, token); err != nil {
-		return false, fmt.Errorf("fetching from GitHub: %w", err)
+		s.close()
+		return nil, fmt.Errorf("fetching from GitHub: %w", err)
 	}
-	p := c.path(repo)
-
-	cur, err := c.run(ctx, token, nil, nil, "--git-dir="+p, "rev-parse", "--verify", "--quiet", "--end-of-options", ref)
-	if err != nil || strings.TrimSpace(cur) != old {
-		return false, policy.ErrMoved
+	if s.q, err = os.MkdirTemp(c.tmp, "quarantine-*"); err != nil {
+		s.close()
+		return nil, err
 	}
-
-	q, err := os.MkdirTemp(c.tmp, "quarantine-*")
-	if err != nil {
-		return false, err
-	}
-	defer os.RemoveAll(q)
-	qobj := filepath.Join(q, "objects")
+	qobj := filepath.Join(s.q, "objects")
 	if err := os.MkdirAll(filepath.Join(qobj, "pack"), 0o700); err != nil {
-		return false, err
+		s.close()
+		return nil, err
 	}
-	qenv := []string{
+	s.qenv = []string{
 		"GIT_OBJECT_DIRECTORY=" + qobj,
-		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(p, "objects"),
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(s.p, "objects"),
 	}
 	if pack != nil {
 		rd, closeRd, err := pack()
 		if err != nil {
-			return false, err
+			s.close()
+			return nil, err
 		}
 		// An empty remainder means the client sent no pack (all objects already present).
 		br := &peekReader{r: rd}
 		if br.nonEmpty() {
-			_, err = c.run(ctx, token, br, qenv, "--git-dir="+p, "index-pack", "--stdin", "--fix-thin")
+			_, err = s.git(br, "index-pack", "--stdin", "--fix-thin")
 		}
 		closeRd()
 		if err != nil {
-			return false, fmt.Errorf("reading the pushed objects: %w", err)
+			s.close()
+			return nil, fmt.Errorf("reading the pushed objects: %w", err)
 		}
 	}
-	_, err = c.run(ctx, token, nil, qenv, "--git-dir="+p, "merge-base", "--is-ancestor", "--end-of-options", old, new)
+	return s, nil
+}
+
+func (s *checkSession) close() {
+	if s.q != "" {
+		os.RemoveAll(s.q)
+	}
+	s.unlock()
+}
+
+// git runs git on the check clone, seeing the quarantine's objects too.
+func (s *checkSession) git(stdin io.Reader, args ...string) (string, error) {
+	return s.c.run(s.ctx, s.token, stdin, s.qenv, append([]string{"--git-dir=" + s.p}, args...)...)
+}
+
+// checkCurrent returns policy.ErrMoved unless old is the check clone's (that is, GitHub's
+// current) value of ref.
+func (s *checkSession) checkCurrent(ref, old string) error {
+	cur, err := s.git(nil, "rev-parse", "--verify", "--quiet", "--end-of-options", ref)
+	if err != nil || strings.TrimSpace(cur) != old {
+		return policy.ErrMoved
+	}
+	return nil
+}
+
+// isAncestor checks old..new for a push of ref: old must be GitHub's current value of ref
+// (policy.ErrMoved otherwise), then merge-base decides.
+func (s *checkSession) isAncestor(ref, old, new string) (bool, error) {
+	if err := s.checkCurrent(ref, old); err != nil {
+		return false, err
+	}
+	_, err := s.git(nil, "merge-base", "--is-ancestor", "--end-of-options", old, new)
 	if err == nil {
 		return true, nil
 	}
@@ -255,6 +297,72 @@ func (c *clones) isAncestor(ctx context.Context, repo, token, ref, old, new stri
 		return false, nil
 	}
 	return false, err
+}
+
+// tree returns the tree of the commit oid peels to; ok is false when oid names an object that
+// is not (and does not peel to) a commit.
+func (s *checkSession) tree(oid string) (tree string, ok bool, err error) {
+	out, err := s.git(nil, "rev-parse", "--verify", "--quiet", "--end-of-options", oid+"^{commit}^{tree}")
+	if err == nil {
+		return strings.TrimSpace(out), true, nil
+	}
+	if _, err := s.git(nil, "cat-file", "-t", "--end-of-options", oid); err != nil {
+		return "", false, fmt.Errorf("object %.12s not found", oid)
+	}
+	return "", false, nil
+}
+
+// guardedDiff answers policy.Checker.GuardedDiff with plumbing tree diffs (no external diff,
+// textconv or rename pairing; names only, so no blob is needed).
+func (s *checkSession) guardedDiff(ref, old, new, def string) ([]string, []string, error) {
+	hasOld := !policy.IsZeroOID(old)
+	if hasOld && strings.HasPrefix(ref, "refs/heads/") {
+		if err := s.checkCurrent(ref, old); err != nil {
+			return nil, nil, err
+		}
+	}
+	n, ok, err := s.tree(new)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !ok {
+		return nil, nil, nil // not a commit: no files
+	}
+	// No default branch on GitHub (an empty repo) compares against nothing: every guarded
+	// file in new is listed.
+	d := emptyTree
+	if out, err := s.git(nil, "rev-parse", "--verify", "--quiet", "--end-of-options", "refs/heads/"+def+"^{commit}^{tree}"); err == nil {
+		d = strings.TrimSpace(out)
+	}
+	vsDefault, err := s.changed(d, n)
+	if err != nil || len(vsDefault) == 0 || !hasOld {
+		return vsDefault, nil, err
+	}
+	r, ok, err := s.tree(old)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !ok {
+		r = emptyTree
+	}
+	vsRemote, err := s.changed(r, n)
+	return vsDefault, vsRemote, err
+}
+
+// changed lists the files under policy.WorkflowPaths that differ between two trees.
+func (s *checkSession) changed(a, b string) ([]string, error) {
+	args := append([]string{"diff-tree", "-r", "--no-renames", "--name-only", "-z", a, b, "--"}, policy.WorkflowPaths...)
+	out, err := s.git(nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths, nil
 }
 
 // peekReader reports whether a reader has any data without losing it.

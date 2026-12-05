@@ -1,4 +1,10 @@
-import { assertEquals, assertMatch, assertNotEquals } from '@std/assert';
+import {
+  assertEquals,
+  assertMatch,
+  assertNotEquals,
+  assertThrows,
+} from '@std/assert';
+import { SandboxError } from '../errors.ts';
 import { validateConfig } from '../config.ts';
 import {
   generatePlaceholder,
@@ -57,6 +63,7 @@ Deno.test('resolution fills every default and validates', () => {
             default: true,
           }],
           tags: [{ tag: 'v*' }],
+          workflows: true,
         },
         'o/ro': {},
       },
@@ -77,14 +84,41 @@ Deno.test('resolution fills every default and validates', () => {
             { branch: 'main', default: true, force: false, delete: false },
           ],
           tags: [{ tag: 'v*', force: false, delete: false }],
+          workflows: true,
         },
-        'o/ro': { read: true, push: [], tags: [] },
+        'o/ro': { read: true, push: [], tags: [], workflows: false },
       },
       unlisted: 'refuse',
     },
     egress: { mode: 'allowlist', allow: ['example.com'] },
   });
   assertEquals(policyProblems(policy), []);
+});
+
+Deno.test('workflows passes through and a non-boolean is refused', () => {
+  const placeholder = generatePlaceholder();
+  const off = resolvePolicy(
+    validateConfig({ github: { repos: { 'o/r': { workflows: false } } } }),
+    placeholder,
+  );
+  assertEquals(off.github.repos['o/r'].workflows, false);
+  const on = resolvePolicy(
+    validateConfig({ github: { repos: { 'o/r': { workflows: true } } } }),
+    placeholder,
+  );
+  assertEquals(on.github.repos['o/r'].workflows, true);
+  assertEquals(policyProblems(on), []);
+  assertNotEquals(
+    policyProblems({
+      ...on,
+      github: { ...on.github, repos: { 'o/r': { workflows: 'yes' } } },
+    }),
+    [],
+  );
+  const err = assertThrows(() =>
+    validateConfig({ github: { repos: { 'o/r': { workflows: 1 } } } })
+  );
+  assertEquals((err as SandboxError).code, 2);
 });
 
 Deno.test('the schema check catches what a hand-built policy gets wrong', () => {

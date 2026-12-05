@@ -1,0 +1,539 @@
+[
+  {
+    "name": "unchanged workflows allowed",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ],
+    "guarded": {
+      "0000000000000000000000000000000000000000..1111111111111111111111111111111111111111": {
+        "vs_default": []
+      }
+    }
+  },
+  {
+    "name": "new workflow file on a new branch refused",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: refs/heads/topic changes .github/workflows/ci.yml (workflow files are not allowed in o/locked)"
+      }
+    ],
+    "guarded": {
+      "0000000000000000000000000000000000000000..1111111111111111111111111111111111111111": {
+        "vs_default": [
+          ".github/workflows/ci.yml"
+        ]
+      }
+    }
+  },
+  {
+    "name": "edit on an existing branch refused",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/topic"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": true
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: refs/heads/topic changes .github/workflows/ci.yml (workflow files are not allowed in o/locked)"
+      }
+    ],
+    "guarded": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": {
+        "vs_default": [
+          ".github/workflows/ci.yml"
+        ],
+        "vs_remote": [
+          ".github/workflows/ci.yml"
+        ]
+      }
+    }
+  },
+  {
+    "name": "branch already carrying the change on GitHub allowed",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/topic"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": true
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ],
+    "guarded": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": {
+        "vs_default": [
+          ".github/workflows/ci.yml"
+        ],
+        "vs_remote": [
+          "src/x.go"
+        ]
+      }
+    }
+  },
+  {
+    "name": "rebased onto a default branch whose workflows changed allowed",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/forced/x"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/forced/x",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ],
+    "guarded": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": {
+        "vs_default": [],
+        "vs_remote": [
+          ".github/workflows/ci.yml"
+        ]
+      }
+    }
+  },
+  {
+    "name": "a local action refused, with the count of the others",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: refs/heads/topic changes .github/actions/x/action.yml and 2 more (workflow files are not allowed in o/locked)"
+      }
+    ],
+    "guarded": {
+      "0000000000000000000000000000000000000000..1111111111111111111111111111111111111111": {
+        "vs_default": [
+          ".github/actions/x/action.yml",
+          ".github/workflows/a.yml",
+          ".github/workflows/ci.yml"
+        ]
+      }
+    }
+  },
+  {
+    "name": "only paths new in this push count",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/topic"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": true
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: refs/heads/topic changes .github/workflows/new.yml (workflow files are not allowed in o/locked)"
+      }
+    ],
+    "guarded": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": {
+        "vs_default": [
+          ".github/workflows/ci.yml",
+          ".github/workflows/new.yml"
+        ],
+        "vs_remote": [
+          ".github/workflows/new.yml"
+        ]
+      }
+    }
+  },
+  {
+    "name": "workflows: true allows all of these, unchecked",
+    "repo": "o/open",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic"
+      ],
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/forced/x"
+      ],
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/tags/v1"
+      ],
+      [
+        "2222222222222222222222222222222222222222",
+        "3333333333333333333333333333333333333333",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {
+      "2222222222222222222222222222222222222222..3333333333333333333333333333333333333333": true
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "allow",
+        "reason_prefix": ""
+      },
+      {
+        "ref": "refs/heads/forced/x",
+        "verdict": "allow",
+        "reason_prefix": ""
+      },
+      {
+        "ref": "refs/tags/v1",
+        "verdict": "allow",
+        "reason_prefix": ""
+      },
+      {
+        "ref": "refs/heads/main",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ],
+    "guarded": {}
+  },
+  {
+    "name": "delete never checked",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "0000000000000000000000000000000000000000",
+        "refs/heads/topic"
+      ],
+      [
+        "1111111111111111111111111111111111111111",
+        "0000000000000000000000000000000000000000",
+        "refs/tags/v1"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "allow",
+        "reason_prefix": ""
+      },
+      {
+        "ref": "refs/tags/v1",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ],
+    "guarded": {}
+  },
+  {
+    "name": "tag at a commit with a changed workflow refused",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/tags/v1"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/tags/v1",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: refs/tags/v1 changes .github/workflows/ci.yml (workflow files are not allowed in o/locked)"
+      }
+    ],
+    "guarded": {
+      "0000000000000000000000000000000000000000..1111111111111111111111111111111111111111": {
+        "vs_default": [
+          ".github/workflows/ci.yml"
+        ]
+      }
+    }
+  },
+  {
+    "name": "tag moved to a commit the old tag already matched allowed",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/tags/v1"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/tags/v1",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ],
+    "guarded": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": {
+        "vs_default": [
+          ".github/workflows/ci.yml"
+        ],
+        "vs_remote": []
+      }
+    }
+  },
+  {
+    "name": "force under a force rule still checked",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/forced/x"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/forced/x",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: refs/heads/forced/x changes .github/workflows/ci.yml (workflow files are not allowed in o/locked)"
+      }
+    ],
+    "guarded": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": {
+        "vs_default": [
+          ".github/workflows/ci.yml"
+        ],
+        "vs_remote": [
+          ".github/workflows/ci.yml"
+        ]
+      }
+    }
+  },
+  {
+    "name": "default branch: a new workflow refused",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": true
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/main",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: refs/heads/main changes .github/workflows/ci.yml (workflow files are not allowed in o/locked)"
+      }
+    ],
+    "guarded": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": {
+        "vs_default": [
+          ".github/workflows/ci.yml"
+        ],
+        "vs_remote": [
+          ".github/workflows/ci.yml"
+        ]
+      }
+    }
+  },
+  {
+    "name": "moved on GitHub under a force rule",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/forced/x"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/forced/x",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: forced/x moved on GitHub; fetch and retry"
+      }
+    ],
+    "guarded": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": "moved"
+    }
+  },
+  {
+    "name": "a failed check refuses",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: could not check workflow files in refs/heads/topic: "
+      }
+    ],
+    "guarded": {
+      "0000000000000000000000000000000000000000..1111111111111111111111111111111111111111": "error"
+    }
+  },
+  {
+    "name": "a failed default-branch lookup refuses a tag",
+    "repo": "o/locked",
+    "default_branch": null,
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/tags/v1"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/tags/v1",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: could not check workflow files in refs/tags/v1: could not look up the default branch of o/locked"
+      }
+    ],
+    "guarded": {}
+  },
+  {
+    "name": "all or nothing",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/topic"
+      ],
+      [
+        "0000000000000000000000000000000000000000",
+        "2222222222222222222222222222222222222222",
+        "refs/tags/v1"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: push refused (another ref was refused)"
+      },
+      {
+        "ref": "refs/tags/v1",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: refs/tags/v1 changes .github/workflows/ci.yml"
+      }
+    ],
+    "guarded": {
+      "0000000000000000000000000000000000000000..1111111111111111111111111111111111111111": {
+        "vs_default": []
+      },
+      "0000000000000000000000000000000000000000..2222222222222222222222222222222222222222": {
+        "vs_default": [
+          ".github/workflows/ci.yml"
+        ]
+      }
+    }
+  },
+  {
+    "name": "not a fast-forward is refused before the workflow check",
+    "repo": "o/locked",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/topic"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": false
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/topic",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: not a fast-forward and the rule for topic does not allow force"
+      }
+    ],
+    "guarded": {}
+  }
+]

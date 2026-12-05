@@ -24,6 +24,7 @@ export interface PolicyRepo {
   read: boolean;
   push: PolicyBranchRule[];
   tags: PolicyTagRule[];
+  workflows: boolean;
 }
 
 export interface Policy {
@@ -72,6 +73,7 @@ export function resolvePolicy(
         force: r.force ?? false,
         delete: r.delete ?? false,
       })),
+      workflows: entry.workflows ?? false,
     };
   }
   return {
@@ -138,6 +140,9 @@ export function policySummary(policy: Policy): string[] {
     );
     if (r.tags.length > 0) {
       parts.push(`tags ${r.tags.map((t) => t.tag).join(', ')}`);
+    }
+    if (r.workflows && (r.push.length > 0 || r.tags.length > 0)) {
+      parts.push('workflow changes allowed');
     }
     lines.push(`  ${name}: ${parts.join('; ')}`);
   }

@@ -18,18 +18,18 @@ the threat model.
 
 ## Checklist
 
-- [ ] Schema: `workflows` on a repo entry (`devc-sandbox/schema/policy.schema.json`); Go type and
+- [x] Schema: `workflows` on a repo entry (`devc-sandbox/schema/policy.schema.json`); Go type and
       loader; `TestSchemaMatchesStructs` stays green
-- [ ] Push check (Contracts) in `devc-sandbox/proxy/internal/proxy/push.go`, run in the check clone
-- [ ] The pushed pack is indexed into the quarantine whenever the check needs the new commit, even
+- [x] Push check (Contracts) in `devc-sandbox/proxy/internal/proxy/push.go`, run in the check clone
+- [x] The pushed pack is indexed into the quarantine whenever the check needs the new commit, even
       under a `force: true` rule (today force skips it)
-- [ ] Refusal reasons and log fields
-- [ ] Fixtures (`devc-sandbox/schema/fixtures/workflows/`) and the fixture format extension
-- [ ] Integration test cases (Tests)
-- [ ] Deno side: devc-sandbox-cli's config accepts and passes `workflows` through; its tests
-- [ ] Docs: `devc-sandbox/proxy/README.md`, `devc-sandbox/README.md` (if devc-sandbox-cli has
+- [x] Refusal reasons and log fields
+- [x] Fixtures (`devc-sandbox/schema/fixtures/workflows/`) and the fixture format extension
+- [x] Integration test cases (Tests)
+- [x] Deno side: devc-sandbox-cli's config accepts and passes `workflows` through; its tests
+- [x] Docs: `devc-sandbox/proxy/README.md`, `devc-sandbox/README.md` (if devc-sandbox-cli has
       landed), the design doc's config example
-- [ ] `.plans/design/devc-sandbox.md`: move "workflow files" out of "Later"
+- [x] `.plans/design/devc-sandbox.md`: move "workflow files" out of "Later"
 
 ## Existing touchpoints
 
@@ -120,3 +120,54 @@ Nothing new.
   it exists.
 
 ## Implementation notes
+
+Implemented unattended (no Docker, no `gh`). Choices made where the plan left one open:
+
+- **Checker shape.** `policy.Checker` gained `GuardedDiff(ref, old, new, def) (vsDefault,
+  vsRemote []string, err)`: the raw tree diffs (`D`→`N` and `R`→`N`, guarded paths only). The rule
+  itself is the pure `policy.NewGuardedPaths` (paths in both lists; all of `vsDefault` when there is
+  no `R`), so the fixtures exercise it. `policy.WorkflowPaths` holds the two guarded paths.
+- **Order.** In `Decide`'s expensive phase, a command's ancestry check (when needed) runs first,
+  then its workflow check; the first refusal stops. The default branch is looked up for tag
+  commands too (needed for `D`); a failed lookup refuses as `could not check workflow files in
+  <ref>: could not look up the default branch of …`.
+- **Reasons name the full ref** (`refs/heads/feat`, `refs/tags/v1`), so branches and tags read
+  apart: `devc-sandbox: <ref> changes <path>[ and <n> more] (workflow files are not allowed in
+  <owner/repo>)`. Paths are reported in diff-tree's order. `RefVerdict.Workflows` (not serialized
+  per ref) feeds the top-level `"workflows"` log field.
+- **Check session.** `clones.isAncestor` became a per-push `checkSession` (`clones.open`): repo
+  lock taken, clone fetched and the pack indexed into the quarantine once, on the first question
+  that needs it, for every command of the push; released when `Decide` returns. So the pack is
+  indexed whenever any check needs the new commit, `force: true` rules included.
+- **`R` verification.** For a branch update, `old` must be the check clone's value of the branch
+  (else "moved on GitHub; fetch and retry"), as for ancestry. For a tag move the check clone has no
+  tags, so `R` is the command's old value as sent (GitHub's receive-pack refuses an update whose
+  old value is not current); its tree is read through the clone, lazily fetched from GitHub when
+  needed. `R` is only peeled when `D`→`N` lists something.
+- **Edge cases.** `N` that is not (and does not peel to) a commit: no files, allowed. `R` that
+  exists but is not a commit: compared as the empty tree (stricter). A missing object is an error
+  (refuses). No default branch in the clone (empty repo): `D` is the empty tree, so every guarded
+  file in `N` is listed. Deletions of guarded files count as changes (diff-tree lists them), as in
+  `gh-push`.
+- **Fixture format.** `cases.json` entries take an optional `"guarded"`, keyed `"<old>..<new>"`
+  like `ancestry`, each value `{"vs_default": [...], "vs_remote": [...]}` (paths that differ
+  between `D` and `N`, and between `R` and `N`) or `"moved"` / `"error"`. A `GuardedDiff` call not
+  in the case fails the test (that is how "delete never checked" and "workflows: true, unchecked"
+  are asserted). The existing fixture policies (`branch-rules`, `default-branch`, `tag-rules`) set
+  `"workflows": true` so they keep testing only their own rules. New invalid policy:
+  `invalid/workflows-not-boolean.json`.
+- **CLI.** `workflows` on a repo entry (boolean; anything else exit 2 naming the key), resolved as
+  `workflows: false` when absent (every default filled). The starter config documents it in its
+  commented example; `status`/`up`'s summary adds "workflow changes allowed" for a pushable repo
+  with `true`.
+
+Validation run here: in `devc-sandbox/proxy/`, `gofmt -l .` empty, `go vet ./...` and
+`staticcheck ./...` clean, `go test ./...` (also with `-race`) passes: 22 top-level tests (6
+fixture subtests), among them the new `TestWorkflowsThroughProxy` (new workflow refused with the
+reason in git's stderr and the log's `workflows` field; allowed after `workflows: true` and a
+reload; kept on a fast-forward; a force push under `force: true` refused; a local action refused;
+the default branch's change picked up; annotated tags refused/allowed; a tag move whose old value
+is a tag only on GitHub; delete unchecked; no quarantine left), `TestWorkflowsKey`,
+`TestNewGuardedPaths` and 18 `fixtures/workflows` cases. In `devc-sandbox/cli/`, `deno fmt
+--check`, `deno lint`, `deno task check` clean; `deno task test` 59 passed, 1 ignored (the e2e).
+Host checks: none new (the proxy image build is unchanged).

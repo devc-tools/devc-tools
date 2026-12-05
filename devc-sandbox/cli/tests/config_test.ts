@@ -44,7 +44,7 @@ Deno.test('a full config is kept as written', () => {
       "github": {
         "repos": {
           "o/r": { "push": [{ "branch": "*", "force": true }, { "branch": "main", "default": true }],
-                   "tags": [{ "tag": "v*", "delete": true }] },
+                   "tags": [{ "tag": "v*", "delete": true }], "workflows": true },
           "o/other": { "read": false },
         },
         "unlisted": "anonymous",
@@ -62,6 +62,7 @@ Deno.test('a full config is kept as written', () => {
     { branch: '*', force: true },
     { branch: 'main', default: true },
   ]);
+  assertEquals(c.github.repos['o/r'].workflows, true);
   assertEquals(c.github.repos['o/other'], { read: false });
   assertEquals(c.github.unlisted, 'anonymous');
   assertEquals(c.egress, {
@@ -104,6 +105,10 @@ Deno.test('each config error names its key', () => {
   refuses(
     { github: { repos: { 'o/r': { tags: [{ branch: 'x' }] } } } },
     'tags[0]',
+  );
+  refuses(
+    { github: { repos: { 'o/r': { workflows: 'yes' } } } },
+    'github.repos["o/r"].workflows',
   );
   refuses({ github: { unlisted: 'allow' } }, 'github.unlisted');
   refuses({ egress: { mode: 'closed' } }, 'egress.mode');

@@ -51,6 +51,8 @@ type Repo struct {
 	Read *bool     `json:"read"`
 	Push []Rule    `json:"push"`
 	Tags []TagRule `json:"tags"`
+	// Workflows allows pushes that bring new versions of files under WorkflowPaths.
+	Workflows bool `json:"workflows"`
 
 	// Name is the key as written in the file ("owner/repo").
 	Name string `json:"-"`

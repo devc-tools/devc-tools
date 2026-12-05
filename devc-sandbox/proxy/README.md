@@ -62,11 +62,21 @@ Each command of a push is a **create**, **update** (fast-forward or not) or **de
 - Tags: picked the same way from `tags`. Create is allowed; moving needs `force`; delete needs
   `delete`.
 - Any other ref is refused. One refused command refuses the whole push; nothing reaches GitHub.
+- **Workflow files**, unless the repo has `"workflows": true`: every create, update or tag move
+  (not a delete) is checked once the checks above passed. With `D` the default branch's tip on
+  GitHub, `R` the ref's current value (none for a create) and `N` the pushed commit (a tag is
+  peeled; a non-commit has no files), each file under `.github/workflows` or `.github/actions`
+  (any depth) that differs between `D` and `N` must be the same in `R` and `N`. So a branch may
+  keep a workflow change it already carries on GitHub, and pick up the default branch's, but
+  nothing new comes in through the push. Only the pushed tip is checked (GitHub runs workflows
+  from it). A failed check refuses.
 
-A fast-forward is checked in the proxy's **check clone** of the repo: a bare, blobless clone
-fetched from GitHub with the real token (never from the sandbox). The push's pack is indexed into
-a throwaway quarantine directory borrowing the clone's objects, `git merge-base --is-ancestor`
-decides, and the quarantine is deleted. Git there runs with hooks off, no system or global
+A fast-forward and workflow files are checked in the proxy's **check clone** of the repo: a bare,
+blobless clone fetched from GitHub with the real token (never from the sandbox). The push's pack is
+indexed once into a throwaway quarantine directory borrowing the clone's objects;
+`git merge-base --is-ancestor` decides ancestry, `git diff-tree -r --no-renames --name-only`
+(plumbing: no external diff, textconv or rename pairing, tree ids only so no blob is fetched)
+lists workflow files, and the quarantine is deleted. Git there runs with hooks off, no system or global
 config and https only; the token is passed in the environment, never stored in the clone.
 
 A refused push gets a normal receive-pack answer, so `git push` prints the reason:
@@ -74,6 +84,10 @@ A refused push gets a normal receive-pack answer, so `git push` prints the reaso
 ```
 remote: devc-sandbox: not a fast-forward and the rule for feat does not allow force
  ! [remote rejected] feat -> feat (devc-sandbox: not a fast-forward and the rule for feat does not allow force)
+```
+
+```
+ ! [remote rejected] feat -> feat (devc-sandbox: refs/heads/feat changes .github/workflows/ci.yml (workflow files are not allowed in o/r))
 ```
 
 Other refusals are HTTP 403 with a `text/plain` body `devc-sandbox: <reason>`.
@@ -85,6 +99,9 @@ One JSON line per decision on stderr, with no headers, bodies or tokens:
 ```json
 {"t":"2026-12-04T10:00:00Z","host":"github.com","repo":"o/r","op":"push","refs":[{"ref":"refs/heads/feat","kind":"force","verdict":"refuse","reason":"devc-sandbox: not a fast-forward …"}],"verdict":"refuse"}
 ```
+
+A push refused for workflow files also has a top-level `"workflows": ["<path>", …]` field
+(paths only, never contents).
 
 `op` is `fetch`, `push`, `web` (other github.com paths), `api`, `tunnel` or `http` (plain HTTP).
 Start, reload and stop are logged as `{"t":…,"event":…,"msg":…}`.

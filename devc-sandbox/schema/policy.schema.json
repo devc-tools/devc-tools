@@ -73,6 +73,11 @@
           "type": "array",
           "default": [],
           "items": { "$ref": "#/$defs/tagRule" }
+        },
+        "workflows": {
+          "description": "Allows pushes that bring a new version of anything under .github/workflows or .github/actions. Off: such a push is refused unless the ref already carries that version on GitHub or it matches the default branch.",
+          "type": "boolean",
+          "default": false
         }
       }
     },

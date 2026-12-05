@@ -57,7 +57,8 @@ sandbox. Comments are allowed.
           { "branch": "*", "force": true }, // any branch except the default one
           { "branch": "main", "default": true } // the default branch needs its own rule
         ],
-        "tags": [{ "tag": "v*" }] // create tags; "force"/"delete" to move/remove
+        "tags": [{ "tag": "v*" }], // create tags; "force"/"delete" to move/remove
+        "workflows": false // true: allow pushing new workflow and local action files
       },
       "your-name/other-repo": {} // fetch only, no pushes
     },
@@ -76,6 +77,12 @@ sandbox. Comments are allowed.
   with no matching rule is refused. Your repo's default branch (usually `main`) is only matched by
   a rule naming it with `"default": true`, so `*` never lets the agent push to it. `"force": true`
   allows rewriting history (a non-fast-forward push); `"delete": true` allows deleting the branch.
+- **Workflow files.** GitHub runs a pushed commit's own `.github/workflows/` files, and the local
+  actions under `.github/actions/` they use, with your repo's secrets, on any branch. So by
+  default (`"workflows": false`) a push (branch or tag) is refused when it brings a version of a
+  file there that is neither the default branch's nor the one the ref already has on GitHub. A
+  branch can keep a workflow change you pushed yourself, and pick up the default branch's. Set
+  `"workflows": true` on a repo to allow such pushes.
 - **Refusals** reach the agent as git errors starting `devc-sandbox:`, e.g.
   `! [remote rejected] main -> main (devc-sandbox: main is the default branch of …)`.
 - **`egress`** is about every other website. `"open"` lets the sandbox reach them (never with your

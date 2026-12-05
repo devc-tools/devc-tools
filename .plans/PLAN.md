@@ -13,12 +13,6 @@ Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (th
 
 ### Pending
 
-- [devc-sandbox-push-workflows](devc-sandbox-push-workflows.md) — **ready.** A per-repo
-  `"workflows"` switch in the proxy's policy, default `false`: a push that brings a new version of
-  anything under `.github/workflows/` or `.github/actions/` is refused, on any branch or tag.
-  Uses gh-push's rule: each such path must match the default branch or the remote ref. Force rules
-  are checked too.
-
 - [devc-sandbox-gh-api](devc-sandbox-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
   then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
@@ -242,6 +236,16 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sandbox-push-workflows](devc-sandbox-push-workflows.md) — a per-repo `"workflows"`
+  switch in the proxy's policy (schema, Go loader, CLI config), default `false`: a push (branch or
+  tag, force rules included; never a delete) that brings a version of a file under
+  `.github/workflows/` or `.github/actions/` that is neither the default branch's nor the ref's
+  current one on GitHub is refused, as `gh-push` does. Checked with plumbing tree diffs in the
+  check clone; a per-push check session fetches the clone and indexes the pack into the
+  quarantine once. Reason and a `"workflows"` log field name the paths. Shared fixtures in
+  `devc-sandbox/schema/fixtures/workflows/` (new optional `guarded` case key). Go tests pass
+  (integration test through real git); Deno tests 59 pass. No new host checks.
 
 - [devc-sandbox-cli](devc-sandbox-cli.md) — the Deno CLI of devc-sandbox
   (`devc-sandbox/cli/`, on devc-core): `init`, `up [folder]`, `down`, `status`, `audit`,

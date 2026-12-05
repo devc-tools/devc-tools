@@ -32,7 +32,8 @@
             "force": true,
             "delete": true
           }
-        ]
+        ],
+        "workflows": true
       }
     },
     "unlisted": "refuse"

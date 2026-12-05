@@ -14,7 +14,8 @@ import (
 	"github.com/devc-tools/devc-tools/devc-sandbox/proxy/internal/policy"
 )
 
-// pushTimeout bounds the checks of one push (default-branch lookup, fetch, ancestry).
+// pushTimeout bounds the checks of one push (default-branch lookup, fetch, ancestry, workflow
+// files).
 const pushTimeout = 5 * time.Minute
 
 // handlePush decides a receive-pack POST for a repo with push rules. The body is spooled to a
@@ -73,6 +74,7 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request, st *state, r
 	}
 	ck := &pushChecker{ctx: ctx, s: s, repo: repo.Name, token: st.token, body: body}
 	verdicts := policy.Decide(repo, cmds, ck)
+	ck.close()
 
 	allowed := true
 	for _, v := range verdicts {
@@ -81,6 +83,9 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request, st *state, r
 		}
 	}
 	e.Refs = verdicts
+	for _, v := range verdicts {
+		e.Workflows = append(e.Workflows, v.Workflows...)
+	}
 	if allowed {
 		e.Verdict = policy.Allow
 	} else {
@@ -162,13 +167,36 @@ func (b *pushBody) pack() (io.Reader, func(), error) {
 	return rd, closeRd, nil
 }
 
-// pushChecker answers policy.Decide's questions for one push.
+// pushChecker answers policy.Decide's questions for one push. The check session (clone fetch,
+// quarantine with the pushed objects) is opened on the first question that needs it and kept
+// for the rest of the push.
 type pushChecker struct {
 	ctx   context.Context
 	s     *Server
 	repo  string
 	token string
 	body  *pushBody
+
+	sess    *checkSession
+	sessErr error
+}
+
+func (c *pushChecker) session() (*checkSession, error) {
+	if c.sess == nil && c.sessErr == nil {
+		var pack func() (io.Reader, func(), error)
+		if c.body.push.HasPack {
+			pack = c.body.pack
+		}
+		c.sess, c.sessErr = c.s.clones.open(c.ctx, c.repo, c.token, pack)
+	}
+	return c.sess, c.sessErr
+}
+
+func (c *pushChecker) close() {
+	if c.sess != nil {
+		c.sess.close()
+		c.sess = nil
+	}
 }
 
 func (c *pushChecker) DefaultBranch() (string, error) {
@@ -176,9 +204,17 @@ func (c *pushChecker) DefaultBranch() (string, error) {
 }
 
 func (c *pushChecker) IsAncestor(ref, old, new string) (bool, error) {
-	var pack func() (io.Reader, func(), error)
-	if c.body.push.HasPack {
-		pack = c.body.pack
+	s, err := c.session()
+	if err != nil {
+		return false, err
 	}
-	return c.s.clones.isAncestor(c.ctx, c.repo, c.token, ref, old, new, pack)
+	return s.isAncestor(ref, old, new)
+}
+
+func (c *pushChecker) GuardedDiff(ref, old, new, def string) ([]string, []string, error) {
+	s, err := c.session()
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.guardedDiff(ref, old, new, def)
 }

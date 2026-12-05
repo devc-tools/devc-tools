@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "placeholder": "devcsbx_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {
+      "o/locked": {
+        "push": [
+          {
+            "branch": "*",
+            "delete": true
+          },
+          {
+            "branch": "forced/*",
+            "force": true
+          },
+          {
+            "branch": "main",
+            "default": true
+          }
+        ],
+        "tags": [
+          {
+            "tag": "v*",
+            "force": true,
+            "delete": true
+          }
+        ]
+      },
+      "o/open": {
+        "push": [
+          {
+            "branch": "*",
+            "delete": true
+          },
+          {
+            "branch": "forced/*",
+            "force": true
+          },
+          {
+            "branch": "main",
+            "default": true
+          }
+        ],
+        "tags": [
+          {
+            "tag": "v*",
+            "force": true,
+            "delete": true
+          }
+        ],
+        "workflows": true
+      }
+    }
+  }
+}
