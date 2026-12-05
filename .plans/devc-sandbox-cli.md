@@ -10,6 +10,18 @@ the folder. After devc-sandbox-proxy-git.
 Audience: users who do not use devc and do not know containers. They need Docker and `gh`; every
 error says what to do in those terms.
 
+## Running unattended
+
+This plan is implemented without the user present, in a devcontainer that has Go, git and `deno`
+but **no Docker and no `gh`**. So:
+
+- Everything under Validation must pass here. Steps under "Host checks" need Docker and are run
+  later by the user on the host; they do not block completing the plan. Write the code and tests
+  they exercise anyway.
+- Where the plan leaves a choice open, choose, record it under "Implementation notes" at the end
+  of this file, and go on. Stop only for something that would weaken the threat model in
+  `.plans/design/devc-sandbox.md`.
+
 ## Checklist
 
 - [ ] `devc-sandbox/cli/` Deno package (`deno.json` with `check`, `test`), entry `main.ts`, using
@@ -250,7 +262,8 @@ Nothing new (state lives in `~/.cache/devc-sandbox/`).
 - The merged config: env, mounts (no secrets mount in the sandbox), network, no folder
   `.devcontainer/` read even when present.
 - Audit: each finding kind, `node_modules/x/.git` found, clean exits 0, `--accept`.
-- End-to-end behind an env flag (needs Docker and `gh`): `up` on a temp folder holding one test
+- End-to-end behind an env flag (`DEVC_SANDBOX_E2E=1`; needs Docker and `gh`, so it is written
+  here and skipped, and run by the user as a host check): `up` on a temp folder holding one test
   repo; inside, writing `.git/config`, `.git/hooks/pre-push`, a worktree's `.git` file and its
   `commondir` all fail; `git init` at the folder's top fails; `git clone` of an allowed repo into
   the clones volume works and of an unlisted one prints `devc-sandbox:`; an allowed push succeeds
@@ -260,6 +273,11 @@ Nothing new (state lives in `~/.cache/devc-sandbox/`).
 ## Validation
 
 - `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` in `devc-sandbox/cli/`.
+## Host checks (the user, on the host, after the plan)
+
+- `DEVC_SANDBOX_E2E=1 deno task test` in `devc-sandbox/cli/`.
 - Manual on a real code folder: `devc-sandbox up`, commit and push from a repo and a worktree
   inside, clone another allowed repo into `/clones`, `env | grep -i token` shows only the
   placeholder, `down` reports a clean audit.
+
+## Implementation notes

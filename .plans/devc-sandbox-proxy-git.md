@@ -8,6 +8,18 @@ here and a fake upstream in tests.
 
 api.github.com is refused in this plan (403, see Contracts); devc-sandbox-gh-api opens it.
 
+## Running unattended
+
+This plan is implemented without the user present, in a devcontainer that has Go, git and `deno`
+but **no Docker and no `gh`**. So:
+
+- Everything under Validation must pass here. Steps under "Host checks" need Docker and are run
+  later by the user on the host; they do not block completing the plan. Write the code and tests
+  they exercise anyway.
+- Where the plan leaves a choice open, choose, record it under "Implementation notes" at the end
+  of this file, and go on. Stop only for something that would weaken the threat model in
+  `.plans/design/devc-sandbox.md`.
+
 ## Checklist
 
 - [ ] `devc-sandbox/proxy/` Go module (`go.mod`, module
@@ -254,5 +266,12 @@ No headers, no bodies, no tokens.
 ## Validation
 
 - `cd devc-sandbox/proxy && gofmt -l . && go vet ./... && go test ./...` clean.
+- `docker build` cannot run here; `go build ./cmd/devc-sandbox-proxy` succeeds instead.
+
+## Host checks (the user, on the host, after the plan)
+
 - `docker build -t devc-sandbox-proxy:dev devc-sandbox/proxy` succeeds;
   `docker run --rm devc-sandbox-proxy:dev version` prints a version.
+
+## Implementation notes
+
