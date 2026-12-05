@@ -6,6 +6,7 @@
 # Each function runs its tool straight from source via Deno — no compile step:
 #   devc-bridge2 start | stop | status | restart
 #   devc2 config | up | attach | claude | exec | build | mounts | stop | down | status
+#   devc-sandbox2 init | up | down | status | audit | reload | exec | version
 #
 # On macOS, `devcd` opens the built devc-desktop app (devc-desktop/dist/<arch>/devcd.app).
 #
@@ -39,6 +40,7 @@ if _devc_tools_root="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." 2>/dev/null &&
   export DEVC_TOOLS_ROOT="$_devc_tools_root"
   export DEVC_BRIDGE_MAIN="$DEVC_TOOLS_ROOT/devc-bridge/host/main.ts"
   export DEVC_MAIN="$DEVC_TOOLS_ROOT/devc/main.ts"
+  export DEVC_SANDBOX_MAIN="$DEVC_TOOLS_ROOT/devc-sandbox/cli/main.ts"
   unset _devc_tools_root
 
   # `devc2` below is a bash function — invisible to anything that spawns child processes
@@ -82,6 +84,8 @@ _devc_tools_run() {
 devc-bridge2() { _devc_tools_run devc-bridge2 "${DEVC_BRIDGE_MAIN:-}" "$@"; }
 
 devc2() { _devc_tools_run devc2 "${DEVC_MAIN:-}" "$@"; }
+
+devc-sandbox2() { _devc_tools_run devc-sandbox2 "${DEVC_SANDBOX_MAIN:-}" "$@"; }
 
 # macOS only: opens devc-desktop's built app for this Mac's CPU, as `npm run build:mac` in
 # devc-desktop/ packs it (dist/mac-arm64/ for Apple silicon, dist/mac/ for Intel).
