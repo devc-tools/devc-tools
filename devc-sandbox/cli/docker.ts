@@ -1,0 +1,243 @@
+// Docker and `gh` on the host, through a {@link Runner}. Errors are written for someone who
+// does not know containers: what is wrong and what to do.
+
+import { EXIT, SandboxError } from './errors.ts';
+import { isMissingBinary, type Runner } from './runner.ts';
+import { LABEL_ID, LABEL_PROFILE, LABEL_ROLE, labelArgs } from './resources.ts';
+
+export interface ContainerRow {
+  id: string;
+  name: string;
+  role: string;
+  state: string;
+  profile: string;
+}
+
+function firstLine(text: string): string {
+  return text.trim().split('\n')[0] ?? '';
+}
+
+export class Docker {
+  constructor(private readonly runner: Runner) {}
+
+  private async docker(args: string[]) {
+    try {
+      return await this.runner.run('docker', args);
+    } catch (err) {
+      if (isMissingBinary(err)) {
+        throw new SandboxError(
+          'Docker is not installed (no "docker" command). Install Docker Desktop (https://www.docker.com/products/docker-desktop/) and start it, then try again.',
+          EXIT.missing,
+        );
+      }
+      throw err;
+    }
+  }
+
+  /** Runs `docker <args>`; a non-zero exit throws (exit 1) with `what` and Docker's message. */
+  async must(args: string[], what: string): Promise<string> {
+    const res = await this.docker(args);
+    if (res.code !== 0) {
+      throw new SandboxError(
+        `${what} failed: ${
+          firstLine(res.stderr) || `docker exited ${res.code}`
+        }`,
+      );
+    }
+    return res.stdout;
+  }
+
+  /** Docker installed and running, else exit 3. */
+  async assertRunning(): Promise<void> {
+    const res = await this.docker([
+      'version',
+      '--format',
+      '{{.Server.Version}}',
+    ]);
+    if (res.code !== 0) {
+      throw new SandboxError(
+        'Docker is installed but not running. Start Docker Desktop (or the Docker service) and try again.',
+        EXIT.missing,
+      );
+    }
+  }
+
+  /** True for Docker Desktop (a VM, whose file sharing ignores host file owners). */
+  async isDesktop(): Promise<boolean> {
+    const res = await this.docker(['info', '--format', '{{.OperatingSystem}}']);
+    return res.code === 0 && /Docker Desktop/i.test(res.stdout);
+  }
+
+  async imageExists(tag: string): Promise<boolean> {
+    return (await this.docker(['image', 'inspect', '--format', '{{.Id}}', tag]))
+      .code === 0;
+  }
+
+  async build(tag: string, contextDir: string): Promise<void> {
+    const res = await this.runner.run(
+      'docker',
+      ['build', '-t', tag, contextDir],
+      { inherit: true },
+    );
+    if (res.code !== 0) {
+      throw new SandboxError(`building the proxy image ${tag} failed`);
+    }
+  }
+
+  async networkExists(name: string): Promise<boolean> {
+    return (await this.docker([
+      'network',
+      'inspect',
+      '--format',
+      '{{.Id}}',
+      name,
+    ]))
+      .code === 0;
+  }
+
+  /** Creates the internal network (no route out) unless it exists. */
+  async ensureInternalNetwork(
+    name: string,
+    labels: Record<string, string>,
+  ): Promise<void> {
+    if (await this.networkExists(name)) {
+      const internal = await this.must(
+        ['network', 'inspect', '--format', '{{.Internal}}', name],
+        `inspecting network ${name}`,
+      );
+      if (internal.trim() !== 'true') {
+        throw new SandboxError(
+          `network ${name} exists but is not internal; remove it with "docker network rm ${name}" and run up again`,
+        );
+      }
+      return;
+    }
+    await this.must(
+      ['network', 'create', '--internal', ...labelArgs(labels), name],
+      `creating network ${name}`,
+    );
+  }
+
+  async removeNetwork(name: string): Promise<boolean> {
+    if (!(await this.networkExists(name))) return false;
+    await this.must(['network', 'rm', name], `removing network ${name}`);
+    return true;
+  }
+
+  /** `docker volume create` (a no-op for an existing volume). */
+  async ensureVolume(
+    name: string,
+    labels: Record<string, string>,
+  ): Promise<void> {
+    await this.must(
+      ['volume', 'create', ...labelArgs(labels), name],
+      `creating volume ${name}`,
+    );
+  }
+
+  async volumeExists(name: string): Promise<boolean> {
+    return (await this.docker([
+      'volume',
+      'inspect',
+      '--format',
+      '{{.Name}}',
+      name,
+    ]))
+      .code === 0;
+  }
+
+  /** Every container (running or not) labeled with sandbox `id`. */
+  async containers(id: string): Promise<ContainerRow[]> {
+    const out = await this.must(
+      [
+        'ps',
+        '-a',
+        '--filter',
+        `label=${LABEL_ID}=${id}`,
+        '--format',
+        `{{.ID}}\t{{.Names}}\t{{.Label "${LABEL_ROLE}"}}\t{{.State}}\t{{.Label "${LABEL_PROFILE}"}}`,
+      ],
+      'listing the sandbox containers',
+    );
+    return out.split('\n').filter(Boolean).map((line) => {
+      const [cid, name, role, state, profile] = line.split('\t');
+      return { id: cid, name, role, state, profile };
+    });
+  }
+
+  async removeContainers(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.must(['rm', '-f', ...ids], 'removing the sandbox containers');
+  }
+
+  async inspect(id: string, format: string): Promise<string> {
+    return (await this.must(
+      ['inspect', '--format', format, id],
+      `inspecting ${id}`,
+    ))
+      .trim();
+  }
+
+  async signal(id: string, sig: string): Promise<void> {
+    await this.must(['kill', '-s', sig, id], `signaling the proxy`);
+  }
+}
+
+/** The host's GitHub token from `gh auth token`. Exit 3 when `gh` is missing or logged out. */
+export async function ghToken(runner: Runner): Promise<string> {
+  let res;
+  try {
+    res = await runner.run('gh', ['auth', 'token']);
+  } catch (err) {
+    if (isMissingBinary(err)) {
+      throw new SandboxError(
+        'the GitHub CLI is not installed (no "gh" command). Install it (https://cli.github.com), run "gh auth login", then try again.',
+        EXIT.missing,
+      );
+    }
+    throw err;
+  }
+  const token = res.stdout.trim();
+  if (res.code !== 0 || token === '' || /\s/.test(token)) {
+    throw new SandboxError(
+      'the GitHub CLI is not logged in. Run "gh auth login", then try again.',
+      EXIT.missing,
+    );
+  }
+  return token;
+}
+
+/**
+ * The host's own global `user.name` / `user.email` (values only). Run from `cwd`, a directory
+ * the sandbox cannot write, so git finds no sandbox-writable repo while it starts up.
+ */
+export async function hostGitIdentity(
+  runner: Runner,
+  cwd: string,
+): Promise<{ name?: string; email?: string }> {
+  const get = async (key: string) => {
+    try {
+      const res = await runner.run('git', [
+        '-C',
+        cwd,
+        'config',
+        '--global',
+        '--get',
+        key,
+      ]);
+      const v = res.stdout.trim();
+      // deno-lint-ignore no-control-regex
+      return res.code === 0 && v !== '' && !/[\x00-\x1f]/.test(v)
+        ? v
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const out: { name?: string; email?: string } = {};
+  const name = await get('user.name');
+  if (name !== undefined) out.name = name;
+  const email = await get('user.email');
+  if (email !== undefined) out.email = email;
+  return out;
+}

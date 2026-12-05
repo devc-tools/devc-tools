@@ -24,25 +24,25 @@ but **no Docker and no `gh`**. So:
 
 ## Checklist
 
-- [ ] `devc-sandbox/cli/` Deno package (`deno.json` with `check`, `test`), entry `main.ts`, using
+- [x] `devc-sandbox/cli/` Deno package (`deno.json` with `check`, `test`), entry `main.ts`, using
       `@devc-tools/core`
-- [ ] Config: read and validate `~/.config/devc-sandbox/config.jsonc`; `devc-sandbox init` writes a
+- [x] Config: read and validate `~/.config/devc-sandbox/config.jsonc`; `devc-sandbox init` writes a
       commented starter
-- [ ] Resolve config → `policy.json`; validate against `devc-sandbox/schema/policy.schema.json`
+- [x] Resolve config → `policy.json`; validate against `devc-sandbox/schema/policy.schema.json`
       and the shared fixtures' policies
-- [ ] Credential file from `gh auth token`
-- [ ] Sandbox id, network, proxy container, proxy cache volume
-- [ ] Folder discovery (files only, never git) and the mount set
-- [ ] Refusals for folders that cannot be protected
-- [ ] Clones volume per `clones` config
-- [ ] Sandbox container via devc-core's merged config and devcontainer runner: default image,
+- [x] Credential file from `gh auth token`
+- [x] Sandbox id, network, proxy container, proxy cache volume
+- [x] Folder discovery (files only, never git) and the mount set
+- [x] Refusals for folders that cannot be protected
+- [x] Clones volume per `clones` config
+- [x] Sandbox container via devc-core's merged config and devcontainer runner: default image,
       agents, herdr, CA trust, proxy env, git config, agent note
-- [ ] Audit snapshot at `up`; `devc-sandbox audit`; audit at `down`
-- [ ] `down`, `status`, `reload`, `exec`
-- [ ] Image: build `devc-sandbox-proxy:dev` from the checkout when missing
-- [ ] `devc-sandbox/README.md` (written for someone new to containers)
-- [ ] Profile-ready seams (see "Profiles, later")
-- [ ] Tests
+- [x] Audit snapshot at `up`; `devc-sandbox audit`; audit at `down`
+- [x] `down`, `status`, `reload`, `exec`
+- [x] Image: build `devc-sandbox-proxy:dev` from the checkout when missing
+- [x] `devc-sandbox/README.md` (written for someone new to containers)
+- [x] Profile-ready seams (see "Profiles, later")
+- [x] Tests
 
 ## Existing touchpoints
 
@@ -99,6 +99,7 @@ The only configuration read. Nothing in the folder is read as configuration.
   },
   "agents": ["claude"],                // agent CLIs installed in the sandbox
   "herdr": true,
+  "git": { "name": "…", "email": "…" },   // optional commit identity; default: the host's global user.name/email
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu"   // default image; features below it
 }
 ```
@@ -188,7 +189,13 @@ rules. Kept across `up`/`down`. Never on the host disk.
   tunneled hosts).
 - `/etc/gitconfig`: a credential helper for `https://github.com` answering
   `username=x-access-token`, `password=$DEVC_SANDBOX_TOKEN`;
-  `url."https://github.com/".insteadOf` for `git@github.com:` and `ssh://git@github.com/`.
+  `url."https://github.com/".insteadOf` for `git@github.com:` and `ssh://git@github.com/`;
+  `user.name` / `user.email` from the global config's `"git": { "name", "email" }` when set, else
+  the host's own `git config --global --get user.name|user.email` (values only; nothing else of
+  the host's git config is copied). Neither found → `up` prints a notice and continues.
+- Both proxy variables are set in upper and lower case: git (libcurl) and `gh` (Go) between them
+  read `https_proxy`, `HTTPS_PROXY` and `HTTP_PROXY`. Anything that ignores them cannot reach out
+  at all (the network is internal), so a tool fails closed rather than bypassing the proxy.
 - Agent note: a short file the agents read (for Claude, `~/.claude/CLAUDE.md` in the container)
   saying: new clones go in `$DEVC_SANDBOX_CLONES`; pushes and `gh` go through the proxy, which
   refuses with `devc-sandbox: <reason>` — report a refusal, do not work around it.
@@ -281,3 +288,90 @@ Nothing new (state lives in `~/.cache/devc-sandbox/`).
   placeholder, `down` reports a clean audit.
 
 ## Implementation notes
+
+Implemented unattended (no Docker, no `gh`). Choices made where the plan left one open:
+
+- **devc-core extension** (its own commit): `buildUpArgs` takes `idLabels` (`--id-label`
+  pairs) and `parseUpOutcome` is exported (startContainer uses it). The sandbox is started with
+  `--id-label devc-sandbox.id=<id> --id-label devc-sandbox.role=sandbox`, which replaces the CLI's
+  own `devcontainer.local_folder`/`config_file` labels, so devc's commands never find it;
+  `devc-sandbox.folder` and `.profile` go on as `runArgs` labels. Container name
+  `devc-sandbox-<id>-sandbox`.
+- **Devcontainer runner:** devc's own self-exec runner (`devc/devcontainer_selfexec.ts`,
+  imported from source; `main.ts` dispatches the hidden `__devcontainer` first). devc-core's Node
+  runner needs a `node` binary. The e2e test points the same `devcontainerArgv` at `main.ts`
+  (under `deno test` the main module is the test file).
+- **Exec path:** devc-core's `dockerExecArgv` (+ `loginShellArgv` for the default shell), with the
+  `ContainerInfo` saved at `up` in `~/.cache/devc-sandbox/<id>/connection.json` and the live
+  container id from `docker ps` by label. `connectionFor` was not used: it re-reads devc's merged
+  config for the folder.
+- **Merged config:** `mergeConfigs` over a defaults layer (build, Features) and a sandbox layer
+  (mounts, env, network, labels), written to `~/.cache/devc-sandbox/<id>/devcontainer/` with a
+  generated `Dockerfile` (`FROM <image>`, `USER root`, the proxy CA copied into
+  `/usr/local/share/ca-certificates` and `update-ca-certificates` at build time — so it is trusted
+  before any process runs; an image without that tool fails the build with a message — and
+  `mkdir -p <clones.path> && chmod 1777` so a fresh clones volume is writable by any user). The
+  build context holds only `Dockerfile`, `ca.crt` and `devcontainer.json`, never `secrets/`.
+  `--config` (zero-config mode), `--remove-existing-container`, explicit `workspaceMount` and
+  `workspaceFolder`, `--mount-git-worktree-common-dir` not passed (the mount set covers it).
+  `mountSpecProblems` checks the mounts before `up`.
+- **Env** is `containerEnv` (so every `docker exec` has it with no remoteEnv to re-derive):
+  the proxy variables in both cases, `NO_PROXY`/`no_proxy`, `GH_TOKEN`, `DEVC_SANDBOX_TOKEN`,
+  `DEVC_SANDBOX_CLONES`, `NODE_EXTRA_CA_CERTS`. `/etc/gitconfig`, the CA (`/etc/devc-sandbox/ca.crt`)
+  and the agent note are read-only binds of files in the host state dir; the note is mounted at
+  `/home/vscode/.claude/CLAUDE.md` (the agents Feature's literal path) only when `claude` is an
+  agent. The credential helper answers only `get`. Git identity is per field: the config's
+  `git.name`/`git.email`, else the host's `git config --global --get`, run with `-C
+  ~/.cache/devc-sandbox` so git's start-up repo discovery never lands in a folder the sandbox can
+  write.
+- **Features:** `ghcr.io/devc-tools/features/agents:0` with `install<Agent>Cli` per `agents`
+  (`claude`, `copilot`, `pi`, `opencode`) and `installHerdr`; the devcontainers `node:1` Feature
+  when `pi` is listed. No other devc Features (bash-config, git-container-config need devc's
+  mounts). The agents Feature declares its own `devc-${devcontainerId}-…` volumes; devc's
+  commands do not manage volumes, so they are left as the Feature names them.
+- **`up` on a running sandbox** (both containers running) prints "already up" and changes
+  nothing; otherwise leftover containers are removed and both are recreated. A failed
+  `devcontainer up` leaves the proxy running and says `down` removes it.
+- **Proxy start:** CA via a one-shot `docker run --rm devc-sandbox-proxy:dev ca-cert` on the cache
+  volume; then `docker run -d` on the internal network with alias `devc-sandbox-proxy`, then
+  `docker network connect bridge`. On a Linux engine that is not Docker Desktop
+  (`docker info` OperatingSystem), the proxy runs as `--user <uid>:<gid>` so it can read the 0600
+  credential, after a one-shot root `chown -R` of the cache volume; on Docker Desktop the image's
+  own user. Rootless Docker and Podman are untested.
+- **Files written in place** (same inode): `policy.json` and the token, so the proxy's bind mounts
+  see `reload`'s rewrite. `reload` re-resolves `github` and `egress` only, keeps the placeholder,
+  refreshes the token, then `docker kill -s HUP`; other settings need `down`/`up`.
+- **Discovery** walks directory listings (no symlink followed, nothing skipped except `.git`
+  insides and bare repos' insides); an unreadable directory is refused. Beyond the plan's table:
+  a `.git` file that is not a worktree (submodule, `--separate-git-dir`) is a "linked" checkout,
+  its git dir mounted at its own path and frozen; a bare repo on the read-only top stays read-only
+  whole, one inside a repo (or used by a worktree here) is frozen; every
+  `<gitdir>/worktrees/*/{gitdir,commondir,config.worktree}` is frozen, including worktrees
+  outside the folder (host git follows them too). Extra refusals: a `.git` symlink, a primary
+  `.git` with a `commondir`, a `.git` file that does not resolve to a git dir, paths with `"` or a
+  control character, outside git dirs that overlap devc-sandbox's own dirs. `clones.path` is
+  also refused when it overlaps the folder, an outside git dir, `/etc/devc-sandbox` or
+  `/etc/gitconfig`.
+- **Schema check:** a small validator for exactly the keywords `policy.schema.json` uses (unknown
+  keyword = error, no dependency), run on every resolved policy and in tests over the shared
+  fixtures and `invalid/`; the duplicate-case repo rule is checked by hand (and in the config
+  validator, which names the key). Egress hosts are lower-cased.
+- **Audit:** hooks are the top-level entries of `hooks/` (a symlink hashed by its target); an
+  extra finding kind `removed hook <name>`; a worktree's own dir is not an entry (its common dir's
+  `worktrees` map covers it); git dirs reached through a `.git` file are added when outside the
+  folder or inside a `.git` (submodules). At `up`, a stored snapshot with findings is reported and
+  **kept** (so findings repeat until `audit --accept`); otherwise a fresh one is taken. `down`
+  exits 4 when there are findings (after removing everything), 0 with `--accept-audit`. `audit`
+  with no snapshot is exit 2 unless `--accept`.
+- `status` needs Docker (exit 3 without it). `version` prints `devc-sandbox 0.1.0`.
+- E2E env: `DEVC_SANDBOX_E2E=1`, `DEVC_SANDBOX_E2E_REPO=<owner>/<repo>` (pushable; a branch
+  `devc-sandbox-e2e-<random>` is pushed and deleted), optional `DEVC_SANDBOX_E2E_UNLISTED`
+  (default `octocat/Hello-World`). It writes its config to a temp home; `docker`/`gh` use the real
+  one.
+
+Validation run here: in `devc-sandbox/cli/`, `deno fmt --check`, `deno lint`, `deno task check`
+clean; `deno task test` 58 passed, 1 ignored (the e2e). devc-core: `deno task check` clean,
+`deno task test` 513 passed, 2 failed — the same two fail on the commit before this work in this
+container (`default_config_test` materialized config, `git_dirs_test` cliWorktreeMounts vs the
+pinned CLI). Smoke-run of `main.ts` here: `init`, `audit --accept`, `version`, refusals (exit 2)
+and "Docker is not installed" (exit 3). Host checks not run.

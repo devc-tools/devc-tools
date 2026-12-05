@@ -1,0 +1,418 @@
+// The sandbox's folder: what is in it (read from files only — never by running git on the host,
+// whose `core.fsmonitor` and hooks are exactly what the sandbox could plant), the refusals for a
+// folder that cannot be protected, and the mount set that freezes every repo's git metadata.
+
+import {
+  basenamePosix,
+  dirnamePosix,
+  resolvePosix,
+} from '@devc-tools/core/posix.ts';
+import {
+  gitDirProtectMounts,
+  gitProtectMounts,
+} from '@devc-tools/core/mounts.ts';
+import { usageError } from './errors.ts';
+import { cacheRoot, configDir } from './paths.ts';
+
+export const DEFAULT_MAX_REPOS = 500;
+
+/** One `.git` (or bare repo) the walk found. */
+export interface GitFound {
+  /** The directory holding `.git`, or the bare repo itself. */
+  dir: string;
+  kind: 'dotgit-dir' | 'dotgit-file' | 'dotgit-link' | 'bare';
+}
+
+/** `path` is `base` or under it. */
+export function isWithin(base: string, path: string): boolean {
+  return path === base || path.startsWith(base === '/' ? '/' : base + '/');
+}
+
+async function realOrNull(path: string): Promise<string | null> {
+  try {
+    return await Deno.realPath(path);
+  } catch {
+    return null;
+  }
+}
+
+/** A file's text, or null when it cannot be read. */
+export async function readOrNull(path: string): Promise<string | null> {
+  try {
+    return await Deno.readTextFile(path);
+  } catch {
+    return null;
+  }
+}
+
+async function firstLine(path: string): Promise<string | null> {
+  const text = await readOrNull(path);
+  return text === null ? null : text.split('\n')[0].replace(/\r$/, '');
+}
+
+/** True when `path` holds a git dir's `HEAD` and `config` files and `objects/` (lstat, no links). */
+export async function isGitDir(path: string): Promise<boolean> {
+  const kind = async (p: string) => {
+    try {
+      const i = await Deno.lstat(p);
+      return i.isDirectory ? 'dir' : i.isFile ? 'file' : 'other';
+    } catch {
+      return 'none';
+    }
+  };
+  const [head, config, objects] = await Promise.all([
+    kind(`${path}/HEAD`),
+    kind(`${path}/config`),
+    kind(`${path}/objects`),
+  ]);
+  return head === 'file' && config === 'file' && objects === 'dir';
+}
+
+/**
+ * Every `.git` and bare repo under `folder` (itself included), reading directory listings only.
+ * Covers every directory except the insides of `.git` directories and bare repos; symlinks are
+ * never followed; nothing else is skipped (a skipped `node_modules/` would be a hiding place).
+ * An unreadable directory throws: what it holds cannot be known.
+ */
+export async function walkGit(folder: string): Promise<GitFound[]> {
+  const found: GitFound[] = [];
+  const stack = [folder];
+  while (stack.length > 0) {
+    const dir = stack.pop()!;
+    const entries: Deno.DirEntry[] = [];
+    try {
+      for await (const e of Deno.readDir(dir)) entries.push(e);
+    } catch (err) {
+      throw usageError(
+        `cannot read ${dir} (${
+          err instanceof Error ? err.message : err
+        }); devc-sandbox must read every folder inside the sandbox folder to find its repos`,
+      );
+    }
+    const byName = new Map(entries.map((e) => [e.name, e]));
+    const dotGit = byName.get('.git');
+    if (dotGit === undefined) {
+      const head = byName.get('HEAD');
+      const config = byName.get('config');
+      const objects = byName.get('objects');
+      if (head?.isFile && config?.isFile && objects?.isDirectory) {
+        found.push({ dir, kind: 'bare' });
+        continue;
+      }
+    } else {
+      found.push({
+        dir,
+        kind: dotGit.isSymlink
+          ? 'dotgit-link'
+          : dotGit.isDirectory
+          ? 'dotgit-dir'
+          : 'dotgit-file',
+      });
+    }
+    const subdirs = entries
+      .filter((e) => e.isDirectory && !e.isSymlink && e.name !== '.git')
+      .map((e) => `${dir === '/' ? '' : dir}/${e.name}`)
+      .sort()
+      .reverse();
+    stack.push(...subdirs);
+  }
+  return found.sort((a, b) => a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0);
+}
+
+/** A `.git` file's pointer: the text after `gitdir: ` on its first line, or null. */
+export async function readGitdirPointer(
+  dotGit: string,
+): Promise<string | null> {
+  const line = await firstLine(dotGit);
+  return line?.startsWith('gitdir: ') ? line.slice('gitdir: '.length) : null;
+}
+
+/** Where a `.git` file points, resolved to a real path; null when it does not resolve. */
+export async function resolveGitFile(dir: string): Promise<string | null> {
+  const raw = await readGitdirPointer(`${dir}/.git`);
+  return raw === null ? null : await realOrNull(resolvePosix(dir, raw));
+}
+
+/** A checkout in the folder. Every path is a real path. */
+export type Checkout =
+  | { kind: 'primary'; path: string; gitDir: string }
+  | {
+    kind: 'worktree';
+    path: string;
+    gitDir: string;
+    commonDir: string;
+    name: string;
+  }
+  /** A `.git` file pointing at a git dir of its own (a submodule, `--separate-git-dir`). */
+  | { kind: 'linked'; path: string; gitDir: string }
+  | { kind: 'bare'; path: string };
+
+/**
+ * Checks a linked worktree's pointers as `devc/web/git_repo.ts` does: `<dir>/.git` points at
+ * `<C>/worktrees/<name>`, whose `gitdir` points back at `<dir>/.git` and whose `commondir`
+ * resolves to `<C>`, a git dir. Returns the worktree, or null when `<dir>/.git` does not point
+ * into a `worktrees/` dir at all. Throws (exit 2) on pointers that do not agree.
+ */
+async function resolveWorktreeCheckout(
+  dir: string,
+  gitDir: string,
+): Promise<Checkout | null> {
+  const m = /^(.+)\/worktrees\/([^/]+)$/.exec(gitDir);
+  if (m === null) return null;
+  const [, commonDir, name] = m;
+  const refuse = (why: string): never => {
+    throw usageError(
+      `worktree ${dir}: ${why}. devc-sandbox only mounts worktrees whose .git, gitdir and commondir point at each other; run "git worktree repair" in it, or move it out of the folder`,
+    );
+  };
+  const back = await firstLine(`${gitDir}/gitdir`);
+  if (!back) refuse(`${gitDir}/gitdir is missing`);
+  const backPath = resolvePosix(gitDir, back!);
+  const backDir = await realOrNull(dirnamePosix(backPath));
+  if (
+    backDir === null ||
+    `${backDir}/${basenamePosix(backPath)}` !== `${dir}/.git`
+  ) {
+    refuse(`${gitDir}/gitdir does not point back at ${dir}/.git`);
+  }
+  const common = await firstLine(`${gitDir}/commondir`);
+  if (!common) refuse(`${gitDir}/commondir is missing`);
+  if (await realOrNull(resolvePosix(gitDir, common!)) !== commonDir) {
+    refuse(`${gitDir}/commondir does not point at ${commonDir}`);
+  }
+  if (!(await isGitDir(commonDir))) refuse(`${commonDir} is not a git dir`);
+  if ((await readOrNull(`${commonDir}/commondir`)) !== null) {
+    refuse(`${commonDir} itself has a commondir`);
+  }
+  return { kind: 'worktree', path: dir, gitDir, commonDir, name };
+}
+
+/** Classifies one walk finding, refusing (exit 2) what cannot be protected. */
+async function classify(f: GitFound): Promise<Checkout> {
+  const dotGit = `${f.dir}/.git`;
+  switch (f.kind) {
+    case 'bare':
+      return { kind: 'bare', path: f.dir };
+    case 'dotgit-link':
+      throw usageError(
+        `${dotGit} is a symlink; devc-sandbox cannot protect a repo whose .git is a link`,
+      );
+    case 'dotgit-dir': {
+      if (!(await isGitDir(dotGit))) {
+        throw usageError(
+          `${dotGit} is not a git dir (no HEAD, config or objects)`,
+        );
+      }
+      if ((await readOrNull(`${dotGit}/commondir`)) !== null) {
+        throw usageError(
+          `${dotGit} has a commondir file, so it borrows another repo's config; devc-sandbox will not mount it`,
+        );
+      }
+      return { kind: 'primary', path: f.dir, gitDir: dotGit };
+    }
+    case 'dotgit-file': {
+      const gitDir = await resolveGitFile(f.dir);
+      if (gitDir === null) {
+        throw usageError(
+          `${dotGit} has no gitdir: line, or points at a path that does not exist`,
+        );
+      }
+      const wt = await resolveWorktreeCheckout(f.dir, gitDir);
+      if (wt !== null) return wt;
+      if (!(await isGitDir(gitDir))) {
+        throw usageError(
+          `${dotGit} points at ${gitDir}, which is not a git dir`,
+        );
+      }
+      if ((await readOrNull(`${gitDir}/commondir`)) !== null) {
+        throw usageError(
+          `${dotGit} points at ${gitDir}, which has a commondir file; devc-sandbox will not mount it`,
+        );
+      }
+      return { kind: 'linked', path: f.dir, gitDir };
+    }
+  }
+}
+
+/**
+ * Refuses a folder devc-sandbox must never mount: `/`, `$HOME`, or one holding (or inside)
+ * devc-sandbox's own config or state.
+ */
+export function assertFolderAllowed(folder: string, home: string): void {
+  if (folder === '/') {
+    throw usageError('refusing to sandbox / (the whole disk)');
+  }
+  if (folder === home) {
+    throw usageError(
+      `refusing to sandbox your home folder ${home}; pick the project folder inside it`,
+    );
+  }
+  for (const own of [configDir(home), cacheRoot(home)]) {
+    if (isWithin(folder, own) || isWithin(own, folder)) {
+      throw usageError(
+        `refusing to sandbox ${folder}: it overlaps ${own}, which holds devc-sandbox's own config and credentials`,
+      );
+    }
+  }
+}
+
+/** Characters a path in a mount spec cannot hold. */
+function badPathChar(path: string): string | null {
+  if (path.includes(',')) return 'a comma';
+  if (path.includes('"')) return 'a double quote';
+  // deno-lint-ignore no-control-regex
+  if (/[\x00-\x1f]/.test(path)) return 'a control character';
+  return null;
+}
+
+/** The folder's contents and the mounts that sandbox it. */
+export interface FolderPlan {
+  folder: string;
+  /** The folder is itself a repo or worktree, so it is mounted read-write. */
+  folderIsCheckout: boolean;
+  checkouts: Checkout[];
+  /** Git dirs whose `config`/`hooks` are frozen, real paths. */
+  frozenGitDirs: string[];
+  /** Git dirs outside the folder, mounted at their own path. */
+  outsideGitDirs: string[];
+  /** `hooks` dirs to create empty on the host before `up` (a bind source must exist). */
+  hooksToCreate: string[];
+  workspaceMount: string;
+  mounts: string[];
+}
+
+function bind(path: string, ro: boolean): string {
+  const why = badPathChar(path);
+  if (why !== null) {
+    throw usageError(`refusing ${path}: a path with ${why} cannot be mounted`);
+  }
+  return `type=bind,source=${path},target=${path}${ro ? ',readonly' : ''}`;
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await Deno.lstat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Discovers `folder` (a real path) and builds its mount set. Everything is mounted at its own
+ * path, so absolute `gitdir:` pointers keep working. Refusals are exit 2 and name the path.
+ */
+export async function planFolder(
+  folder: string,
+  opts: { home: string; maxRepos?: number },
+): Promise<FolderPlan> {
+  assertFolderAllowed(folder, opts.home);
+  const bad = badPathChar(folder);
+  if (bad !== null) {
+    throw usageError(
+      `refusing ${folder}: a path with ${bad} cannot be mounted`,
+    );
+  }
+  const found = await walkGit(folder);
+  const max = opts.maxRepos ?? DEFAULT_MAX_REPOS;
+  if (found.length > max) {
+    throw usageError(
+      `${folder} holds ${found.length} repos and worktrees, more than ${max}; pick a smaller folder or pass --max-repos ${found.length}`,
+    );
+  }
+  const checkouts: Checkout[] = [];
+  for (const f of found) checkouts.push(await classify(f));
+
+  // Read-write regions: every repo, worktree and linked checkout (bare repos are git dirs).
+  const rw = checkouts.filter((c) => c.kind !== 'bare').map((c) => c.path);
+  const inRw = (p: string) => rw.some((r) => isWithin(r, p));
+  const folderIsCheckout = rw.includes(folder);
+
+  // Git dirs to freeze. A primary's `.git` is frozen with its repo (gitProtectMounts); every other
+  // git dir is mounted at its own path (a mountpoint cannot be renamed away) and frozen.
+  const primaryGitDirs = new Set<string>();
+  const standalone = new Set<string>();
+  for (const c of checkouts) {
+    if (c.kind === 'primary') primaryGitDirs.add(c.gitDir);
+  }
+  for (const c of checkouts) {
+    if (c.kind === 'worktree' && !primaryGitDirs.has(c.commonDir)) {
+      standalone.add(c.commonDir);
+    }
+    if (c.kind === 'linked') standalone.add(c.gitDir);
+  }
+  for (const c of checkouts) {
+    // A bare repo in the read-only part of the folder is read-only whole; one inside a repo, or
+    // one a worktree here uses, is writable and so is frozen.
+    if (c.kind === 'bare' && (inRw(c.path) || standalone.has(c.path))) {
+      standalone.add(c.path);
+    }
+  }
+  const frozenGitDirs = [...primaryGitDirs, ...standalone].sort();
+  const outsideGitDirs = frozenGitDirs.filter((g) => !isWithin(folder, g));
+  for (const g of outsideGitDirs) assertFolderAllowed(g, opts.home);
+
+  const mounts: string[] = [];
+  const hooksToCreate: string[] = [];
+  // Every source is `bind`'s path or derived from one under it, so `bind` checks them all.
+  const add = (...specs: string[]) => mounts.push(...specs);
+  for (const c of checkouts) {
+    if (c.kind === 'bare') continue;
+    if (c.path !== folder) add(bind(c.path, false));
+    if (c.kind === 'primary') {
+      add(...gitProtectMounts({ source: c.path, target: c.path }, ''));
+    } else {
+      // The `.git` file itself: the pointer host git follows.
+      add(bind(`${c.path}/.git`, true));
+    }
+  }
+  for (const g of frozenGitDirs) {
+    if (!primaryGitDirs.has(g)) {
+      add(bind(g, false));
+      add(...gitDirProtectMounts({ source: g, target: g }, ''));
+    }
+    if (await exists(`${g}/config.worktree`)) {
+      add(bind(`${g}/config.worktree`, true));
+    }
+    if (!(await exists(`${g}/hooks`))) hooksToCreate.push(`${g}/hooks`);
+    // Every worktree's pointers, including worktrees outside the folder: host git follows them
+    // from those worktrees too.
+    for (const name of await worktreeNames(g)) {
+      for (const file of ['gitdir', 'commondir', 'config.worktree']) {
+        const p = `${g}/worktrees/${name}/${file}`;
+        if (await exists(p)) add(bind(p, true));
+      }
+    }
+  }
+
+  return {
+    folder,
+    folderIsCheckout,
+    checkouts,
+    frozenGitDirs,
+    outsideGitDirs,
+    hooksToCreate,
+    workspaceMount: bind(folder, !folderIsCheckout),
+    mounts,
+  };
+}
+
+/** The names under `<gitDir>/worktrees/` that are directories, sorted. */
+export async function worktreeNames(gitDir: string): Promise<string[]> {
+  const names: string[] = [];
+  try {
+    for await (const e of Deno.readDir(`${gitDir}/worktrees`)) {
+      if (e.isDirectory && !e.isSymlink) names.push(e.name);
+    }
+  } catch {
+    return [];
+  }
+  return names.sort();
+}
+
+/** Creates the missing `hooks` dirs (empty) so they can be bind-mounted read-only. */
+export async function createHooksDirs(plan: FolderPlan): Promise<void> {
+  for (const dir of plan.hooksToCreate) {
+    await Deno.mkdir(dir, { recursive: true });
+  }
+}

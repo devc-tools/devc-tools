@@ -1,0 +1,104 @@
+import { assertEquals, assertMatch, assertNotEquals } from '@std/assert';
+import { validateConfig } from '../config.ts';
+import {
+  generatePlaceholder,
+  PLACEHOLDER_RE,
+  policyProblems,
+  resolvePolicy,
+} from '../policy.ts';
+
+const SCHEMA_DIR = new URL('../../schema/', import.meta.url);
+
+async function jsonFiles(dir: URL): Promise<[string, unknown][]> {
+  const out: [string, unknown][] = [];
+  for await (const e of Deno.readDir(dir)) {
+    const url = e.isDirectory
+      ? new URL(`${e.name}/policy.json`, dir)
+      : new URL(e.name, dir);
+    if (!e.isDirectory && !e.name.endsWith('.json')) continue;
+    out.push([e.name, JSON.parse(await Deno.readTextFile(url))]);
+  }
+  return out.sort(([a], [b]) => a < b ? -1 : 1);
+}
+
+Deno.test('every shared fixture policy validates against the schema', async () => {
+  const fixtures = await jsonFiles(new URL('fixtures/', SCHEMA_DIR));
+  assertNotEquals(fixtures.length, 0);
+  for (const [name, policy] of fixtures) {
+    assertEquals(policyProblems(policy), [], name);
+  }
+});
+
+Deno.test('every shared invalid policy is refused (duplicate case by hand)', async () => {
+  const invalid = await jsonFiles(new URL('invalid/', SCHEMA_DIR));
+  assertNotEquals(invalid.length, 0);
+  for (const [name, policy] of invalid) {
+    assertNotEquals(policyProblems(policy), [], name);
+  }
+});
+
+Deno.test('placeholders are devcsbx_ + 40 base62 and fresh each time', () => {
+  const seen = new Set<string>();
+  for (let i = 0; i < 200; i++) {
+    const p = generatePlaceholder();
+    assertMatch(p, PLACEHOLDER_RE);
+    seen.add(p);
+  }
+  assertEquals(seen.size, 200);
+});
+
+Deno.test('resolution fills every default and validates', () => {
+  const config = validateConfig({
+    github: {
+      repos: {
+        'o/r': {
+          push: [{ branch: '*', force: true }, {
+            branch: 'main',
+            default: true,
+          }],
+          tags: [{ tag: 'v*' }],
+        },
+        'o/ro': {},
+      },
+    },
+    egress: { mode: 'allowlist', allow: ['example.com'] },
+  });
+  const placeholder = generatePlaceholder();
+  const policy = resolvePolicy(config, placeholder);
+  assertEquals(policy, {
+    version: 1,
+    placeholder,
+    github: {
+      repos: {
+        'o/r': {
+          read: true,
+          push: [
+            { branch: '*', default: false, force: true, delete: false },
+            { branch: 'main', default: true, force: false, delete: false },
+          ],
+          tags: [{ tag: 'v*', force: false, delete: false }],
+        },
+        'o/ro': { read: true, push: [], tags: [] },
+      },
+      unlisted: 'refuse',
+    },
+    egress: { mode: 'allowlist', allow: ['example.com'] },
+  });
+  assertEquals(policyProblems(policy), []);
+});
+
+Deno.test('the schema check catches what a hand-built policy gets wrong', () => {
+  const good = resolvePolicy(validateConfig({}), generatePlaceholder());
+  assertEquals(policyProblems(good), []);
+  assertNotEquals(policyProblems({ ...good, placeholder: 'x' }), []);
+  assertNotEquals(policyProblems({ ...good, extra: 1 }), []);
+  assertNotEquals(
+    policyProblems({
+      ...good,
+      github: {
+        repos: { 'o/r': { push: [{ branch: 'm*', default: true }] } },
+      },
+    }),
+    [],
+  );
+});

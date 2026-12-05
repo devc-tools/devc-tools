@@ -13,14 +13,6 @@ Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (th
 
 ### Pending
 
-- [devc-sandbox-cli](devc-sandbox-cli.md) — **ready**, after devc-sandbox-proxy-git: the
-  separate `devc-sandbox up [folder]` command (cwd by default), driven by one global
-  `~/.config/devc-sandbox/config.jsonc` and nothing in the folder (its `.devcontainer/` is never
-  read). Starts the proxy sidecar and the sandbox on an internal Docker network and trusts the
-  proxy's CA. Mounts the folder at its own path, read-only on top, each repo and worktree
-  read-write with `.git/config`, `hooks` and worktree pointers frozen, and audits git metadata at
-  `down`. Clones go in a configurable Docker volume (`/clones`), never on the host disk.
-
 - [devc-sandbox-gh-api](devc-sandbox-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
   then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
@@ -244,6 +236,21 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sandbox-cli](devc-sandbox-cli.md) — the Deno CLI of devc-sandbox
+  (`devc-sandbox/cli/`, on devc-core): `init`, `up [folder]`, `down`, `status`, `audit`,
+  `reload`, `exec`. One global `~/.config/devc-sandbox/config.jsonc` (validated, keys named in
+  errors) resolved to the proxy's `policy.json` (checked against the shared schema) with a fresh
+  placeholder; the `gh auth token` in a 0600 file only the proxy mounts. Internal network, proxy
+  sidecar (built from the checkout when missing), CA trusted at image build, the folder mounted at
+  its own path (read-only top, each repo and worktree writable, `.git/config`, hooks and worktree
+  pointers frozen; found by reading files only), clones volume, git metadata audit at `up`/`down`.
+  The sandbox carries its own `--id-label`s (devc-core's `buildUpArgs` gained `idLabels`), so devc
+  never sees it; exec goes through devc-core's `dockerExecArgv`. Unit tests over a fake runner (58
+  pass). **Host checks still to run by the user:** `DEVC_SANDBOX_E2E=1
+  DEVC_SANDBOX_E2E_REPO=<owner>/<repo> deno task test` in `devc-sandbox/cli/`, and a manual `up`
+  on a real folder (commit and push from a repo and a worktree, clone into `/clones`, only the
+  placeholder in `env`, clean audit at `down`).
 
 - [devc-sandbox-proxy-git](devc-sandbox-proxy-git.md) — the Go proxy of devc-sandbox
   (`devc-sandbox/proxy/`, stdlib only): MITM of github.com with a CA in its state dir, the

@@ -1,0 +1,31 @@
+{
+  "tasks": {
+    "check": "deno check main.ts tests/",
+    // `--allow-run` spawns `docker`, `gh`, `git` and the devcontainer CLI (via devc-core's
+    // exec.ts); the unit tests drive everything but `git` through a fake runner.
+    "test": "deno test --allow-run --allow-read --allow-write --allow-env --allow-sys",
+    // `--allow-sys` and `--allow-net` are the embedded devcontainer CLI's (see
+    // devc/devcontainer_selfexec.ts), which this program re-execs itself to run.
+    "run": "deno run --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net main.ts"
+  },
+  "fmt": {
+    "useTabs": false,
+    "lineWidth": 80,
+    "indentWidth": 2,
+    "semiColons": true,
+    "singleQuote": true,
+    "proseWrap": "preserve"
+  },
+  "imports": {
+    "@std/assert": "jsr:@std/assert@^1",
+    "@std/path": "jsr:@std/path@^1",
+    // devc-core from source, as devc/deno.json does.
+    "@devc-tools/core/": "../../devc-core/",
+    // Bare specifiers devc-core's own modules import; pinned as in devc-core/deno.json.
+    "jsonc-parser": "npm:jsonc-parser@3.3.1",
+    "@devcontainers/cli/devcontainer.js": "npm:@devcontainers/cli@0.88.0/devcontainer.js",
+    // devc/devcontainer_selfexec.ts's own specifiers, pinned as in devc/deno.json.
+    "jsr:@std/path": "jsr:@std/path@^1",
+    "npm:@devcontainers/cli": "npm:@devcontainers/cli@0.88.0"
+  }
+}
