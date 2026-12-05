@@ -2308,7 +2308,9 @@ html[data-busy] {
 .lm_header .lm_tabs:has(.lm_tab + .lm_tab) .lm_tab.lm_active::before {
   content: '';
   position: absolute;
-  inset: 0 var(--tab-flare) var(--tab-foot);
+  /* 3px down, as a back tab, so the tile's frame (and its focus glow), drawn over the header's
+     top rows, doesn't cover the outline's top. */
+  inset: 3px var(--tab-flare) var(--tab-foot);
   z-index: -1;
   border-radius: 5px 5px 0 0;
   background: var(--tab-tint, var(--term-bg));
@@ -2458,7 +2460,7 @@ html[data-busy] {
 }
 
 .lm_header .lm_tabs:has(.lm_tab + .lm_tab) .lm_tab.lm_active[data-repo-color]::before {
-  inset: 0 var(--tab-flare) var(--tab-foot);
+  inset: 3px var(--tab-flare) var(--tab-foot);
 }
 
 /* A Color… menu item's swatch, before its name. */
