@@ -9,6 +9,8 @@ import { PROXY_ALIAS, PROXY_PORT, SANDBOX_CA_PATH } from './resources.ts';
 
 export const AGENTS_FEATURE = 'ghcr.io/devc-tools/features/agents:0';
 export const NODE_FEATURE = 'ghcr.io/devcontainers/features/node:1';
+/** The GitHub CLI, always installed: `GH_TOKEN` is the placeholder, so its calls go through the proxy. */
+export const GH_FEATURE = 'ghcr.io/devcontainers/features/github-cli:1';
 /** Agents that install with npm and so need Node in the image. */
 const NEEDS_NODE = new Set(['pi']);
 /** Where the agents Feature's `~/.claude` lives (a literal, as in that Feature). */
@@ -48,9 +50,12 @@ export function sandboxEnv(
   };
 }
 
-/** The Features layer: the agents Feature for `agents` and `herdr`, plus Node when one needs it. */
+/**
+ * The Features layer: the GitHub CLI always, the agents Feature for `agents` and `herdr`, plus
+ * Node when one needs it.
+ */
 export function featuresFor(config: SandboxConfig): Record<string, unknown> {
-  const features: Record<string, unknown> = {};
+  const features: Record<string, unknown> = { [GH_FEATURE]: {} };
   if (config.agents.some((a) => NEEDS_NODE.has(a))) {
     features[NODE_FEATURE] = { version: 'lts' };
   }

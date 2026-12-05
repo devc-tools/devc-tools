@@ -76,6 +76,9 @@ sandbox. Comments are allowed.
 }
 ```
 
+- **Always installed:** git and the GitHub CLI (`gh`). `gh` is given the stand-in token, so its
+  calls go through the proxy too. The GitHub API is refused for now, so only `gh` commands that
+  are plain git underneath (like `gh repo clone`) work yet.
 - **Push rules.** No rules means no pushes. `*` matches any characters, `/` included. A branch
   with no matching rule is refused. Your repo's default branch (usually `main`) is only matched by
   a rule naming it with `"default": true`, so `*` never lets the agent push to it. `"force": true`

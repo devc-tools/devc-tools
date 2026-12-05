@@ -6,6 +6,7 @@ import {
   buildDevcontainerConfig,
   dockerfileText,
   featuresFor,
+  GH_FEATURE,
   gitconfigText,
   NODE_FEATURE,
   type SandboxSpec,
@@ -113,6 +114,7 @@ Deno.test("the folder's own .devcontainer/ is never read", async () => {
 
 Deno.test('Features follow agents and herdr', () => {
   assertEquals(featuresFor(validateConfig({})), {
+    [GH_FEATURE]: {},
     [AGENTS_FEATURE]: {
       installClaudeCli: true,
       installCopilotCli: false,
@@ -122,8 +124,10 @@ Deno.test('Features follow agents and herdr', () => {
     },
   });
   const withPi = featuresFor(validateConfig({ agents: ['pi'], herdr: false }));
-  assertEquals(Object.keys(withPi), [NODE_FEATURE, AGENTS_FEATURE]);
-  assertEquals(featuresFor(validateConfig({ agents: [], herdr: false })), {});
+  assertEquals(Object.keys(withPi), [GH_FEATURE, NODE_FEATURE, AGENTS_FEATURE]);
+  assertEquals(featuresFor(validateConfig({ agents: [], herdr: false })), {
+    [GH_FEATURE]: {},
+  });
 });
 
 Deno.test('the Claude note is mounted only when claude is an agent', async () => {
