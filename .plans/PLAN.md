@@ -13,6 +13,12 @@ Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (th
 
 ### Pending
 
+- [devc-sandbox-push-workflows](devc-sandbox-push-workflows.md) — **ready.** A per-repo
+  `"workflows"` switch in the proxy's policy, default `false`: a push that brings a new version of
+  anything under `.github/workflows/` or `.github/actions/` is refused, on any branch or tag.
+  Uses gh-push's rule: each such path must match the default branch or the remote ref. Force rules
+  are checked too.
+
 - [devc-sandbox-gh-api](devc-sandbox-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
   then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
