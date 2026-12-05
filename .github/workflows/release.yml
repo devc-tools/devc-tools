@@ -166,6 +166,32 @@ jobs:
       - name: workflow publish guards
         run: bash tests/workflow_guards_test.sh
 
+  # devc-sandbox-proxy (Go, its own module; see .plans/devc-sandbox-proxy-git.md). Checked
+  # here so a release is never cut from a tree where it is red; the image is not published yet.
+  # The integration test needs git with git-http-backend, which the runner's git has.
+  sandbox-proxy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: devc-sandbox/proxy
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: devc-sandbox/proxy/go.mod
+          cache: false
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt wants to change: $unformatted"
+            exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+
   # One job per target. The two Linux legs build and *run* what they just built (decision
   # 4 in release-and-installer.md — a native runner can execute what it compiled, so "does
   # this run on Apple Silicon" is a CI assertion instead of a stranger's bug report). The
@@ -316,7 +342,7 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: [gate, build]
+    needs: [gate, build, sandbox-proxy]
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.gate.outputs.tag }}

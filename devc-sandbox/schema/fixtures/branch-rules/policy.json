@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "placeholder": "devcsbx_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {
+      "emeraldwalk/devc-tools": {
+        "push": [
+          {
+            "branch": "*",
+            "force": true
+          },
+          {
+            "branch": "main",
+            "default": true
+          },
+          {
+            "branch": "release/*"
+          },
+          {
+            "branch": "release/v1",
+            "delete": true
+          },
+          {
+            "branch": "release/*-rc",
+            "force": true
+          },
+          {
+            "branch": "feat/*"
+          },
+          {
+            "branch": "feat/*",
+            "force": true,
+            "delete": true
+          }
+        ]
+      }
+    },
+    "unlisted": "refuse"
+  },
+  "egress": {
+    "mode": "open",
+    "allow": []
+  }
+}

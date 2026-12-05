@@ -1,0 +1,107 @@
+# devc-sandbox-proxy
+
+The credential-injecting GitHub proxy of devc-sandbox (design:
+[.plans/design/devc-sandbox.md](../../.plans/design/devc-sandbox.md)). One runs as a sidecar
+container beside each sandbox. The sandbox holds only a **placeholder token**; the proxy
+intercepts GitHub's hosts, applies per-repo rules, and swaps the placeholder for the real token
+on the requests the rules allow. No real credential ever enters the sandbox.
+
+`devc-sandbox up` (the CLI, a separate plan) starts it and writes its policy; nothing else
+configures it.
+
+## Command line
+
+```
+devc-sandbox-proxy --policy <file> --state-dir <dir> [--listen :3128] [--credential-file <file>]
+devc-sandbox-proxy ca-cert --state-dir <dir>   # print the CA's public PEM, creating the CA if missing
+devc-sandbox-proxy version
+```
+
+- `--policy`: the resolved policy (`policy.json`), shape in
+  [../schema/policy.schema.json](../schema/policy.schema.json). Unknown keys are an error. A bad
+  policy at start exits 2; at reload it is logged and the old one kept.
+- `--credential-file` (default `/run/devc-sandbox/github-token`): the real token, first line.
+  Never logged. Missing or empty: the proxy runs, and requests that would need the token are
+  refused.
+- `--state-dir` (default `/var/lib/devc-sandbox`, the shared `devc-sandbox-proxy-cache` volume):
+  `ca/ca.key` (0600), `ca/ca.crt`, `clones/<owner>/<repo>.git` (check clones), `tmp/`.
+- The policy and credential file are re-read on `SIGHUP` and when either changes (polled every
+  2 s). `SIGTERM` waits up to 30 s for in-flight requests, then exits 0.
+
+## What it does
+
+| Host                                                | Handling                                                      |
+| --------------------------------------------------- | ------------------------------------------------------------- |
+| `github.com`                                        | intercepted (TLS from the proxy's CA); git rules below        |
+| `api.github.com`, `uploads.github.com`              | intercepted, refused (403) until devc-sandbox-gh-api          |
+| anything else, `egress.mode: "open"`                | CONNECT tunnel, not intercepted, no credential                |
+| anything else, `egress.mode: "allowlist"`           | tunnel only for `egress.allow` and GitHub's download hosts    |
+
+On github.com, the placeholder is recognized in `Authorization: Basic` (as user or password),
+`token …` and `Bearer …`:
+
+| Request                          | Listed, `read: true`      | Listed, `read: false` | Unlisted                                   |
+| -------------------------------- | ------------------------- | --------------------- | ------------------------------------------ |
+| upload-pack (`info/refs` + POST) | credential injected       | 403                   | 403; or no credential under `"anonymous"`  |
+| receive-pack `info/refs`         | injected if any push rule | 403                   | 403                                        |
+| receive-pack POST                | ref rules                 | 403                   | 403                                        |
+| other `/<owner>/<repo>/…` paths  | forwarded, no credential  | 403                   | 403; or no credential under `"anonymous"`  |
+| paths naming no repo             | forwarded, no credential  |                       |                                            |
+
+A request carrying some other credential is forwarded with it unchanged. A placeholder is never
+forwarded anywhere: it is replaced or stripped.
+
+### Push rules
+
+Each command of a push is a **create**, **update** (fast-forward or not) or **delete**.
+
+- Branches: the rule is picked by pattern (`*` matches anything, `/` included; an exact rule
+  beats a glob, then the most literal characters, then the earliest). The repo's default branch
+  (looked up on api.github.com) matches only a rule with `"default": true` naming it. Create is
+  allowed; a fast-forward is allowed; a non-fast-forward needs `force`; a delete needs `delete`.
+- Tags: picked the same way from `tags`. Create is allowed; moving needs `force`; delete needs
+  `delete`.
+- Any other ref is refused. One refused command refuses the whole push; nothing reaches GitHub.
+
+A fast-forward is checked in the proxy's **check clone** of the repo: a bare, blobless clone
+fetched from GitHub with the real token (never from the sandbox). The push's pack is indexed into
+a throwaway quarantine directory borrowing the clone's objects, `git merge-base --is-ancestor`
+decides, and the quarantine is deleted. Git there runs with hooks off, no system or global
+config and https only; the token is passed in the environment, never stored in the clone.
+
+A refused push gets a normal receive-pack answer, so `git push` prints the reason:
+
+```
+remote: devc-sandbox: not a fast-forward and the rule for feat does not allow force
+ ! [remote rejected] feat -> feat (devc-sandbox: not a fast-forward and the rule for feat does not allow force)
+```
+
+Other refusals are HTTP 403 with a `text/plain` body `devc-sandbox: <reason>`.
+
+### Log
+
+One JSON line per decision on stderr, with no headers, bodies or tokens:
+
+```json
+{"t":"2026-12-04T10:00:00Z","host":"github.com","repo":"o/r","op":"push","refs":[{"ref":"refs/heads/feat","kind":"force","verdict":"refuse","reason":"devc-sandbox: not a fast-forward …"}],"verdict":"refuse"}
+```
+
+`op` is `fetch`, `push`, `web` (other github.com paths), `api`, `tunnel` or `http` (plain HTTP).
+Start, reload and stop are logged as `{"t":…,"event":…,"msg":…}`.
+
+## Build and test
+
+```sh
+cd devc-sandbox/proxy
+gofmt -l . && go vet ./... && go test ./...
+go build ./cmd/devc-sandbox-proxy
+docker build -t devc-sandbox-proxy:dev .     # on a host with Docker
+docker run --rm devc-sandbox-proxy:dev version
+```
+
+The integration test (`internal/proxy/integration_test.go`) needs `git` with `git-http-backend`:
+it serves bare repos as a fake github.com and api.github.com behind a test TLS server and runs a
+real `git` client through the proxy. Rule fixtures shared with the CLI's Deno tests are in
+[../schema/fixtures/](../schema/fixtures/) (`policy.json` + `cases.json`); policies that must be
+refused are in [../schema/invalid/](../schema/invalid/). One rule the schema cannot state: a repo
+listed twice under names that differ only in case is an error.

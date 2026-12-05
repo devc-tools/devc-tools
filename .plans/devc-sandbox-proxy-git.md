@@ -22,24 +22,24 @@ but **no Docker and no `gh`**. So:
 
 ## Checklist
 
-- [ ] `devc-sandbox/proxy/` Go module (`go.mod`, module
+- [x] `devc-sandbox/proxy/` Go module (`go.mod`, module
       `github.com/devc-tools/devc-tools/devc-sandbox/proxy`, Go 1.27), `cmd/devc-sandbox-proxy`
-- [ ] Policy file: JSON Schema at `devc-sandbox/schema/policy.schema.json`, Go loader, reload on
+- [x] Policy file: JSON Schema at `devc-sandbox/schema/policy.schema.json`, Go loader, reload on
       SIGHUP and on file change
-- [ ] CA: load or create in `--state-dir`, export the public cert
-- [ ] Listener: HTTP proxy with CONNECT; MITM for the GitHub hosts, tunnel for others, egress
+- [x] CA: load or create in `--state-dir`, export the public cert
+- [x] Listener: HTTP proxy with CONNECT; MITM for the GitHub hosts, tunnel for others, egress
       allowlist
-- [ ] Placeholder recognition and credential injection (git Basic auth, `Authorization` token
+- [x] Placeholder recognition and credential injection (git Basic auth, `Authorization` token
       forms); strip placeholders on anything not injected
-- [ ] git smart HTTP: fetch (`git-upload-pack`) and push (`git-receive-pack`) routing per repo
-- [ ] Push ref rules: branch and tag rule matching, default branch lookup, create/update/force/delete
-- [ ] Check clones: fetch, add the pushed pack in quarantine, ancestry check, warm on first fetch
-- [ ] Refusals as git report-status so `git push` prints the reason
-- [ ] Logging: one line per decision
-- [ ] `Dockerfile` (multi-stage; final image has `git`)
-- [ ] Shared fixtures `devc-sandbox/schema/fixtures/` and Go tests over them
-- [ ] `devc-sandbox/proxy/README.md`
-- [ ] Repo wiring: CI runs `go vet`, `go test ./...`, `gofmt -l` for the module
+- [x] git smart HTTP: fetch (`git-upload-pack`) and push (`git-receive-pack`) routing per repo
+- [x] Push ref rules: branch and tag rule matching, default branch lookup, create/update/force/delete
+- [x] Check clones: fetch, add the pushed pack in quarantine, ancestry check, warm on first fetch
+- [x] Refusals as git report-status so `git push` prints the reason
+- [x] Logging: one line per decision
+- [x] `Dockerfile` (multi-stage; final image has `git`)
+- [x] Shared fixtures `devc-sandbox/schema/fixtures/` and Go tests over them
+- [x] `devc-sandbox/proxy/README.md`
+- [x] Repo wiring: CI runs `go vet`, `go test ./...`, `gofmt -l` for the module
 
 ## Existing touchpoints
 
@@ -275,3 +275,60 @@ No headers, no bodies, no tokens.
 
 ## Implementation notes
 
+
+Implemented unattended (no Docker, no `gh`). Choices made where the plan left one open:
+
+- **No dependencies.** The module is stdlib only. The policy loader enforces the schema's rules
+  by hand (strict decode with unknown keys refused, required keys, enums, patterns);
+  `TestSchemaMatchesStructs` keeps the schema's property names in step with the Go types. File
+  change is detected by polling size/mtime/mode of the policy and credential files every 2 s
+  (no fsnotify).
+- **Schema extras.** `egress` is optional (default `open`, `allow: []`); `egress.allow` entries
+  must be lower case. A `"default": true` rule must name its branch exactly (no `*`). Rule
+  patterns refuse characters git refuses in refs (space, control, `~^:?[\`). A repo listed twice
+  under names differing only in case is an error (the schema cannot say so; the README notes it
+  for the Deno side). Invalid policies for both sides' tests are in `devc-sandbox/schema/invalid/`.
+- **Fixture format.** `cases.json` entries take an optional `name`; `default_branch: null` means
+  the lookup fails; an `ancestry` value may be `"moved"` besides `true`/`false`.
+- **"Moved on GitHub"** is: after the fetch, the check clone's `refs/heads/<b>` is not the push's
+  old value (stricter than "old not present", and avoids a lazy fetch of a missing object).
+- **Default branch cache:** entries live 5 min; a push accepts an entry up to 60 s old, else
+  looks it up again. A failed lookup refuses; it never falls back to an older cached value.
+- **Ancestry runs only after every cheaper check passed.** A push with one cheaply refused ref
+  is refused without fetching. A branch update under a `force: true` rule is allowed without an
+  ancestry check and logged as `update`.
+- **Push spooling.** The receive-pack body is spooled to `<state-dir>/tmp/` (not held in memory),
+  inspected, and replayed byte for byte when allowed. Bodies that are neither identity nor gzip
+  get 415. Signed pushes (`push-cert`) and unparseable bodies get 400. `shallow` lines before the
+  commands are skipped. `side-band` (small) packets are honoured as well as `side-band-64k`.
+- **uploads.github.com** is refused (403) like api.github.com until devc-sandbox-gh-api.
+- **Path hardening on github.com:** paths with `.`/`..`/empty segments or encoded `/` or `\` are
+  refused (400), so a request cannot be judged as one repo and served as another. A
+  `/<owner>/<repo>/…` path of a listed repo with `read: false` is refused (403), not forwarded.
+- **Credential:** missing or empty credential file is logged and the proxy runs; any request
+  that would need the token is refused (503 for injection; pushes needing a check refuse with
+  the reason). Requests without any `Authorization` on an allowed git path are forwarded as-is
+  (GitHub's 401 makes git send the placeholder).
+- **Egress details:** CONNECT to a GitHub host on a port other than 443 is refused. Tunnels and
+  plain-HTTP forwarding refuse loopback and unspecified addresses (so the sandbox cannot reach the
+  proxy container's own loopback). Plain HTTP strips the placeholder and is logged as op `http`;
+  github.com paths not under git rules are logged as op `web`. Refusal log lines carry an extra
+  `reason` field; start/reload/stop are logged as `{"t","event","msg"}` lines.
+- **Check clones** are made with `git clone --bare --filter=blob:none --no-tags` into a temp dir
+  and renamed into place; the path is lower-cased `clones/<owner>/<repo>.git`. All git config for
+  them (hooks off, https only, no credential helper, the auth header) goes through
+  `GIT_CONFIG_COUNT` env, so lazy blob fetches inherit it and nothing is on a command line.
+  Warming happens once per proxy run per repo, on the first upload-pack request.
+- **CA:** ECDSA P-256, 10 years; leaves 30 days, cached in memory and re-minted within a day of
+  expiry. Creation is under a file lock in `ca/` for proxies sharing the volume.
+- **Image:** `golang:1.27-alpine` build, `alpine:3.22` final with `git` and `ca-certificates`,
+  user `proxy` (uid 10001), version via `--build-arg VERSION`. No `CMD`; the CLI passes flags.
+- **CI:** a `sandbox-proxy` job in `release.yml` (gofmt, vet, test; `actions/setup-go` v6.5.0
+  pinned by SHA), required by `publish`.
+- `golangci-lint`'s default `errcheck` reports unchecked `Close` calls; not part of Validation and
+  left as is.
+
+Validation run here: `gofmt -l .` empty, `go vet ./...` and `staticcheck ./...` clean,
+`go test ./...` (also with `-race`) passes, `go build ./cmd/devc-sandbox-proxy` succeeds and the
+binary was smoke-run (start, `ca-cert`, a refused api.github.com request through it, reload on
+file change and SIGHUP with a bad policy kept, SIGTERM). Host checks (docker build/run) not run.

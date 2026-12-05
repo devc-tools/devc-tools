@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "placeholder": "devcsbx_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {
+      "o/r": {
+        "tags": [
+          {
+            "tag": "v*"
+          },
+          {
+            "tag": "v1.*",
+            "force": true
+          },
+          {
+            "tag": "nightly",
+            "force": true,
+            "delete": true
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,104 @@
+[
+  {
+    "name": "a rule naming the default branch without default: true does not match",
+    "repo": "o/r",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/main",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: main is the default branch of o/r; a rule needs \"default\": true"
+      }
+    ]
+  },
+  {
+    "name": "* never matches the default branch",
+    "repo": "o/r",
+    "default_branch": "dev",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/dev"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/dev",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sandbox: dev is the default branch of o/r; a rule needs \"default\": true"
+      }
+    ]
+  },
+  {
+    "name": "a default rule matches only the default branch",
+    "repo": "o/r",
+    "default_branch": "trunk",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/trunk"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/trunk",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "a default rule for a branch that is not the default is skipped",
+    "repo": "o/r",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/trunk"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/trunk",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "main when it is not the default",
+    "repo": "o/r",
+    "default_branch": "trunk",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {
+      "1111111111111111111111111111111111111111..2222222222222222222222222222222222222222": true
+    },
+    "expect": [
+      {
+        "ref": "refs/heads/main",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  }
+]

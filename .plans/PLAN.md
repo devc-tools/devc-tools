@@ -13,14 +13,6 @@ Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (th
 
 ### Pending
 
-- [devc-sandbox-proxy-git](devc-sandbox-proxy-git.md) — **ready.** First of devc-sandbox
-  (design: [design/devc-sandbox.md](design/devc-sandbox.md)): a Go MITM proxy
-  (`devc-sandbox/proxy/`, shipped as an image) that swaps a sandbox's placeholder token for the
-  real GitHub credential only on requests its per-repo rules allow. git push rules: no rules → no
-  push; `*` matches every branch but the default, which needs `"default": true`; force and delete
-  per rule. The proxy checks fast-forward pushes in its own blobless clones, fetched from GitHub.
-  api.github.com stays refused until devc-sandbox-gh-api.
-
 - [devc-sandbox-cli](devc-sandbox-cli.md) — **ready**, after devc-sandbox-proxy-git: the
   separate `devc-sandbox up [folder]` command (cwd by default), driven by one global
   `~/.config/devc-sandbox/config.jsonc` and nothing in the folder (its `.devcontainer/` is never
@@ -252,6 +244,17 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sandbox-proxy-git](devc-sandbox-proxy-git.md) — the Go proxy of devc-sandbox
+  (`devc-sandbox/proxy/`, stdlib only): MITM of github.com with a CA in its state dir, the
+  sandbox's placeholder swapped for the real token only where per-repo rules allow, git push rules
+  (branch/tag patterns, default branch only by `"default": true`, force/delete per rule,
+  all-or-nothing) with fast-forward checks in blobless check clones and a quarantine, refusals as
+  git report-status, JSON decision log, egress open/allowlist tunnels; api.github.com and
+  uploads.github.com refused. Policy schema and shared fixtures in `devc-sandbox/schema/`;
+  Dockerfile; CI job in `release.yml`. Go tests pass (integration test: real git through the proxy
+  against git-http-backend). **Host checks still to run by the user:** `docker build -t
+  devc-sandbox-proxy:dev devc-sandbox/proxy` and `docker run --rm devc-sandbox-proxy:dev version`.
 
 - [devc-desktop-tile-windows](archived/devc-desktop-tile-windows.md) — a tile moves to a devcd window of
   its own (**Move to New Window**, or its tab dragged out of the window), a `/main` alone; the
