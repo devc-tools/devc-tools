@@ -17,17 +17,6 @@ Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (th
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
   then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
 
-- [devc-sbx-user-devcontainer](devc-sbx-user-devcontainer.md) — **ready.** One
-  user-authored devcontainer file in `~/.config/devc-sbx/` (`devc.jsonc`, `devc.json`,
-  `devcontainer.jsonc` or `devcontainer.json`; more than one is exit 2), merged between devc-sbx's
-  defaults and its sandbox layer; devc-only keys refused. Guards refuse only what undoes the
-  sandbox (network, privileged, SYS_ADMIN, the Docker socket — each liftable by `"unsafe"` in
-  `config.jsonc`, with a warning on every `up`/`status` — and, never liftable, devc-sbx's own
-  config/cache dirs, env and settings); podman-as-docker's runArgs and securityOpt pass. Host
-  namespaces, `--volumes-from`, other devices and repo mounts are warned about every run, not refused. A shared
-  sandbox-only Claude home by a user mount; the agent note moves to `/etc/claude-code/CLAUDE.md`.
-  `init` writes a starter `devc.jsonc`. Host check: frozen `.git/config` holds under `unshare -Urm`.
-
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
   only) and a media view with frame playback, tags and layer toggles. Normal blend only at first;
@@ -247,6 +236,24 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-user-devcontainer](devc-sbx-user-devcontainer.md) — one user-authored devcontainer
+  file in `~/.config/devc-sbx/` (`devc.jsonc`, `devc.json`, `devcontainer.jsonc` or
+  `devcontainer.json`; more than one is exit 2), merged between devc-sbx's defaults and its
+  sandbox layer; devcontainer.json keys only (devc-core now exports `KNOWN_CONFIG_KEYS` /
+  `DEVC_ONLY_KEYS`). Guards on the file and again on the devcontainer CLI's merged configuration
+  (`read-configuration` with Features, named by id, and the image's metadata) before anything
+  starts: network, privileged, SYS_ADMIN and the Docker socket liftable by `"unsafe"` in
+  `config.jsonc` (warned every `up`/`status`); devc-sbx's own config/cache files, its env keys,
+  image/build/workspace keys, name, labels and owned mount targets never. Host namespaces,
+  `--volumes-from`, other devices and repo mounts warned every run. Missing bind sources exit 2
+  before Docker. A shared sandbox-only Claude home by a user mount on `~/.claude`; the agent note
+  is at `/etc/claude-code/CLAUDE.md`. `init` also writes a starter `devc.jsonc`; `status` names
+  the file. Deno tests 94 pass; devc-core 513 pass (2 pre-existing failures). **Still to run by
+  the user:** the host checks (init on an existing config, the shared Claude home, podman-as-docker
+  `docker run hello-world`, frozen `.git/config` against `unshare -Urm` with podman installed —
+  record the outcome in the plan, a failure goes back to the user — and the `unsafe` and
+  `--pid=host` warnings on a real `up`).
 
 - [devc-sbx-egress-private](devc-sbx-egress-private.md) — the proxy refuses tunnels and plain
   HTTP to the user's machine and local network by default: `egress.private` (`"deny"` default)
