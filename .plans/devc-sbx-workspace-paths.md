@@ -14,7 +14,13 @@ plan builds on (devc web is to move onto sbx; the user shares `~/.config/devc/.c
 sandboxes during the transition, accepting that a sandboxed agent can plant hooks that run in
 devc containers until devc web runs everything on sbx).
 
-**Status: implemented** (2026-12-06, unattended). Host checks are the user's (below).
+Revised with the user (2026-12-06), superseding the code-root design and the `paths.mode`
+switch: the folder `up` is given (cwd by default) **is** the root, mounted at an optional
+`paths.target` (e.g. `/workspaces`); everything in it is at `<target>/<path relative to the
+folder>`. See "Revision 2026-12-06" under Implementation notes.
+
+**Status: implemented** (2026-12-06, unattended; revised the same day). Host checks are the
+user's (below).
 
 ## Running unattended
 
@@ -26,10 +32,12 @@ Go, git and deno here; no Docker, no `gh`. Choices the plan leaves open: decide,
 
 - [x] Fill in Existing touchpoints and exact Contracts from the current code
 - [x] Config: `paths` in `~/.config/devc-sbx/config.jsonc` (below), validated, defaulted
-- [x] Mount planning in `workspaces` mode: every target (folder, repos, worktrees, frozen git
-      pieces, a worktree's primary outside the folder) mapped through devc-core's code-root
-      mapping; `workspaceMount`/`workspaceFolder` to match
-- [x] Refusals in `workspaces` mode (below)
+- [x] Mount planning with a target: every target (folder, repos, worktrees, frozen git pieces)
+      mapped to `<target>/<path relative to the folder>`; `workspaceMount`/`workspaceFolder` to
+      match
+- [x] Refusals with a target (below)
+- [x] Revision 2026-12-06: `paths.target` replaces `paths.mode`/`paths.codeRoots`; the folder is
+      the root; a git dir outside it is refused
 - [x] `status`/`up` summary shows the mode and the mapped path
 - [x] User-devcontainer guards: the "protected targets" set follows the mapped targets
 - [x] README section; design doc decision bullet
@@ -69,11 +77,9 @@ Go, git and deno here; no Docker, no `gh`. Choices the plan leaves open: decide,
 - `devc-sbx/cli/config.ts` — `SandboxConfig`, `validateConfig` (top-level `onlyKeys` list),
   `STARTER_CONFIG`.
 - `devc-sbx/cli/audit.ts` — snapshots host paths on the host; unchanged.
-- devc-core (reused, unchanged): `mounts.ts` `defaultTarget('source', hostPath, root)` →
-  `/workspaces/<path under root>`; `worktree.ts` `longestRootAncestor(path, roots)`; `mounts.ts`
-  `unfoldHome`; `workspace_mirror.ts`'s rules (no mirror when the source **is** a code root; a
-  worktree mirrors from the longest root holding it **and** its primary; absolute `gitdir:` is not
-  mirrored).
+- devc-core (reused, unchanged): `posix.ts` `relativeUnderPosix(base, path)`. (`mounts.ts`
+  `defaultTarget` was used by the code-root design; see the revision notes for why it no longer
+  fits.)
 - Tests: `tests/folder_test.ts`, `tests/config_test.ts`, `tests/commands_test.ts`,
   `tests/user_devcontainer_test.ts`, `tests/sandbox_config_test.ts`, `tests/e2e_test.ts`.
 - Docs: `devc-sbx/README.md` ("The config file", "The folder"), `.plans/design/devc-sbx.md`.
@@ -83,69 +89,56 @@ Go, git and deno here; no Docker, no `gh`. Choices the plan leaves open: decide,
 ### Config (`~/.config/devc-sbx/config.jsonc`)
 
 ```jsonc
-"paths": {
-  "mode": "host",              // "host" (default) | "workspaces"
-  "codeRoots": ["~/code"]      // required (non-empty) for "workspaces"; ignored by "host"
-}
+"paths": { "target": "/workspaces" } // optional; unset: every path at its own host path
 ```
 
-- `paths` optional; unknown keys under it refused (`config: paths.<key>: unknown key`).
-- `paths.mode`: `"host"` or `"workspaces"`, default `"host"`.
-- `paths.codeRoots[i]`: an absolute path, `~` or `~/<rest>`; no `//`, `.`, `..` segments, no
-  trailing `/` (one is trimmed), not `/`, no comma, quote or control character; listed once.
-  Default `[]`. `paths.mode: "workspaces"` with no code roots: `config: paths.codeRoots: required
-  when paths.mode is "workspaces"`. All exit 2.
-- `SandboxConfig.paths: { mode: 'host' | 'workspaces'; codeRoots: string[] }`, as written.
-- `resolveCodeRoots(codeRoots, home): string[]` (config.ts) — `~` through devc-core's
-  `unfoldHome`, then `Deno.realPath` when the root exists (the folder is a real path, so a code
-  root behind a symlink must be compared real), the expanded path otherwise.
+- `paths` optional; unknown keys under it refused (`config: paths.<key>: unknown key`), including
+  the superseded `mode` and `codeRoots`.
+- `paths.target` optional. When set: an absolute path; one trailing `/` trimmed; no `//`, `.`,
+  `..` segments; not `/`; no comma, double quote or control character; not equal to or under a
+  reserved root (`RESERVED_TARGET_ROOTS` in `config.ts`: `/bin`, `/boot`, `/dev`, `/etc`, `/home`,
+  `/lib*` (prefix), `/opt`, `/proc`, `/root`, `/run`, `/sbin`, `/sys`, `/tmp`, `/usr`, `/var`).
+  Each refusal: `config: paths.target: …`, exit 2.
+- `SandboxConfig.paths: { target?: string }`; `reservedRootOf(path): string | null` exported.
 
 ### Mapping (`folder.ts`)
 
-- `planFolder(folder, { home, maxRepos?, paths?: { mode, codeRoots } })` — `codeRoots` already
-  resolved. Absent `paths` = `host`.
-- `PathLayout = { mode: 'host' } | { mode: 'workspaces'; codeRoot: string }`;
-  `containerPathFor(layout, hostPath)`: `host` → `hostPath`; `workspaces` →
-  `defaultTarget('source', hostPath, codeRoot)` (devc-core), only ever called with a path strictly
-  under `codeRoot`.
-- One code root per sandbox: the longest code root (`longestRootAncestor`) that holds the folder
-  **and** every git dir outside it (`outsideGitDirs`), strictly. One base keeps every relative
-  pointer valid in the sandbox, and it is devc's choice for a worktree ("the longest root holding
-  both"). Every bind's target is `containerPathFor(layout, source)`.
-- `FolderPlan` gains `layout: PathLayout` and `workspaceFolder` (the folder's container path);
-  `buildDevcontainerConfig` writes `workspaceFolder: plan.workspaceFolder`. `host` output is
+- `planFolder(folder, { home, maxRepos?, target? })`. Absent `target` = host layout.
+- `PathLayout = { mode: 'host' } | { mode: 'target'; folder: string; target: string }`;
+  `containerPathFor(layout, hostPath)`: `host` → `hostPath`; `target` → the target for the
+  folder itself, `<target>/<relativeUnderPosix(folder, hostPath)>` for a path inside it, throws
+  for a path outside it (a bug: planning refuses those first).
+- `FolderPlan.layout`, `FolderPlan.workspaceFolder` (the folder's container path);
+  `buildDevcontainerConfig` writes `workspaceFolder: plan.workspaceFolder`. Host output is
   unchanged byte for byte.
 
-### Refusals in `workspaces` mode (exit 2, naming the path)
+### Refusals with a target (exit 2, naming the path)
 
-- Folder under no code root:
-  `<folder> is under no code root (paths.codeRoots: <r1>, <r2>); paths.mode "workspaces" mounts a folder at /workspaces/<its path under a code root>. Add its code root, or set paths.mode to "host"`.
-- Folder **is** a code root:
-  `<folder> is a code root itself; paths.mode "workspaces" mounts a folder inside one at /workspaces/<its path under it>. Pick a folder inside it, or set paths.mode to "host"`.
-- A git dir outside the folder (a worktree's primary, a submodule's git dir) under no code root
-  that also holds the folder:
-  `<git dir> (used by <checkout>) is under no code root that also holds <folder>; under paths.mode "workspaces" both must mirror from one code root. Move it, add a code root holding both, or set paths.mode to "host"`.
-- Absolute pointers, for each checkout **in the folder**: a worktree's `.git` `gitdir:` line, its
+- A git dir outside the folder (a worktree's main repo, a submodule's git dir):
+  `<git dir> (used by <checkout>) is outside <folder>; with paths.target only the folder is mounted, at <target>, so it has no place in the sandbox. Run "devc-sbx up" in a folder that holds both, or remove paths.target`.
+- Absolute pointers, for each checkout in the folder: a worktree's `.git` `gitdir:` line, its
   `worktrees/<n>/gitdir` and `commondir`; a linked checkout's `.git` `gitdir:` line:
-  `<file> holds an absolute path (<value>), which does not exist in the sandbox under paths.mode "workspaces". Run "git worktree repair --relative-paths" in <checkout> (git 2.48+), or set paths.mode to "host"`
-  (for a linked checkout: `Make the gitdir: line relative, or set paths.mode to "host"`).
-- Two sources on one target (any mode; cannot happen with one base, checked anyway):
+  `<file> holds an absolute path (<value>), which does not exist in the sandbox with paths.target set. Run "git worktree repair --relative-paths" in <checkout> (git 2.48+), or remove paths.target`
+  (for a linked checkout: `Make its gitdir: line relative, or remove paths.target`).
+- Two sources on one target (any layout; cannot happen with one root, checked anyway):
   `two mounts map to <target> in the sandbox: <source1> and <source2>`.
-- `clones.path` overlapping the folder's or an outside git dir's **container** path (today's
-  `assertClonesPath`, on mapped paths).
+- `clones.path` overlapping the target (`assertClonesPath`, on mapped paths):
+  `config: clones.path: "<p>" overlaps <target> in the sandbox; pick another path`.
 
 ### Guards
 
-- `GuardContext.containerFolder` (new, required): `${containerWorkspaceFolder}` in the user file
+- `GuardContext.containerFolder` (required): `${containerWorkspaceFolder}` in the user file
   substitutes to it (the devcontainer CLI's own value), `${localWorkspaceFolder}` to the host
   folder.
 - `ownedTargetsFor(plan, clonesPath)`: the folder, checkouts, `<checkout>/.git` and frozen git
-  dirs by their container paths (mount targets were already container paths).
+  dirs by their container paths (mount targets were already container paths). The sandbox
+  layer's fixed trees (`/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`) all sit under a
+  reserved root, so a target can never cover them (tested).
 
 ### Summary lines
 
 - `up`, after the `repos:` line: `  paths: host (the folder is at its own path in the sandbox)` or
-  `  paths: workspaces (the folder is <container folder> in the sandbox; code root <root>)`.
+  `  paths: the folder is <target> in the sandbox`.
 - `status`, after `repos:`: `paths: …` the same text (from the config); when the running
   sandbox's saved `remoteWorkspaceFolder` differs: `… — the running sandbox has it at <path>;
   "devc-sbx down" and "up" to apply`. A config or planning error prints the reason instead.
@@ -157,8 +150,9 @@ Go, git and deno here; no Docker, no `gh`. Choices the plan leaves open: decide,
 
 ## Concept boundaries
 
-- devc's "workspace mirror" (`mirrorCodeRoots`) is the mapping being reused; devc-sbx's
-  `workspaces` mode is not devc's setting and does not read it.
+- devc's "workspace mirror" (`mirrorCodeRoots`) produces the same `/workspaces/<rel>` paths when
+  the sandbox folder is a devc code root and the target is `/workspaces`; devc-sbx reads no devc
+  setting and has no code roots of its own.
 
 ## Validation
 
@@ -168,12 +162,56 @@ Go, git and deno here; no Docker, no `gh`. Choices the plan leaves open: decide,
 
 ## Host checks (the user)
 
-- `paths.mode: "workspaces"` on a real code folder with relative worktrees: `up`, `pwd` in the
-  sandbox is `/workspaces/<rel>`, `claude --resume` lists existing devc-container sessions for
-  that project (with the shared Claude home), commit and push from a worktree, clean audit at
-  `down`.
+- With `"paths": { "target": "/workspaces" }`: `up` in a folder of repos with relative
+  worktrees; `pwd` is `/workspaces`; repos at `/workspaces/<rel>`; `claude --resume` in a repo
+  lists its devc sessions (devc's Claude home mounted); commit+push from a worktree; clean audit
+  at `down`.
 
 ## Implementation notes
+
+### Revision 2026-12-06: the folder is the root, at `paths.target`
+
+The user wants whatever is in the folder `up` starts in (the cwd by default) included, with that
+folder as the root: `up` in `~/code-sbx` holding `aaa`, `aaa.worktrees/x`, `tools/bbb`,
+`tools/bbb.worktrees/y` gives `/workspaces/aaa`, `/workspaces/aaa.worktrees/x`,
+`/workspaces/tools/bbb`, `/workspaces/tools/bbb.worktrees/y`, every repo and worktree discovered,
+frozen and audited as in host mode. The user then chose a **target path over a mode switch**:
+`"paths": { "target": "/workspaces" }` rather than `"mode": "workspaces"`, so the mount point is
+explicit and not tied to devc's directory name. Superseded: `paths.mode`, `paths.codeRoots`,
+`resolveCodeRoots`, the "one code root per sandbox" choice, and the refusals "folder under no code
+root", "folder is a code root itself" and "outside git dir under another root" (the first-round
+notes below are kept as history).
+
+- **No devc-core mapping helper.** `defaultTarget('source', p, root)` always roots at
+  `/workspaces` (a target is now any path) and maps the root itself to
+  `/workspaces/<basename>`, not `/workspaces`. `containerPathFor` is a three-line local function
+  on devc-core's `relativeUnderPosix`. devc-core unchanged.
+- **A git dir outside the folder is refused** (exit 2, naming it and the checkout using it,
+  suggesting a folder that holds both or removing `paths.target`): with the folder as the root it
+  has no place under the target, and mounting it elsewhere would break relative links. This
+  only mounts less; no threat-model property changes (the freeze, guards and audit are the same).
+- **Reserved target roots** (`RESERVED_TARGET_ROOTS`): `/bin`, `/boot`, `/dev`, `/etc`, `/home`
+  (holds `/home/vscode`, the remote user's home, and any other user's), `/lib*` by prefix,
+  `/opt` (features install there), `/proc`, `/root`, `/run`, `/sbin`, `/sys`, `/tmp`, `/usr`,
+  `/var`; plus `/` itself. A target equal to or under one is refused; none can contain one (the
+  only path containing them is `/`). The sandbox layer's fixed mounts (`/etc/devc-sbx/ca.crt`,
+  `/etc/gitconfig`, `/etc/claude-code/CLAUDE.md`) are under `/etc`, so the guards' fixed owned
+  trees are all reserved (a test checks every fixed owned tree against `reservedRootOf`); the
+  clones path, the other fixed owned target, is compared with the target by `assertClonesPath`
+  at `up`. Spaces are allowed in a target (only comma, quote and control characters break a
+  mount spec).
+- **Summaries**: `paths: the folder is <target> in the sandbox` (no mode word, no code root);
+  host unchanged.
+- **e2e** (not run here): `paths.target: "/workspaces"` on `<tmp>/code-sbx` holding `app`, a
+  `--relative-paths` worktree `app.worktrees/wt` and a nested repo `tools/lib`: `pwd` is
+  `/workspaces`, `tools/lib` at `/workspaces/tools/lib` with its config frozen, the host path
+  absent, freezes at the mapped paths, `git worktree list` without `prunable`, commit and push
+  from the worktree, clean audit at `down`.
+
+Validation of the revision: in `devc-sbx/cli/`, `deno fmt --check`, `deno lint`, `deno task
+check` clean; `deno task test` 111 passed, 0 failed, 2 ignored (the e2e tests).
+
+### First round (2026-12-06, superseded where the revision says)
 
 Implemented unattended (no Docker, no `gh`). Choices made where the plan left one open:
 

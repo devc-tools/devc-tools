@@ -23,7 +23,7 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | 2     | [devc-sbx-cli](../devc-sbx-cli.md)             | Deno CLI: sidecar, network, CA, folder mount with git freezes and audit, clones volume |
 | 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)       | `gh` / REST / GraphQL rules on api.github.com                                          |
 | —     | [devc-sbx-user-devcontainer](../devc-sbx-user-devcontainer.md) | A user devcontainer layer in `~/.config/devc-sbx/`, guarded             |
-| —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md) | `paths.mode`: host paths or `/workspaces/<rel>` as devc                  |
+| —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md) | `paths.target`: host paths, or the folder at a target (`/workspaces`)    |
 | later | (not written)                                  | GitHub App tokens, Jira, release publishing of the image                               |
 
 ## Threat model
@@ -101,16 +101,17 @@ host
   default) classes the address actually dialed, so DNS rebinding cannot bypass it; an
   `egress.allow` entry with an exact host **and** a port (`host.docker.internal:5432`) is the
   only exception; loopback is never reachable. `egress.deny` refuses hosts in any mode.
-- **Two mount layouts** (devc-sbx-workspace-paths): `paths.mode: "host"` (the default) mounts
-  the folder, its repos, worktrees and frozen git pieces at their own host paths;
-  `"workspaces"` mounts them at `/workspaces/<path under a code root>` through devc-core's own
-  mapping (`defaultTarget`, `longestRootAncestor`), so agent sessions keyed by path match devc's.
-  devc-sbx keeps its own `paths.codeRoots` and reads no devc config. One code root per sandbox
-  (the longest holding the folder and any outside git dir), so relative links stay valid;
-  absolute worktree/gitdir links in the folder are refused in that mode. Only where things appear
-  in the sandbox changes: the freezes, the guards (on the mapped targets, and
-  `${containerWorkspaceFolder}` as the CLI substitutes it), the audit and the clones volume are
-  the same.
+- **Two mount layouts** (devc-sbx-workspace-paths): without `paths.target` (the default) the
+  folder, its repos, worktrees and frozen git pieces are mounted at their own host paths; with
+  one (e.g. `"/workspaces"`) the folder is mounted at the target and everything in it at
+  `<target>/<path relative to the folder>`, so agent sessions keyed by path match devc's. The
+  folder is the only root: a git dir outside it is refused rather than mounted elsewhere, and
+  absolute worktree/gitdir links in the folder are refused (relative links keep working). The
+  target is a plain absolute path, not `/` and not on the container's or the sandbox layer's own
+  trees (/bin /boot /dev /etc /home /lib* /opt /proc /root /run /sbin /sys /tmp /usr /var), and
+  not overlapping `clones.path`. Only where things appear in the sandbox changes: the freezes,
+  the guards (on the mapped targets, and `${containerWorkspaceFolder}` as the CLI substitutes
+  it), the audit and the clones volume are the same.
 
 ## User config — `~/.config/devc-sbx/config.jsonc`
 
@@ -139,7 +140,7 @@ host
   "clones": { "path": "/clones", "volume": "per-sandbox" },
   "agents": ["claude"],
   "herdr": true,
-  "paths": { "mode": "host", "codeRoots": ["~/code"] } // "workspaces": /workspaces/<rel>
+  "paths": { "target": "/workspaces" } // optional; unset: host paths
 }
 ```
 
