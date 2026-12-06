@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "placeholder": "devcsbx_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {}
+  },
+  "egress": {
+    "mode": "open",
+    "private": "sometimes"
+  }
+}

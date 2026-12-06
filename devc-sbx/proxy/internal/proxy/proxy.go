@@ -10,18 +10,18 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/devc-tools/devc-tools/devc-sbx/proxy/internal/ca"
@@ -57,9 +57,13 @@ type Options struct {
 	GitRemoteBase string
 	// GitEnv is added to the environment of git commands run in check clones.
 	GitEnv []string
-	// TunnelDial replaces the dialer for tunnels and plain-HTTP forwarding (which otherwise
-	// refuses loopback addresses).
+	// TunnelDial replaces the network dial for tunnels and plain-HTTP forwarding. It is called
+	// with an "ip:port" the egress check already passed: it replaces the dial, not the check.
 	TunnelDial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// Resolve replaces DNS for tunnels and plain-HTTP forwarding.
+	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
+	// InterfaceAddrs replaces net.InterfaceAddrs: the source of the proxy's own subnets.
+	InterfaceAddrs func() ([]net.Addr, error)
 }
 
 type state struct {
@@ -75,12 +79,15 @@ type Server struct {
 	logw     io.Writer
 	logMu    sync.Mutex
 
-	upstream   *http.Transport
-	tunnelDial func(ctx context.Context, network, addr string) (net.Conn, error)
-	plain      *httputil.ReverseProxy
-	ghProxies  map[string]*httputil.ReverseProxy
-	clones     *clones
-	defaults   *defaultBranches
+	upstream  *http.Transport
+	netDial   func(ctx context.Context, network, addr string) (net.Conn, error)
+	resolve   func(ctx context.Context, host string) ([]netip.Addr, error)
+	attached  *attachedSubnets
+	plainTr   *http.Transport
+	plain     *httputil.ReverseProxy
+	ghProxies map[string]*httputil.ReverseProxy
+	clones    *clones
+	defaults  *defaultBranches
 
 	mu      sync.Mutex
 	inner   map[*http.Server]struct{}
@@ -120,16 +127,30 @@ func New(o Options) (*Server, error) {
 		TLSHandshakeTimeout:   15 * time.Second,
 		ExpectContinueTimeout: time.Second,
 	}
-	s.tunnelDial = o.TunnelDial
-	if s.tunnelDial == nil {
-		s.tunnelDial = guardedDialer().DialContext
+	ifAddrs := o.InterfaceAddrs
+	if ifAddrs == nil {
+		ifAddrs = net.InterfaceAddrs
 	}
+	var err error
+	if s.attached, err = newAttachedSubnets(ifAddrs); err != nil {
+		return nil, err
+	}
+	s.resolve = o.Resolve
+	if s.resolve == nil {
+		s.resolve = defaultResolve
+	}
+	s.netDial = o.TunnelDial
+	if s.netDial == nil {
+		s.netDial = s.checkedDialer().DialContext
+	}
+	s.plainTr = &http.Transport{Proxy: nil, DialContext: s.guardedDial, ForceAttemptHTTP2: false}
 	s.plain = &httputil.ReverseProxy{
-		Rewrite:       func(*httputil.ProxyRequest) {},
-		Transport:     &http.Transport{Proxy: nil, DialContext: s.tunnelDial, ForceAttemptHTTP2: false},
-		FlushInterval: -1,
-		ErrorHandler:  s.upstreamError,
-		ErrorLog:      log.New(io.Discard, "", 0),
+		Rewrite:        func(*httputil.ProxyRequest) {},
+		Transport:      s.plainTr,
+		FlushInterval:  -1,
+		ModifyResponse: s.plainResponse,
+		ErrorHandler:   s.plainError,
+		ErrorLog:       log.New(io.Discard, "", 0),
 	}
 	s.ghProxies = map[string]*httputil.ReverseProxy{}
 	for _, h := range []string{hostGitHub, hostAPI, hostUploads} {
@@ -164,32 +185,14 @@ func New(o Options) (*Server, error) {
 	return s, nil
 }
 
-// SetPolicy swaps in a reloaded policy and credential.
+// SetPolicy swaps in a reloaded policy and credential. Idle plain-HTTP connections are closed,
+// so none dialed under the old egress rules is reused.
 func (s *Server) SetPolicy(p *policy.Policy, token string) {
 	s.st.Store(&state{policy: p, token: token})
+	s.plainTr.CloseIdleConnections()
 }
 
 func (s *Server) state() *state { return s.st.Load() }
-
-// guardedDialer refuses loopback and unspecified addresses, so the sandbox cannot reach
-// services listening on the proxy container's own loopback through it.
-func guardedDialer() *net.Dialer {
-	return &net.Dialer{
-		Timeout:   15 * time.Second,
-		KeepAlive: 30 * time.Second,
-		Control: func(network, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
-			}
-			ip := net.ParseIP(host)
-			if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
-				return fmt.Errorf("devc-sbx: refusing to connect to %s", host)
-			}
-			return nil
-		},
-	}
-}
 
 // ServeHTTP handles the proxy's own requests: CONNECT, and absolute-URI plain HTTP.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -225,20 +228,30 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		s.mitm(w, host)
 		return
 	}
-	st := s.state()
-	if !st.policy.HostAllowed(host) {
-		s.logLine(entry{Host: host, Op: "tunnel", Verdict: policy.Refuse, Reason: "not in egress.allow"})
-		refuse(w, http.StatusForbidden, host+" is not in the sandbox's egress allowlist")
+	pn, err := strconv.Atoi(port)
+	if err != nil || pn < 1 || pn > 65535 {
+		refuse(w, http.StatusBadRequest, "CONNECT wants host:port")
 		return
 	}
-	s.tunnel(w, r, net.JoinHostPort(host, port), host)
+	v := s.state().policy.DecideEgress(host, pn)
+	if !v.Allowed {
+		s.logLine(entry{Host: host, Op: "tunnel", Verdict: policy.Refuse, Reason: v.Reason})
+		refuse(w, http.StatusForbidden, v.Reason)
+		return
+	}
+	s.tunnel(w, r, net.JoinHostPort(host, port), host, v)
 }
 
-func (s *Server) tunnel(w http.ResponseWriter, r *http.Request, addr, host string) {
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	up, err := s.tunnelDial(ctx, "tcp", addr)
+func (s *Server) tunnel(w http.ResponseWriter, r *http.Request, addr, host string, v policy.EgressVerdict) {
+	ctx, cancel := context.WithTimeout(withVerdict(r.Context(), v), 20*time.Second)
+	up, err := s.guardedDial(ctx, "tcp", addr)
 	cancel()
 	if err != nil {
+		if ref, ok := errors.AsType[*egressRefusal](err); ok {
+			s.logLine(entry{Host: host, Op: "tunnel", Verdict: policy.Refuse, Reason: ref.reason, IP: ipString(ref.ip)})
+			refuse(w, http.StatusForbidden, ref.reason)
+			return
+		}
 		s.logLine(entry{Host: host, Op: "tunnel", Verdict: policy.Refuse, Reason: "dial failed"})
 		refuse(w, http.StatusBadGateway, "could not connect to "+addr)
 		return
@@ -425,17 +438,56 @@ func (s *Server) Shutdown(ctx context.Context) error {
 }
 
 // handlePlain forwards a plain-HTTP request under the egress rules, never with a credential.
+// Plain HTTP to a GitHub host is judged by the egress rules too (it is not intercepted).
 func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 	host := normHost(r.URL.Hostname())
+	port := 80
+	if p := r.URL.Port(); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 {
+			refuse(w, http.StatusBadRequest, "bad port in the URL")
+			return
+		}
+		port = n
+	}
 	st := s.state()
-	if !isGitHubHost(host) && !st.policy.HostAllowed(host) {
-		s.logLine(entry{Host: host, Op: "http", Verdict: policy.Refuse, Reason: "not in egress.allow"})
-		refuse(w, http.StatusForbidden, host+" is not in the sandbox's egress allowlist")
+	v := st.policy.DecideEgress(host, port)
+	if !v.Allowed {
+		s.logLine(entry{Host: host, Op: "http", Verdict: policy.Refuse, Reason: v.Reason})
+		refuse(w, http.StatusForbidden, v.Reason)
 		return
 	}
 	stripPlaceholder(r.Header, st.policy.Placeholder)
-	s.logLine(entry{Host: host, Op: "http", Verdict: policy.Allow})
-	s.plain.ServeHTTP(w, r)
+	s.plain.ServeHTTP(w, r.WithContext(withVerdict(r.Context(), v)))
+}
+
+// plainResponse logs an allowed plain-HTTP request once its upstream answered.
+func (s *Server) plainResponse(resp *http.Response) error {
+	s.logLine(entry{Host: normHost(resp.Request.URL.Hostname()), Op: "http", Verdict: policy.Allow})
+	return nil
+}
+
+// plainError answers a plain-HTTP request that got no upstream response: 403 for a dial the
+// egress check refused, else 502.
+func (s *Server) plainError(w http.ResponseWriter, r *http.Request, err error) {
+	host := normHost(r.URL.Hostname())
+	if ref, ok := errors.AsType[*egressRefusal](err); ok {
+		s.logLine(entry{Host: host, Op: "http", Verdict: policy.Refuse, Reason: ref.reason, IP: ipString(ref.ip)})
+		refuse(w, http.StatusForbidden, ref.reason)
+		return
+	}
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	s.logLine(entry{Host: host, Op: "http", Verdict: policy.Refuse, Reason: "upstream request failed"})
+	refuse(w, http.StatusBadGateway, "upstream request to "+host+" failed")
+}
+
+func ipString(ip netip.Addr) string {
+	if !ip.IsValid() {
+		return ""
+	}
+	return ip.String()
 }
 
 func (s *Server) upstreamError(w http.ResponseWriter, r *http.Request, err error) {

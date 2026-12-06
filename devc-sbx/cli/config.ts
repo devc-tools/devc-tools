@@ -29,6 +29,7 @@ export interface RepoEntry {
 
 export type Unlisted = 'refuse' | 'anonymous';
 export type EgressMode = 'open' | 'allowlist';
+export type EgressPrivate = 'deny' | 'allow';
 
 /** The agent CLIs the sandbox can install, and the agents Feature option for each. */
 export const AGENTS: Record<string, string> = {
@@ -43,7 +44,12 @@ export const DEFAULT_IMAGE = 'mcr.microsoft.com/devcontainers/base:ubuntu';
 /** The validated config with every default filled in. */
 export interface SandboxConfig {
   github: { repos: Record<string, RepoEntry>; unlisted: Unlisted };
-  egress: { mode: EgressMode; allow: string[] };
+  egress: {
+    mode: EgressMode;
+    private: EgressPrivate;
+    allow: string[];
+    deny: string[];
+  };
   clones: { path: string; volume: string };
   agents: string[];
   herdr: boolean;
@@ -57,9 +63,48 @@ export const REPO_KEY_RE =
 /** A ref pattern: no character git refuses in a ref name, as the policy schema has it. */
 // deno-lint-ignore no-control-regex
 export const REF_PATTERN_RE = /^[^\x00-\x20\x7f~^:?[\\]+$/;
-/** An egress host: exact or `*.suffix`, lower case, as the policy schema has it. */
+/** An egress host name: exact or `*.suffix`, lower case, as the policy schema has it. */
 export const HOST_RE =
   /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+/**
+ * An `egress.allow` / `egress.deny` entry, as the policy schema's `egressEntry` has it: a host
+ * name (exact or `*.suffix`), an IPv4 address or a bracketed IPv6 address, and an optional port
+ * (1-65535, no leading zero).
+ */
+export const EGRESS_ENTRY_RE = new RegExp(
+  `^(?:(${HOST_RE.source.slice(1, -1)})|\\[([0-9a-f:.]+)\\])` +
+    '(?::([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$',
+);
+/** The hosts the proxy intercepts: governed by the repo rules, never by egress. */
+const INTERCEPTED_HOSTS = [
+  'github.com',
+  'api.github.com',
+  'uploads.github.com',
+];
+
+/**
+ * Validates one egress entry: lower-cased, an IPv6 address in its canonical form. Exit 2 naming
+ * `key` when it is not one.
+ */
+function egressEntry(v: unknown, key: string): string {
+  const raw = str(v, key);
+  const s = raw.toLowerCase();
+  const m = EGRESS_ENTRY_RE.exec(s);
+  if (m === null) {
+    const why = /^\[?[0-9a-f]*:[0-9a-f]*:/.test(s) && !s.startsWith('[')
+      ? 'an IPv6 address is written in brackets, e.g. "[fd00::5]:8080"'
+      : 'must be a host name (exact or *.suffix), an IPv4 address or a bracketed IPv6 address, optionally with :port (1-65535)';
+    fail(key, `"${raw}" ${why}`);
+  }
+  if (m[2] === undefined) return s;
+  let host: string;
+  try {
+    host = new URL(`http://[${m[2]}]/`).hostname;
+  } catch {
+    fail(key, `"${raw}": [${m[2]}] is not an IPv6 address`);
+  }
+  return m[3] === undefined ? host : `${host}:${m[3]}`;
+}
 /** Docker's volume-name syntax. */
 export const VOLUME_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
 
@@ -225,18 +270,29 @@ export function validateConfig(raw: unknown): SandboxConfig {
   }
 
   const egressRaw = obj(raw.egress, 'egress');
-  onlyKeys(egressRaw, ['mode', 'allow'], 'egress');
+  onlyKeys(egressRaw, ['mode', 'private', 'allow', 'deny'], 'egress');
   const mode = egressRaw.mode ?? 'open';
   if (mode !== 'open' && mode !== 'allowlist') {
     fail('egress.mode', 'must be "open" or "allowlist"');
   }
-  const allow = arr(egressRaw.allow, 'egress.allow').map((h, i) => {
-    const k = `egress.allow[${i}]`;
-    const host = str(h, k).toLowerCase();
-    if (!HOST_RE.test(host)) {
-      fail(k, `"${h}" must be a host name, exact or *.suffix`);
+  const priv = egressRaw.private ?? 'deny';
+  if (priv !== 'deny' && priv !== 'allow') {
+    fail('egress.private', 'must be "deny" or "allow"');
+  }
+  const allow = arr(egressRaw.allow, 'egress.allow').map((h, i) =>
+    egressEntry(h, `egress.allow[${i}]`)
+  );
+  const deny = arr(egressRaw.deny, 'egress.deny').map((h, i) => {
+    const k = `egress.deny[${i}]`;
+    const entry = egressEntry(h, k);
+    const host = entry.startsWith('[') ? '' : entry.split(':')[0];
+    if (INTERCEPTED_HOSTS.includes(host)) {
+      fail(
+        k,
+        `${host} is governed by the github repo rules, never by egress`,
+      );
     }
-    return host;
+    return entry;
   });
 
   const clonesRaw = obj(raw.clones, 'clones');
@@ -294,7 +350,7 @@ export function validateConfig(raw: unknown): SandboxConfig {
 
   return {
     github: { repos, unlisted },
-    egress: { mode, allow },
+    egress: { mode, private: priv, allow, deny },
     clones: { path: clonesPath, volume },
     agents,
     herdr,
@@ -371,9 +427,21 @@ export const STARTER_CONFIG =
     // "anonymous": public repos not listed above can be cloned, without your credential.
     "unlisted": "refuse"
   },
-  // "open": the sandbox can reach any other site (not through your GitHub credential).
-  // "allowlist": only GitHub and the hosts in "allow", e.g. ["registry.npmjs.org", "*.pypi.org"].
-  "egress": { "mode": "open", "allow": [] },
+  "egress": {
+    // "open": the sandbox can reach any other site (not through your GitHub credential).
+    // "allowlist": only GitHub and the hosts in "allow".
+    "mode": "open",
+    // "deny": never this machine, the Docker host or your local network (host.docker.internal,
+    // 10.x, 172.16-31.x, 192.168.x, link-local and cloud metadata, the Docker networks), even
+    // through a name that resolves there. "allow" opens them all. Loopback is never reachable.
+    "private": "deny",
+    // Entries are host or host:port: "registry.npmjs.org", "*.pypi.org", "[fd00::5]:8080".
+    // In "allowlist" mode, the hosts the sandbox may reach. An entry with an exact host and a
+    // port, such as "host.docker.internal:5432", also opens that one private address and port.
+    "allow": [],
+    // Hosts always refused, in any mode, e.g. ["*.example.net", "metrics.example.org:443"].
+    "deny": []
+  },
   // Where the sandbox clones other repos: a path in the sandbox backed by a Docker volume.
   // "per-sandbox" (one volume per folder), "shared" (one for all sandboxes) or a volume name.
   "clones": { "path": "/clones", "volume": "per-sandbox" },

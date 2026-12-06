@@ -75,14 +75,17 @@ type TagRule struct {
 
 // Egress is the "egress" object.
 type Egress struct {
-	Mode  string   `json:"mode"`
-	Allow []string `json:"allow"`
+	Mode    string   `json:"mode"`
+	Private string   `json:"private"`
+	Allow   []string `json:"allow"`
+	Deny    []string `json:"deny"`
+
+	allow, deny []hostEntry
 }
 
 var (
 	placeholderRe = regexp.MustCompile(`^devcsbx_[0-9A-Za-z]{40}$`)
 	repoKeyRe     = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
-	hostRe        = regexp.MustCompile(`^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`)
 )
 
 // Load reads and validates a policy file.
@@ -218,22 +221,7 @@ func (p *Policy) validate() error {
 		}
 		p.repos[key] = r
 	}
-	switch p.Egress.Mode {
-	case "":
-		p.Egress.Mode = EgressOpen
-	case EgressOpen, EgressAllowlist:
-	default:
-		return fmt.Errorf("egress.mode %q: want %q or %q", p.Egress.Mode, EgressOpen, EgressAllowlist)
-	}
-	if p.Egress.Allow == nil {
-		p.Egress.Allow = []string{}
-	}
-	for i, h := range p.Egress.Allow {
-		if !hostRe.MatchString(h) {
-			return fmt.Errorf("egress.allow[%d] %q: want a lower-case host name or *.suffix", i, h)
-		}
-	}
-	return nil
+	return p.validateEgress()
 }
 
 // checkPattern rejects an empty pattern and characters git refuses in a ref name.
@@ -265,28 +253,6 @@ func (r *Repo) CanPush() bool { return r.CanRead() && (len(r.Push) > 0 || len(r.
 func (r *Repo) NeedsAncestry() bool {
 	for _, rule := range r.Push {
 		if !rule.Force {
-			return true
-		}
-	}
-	return false
-}
-
-// HostAllowed reports whether egress to host (lower-case, no port) is allowed by the egress
-// settings. The GitHub hosts are handled by the caller.
-func (p *Policy) HostAllowed(host string) bool {
-	if p.Egress.Mode == EgressOpen {
-		return true
-	}
-	switch host {
-	case "objects.githubusercontent.com", "codeload.github.com", "raw.githubusercontent.com":
-		return true
-	}
-	for _, a := range p.Egress.Allow {
-		if suffix, ok := strings.CutPrefix(a, "*"); ok {
-			if strings.HasSuffix(host, suffix) && len(host) > len(suffix) {
-				return true
-			}
-		} else if host == a {
 			return true
 		}
 	}

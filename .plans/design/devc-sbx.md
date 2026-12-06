@@ -90,6 +90,12 @@ host
   in the check clone; `true` allows it. Same rule as devc-bridge's `gh-push`.
 - **The proxy keeps its own check clones**, fetched from GitHub, never from the mounted folder or
   the sandbox's clones.
+- **Host and local network refused by default** (devc-sbx-egress-private). Open-internet egress is
+  a risk the user accepts; reaching the user's machine (`host.docker.internal`), the Docker
+  networks, the LAN or cloud metadata through the proxy is not. `egress.private: "deny"` (the
+  default) classes the address actually dialed, so DNS rebinding cannot bypass it; an
+  `egress.allow` entry with an exact host **and** a port (`host.docker.internal:5432`) is the
+  only exception; loopback is never reachable. `egress.deny` refuses hosts in any mode.
 
 ## User config — `~/.config/devc-sbx/config.jsonc`
 
@@ -109,7 +115,12 @@ host
     },
     "unlisted": "refuse" // "refuse" (default) | "anonymous" (public, no credential)
   },
-  "egress": { "mode": "open" }, // "open" | "allowlist"; allowlist adds "allow": [hosts]
+  "egress": {
+    "mode": "open", // "open" | "allowlist"; allowlist reaches only "allow" hosts
+    "private": "deny", // default; "allow" opens this machine and the local network
+    "allow": ["host.docker.internal:5432"], // host[:port]; exact host + port = private exception
+    "deny": ["*.example.net"] // always refused, any mode
+  },
   "clones": { "path": "/clones", "volume": "per-sandbox" },
   "agents": ["claude"],
   "herdr": true

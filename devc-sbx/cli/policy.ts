@@ -34,7 +34,12 @@ export interface Policy {
     repos: Record<string, PolicyRepo>;
     unlisted: 'refuse' | 'anonymous';
   };
-  egress: { mode: 'open' | 'allowlist'; allow: string[] };
+  egress: {
+    mode: 'open' | 'allowlist';
+    private: 'deny' | 'allow';
+    allow: string[];
+    deny: string[];
+  };
 }
 
 const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -80,7 +85,12 @@ export function resolvePolicy(
     version: 1,
     placeholder,
     github: { repos, unlisted: config.github.unlisted },
-    egress: { mode: config.egress.mode, allow: [...config.egress.allow] },
+    egress: {
+      mode: config.egress.mode,
+      private: config.egress.private,
+      allow: [...config.egress.allow],
+      deny: [...config.egress.deny],
+    },
   };
 }
 
@@ -152,5 +162,28 @@ export function policySummary(policy: Policy): string[] {
       ? '  other sites: open'
       : `  other sites: only ${policy.egress.allow.join(', ') || '(none)'}`,
   );
+  lines.push(
+    policy.egress.private === 'deny'
+      ? '  this machine and local network: refused'
+      : '  this machine and local network: allowed (egress.private is "allow")',
+  );
+  const exceptions = policy.egress.private === 'deny'
+    ? policy.egress.allow.filter(isException)
+    : [];
+  if (exceptions.length > 0) {
+    lines.push(`  exceptions: ${exceptions.join(', ')}`);
+  }
+  if (policy.egress.deny.length > 0) {
+    lines.push(`  always refused: ${policy.egress.deny.join(', ')}`);
+  }
   return lines;
+}
+
+/**
+ * An `egress.allow` entry that is also a private-address exception: an exact host (no `*.`)
+ * with a port.
+ */
+export function isException(entry: string): boolean {
+  return !entry.startsWith('*.') && /:[0-9]+$/.test(entry) &&
+    (!entry.startsWith('[') || /\]:[0-9]+$/.test(entry));
 }

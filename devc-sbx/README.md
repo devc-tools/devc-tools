@@ -33,7 +33,9 @@ If you already source `scripts/bash_aliases.sh` for this repo's other tools, it 
 `devc-sbx2`, the same command run from source.
 
 The first `up` also builds the proxy (a small program in a container image) from
-`devc-sbx/proxy/`, which takes a minute or two.
+`devc-sbx/proxy/`, which takes a minute or two. The image is labelled with a hash of its source
+(`devc-sbx/proxy/` and `devc-sbx/schema/policy.schema.json`); `up` rebuilds it whenever the
+checkout's source no longer matches.
 
 ## Quick start
 
@@ -67,7 +69,12 @@ sandbox. Comments are allowed.
     },
     "unlisted": "refuse" // or "anonymous": public repos not listed can be cloned
   },
-  "egress": { "mode": "open", "allow": [] }, // "allowlist": only GitHub and "allow" hosts
+  "egress": {
+    "mode": "open", // "allowlist": only GitHub and "allow" hosts
+    "private": "deny", // never your machine or local network; "allow" opens them
+    "allow": [], // e.g. "registry.npmjs.org", "host.docker.internal:5432" (an exception)
+    "deny": [] // always refused, e.g. "*.example.net", "metrics.example.org:443"
+  },
   "clones": { "path": "/clones", "volume": "per-sandbox" },
   "agents": ["claude"], // any of "claude", "copilot", "pi", "opencode"
   "herdr": true, // the Herdr terminal multiplexer
@@ -94,8 +101,23 @@ sandbox. Comments are allowed.
 - **Refusals** reach the agent as git errors starting `devc-sbx:`, e.g.
   `! [remote rejected] main -> main (devc-sbx: main is the default branch of …)`.
 - **`egress`** is about every other website. `"open"` lets the sandbox reach them (never with your
-  GitHub token); `"allowlist"` allows only GitHub and the hosts in `"allow"` (`"example.com"` or
-  `"*.example.com"`).
+  GitHub token); `"allowlist"` allows only GitHub and the hosts in `"allow"`. Entries in
+  `"allow"` and `"deny"` are a host — `"example.com"`, `"*.example.com"`, `"10.0.0.5"`,
+  `"[fd00::5]"` — optionally with a port: `"example.com:8443"`. No port means every port.
+  - **Your machine and local network are refused** (`"private": "deny"`, the default): your Mac
+    or PC through Docker (`host.docker.internal`), the Docker networks and other containers, your
+    LAN (`10.x`, `172.16–31.x`, `192.168.x`, IPv6 local addresses), carrier-grade NAT and cloud
+    metadata (`169.254.169.254`). The check is on the address actually connected to, so a name
+    that resolves there (now or later) is refused too. The refusal says what to add, e.g.
+    `devc-sbx: host.docker.internal is the Docker host or this machine; add
+    "host.docker.internal:8000" to egress.allow to open it`.
+  - **Exceptions:** an `"allow"` entry with an exact host **and** a port, such as
+    `"host.docker.internal:5432"`, opens that one host and port (in either mode). Entries with
+    `*.` or without a port never open a private address. `"private": "allow"` opens them all.
+  - **Never reachable**, whatever the settings: loopback (`localhost`, `127.x`, `::1`: inside the
+    proxy's container that is the proxy itself), `0.0.0.0`, multicast and broadcast.
+  - **`"deny"`** refuses its entries in any mode, before anything else. It cannot name
+    `github.com`, `api.github.com` or `uploads.github.com` (the repo rules govern those).
 - **`clones`**: where the agent can clone other repos. It is a Docker volume, not a folder on your
   disk, so a cloned repo's git settings can never be run by your own git. `"per-sandbox"` gives
   each folder its own; `"shared"` one for all sandboxes; any other value names a volume.

@@ -17,15 +17,6 @@ Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (th
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
   then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
 
-- [devc-sbx-egress-private](devc-sbx-egress-private.md) — **ready.** The proxy refuses
-  tunnels and plain HTTP to the user's machine and local network by default: `egress.private`
-  (`"deny"` default) classes the address actually dialed (loopback, RFC1918, link-local, CGNAT,
-  IPv6 equivalents, the proxy's own Docker subnets) and the `*.docker.internal` names, so DNS
-  rebinding cannot bypass it. `egress.allow` takes `host[:port]` entries; those with an exact
-  host and a port are also exceptions (`host.docker.internal:5432`); a new `egress.deny` list. 403 with
-  `devc-sbx: <reason>` naming the entry to add. Schema, Go loader, CLI config, starter text,
-  fixtures (rebinding-style test), and a rebuild of `devc-sbx-proxy:dev` when its source changed.
-
 - [devc-sbx-user-devcontainer](devc-sbx-user-devcontainer.md) — **ready.** One
   user-authored devcontainer file in `~/.config/devc-sbx/` (`devc.jsonc`, `devc.json`,
   `devcontainer.jsonc` or `devcontainer.json`; more than one is exit 2), merged between devc-sbx's
@@ -256,6 +247,20 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-egress-private](devc-sbx-egress-private.md) — the proxy refuses tunnels and plain
+  HTTP to the user's machine and local network by default: `egress.private` (`"deny"` default)
+  classes every address a host resolves to before dialing it by IP (loopback, unspecified,
+  multicast and broadcast always refused; RFC 1918, link-local and cloud metadata, CGNAT, IPv6
+  ULA/link-local, embedded IPv4, the proxy's own Docker subnets refused under `"deny"`), and the
+  `*.docker.internal` names, so DNS rebinding cannot bypass it. `egress.allow` and the new
+  `egress.deny` take `host[:port]`; only an exact `host:port` allow entry is a private
+  exception. 403 with `devc-sbx: <reason>` naming the entry to add; log lines carry `ip`.
+  Schema, Go loader, CLI config, starter text, `policySummary` lines, shared fixtures
+  (`fixtures/egress*`), and `up` rebuilds `devc-sbx-proxy:dev` when its source hash label
+  differs. Go tests pass (also `-race`; rebinding-style integration test); Deno tests 67 pass.
+  **Still to run by the user:** the host checks (host server refused then opened by an
+  exception, metadata refused, the rebuild of an older proxy image).
 
 - [devc-sbx-push-workflows](devc-sbx-push-workflows.md) — a per-repo `"workflows"`
   switch in the proxy's policy (schema, Go loader, CLI config), default `false`: a push (branch or

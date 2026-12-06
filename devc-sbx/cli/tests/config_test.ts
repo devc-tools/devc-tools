@@ -1,4 +1,9 @@
-import { assertEquals, assertRejects, assertThrows } from '@std/assert';
+import {
+  assertEquals,
+  assertRejects,
+  assertStringIncludes,
+  assertThrows,
+} from '@std/assert';
 import {
   DEFAULT_IMAGE,
   initConfig,
@@ -24,7 +29,7 @@ function refuses(raw: unknown, key: string) {
 Deno.test('an empty config takes every default', () => {
   assertEquals(validateConfig({}), {
     github: { repos: {}, unlisted: 'refuse' },
-    egress: { mode: 'open', allow: [] },
+    egress: { mode: 'open', private: 'deny', allow: [], deny: [] },
     clones: { path: '/clones', volume: 'per-sandbox' },
     agents: ['claude'],
     herdr: true,
@@ -67,7 +72,9 @@ Deno.test('a full config is kept as written', () => {
   assertEquals(c.github.unlisted, 'anonymous');
   assertEquals(c.egress, {
     mode: 'allowlist',
+    private: 'deny',
     allow: ['registry.npmjs.org', '*.pypi.org'],
+    deny: [],
   });
   assertEquals(c.clones, { path: '/work/clones', volume: 'shared' });
   assertEquals(c.agents, ['claude', 'pi']);
@@ -170,4 +177,64 @@ Deno.test('only the default profile resolves to a config path', () => {
     '/h/.config/devc-sbx/config.jsonc',
   );
   assertThrows(() => configPathForProfile('work', '/h'), SandboxError);
+});
+
+Deno.test('egress: private, deny and host:port entries', () => {
+  const c = validateConfig({
+    egress: {
+      mode: 'open',
+      private: 'allow',
+      allow: [
+        'Host.Docker.Internal:5432',
+        '*.example.com:8443',
+        '10.0.0.5:8080',
+        '[FD00:0::5]:8080',
+        '[::ffff:10.0.0.1]',
+        'a.b',
+      ],
+      deny: [
+        '*.example.net',
+        'metrics.example.org:443',
+        '*.github.com',
+        'gist.github.com',
+      ],
+    },
+  });
+  assertEquals(c.egress, {
+    mode: 'open',
+    private: 'allow',
+    allow: [
+      'host.docker.internal:5432',
+      '*.example.com:8443',
+      '10.0.0.5:8080',
+      '[fd00::5]:8080',
+      '[::ffff:a00:1]',
+      'a.b',
+    ],
+    deny: [
+      '*.example.net',
+      'metrics.example.org:443',
+      '*.github.com',
+      'gist.github.com',
+    ],
+  });
+  refuses({ egress: { private: 'sometimes' } }, 'egress.private');
+  refuses({ egress: { private: true } }, 'egress.private');
+  refuses({ egress: { allow: ['a.com', 'a.com:0'] } }, 'egress.allow[1]');
+  refuses({ egress: { allow: ['a.com:65536'] } }, 'egress.allow[0]');
+  refuses({ egress: { allow: ['a.com:080'] } }, 'egress.allow[0]');
+  refuses({ egress: { allow: ['*:443'] } }, 'egress.allow[0]');
+  refuses({ egress: { allow: ['10.0.0.0/8'] } }, 'egress.allow[0]');
+  refuses({ egress: { allow: ['[fd00::zz]'] } }, 'egress.allow[0]');
+  refuses({ egress: { allow: ['[1.2.3.4]'] } }, 'egress.allow[0]');
+  refuses({ egress: { deny: ['a.com', 'fd00::5'] } }, 'egress.deny[1]');
+  refuses({ egress: { deny: ['GitHub.com'] } }, 'egress.deny[0]');
+  refuses({ egress: { deny: ['api.github.com:443'] } }, 'egress.deny[0]');
+  refuses({ egress: { deny: ['uploads.github.com'] } }, 'egress.deny[0]');
+  refuses({ egress: { deny: 'a.com' } }, 'egress.deny');
+  refuses({ egress: { block: [] } }, 'egress.block');
+  const err = assertThrows(() =>
+    validateConfig({ egress: { allow: ['fd00::5:80'] } })
+  ) as Error;
+  assertStringIncludes(err.message, 'in brackets');
 });

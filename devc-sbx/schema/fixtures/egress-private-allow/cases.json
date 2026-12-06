@@ -1,0 +1,56 @@
+[
+  {
+    "name": "private address allowed",
+    "host": "db.example.org",
+    "port": 5432,
+    "ip": "10.1.2.3",
+    "want": "allow"
+  },
+  {
+    "name": "host.docker.internal allowed",
+    "host": "host.docker.internal",
+    "port": 8000,
+    "ip": "192.168.65.254",
+    "want": "allow"
+  },
+  {
+    "name": "127.0.0.1 refused even with private allow and an exception",
+    "host": "loop.example.org",
+    "port": 80,
+    "ip": "127.0.0.1",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: loop.example.org resolves to 127.0.0.1, a loopback address, which is never allowed"
+  },
+  {
+    "name": "unspecified refused",
+    "host": "zero.example.org",
+    "port": 80,
+    "ip": "0.0.0.0",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: zero.example.org resolves to 0.0.0.0, an unspecified (this network) address, which is never allowed"
+  },
+  {
+    "name": "multicast refused",
+    "host": "m.example.org",
+    "port": 80,
+    "ip": "224.0.0.251",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: m.example.org resolves to 224.0.0.251, a multicast address, which is never allowed"
+  },
+  {
+    "name": "broadcast refused",
+    "host": "b.example.org",
+    "port": 80,
+    "ip": "255.255.255.255",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: b.example.org resolves to 255.255.255.255, a broadcast address, which is never allowed"
+  },
+  {
+    "name": "NAT64 of loopback refused",
+    "host": "n.example.org",
+    "port": 80,
+    "ip": "64:ff9b::7f00:1",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: n.example.org resolves to 64:ff9b::7f00:1, a loopback address, which is never allowed"
+  }
+]

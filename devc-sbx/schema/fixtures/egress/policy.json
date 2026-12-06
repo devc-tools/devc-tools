@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "placeholder": "devcsbx_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {}
+  },
+  "egress": {
+    "mode": "open",
+    "private": "deny",
+    "allow": [
+      "host.docker.internal:5432",
+      "loop.example.org:80",
+      "[::1]:80",
+      "10.0.0.5:8080",
+      "db.corp.example:5432",
+      "*.example.com:8443",
+      "nas.example.org"
+    ],
+    "deny": [
+      "db.corp.example",
+      "metrics.example.org:443",
+      "*.example.net"
+    ]
+  }
+}

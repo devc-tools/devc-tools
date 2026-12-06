@@ -42,6 +42,36 @@ devc-sbx-proxy version
 | `api.github.com`, `uploads.github.com`    | intercepted, refused (403 JSON) until devc-sbx-gh-api      |
 | anything else, `egress.mode: "open"`      | CONNECT tunnel, not intercepted, no credential             |
 | anything else, `egress.mode: "allowlist"` | tunnel only for `egress.allow` and GitHub's download hosts |
+| anything in `egress.deny`                 | refused (403), in any mode                                 |
+| this machine and the local network        | refused (403) under `egress.private: "deny"` (default)     |
+
+Egress (tunnels and plain-HTTP forwarding; never the intercepted GitHub hosts) is decided in this
+order, for the request's host and port (the CONNECT port, or the URL's, default 80):
+
+1. An `egress.deny` entry matches → refused.
+2. `allowlist` mode and no `egress.allow` entry matches (GitHub's own and download hosts
+   excepted) → refused.
+3. `localhost` and `*.localhost` → refused, always. Under `private: "deny"` without an
+   **exception** (an `egress.allow` entry with an exact host and a port matching the request):
+   `docker.internal` and `*.docker.internal` (`host.docker.internal`, `gateway.docker.internal`)
+   → refused, without resolving.
+4. The host is resolved and **every** address is classed before anything is dialed; one refused
+   address refuses the request. Then the addresses are dialed by IP, so nothing re-resolves (a
+   name that resolves, or re-resolves, to a refused address is refused: DNS rebinding cannot get
+   round it). The dialer's control hook checks the socket's address once more.
+   - Always refused: loopback (`127/8`, `::1`), unspecified (`0/8`, `::`), multicast, broadcast.
+   - Private, refused under `private: "deny"` without an exception: `10/8`, `172.16/12`,
+     `192.168/16` (private network), `169.254/16` and `fe80::/10` (link-local, cloud metadata
+     included), `100.64/10` (carrier-grade NAT), `fc00::/7` (IPv6 unique local),
+     `64:ff9b:1::/48` (local NAT64), and every subnet of the proxy's own interfaces (Docker
+     network; re-read at most every 2 s, so the bridge joined after start counts).
+   - IPv4-mapped, IPv4-compatible and NAT64 (`64:ff9b::/96`) addresses are classed by their IPv4
+     address.
+
+Refusals are 403 with `devc-sbx: <reason>`; a refusal at step 4 names the address
+(`db.test resolves to 10.1.2.3, a private network address; add "db.test:5432" to egress.allow
+to open it, or set egress.private to "allow"`), and its log line has an `ip` field. A dial that
+fails for any other reason is 502.
 
 On github.com, the placeholder is recognized in `Authorization: Basic` (as user or password),
 `token …` and `Bearer …`:

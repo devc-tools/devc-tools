@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/cgi"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -128,6 +129,57 @@ type harness struct {
 	policyPath string
 	logs       *syncBuffer
 	pool       *x509.CertPool
+	net        *fakeNet
+}
+
+// fakeNet stands in for DNS and the network below the egress check: names resolve to the
+// addresses listed, and a dial of a checked "ip:port" goes to the local listener routed for it.
+// The check itself (policy, classes, attached subnets) is the real one.
+type fakeNet struct {
+	mu     sync.Mutex
+	names  map[string][]netip.Addr
+	routes map[string]string
+}
+
+func (f *fakeNet) name(host string, addrs ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.names[host] = nil
+	for _, a := range addrs {
+		f.names[host] = append(f.names[host], netip.MustParseAddr(a))
+	}
+}
+
+func (f *fakeNet) route(ipPort, listener string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.routes[ipPort] = listener
+}
+
+func (f *fakeNet) resolve(_ context.Context, host string) ([]netip.Addr, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if a, ok := f.names[host]; ok {
+		return a, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+}
+
+func (f *fakeNet) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	f.mu.Lock()
+	to, ok := f.routes[addr]
+	f.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("no route to %s", addr)
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, network, to)
+}
+
+// testAttached is the proxy's own subnet in the tests: a Docker network.
+var testAttached = []net.Addr{
+	&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)},
+	&net.IPNet{IP: net.ParseIP("172.30.0.2").To4(), Mask: net.CIDRMask(16, 32)},
 }
 
 func requireGit(t *testing.T) string {
@@ -149,7 +201,7 @@ func requireGit(t *testing.T) string {
 func newHarness(t *testing.T, policyJSON string) *harness {
 	backend := requireGit(t)
 	dir := t.TempDir()
-	h := &harness{t: t, dir: dir, logs: &syncBuffer{}}
+	h := &harness{t: t, dir: dir, logs: &syncBuffer{}, net: &fakeNet{names: map[string][]netip.Addr{}, routes: map[string]string{}}}
 	h.gh = &fakeGitHub{
 		t: t, root: filepath.Join(dir, "github"), backend: backend,
 		public:   map[string]bool{"o/public": true},
@@ -197,7 +249,9 @@ func newHarness(t *testing.T, policyJSON string) *harness {
 		UpstreamRootCAs: h.pool,
 		GitRemoteBase:   "https://" + upAddr,
 		GitEnv:          []string{"GIT_SSL_CAINFO=" + fakeCAFile},
-		TunnelDial:      d.DialContext,
+		TunnelDial:      h.net.dial,
+		Resolve:         h.net.resolve,
+		InterfaceAddrs:  func() ([]net.Addr, error) { return testAttached, nil },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -572,7 +626,10 @@ func TestHTTPThroughProxy(t *testing.T) {
 	el, _ := net.Listen("tcp", "127.0.0.1:0")
 	go echo.Serve(el)
 	defer echo.Close()
-	if code, body := get("http://"+el.Addr().String()+"/", "token "+testPH); code != 200 || body != "auth=" {
+	_, eport, _ := net.SplitHostPort(el.Addr().String())
+	h.net.name("echo.test", "93.184.216.34")
+	h.net.route("93.184.216.34:"+eport, el.Addr().String())
+	if code, body := get("http://echo.test:"+eport+"/", "token "+testPH); code != 200 || body != "auth=" {
 		t.Errorf("plain HTTP: %d %q", code, body)
 	}
 
@@ -598,7 +655,7 @@ func connect(t *testing.T, proxyAddr, target string) (string, net.Conn) {
 func TestEgress(t *testing.T) {
 	h := newHarness(t, policyJSON(`{}`, "refuse", `{"mode":"allowlist","allow":["*.example.com"]}`))
 
-	// A TCP echo server stands in for an allowed host (the tunnel dialer is not guarded in tests).
+	// A TCP echo server stands in for every reachable host; fakeNet routes checked addresses to it.
 	el, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer el.Close()
 	go func() {
@@ -611,35 +668,138 @@ func TestEgress(t *testing.T) {
 		}
 	}()
 	_, port, _ := net.SplitHostPort(el.Addr().String())
+	for _, ip := range []string{"93.184.216.34", "10.1.2.3", "192.168.65.254"} {
+		h.net.route(ip+":"+port, el.Addr().String())
+	}
+	h.net.name("public.test", "93.184.216.34")
+	h.net.name("x.example.com", "93.184.216.34")
+	h.net.name("db.test", "10.1.2.3")
+	h.net.name("near.test", "10.1.2.3")
+	h.net.name("a.wild.test", "10.1.2.3")
+	h.net.name("rebind-loop.test", "127.0.0.1")
+	h.net.name("docker-net.test", "172.30.0.9")
+	h.net.name("mixed.test", "93.184.216.34", "10.1.2.3")
+	h.net.name("host.docker.internal", "192.168.65.254")
 
-	if st, c := connect(t, h.proxyAddr, "evil.com:443"); !strings.HasPrefix(st, "403") {
-		t.Errorf("CONNECT evil.com under allowlist: %s", st)
-	} else {
-		c.Close()
+	refused := func(target, want string) {
+		t.Helper()
+		st, c := connect(t, h.proxyAddr, target)
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(2 * time.Second))
+		body, _ := io.ReadAll(io.LimitReader(c, 4096))
+		if !strings.HasPrefix(st, "403") || string(body) != "devc-sbx: "+want+"\n" {
+			t.Errorf("CONNECT %s: %s %q, want 403 %q", target, st, body, want)
+		}
 	}
-	if st, c := connect(t, h.proxyAddr, "github.com:22"); !strings.HasPrefix(st, "403") {
-		t.Errorf("CONNECT github.com:22: %s", st)
-	} else {
-		c.Close()
+	opened := func(target string) {
+		t.Helper()
+		st, c := connect(t, h.proxyAddr, target)
+		defer c.Close()
+		if !strings.HasPrefix(st, "200") {
+			t.Errorf("CONNECT %s: %s", target, st)
+			return
+		}
+		io.WriteString(c, "ping")
+		buf := make([]byte, 4)
+		io.ReadFull(c, buf)
+		if string(buf) != "ping" {
+			t.Errorf("CONNECT %s: tunnel echoed %q", target, buf)
+		}
 	}
-	// "localhost" is not in the allowlist either.
-	if st, c := connect(t, h.proxyAddr, "localhost:"+port); !strings.HasPrefix(st, "403") {
-		t.Errorf("CONNECT localhost under allowlist: %s", st)
-	} else {
-		c.Close()
+	plain := func(u string) (int, string) {
+		t.Helper()
+		resp, err := h.client().Get(u)
+		if err != nil {
+			t.Fatalf("GET %s: %v", u, err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
 	}
 
+	// Allowlist mode.
+	refused("evil.com:443", "evil.com is not in the sandbox's egress allowlist")
+	refused("github.com:22", "github.com is reached on port 443 only")
+	refused("localhost:"+port, "localhost is not in the sandbox's egress allowlist")
+	opened("x.example.com:" + port)
+
+	// Open, egress.private "deny" (the default).
 	h.setPolicy(policyJSON(`{}`, "refuse", openEgress))
-	st, c := connect(t, h.proxyAddr, "localhost:"+port)
-	if !strings.HasPrefix(st, "200") {
-		t.Fatalf("CONNECT under open: %s", st)
+	opened("public.test:" + port)
+	refused("rebind-loop.test:"+port, "rebind-loop.test resolves to 127.0.0.1, a loopback address, which is never allowed")
+	hint := func(host string) string {
+		return `add "` + host + ":" + port + `" to egress.allow to open it, or set egress.private to "allow"`
 	}
-	io.WriteString(c, "ping")
-	buf := make([]byte, 4)
-	io.ReadFull(c, buf)
-	c.Close()
-	if string(buf) != "ping" {
-		t.Errorf("tunnel echoed %q", buf)
+	refused("db.test:"+port, "db.test resolves to 10.1.2.3, a private network address; "+hint("db.test"))
+	refused("docker-net.test:"+port, "docker-net.test resolves to 172.30.0.9, a Docker network address; "+hint("docker-net.test"))
+	refused("mixed.test:"+port, "mixed.test resolves to 10.1.2.3, a private network address; "+hint("mixed.test"))
+	refused("10.1.2.3:"+port, "10.1.2.3 is a private network address; "+hint("10.1.2.3"))
+	refused("127.0.0.1:"+port, "127.0.0.1 is a loopback address, which is never allowed")
+	refused("[::ffff:10.1.2.3]:"+port, "::ffff:10.1.2.3 is a private network address; add \"[::ffff:10.1.2.3]:"+port+`" to egress.allow to open it, or set egress.private to "allow"`)
+	refused("host.docker.internal:"+port, `host.docker.internal is the Docker host or this machine; add "host.docker.internal:`+port+`" to egress.allow to open it`)
+	refused("localhost:"+port, "localhost is this machine (a loopback name), which is never allowed")
+	// The rebinding-style refusal holds for plain HTTP too, with a 403 and the reason.
+	if code, body := plain("http://rebind-loop.test:" + port + "/"); code != 403 ||
+		body != "devc-sbx: rebind-loop.test resolves to 127.0.0.1, a loopback address, which is never allowed\n" {
+		t.Errorf("plain HTTP to a loopback name: %d %q", code, body)
+	}
+	if code, body := plain("http://db.test:" + port + "/"); code != 403 ||
+		body != "devc-sbx: db.test resolves to 10.1.2.3, a private network address; "+hint("db.test")+"\n" {
+		t.Errorf("plain HTTP to a private name: %d %q", code, body)
+	}
+	// GitHub's hosts are not affected.
+	if st, c := connect(t, h.proxyAddr, "github.com:443"); !strings.HasPrefix(st, "200") {
+		t.Errorf("CONNECT github.com under private deny: %s", st)
+	} else {
+		c.Close()
+	}
+
+	// Exceptions: only an exact host:port entry opens a private address.
+	h.setPolicy(policyJSON(`{}`, "refuse", `{"mode":"open","allow":["db.test:`+port+`","rebind-loop.test:`+port+`","near.test","*.wild.test:`+port+`","host.docker.internal"],"deny":["public.test"]}`))
+	opened("db.test:" + port)
+	if code, _ := plain("http://db.test:" + port + "/"); code == 403 {
+		t.Error("plain HTTP to an exception refused")
+	}
+	other := "1"
+	if port == "1" {
+		other = "2"
+	}
+	refused("db.test:"+other, `db.test resolves to 10.1.2.3, a private network address; add "db.test:`+other+`" to egress.allow to open it, or set egress.private to "allow"`)
+	refused("rebind-loop.test:"+port, "rebind-loop.test resolves to 127.0.0.1, a loopback address, which is never allowed")
+	near := ` (only an exact "host:port" entry opens a private address)`
+	refused("near.test:"+port, "near.test resolves to 10.1.2.3, a private network address; "+hint("near.test")+near)
+	refused("a.wild.test:"+port, "a.wild.test resolves to 10.1.2.3, a private network address; "+hint("a.wild.test")+near)
+	refused("host.docker.internal:"+port, `host.docker.internal is the Docker host or this machine; add "host.docker.internal:`+port+`" to egress.allow to open it`+near)
+	refused("public.test:"+port, "public.test is in egress.deny")
+
+	// Allowlist mode with a private exception.
+	h.setPolicy(policyJSON(`{}`, "refuse", `{"mode":"allowlist","private":"deny","allow":["db.test:`+port+`","near.test"]}`))
+	opened("db.test:" + port)
+	refused("public.test:"+port, "public.test is not in the sandbox's egress allowlist")
+	refused("near.test:"+port, "near.test resolves to 10.1.2.3, a private network address; "+hint("near.test")+near)
+
+	// egress.private "allow": the local network opens, loopback stays refused.
+	h.setPolicy(policyJSON(`{}`, "refuse", `{"mode":"open","private":"allow","allow":["rebind-loop.test:`+port+`"]}`))
+	opened("db.test:" + port)
+	opened("host.docker.internal:" + port)
+	refused("rebind-loop.test:"+port, "rebind-loop.test resolves to 127.0.0.1, a loopback address, which is never allowed")
+	refused("localhost:"+port, "localhost is this machine (a loopback name), which is never allowed")
+
+	// Refusal lines carry the address refused.
+	var sawTunnel, sawHTTP bool
+	for _, line := range strings.Split(strings.TrimSpace(h.logs.String()), "\n") {
+		var e map[string]any
+		json.Unmarshal([]byte(line), &e)
+		if e["verdict"] == policy.Refuse && e["host"] == "rebind-loop.test" && e["ip"] == "127.0.0.1" {
+			sawTunnel = sawTunnel || e["op"] == "tunnel"
+		}
+		if e["verdict"] == policy.Refuse && e["host"] == "db.test" && e["ip"] == "10.1.2.3" && e["op"] == "http" &&
+			strings.HasPrefix(e["reason"].(string), "db.test resolves to 10.1.2.3") {
+			sawHTTP = true
+		}
+	}
+	if !sawTunnel || !sawHTTP {
+		t.Errorf("refusal log lines without ip (tunnel %v, http %v):\n%s", sawTunnel, sawHTTP, h.logs.String())
 	}
 	h.checkLogs()
 }

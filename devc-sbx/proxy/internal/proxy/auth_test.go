@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"context"
 	"encoding/base64"
 	"net/http"
 	"testing"
@@ -57,15 +56,5 @@ func TestPlaceholderRecognition(t *testing.T) {
 	stripPlaceholder(h, testPH)
 	if _, ok := h["Authorization"]; ok {
 		t.Error("placeholder not stripped")
-	}
-}
-
-func TestGuardedDialerRefusesLoopback(t *testing.T) {
-	for _, addr := range []string{"127.0.0.1:1", "[::1]:1", "0.0.0.0:1"} {
-		c, err := guardedDialer().DialContext(context.Background(), "tcp", addr)
-		if err == nil {
-			c.Close()
-			t.Errorf("dialed %s", addr)
-		}
 	}
 }

@@ -24,22 +24,22 @@ and keep commits to this plan's files.
 
 ## Checklist
 
-- [ ] Schema: `egress.private`, `egress.deny`, `host[:port]` entries in `egress.allow` and
+- [x] Schema: `egress.private`, `egress.deny`, `host[:port]` entries in `egress.allow` and
       `egress.deny` (`devc-sbx/schema/policy.schema.json`); Go type and loader;
       `TestSchemaMatchesStructs` stays green
-- [ ] Address classes (Contracts) as a pure function in `devc-sbx/proxy/internal/policy/`
-- [ ] Egress decision per `host` and `port` (deny, allowlist, private exception) in the policy
+- [x] Address classes (Contracts) as a pure function in `devc-sbx/proxy/internal/policy/`
+- [x] Egress decision per `host` and `port` (deny, allowlist, private exception) in the policy
       package
-- [ ] Dial-time check of the address actually dialed, for tunnels and plain-HTTP forwarding
-- [ ] The proxy's attached subnets read at start
-- [ ] Refusals: 403 with `devc-sbx: <reason>` on CONNECT and plain HTTP; log lines
-- [ ] Shared fixtures `devc-sbx/schema/fixtures/egress/` and invalid policies
-- [ ] Go tests, including the rebinding-style test
-- [ ] CLI: config validation and resolution of the new keys; starter config comments;
+- [x] Dial-time check of the address actually dialed, for tunnels and plain-HTTP forwarding
+- [x] The proxy's attached subnets read at start
+- [x] Refusals: 403 with `devc-sbx: <reason>` on CONNECT and plain HTTP; log lines
+- [x] Shared fixtures `devc-sbx/schema/fixtures/egress/` and invalid policies
+- [x] Go tests, including the rebinding-style test
+- [x] CLI: config validation and resolution of the new keys; starter config comments;
       `policySummary` lines
-- [ ] CLI: the proxy image is rebuilt when its source changed (see "Proxy image")
-- [ ] Docs: `devc-sbx/README.md`, `devc-sbx/proxy/README.md`
-- [ ] `.plans/design/devc-sbx.md`: `egress.private`/`deny` in the config example, a "Decisions"
+- [x] CLI: the proxy image is rebuilt when its source changed (see "Proxy image")
+- [x] Docs: `devc-sbx/README.md`, `devc-sbx/proxy/README.md`
+- [x] `.plans/design/devc-sbx.md`: `egress.private`/`deny` in the config example, a "Decisions"
       bullet (host and local network refused by default)
 
 ## Existing touchpoints
@@ -252,3 +252,76 @@ All answered by the user; nothing is open.
 
 ## Implementation notes
 
+
+Implemented unattended (no Docker, no `gh`). Choices made where the plan left one open:
+
+- **Seam names.** The decision is `(*Policy).DecideEgress(host, port)` (a method named `Egress`
+  collides with the `Egress` field). `HostAllowed` is removed. `EgressVerdict` has the planned
+  `Allowed`, `PrivateOK`, `Reason`, plus unexported host, port and a "near miss" flag; step 4 is
+  `(EgressVerdict).CheckAddr(ip, attached) string` (empty = may dial), in the policy package so
+  the shared fixtures test the full reason text.
+- **Classes.** `Class` is finer than the plan's five: `Public`; always refused `Loopback`,
+  `Unspecified`, `Multicast`, `Broadcast` (`Always()`); private `PrivateNetwork`, `LinkLocal`,
+  `CGNAT`, `UniqueLocal`, `DockerNetwork` (`Private()`). Words in reasons: `loopback`,
+  `unspecified (this network)`, `multicast`, `broadcast`, `private network`, `link-local`,
+  `carrier-grade NAT`, `IPv6 unique local`, `Docker network`. Beyond the plan:
+  `64:ff9b:1::/48` (local-use NAT64) is a private network. An attached subnet wins over the
+  RFC 1918 word (so the Docker pool says "Docker network").
+- **Names.** `localhost` and `*.localhost` are refused at step 3 in every case (they can only be
+  loopback, which no exception opens), with `<host> is this machine (a loopback name), which is
+  never allowed` rather than the Docker-host hint. `docker.internal` itself is refused with its
+  subdomains. When the request's host is an IP literal, the step-4 reason reads `<ip> is a
+  <class> address; …` instead of `<ip> resolves to <ip>, …`. The "(only an exact "host:port"
+  entry opens a private address)" note is added at step 3 and step 4 whenever a wildcard or
+  port-less `allow` entry covers the request.
+- **The guard.** The proxy resolves the name itself (`net.DefaultResolver.LookupNetIP`), classes
+  **every** address first and refuses the request if **any** is refused (stricter than skipping
+  bad ones; predictable messages), then dials the addresses by IP in order, sharing the
+  remaining timeout (no Happy Eyeballs), so nothing re-resolves. The network dialer's
+  `ControlContext` checks the socket's address again against the same verdict (defence in
+  depth). The verdict travels in the dial context; a dial with no verdict, or one for another
+  host:port, is refused (fail closed). Plain HTTP's transport gets the verdict through the
+  request context (Go keeps context values for dials); `SetPolicy` closes idle plain-HTTP
+  connections so none dialed under an old policy is reused.
+- **Test seam.** `Options.TunnelDial` moved below the check (it receives an already-checked
+  `ip:port`); new `Options.Resolve` (test DNS) and `Options.InterfaceAddrs`. The integration test
+  maps names to addresses and routes checked `ip:port`s to local listeners, so the real policy,
+  classes and attached-subnet check run; the 10.x "listener" is such a route (no 10.x address is
+  bound). `TestCheckedDialerRefusesLoopback` exercises the real Control hook against a real
+  loopback listener.
+- **Attached subnets** are read at start (a failure there is a start error) and re-read at most
+  every 2 s at dial time (a failed re-read keeps the last list), not only once: the CLI connects
+  the proxy to the bridge network after it starts.
+- **Logging.** Refusal lines carry the full reason (without `devc-sbx: `) and `ip` when decided on
+  an address. The allowed plain-HTTP line is now written when the upstream answers (it used to be
+  written before forwarding, which would have put an allow line before a dial-time refusal); a
+  plain-HTTP upstream failure now logs a refuse line `upstream request failed` (still 502).
+- **Plain HTTP to GitHub's hosts** (not intercepted on port 80) stays allowed under an allowlist,
+  as before; CONNECTs to them never reach the egress decision.
+- **Schema.** `$defs/egressEntry` (the host pattern, `\[[0-9a-f:.]+\]`, optional port);
+  `egress.deny` items also `not` `^(?:api\.|uploads\.)?github\.com(?::[0-9]+)?$`. The schema is
+  loose on IPv6; the Go loader parses it (`netip`, IPv6 only, no zone) and the CLI canonicalizes
+  it through `URL` (`[::ffff:10.0.0.1]` is written `[::ffff:a00:1]`).
+- **Fixtures.** Three directories, `fixtures/egress` (open, private deny, exceptions, deny list),
+  `egress-allowlist`, `egress-private-allow`; the Go fixture runner sends every directory whose
+  name starts `egress` to the egress runner. Case shape: `{"name", "host", "port", "ip"?,
+  "attached"?: [cidr], "want": "allow"|"refuse", "reason_prefix"?}`; `ip` is the address the host
+  resolves to (absent: steps 1–3 must settle it, and an `allow` case must give one);
+  `reason_prefix` includes `devc-sbx: `. Extra invalid policies beyond the plan's four:
+  `egress-port-too-big`, `egress-cidr`, `egress-star-port`.
+- **Proxy image.** `--label devc-sbx.source=<hash>`; `up` reads the label with `docker image
+  inspect --format '{{index .Config.Labels "devc-sbx.source"}}'`. Hash rule
+  (`cli/proxy_image.ts`): sha256 over every regular file under `proxy/` (symlinks and other
+  non-regular entries skipped; directories walked, links not followed) named
+  `proxy/<relative path>`, plus `schema/policy.schema.json`, sorted by name; each contributes
+  `<name>\0<byte length>\0<bytes>`; a missing schema contributes `schema/policy.schema.json\0-\0`.
+  Without a checkout (no `proxy/Dockerfile`) an existing image is used as is. A missing image
+  still prints "(first run only)".
+
+Validation run here: in `devc-sbx/proxy/`, `gofmt -l .` empty, `go vet ./...` and
+`staticcheck ./...` clean, `go test ./...` and `go test -race ./...` pass (27 top-level tests).
+In `devc-sbx/cli/`, `deno fmt --check`, `deno lint`, `deno task check` clean; `deno task test`
+67 passed, 1 ignored (the e2e). Smoke run of the built binary with curl through it: plain HTTP
+to `host.docker.internal:8000`, `169.254.169.254`, `localhost`, `127.0.0.1`, `10.0.0.1` and a
+denied host each 403 with the planned reason, the CONNECT to `host.docker.internal:8000` 403.
+Host checks not run.

@@ -17,6 +17,7 @@ import { resolveRemoteEnv } from '@devc-tools/core/default_config.ts';
 import { mountSpecProblems } from '@devc-tools/core/mount_check.ts';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import { initConfig, loadConfig, type SandboxConfig } from './config.ts';
+import { LABEL_SOURCE, proxySourceHash } from './proxy_image.ts';
 import { EXIT, SandboxError, usageError } from './errors.ts';
 import {
   cacheRoot,
@@ -265,17 +266,7 @@ export async function up(
   }
   await docker.removeContainers(existing.map((r) => r.id));
 
-  if (!(await docker.imageExists(PROXY_IMAGE))) {
-    deps.out(`Building the proxy image ${PROXY_IMAGE} (first run only)…`);
-    try {
-      await Deno.stat(`${deps.proxySource}/Dockerfile`);
-    } catch {
-      throw new SandboxError(
-        `the proxy image ${PROXY_IMAGE} is missing and there is no proxy source at ${deps.proxySource} to build it from`,
-      );
-    }
-    await docker.build(PROXY_IMAGE, deps.proxySource);
-  }
+  await ensureProxyImage(deps, docker);
 
   // Host state. The sandbox mounts none of policy.json or secrets/.
   await Deno.mkdir(paths.devcontainerDir, { recursive: true });
@@ -744,4 +735,35 @@ export async function init(deps: Deps): Promise<number> {
     `Wrote ${path}. List the GitHub repos the sandbox may use under "github.repos".`,
   );
   return EXIT.ok;
+}
+
+/**
+ * Builds the proxy image from the checkout when it is missing, or when its source label differs
+ * from the checkout's source hash (or is absent). Without a checkout, an existing image is used
+ * as is.
+ */
+async function ensureProxyImage(deps: Deps, docker: Docker): Promise<void> {
+  let haveSource = true;
+  try {
+    await Deno.stat(`${deps.proxySource}/Dockerfile`);
+  } catch {
+    haveSource = false;
+  }
+  const label = await docker.imageLabel(PROXY_IMAGE, LABEL_SOURCE);
+  if (!haveSource) {
+    if (label === null) {
+      throw new SandboxError(
+        `the proxy image ${PROXY_IMAGE} is missing and there is no proxy source at ${deps.proxySource} to build it from`,
+      );
+    }
+    return;
+  }
+  const source = await proxySourceHash(deps.proxySource);
+  if (label === source) return;
+  deps.out(
+    label === null
+      ? `Building the proxy image ${PROXY_IMAGE} (first run only)…`
+      : `Rebuilding the proxy image ${PROXY_IMAGE} (its source changed)…`,
+  );
+  await docker.build(PROXY_IMAGE, deps.proxySource, { [LABEL_SOURCE]: source });
 }

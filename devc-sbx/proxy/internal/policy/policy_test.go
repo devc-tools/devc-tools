@@ -3,6 +3,7 @@ package policy
 import (
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -100,6 +101,10 @@ func TestFixtures(t *testing.T) {
 		t.Fatalf("no fixtures: %v", err)
 	}
 	for _, dir := range dirs {
+		if strings.HasPrefix(filepath.Base(dir), "egress") {
+			t.Run(filepath.Base(dir), func(t *testing.T) { runEgressFixture(t, dir) })
+			continue
+		}
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			p, err := Load(filepath.Join(dir, "policy.json"))
 			if err != nil {
@@ -139,6 +144,55 @@ func TestFixtures(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// egressCase is a case of the fixtures/egress* directories: a request to host:port, and the
+// address the host resolves to (none: the decision before dialing must settle it).
+type egressCase struct {
+	Name         string   `json:"name"`
+	Host         string   `json:"host"`
+	Port         int      `json:"port"`
+	IP           string   `json:"ip"`
+	Attached     []string `json:"attached"`
+	Want         string   `json:"want"`
+	ReasonPrefix string   `json:"reason_prefix"`
+}
+
+func runEgressFixture(t *testing.T, dir string) {
+	p, err := Load(filepath.Join(dir, "policy.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []egressCase
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		var attached []netip.Prefix
+		for _, a := range c.Attached {
+			attached = append(attached, netip.MustParsePrefix(a))
+		}
+		v := p.DecideEgress(c.Host, c.Port)
+		verdict, reason := Allow, ""
+		if !v.Allowed {
+			verdict, reason = Refuse, ReasonPrefix+v.Reason
+		} else if c.IP != "" {
+			if r := v.CheckAddr(netip.MustParseAddr(c.IP), attached); r != "" {
+				verdict, reason = Refuse, ReasonPrefix+r
+			}
+		} else if c.Want == Allow {
+			t.Errorf("%s: an allowed case needs the ip it resolves to", c.Name)
+		}
+		if verdict != c.Want || !strings.HasPrefix(reason, c.ReasonPrefix) || (c.ReasonPrefix == "" && reason != "") {
+			t.Errorf("%s: got %s %q, want %s %q…", c.Name, verdict, reason, c.Want, c.ReasonPrefix)
+		}
 	}
 }
 
@@ -206,27 +260,118 @@ func TestNewGuardedPaths(t *testing.T) {
 	}
 }
 
-func TestHostAllowed(t *testing.T) {
+func TestDecideEgress(t *testing.T) {
 	p, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{}},
-		"egress":{"mode":"allowlist","allow":["registry.npmjs.org","*.example.com"]}}`))
+		"egress":{"mode":"allowlist","allow":["registry.npmjs.org","*.example.com","api.test:8443","10.0.0.5:5432","[fd00::5]:80"]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for host, want := range map[string]bool{
-		"registry.npmjs.org":            true,
-		"npmjs.org":                     false,
-		"a.example.com":                 true,
-		"a.b.example.com":               true,
-		"example.com":                   false,
-		"badexample.com":                false,
-		"objects.githubusercontent.com": true,
-		"codeload.github.com":           true,
-		"raw.githubusercontent.com":     true,
-		"evil.com":                      false,
+	if p.Egress.Private != PrivateDeny || len(p.Egress.Deny) != 0 {
+		t.Errorf("defaults: private %q, deny %v", p.Egress.Private, p.Egress.Deny)
+	}
+	for _, c := range []struct {
+		host      string
+		port      int
+		allowed   bool
+		privateOK bool
+	}{
+		{"registry.npmjs.org", 443, true, false},
+		{"npmjs.org", 443, false, false},
+		{"a.example.com", 443, true, false},
+		{"a.b.example.com", 8080, true, false},
+		{"example.com", 443, false, false},
+		{"badexample.com", 443, false, false},
+		{"objects.githubusercontent.com", 443, true, false},
+		{"codeload.github.com", 443, true, false},
+		{"raw.githubusercontent.com", 443, true, false},
+		{"evil.com", 443, false, false},
+		{"api.test", 8443, true, true},
+		{"api.test", 443, false, false},
+		{"10.0.0.5", 5432, true, true},
+		{"fd00::5", 80, true, true},
+		{"fd00:0::5", 80, true, true},
+		{"fd00::5", 81, false, false},
 	} {
-		if got := p.HostAllowed(host); got != want {
-			t.Errorf("HostAllowed(%q) = %v, want %v", host, got, want)
+		v := p.DecideEgress(c.host, c.port)
+		if v.Allowed != c.allowed || v.PrivateOK != c.privateOK {
+			t.Errorf("DecideEgress(%q, %d) = %+v, want allowed %v privateOK %v", c.host, c.port, v, c.allowed, c.privateOK)
 		}
+	}
+	for _, bad := range []string{
+		`{"mode":"open","private":"maybe"}`,
+		`{"mode":"open","allow":["a.com:0"]}`,
+		`{"mode":"open","allow":["a.com:65536"]}`,
+		`{"mode":"open","allow":["a.com:080"]}`,
+		`{"mode":"open","allow":["*:443"]}`,
+		`{"mode":"open","allow":["A.com"]}`,
+		`{"mode":"open","allow":["fd00::5"]}`,
+		`{"mode":"open","allow":["[fd00::zz]"]}`,
+		`{"mode":"open","allow":["[10.0.0.1]"]}`,
+		`{"mode":"open","allow":["10.0.0.0/8"]}`,
+		`{"mode":"open","deny":["github.com"]}`,
+		`{"mode":"open","deny":["api.github.com:443"]}`,
+		`{"mode":"open","deny":["uploads.github.com"]}`,
+		`{"private":"deny"}`,
+	} {
+		if _, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{}},"egress":` + bad + `}`)); err == nil {
+			t.Errorf("egress %s accepted", bad)
+		}
+	}
+	if _, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{}},"egress":{"mode":"open","deny":["*.github.com","gist.github.com:443","[::1]:80","65535.example:65535"]}}`)); err != nil {
+		t.Errorf("valid deny list refused: %v", err)
+	}
+}
+
+func TestAddrClass(t *testing.T) {
+	attached := []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16"), netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8:1::/64")}
+	for addr, want := range map[string]Class{
+		"93.184.216.34":        Public,
+		"8.8.8.8":              Public,
+		"2606:4700::1111":      Public,
+		"127.0.0.1":            Loopback,
+		"127.255.0.9":          Loopback,
+		"::1":                  Loopback,
+		"0.0.0.0":              Unspecified,
+		"0.1.2.3":              Unspecified,
+		"::":                   Unspecified,
+		"224.0.0.1":            Multicast,
+		"239.255.255.250":      Multicast,
+		"ff02::1":              Multicast,
+		"255.255.255.255":      Broadcast,
+		"10.1.2.3":             PrivateNetwork,
+		"172.16.0.1":           PrivateNetwork,
+		"172.31.255.255":       PrivateNetwork,
+		"172.32.0.1":           Public,
+		"192.168.65.254":       PrivateNetwork,
+		"169.254.169.254":      LinkLocal,
+		"100.64.0.1":           CGNAT,
+		"100.127.255.255":      CGNAT,
+		"100.128.0.1":          Public,
+		"fd00::1":              UniqueLocal,
+		"fc00::1":              UniqueLocal,
+		"fe80::1":              LinkLocal,
+		"fe80::1%eth0":         LinkLocal,
+		"::ffff:10.0.0.1":      PrivateNetwork,
+		"::ffff:127.0.0.1":     Loopback,
+		"::ffff:93.184.216.34": Public,
+		"::10.0.0.1":           PrivateNetwork,
+		"::127.0.0.1":          Loopback,
+		"64:ff9b::a00:1":       PrivateNetwork,
+		"64:ff9b::7f00:1":      Loopback,
+		"64:ff9b::5db8:d822":   Public,
+		"64:ff9b:1::1":         PrivateNetwork,
+		"172.18.0.3":           DockerNetwork,
+		"203.0.113.7":          DockerNetwork,
+		"::ffff:203.0.113.7":   DockerNetwork,
+		"2001:db8:1::4":        DockerNetwork,
+		"2001:db8:2::4":        Public,
+	} {
+		if got := AddrClass(netip.MustParseAddr(addr), attached); got != want {
+			t.Errorf("AddrClass(%s) = %v, want %v", addr, got, want)
+		}
+	}
+	if !Loopback.Always() || !Broadcast.Always() || Loopback.Private() || !DockerNetwork.Private() || Public.Always() || Public.Private() {
+		t.Error("Always/Private wrong")
 	}
 }
 

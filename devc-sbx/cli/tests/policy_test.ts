@@ -8,8 +8,10 @@ import { SandboxError } from '../errors.ts';
 import { validateConfig } from '../config.ts';
 import {
   generatePlaceholder,
+  isException,
   PLACEHOLDER_RE,
   policyProblems,
+  policySummary,
   resolvePolicy,
 } from '../policy.ts';
 
@@ -90,7 +92,12 @@ Deno.test('resolution fills every default and validates', () => {
       },
       unlisted: 'refuse',
     },
-    egress: { mode: 'allowlist', allow: ['example.com'] },
+    egress: {
+      mode: 'allowlist',
+      private: 'deny',
+      allow: ['example.com'],
+      deny: [],
+    },
   });
   assertEquals(policyProblems(policy), []);
 });
@@ -135,4 +142,87 @@ Deno.test('the schema check catches what a hand-built policy gets wrong', () => 
     }),
     [],
   );
+});
+
+Deno.test('egress keys resolve, with defaults, and validate', () => {
+  const placeholder = generatePlaceholder();
+  const def = resolvePolicy(validateConfig({}), placeholder);
+  assertEquals(def.egress, {
+    mode: 'open',
+    private: 'deny',
+    allow: [],
+    deny: [],
+  });
+  const full = resolvePolicy(
+    validateConfig({
+      egress: {
+        mode: 'allowlist',
+        private: 'allow',
+        allow: ['host.docker.internal:5432', '[fd00::5]:80', '*.x.org:1'],
+        deny: ['*.example.net', 'm.example.org:443'],
+      },
+    }),
+    placeholder,
+  );
+  assertEquals(full.egress.private, 'allow');
+  assertEquals(full.egress.deny, ['*.example.net', 'm.example.org:443']);
+  assertEquals(policyProblems(full), []);
+  assertNotEquals(
+    policyProblems({ ...def, egress: { ...def.egress, private: 'x' } }),
+    [],
+  );
+  assertNotEquals(
+    policyProblems({ ...def, egress: { ...def.egress, deny: ['github.com'] } }),
+    [],
+  );
+  assertNotEquals(
+    policyProblems({ ...def, egress: { ...def.egress, allow: ['a.b:0'] } }),
+    [],
+  );
+});
+
+Deno.test('policySummary: local network, exceptions and the deny list', () => {
+  const summary = (egress: unknown) =>
+    policySummary(
+      resolvePolicy(
+        validateConfig({ egress }),
+        generatePlaceholder(),
+      ),
+    );
+  const def = summary(undefined);
+  assertEquals(def.slice(-2), [
+    '  other sites: open',
+    '  this machine and local network: refused',
+  ]);
+  assertEquals(
+    summary({
+      allow: [
+        'host.docker.internal:5432',
+        'registry.npmjs.org',
+        '*.x.org:8443',
+        '[fd00::5]:80',
+      ],
+      deny: ['*.example.net', 'm.example.org:443'],
+    }).slice(-3),
+    [
+      '  this machine and local network: refused',
+      '  exceptions: host.docker.internal:5432, [fd00::5]:80',
+      '  always refused: *.example.net, m.example.org:443',
+    ],
+  );
+  assertEquals(
+    summary({ private: 'allow', allow: ['host.docker.internal:5432'] }).slice(
+      -1,
+    ),
+    ['  this machine and local network: allowed (egress.private is "allow")'],
+  );
+  assertEquals(summary({ allow: ['registry.npmjs.org'] }).slice(-1), [
+    '  this machine and local network: refused',
+  ]);
+  for (const e of ['a.b:1', '10.0.0.5:80', '[::1]:80']) {
+    assertEquals(isException(e), true, e);
+  }
+  for (const e of ['a.b', '*.a.b:1', '[fd00::5]', '10.0.0.5']) {
+    assertEquals(isException(e), false, e);
+  }
 });

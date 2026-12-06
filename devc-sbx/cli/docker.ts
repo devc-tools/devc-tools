@@ -68,15 +68,42 @@ export class Docker {
     return res.code === 0 && /Docker Desktop/i.test(res.stdout);
   }
 
+  /**
+   * The value of `label` on image `tag`: null when the image is missing, '' when it has no such
+   * label.
+   */
+  async imageLabel(tag: string, label: string): Promise<string | null> {
+    const res = await this.docker([
+      'image',
+      'inspect',
+      '--format',
+      `{{index .Config.Labels ${JSON.stringify(label)}}}`,
+      tag,
+    ]);
+    if (res.code !== 0) return null;
+    const v = res.stdout.trim();
+    return v === '<no value>' ? '' : v;
+  }
+
   async imageExists(tag: string): Promise<boolean> {
     return (await this.docker(['image', 'inspect', '--format', '{{.Id}}', tag]))
       .code === 0;
   }
 
-  async build(tag: string, contextDir: string): Promise<void> {
+  async build(
+    tag: string,
+    contextDir: string,
+    labels: Record<string, string> = {},
+  ): Promise<void> {
     const res = await this.runner.run(
       'docker',
-      ['build', '-t', tag, contextDir],
+      [
+        'build',
+        '-t',
+        tag,
+        ...Object.entries(labels).flatMap(([k, v]) => ['--label', `${k}=${v}`]),
+        contextDir,
+      ],
       { inherit: true },
     );
     if (res.code !== 0) {

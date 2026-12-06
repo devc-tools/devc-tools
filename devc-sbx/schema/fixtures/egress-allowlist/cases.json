@@ -1,0 +1,59 @@
+[
+  {
+    "name": "unlisted public host refused",
+    "host": "evil.example",
+    "port": 443,
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: evil.example is not in the sandbox's egress allowlist"
+  },
+  {
+    "name": "GitHub download host passes",
+    "host": "codeload.github.com",
+    "port": 443,
+    "ip": "140.82.112.10",
+    "want": "allow"
+  },
+  {
+    "name": "listed host, public",
+    "host": "registry.npmjs.org",
+    "port": 443,
+    "ip": "104.16.0.1",
+    "want": "allow"
+  },
+  {
+    "name": "a port-less entry opens no private address",
+    "host": "registry.npmjs.org",
+    "port": 443,
+    "ip": "10.0.0.1",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: registry.npmjs.org resolves to 10.0.0.1, a private network address; add \"registry.npmjs.org:443\" to egress.allow to open it, or set egress.private to \"allow\" (only an exact \"host:port\" entry opens a private address)"
+  },
+  {
+    "name": "the private exception",
+    "host": "host.docker.internal",
+    "port": 5432,
+    "ip": "192.168.65.254",
+    "want": "allow"
+  },
+  {
+    "name": "the exception's host on another port is not listed",
+    "host": "host.docker.internal",
+    "port": 5433,
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: host.docker.internal is not in the sandbox's egress allowlist"
+  },
+  {
+    "name": "wildcard with port, other port",
+    "host": "a.pkg.example",
+    "port": 443,
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: a.pkg.example is not in the sandbox's egress allowlist"
+  },
+  {
+    "name": "wildcard with port, its port",
+    "host": "a.pkg.example",
+    "port": 8443,
+    "ip": "93.184.216.34",
+    "want": "allow"
+  }
+]

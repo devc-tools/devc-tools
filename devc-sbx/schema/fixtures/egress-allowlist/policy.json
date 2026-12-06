@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "placeholder": "devcsbx_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {}
+  },
+  "egress": {
+    "mode": "allowlist",
+    "private": "deny",
+    "allow": [
+      "registry.npmjs.org",
+      "host.docker.internal:5432",
+      "*.pkg.example:8443"
+    ],
+    "deny": []
+  }
+}

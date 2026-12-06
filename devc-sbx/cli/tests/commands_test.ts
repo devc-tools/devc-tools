@@ -3,10 +3,13 @@
 import {
   assert,
   assertEquals,
+  assertMatch,
+  assertNotEquals,
   assertRejects,
   assertStringIncludes,
 } from '@std/assert';
 import { audit, down, exec, reload, status, up } from '../commands.ts';
+import { proxySourceHash } from '../proxy_image.ts';
 import { SandboxError } from '../errors.ts';
 import { policyProblems } from '../policy.ts';
 import { sandboxId } from '../resources.ts';
@@ -275,8 +278,81 @@ Deno.test('up builds the proxy image from the checkout when it is missing', asyn
       'build',
       '-t',
       'devc-sbx-proxy:dev',
+      '--label',
+      `devc-sbx.source=${await proxySourceHash(deps.proxySource)}`,
       deps.proxySource,
     ]);
+    assertStringIncludes(deps.lines.join('\n'), '(first run only)');
+  });
+});
+
+Deno.test('up rebuilds the proxy image when its source label differs or is absent', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    for (const label of ['', 'stale', '<no value>']) {
+      const runner = healthyRunner().on(starts('docker', 'image', 'inspect'), {
+        stdout: label + '\n',
+      });
+      const deps = fakeDeps(home, runner);
+      await Deno.mkdir(deps.proxySource, { recursive: true });
+      await Deno.writeTextFile(`${deps.proxySource}/Dockerfile`, 'FROM x\n');
+      assertEquals(await up(deps, folder), 0);
+      assertEquals(runner.find('docker', 'build').length, 1, label);
+      assertStringIncludes(
+        deps.lines.join('\n'),
+        'Rebuilding the proxy image devc-sbx-proxy:dev (its source changed)…',
+      );
+    }
+  });
+});
+
+Deno.test('up keeps a proxy image whose source label matches, or with no checkout', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const probe = fakeDeps(home, healthyRunner());
+    await Deno.mkdir(probe.proxySource, { recursive: true });
+    await Deno.writeTextFile(`${probe.proxySource}/Dockerfile`, 'FROM x\n');
+    const hash = await proxySourceHash(probe.proxySource);
+    const runner = healthyRunner().on(starts('docker', 'image', 'inspect'), {
+      stdout: hash + '\n',
+    });
+    const deps = fakeDeps(home, runner);
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(runner.find('docker', 'build').length, 0);
+    await Deno.remove(deps.proxySource, { recursive: true });
+    const runner2 = healthyRunner().on(starts('docker', 'image', 'inspect'), {
+      stdout: 'stale\n',
+    });
+    assertEquals(await up(fakeDeps(home, runner2), folder), 0);
+    assertEquals(runner2.find('docker', 'build').length, 0);
+  });
+});
+
+Deno.test('the proxy source hash is stable and follows proxy and schema files', async () => {
+  await withTemp(async (t) => {
+    const src = `${t}/devc-sbx/proxy`;
+    await Deno.mkdir(`${src}/internal/x`, { recursive: true });
+    await Deno.mkdir(`${t}/devc-sbx/schema`);
+    await Deno.writeTextFile(`${src}/Dockerfile`, 'FROM x\n');
+    await Deno.writeTextFile(`${src}/internal/x/a.go`, 'package x\n');
+    const h1 = await proxySourceHash(src);
+    assertMatch(h1, /^[0-9a-f]{64}$/);
+    assertEquals(await proxySourceHash(src), h1);
+    await Deno.writeTextFile(`${t}/devc-sbx/schema/policy.schema.json`, '{}');
+    const h2 = await proxySourceHash(src);
+    assertNotEquals(h2, h1);
+    await Deno.writeTextFile(`${src}/internal/x/a.go`, 'package y\n');
+    const h3 = await proxySourceHash(src);
+    assertNotEquals(h3, h2);
+    await Deno.rename(`${src}/internal/x/a.go`, `${src}/internal/x/b.go`);
+    assertNotEquals(await proxySourceHash(src), h3);
+    await Deno.rename(`${src}/internal/x/b.go`, `${src}/internal/x/a.go`);
+    assertEquals(await proxySourceHash(src), h3);
+    await Deno.symlink(`${src}/Dockerfile`, `${src}/link`);
+    assertEquals(await proxySourceHash(src), h3);
+    // The real checkout hashes.
+    const real = new URL('../../proxy', import.meta.url).pathname;
+    assertMatch(await proxySourceHash(real), /^[0-9a-f]{64}$/);
   });
 });
 
