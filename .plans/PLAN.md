@@ -1,6 +1,6 @@
 # Plan Status
 
-Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt)
+Next: devc-sbx — implement [devc-sbx-workspace-paths](devc-sbx-workspace-paths.md) (draft: fill in contracts, then build; may run unattended), then write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition). Open for the user: a manual `up` + `down` audit on a real folder; podman/unsafe host checks; devc-sbx-gh-api operation groups.
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -12,6 +12,11 @@ Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (th
 ## Status
 
 ### Pending
+
+- [devc-sbx-workspace-paths](devc-sbx-workspace-paths.md) — **draft, next.** `paths.mode`:
+  `host` (default) or `workspaces`, mounting the folder, repos and worktrees under
+  `/workspaces/<path under code root>` through devc-core's own mapping, so Claude session keys
+  match devc's. Absolute worktree pointers are refused in that mode.
 
 - [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
