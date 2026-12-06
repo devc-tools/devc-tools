@@ -9,7 +9,7 @@ import { parse, type ParseError, printParseErrorCode } from 'jsonc-parser';
 import type { ConfigObject } from '@devc-tools/core/merge.ts';
 import { DEVC_ONLY_KEYS, KNOWN_CONFIG_KEYS } from '@devc-tools/core/overlay.ts';
 import { substituteVars } from '@devc-tools/core/default_config.ts';
-import { dirnamePosix, resolvePosix } from '@devc-tools/core/posix.ts';
+import { resolvePosix } from '@devc-tools/core/posix.ts';
 import type { UnsafeValue } from './config.ts';
 import { SandboxError, usageError } from './errors.ts';
 import { type FolderPlan, isWithin } from './folder.ts';
@@ -399,26 +399,26 @@ export interface GuardResult {
 /** The devices a sandbox may have without a warning. */
 const QUIET_DEVICES = ['/dev/net/tun', '/dev/fuse'];
 
-/** A git repo a mount reaches: the mount is the repo, is inside it, or holds it. */
+/**
+ * A git repo whose metadata a mount reaches: the mount is the repo, or holds it. A mount inside a
+ * repo is not one: only the repo's working tree is reachable, and changes there show in `git diff`.
+ */
 export interface RepoTouch {
   /** The repo: its work tree (the directory holding `.git`) or a bare repo's directory. */
   repo: string;
-  relation: 'is' | 'inside' | 'contains';
+  relation: 'is' | 'contains';
 }
 
 /**
- * The first git repo `path` touches, or null: `path` or an ancestor holds `.git` (`is`/`inside`),
- * else `.git` or a bare repo somewhere under it (`contains`; links not followed, stopping at the
- * first; an unreadable directory counts as none).
+ * The first git repo whose metadata `path` reaches, or null: `path` holds `.git` (`is`), else `.git`
+ * or a bare repo somewhere under it (`contains`; links not followed, stopping at the first; an
+ * unreadable directory counts as none). Ancestors are not checked.
  */
 export async function gitRepoTouched(path: string): Promise<RepoTouch | null> {
-  for (let p = path;; p = dirnamePosix(p)) {
-    try {
-      await Deno.lstat(`${p === '/' ? '' : p}/.git`);
-      return { repo: p, relation: p === path ? 'is' : 'inside' };
-    } catch { /* none here */ }
-    if (p === '/' || p === '.' || p === '') break;
-  }
+  try {
+    await Deno.lstat(`${path === '/' ? '' : path}/.git`);
+    return { repo: path, relation: 'is' };
+  } catch { /* none here */ }
   let info: Deno.FileInfo;
   try {
     info = await Deno.stat(path);
@@ -455,8 +455,6 @@ export function repoTouchMeaning(t: RepoTouch): string {
   switch (t.relation) {
     case 'is':
       return `is the git repo ${t.repo}: its git metadata is writable, no freezes`;
-    case 'inside':
-      return `inside the git repo ${t.repo}: its working tree is writable`;
     case 'contains':
       return `contains the git repo ${t.repo}: its git metadata is writable, no freezes`;
   }

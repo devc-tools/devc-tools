@@ -413,6 +413,13 @@ Implemented unattended (no Docker, no `gh`). Choices made where the plan left on
   `mount <p> (contains the git repo <r>: its git metadata is writable, no freezes)` for a nested
   `.git` or bare repo. A `warnings.json` written before this keeps its old wording until the
   next `up`.
+- **No warning for a mount inside a repo.** The `inside` relation (an ancestor of the mount holds
+  `.git`) is dropped: `gitRepoTouched` no longer walks ancestors, only checks the mount path
+  itself for `.git` (`is`) before walking down for a nested `.git` or bare repo (`contains`). A
+  mount inside a repo reaches only its working tree, which the threat model leaves out of scope
+  (working-tree changes show in `git diff`/`git status`; only `.git` metadata matters), and the
+  warning was noise for a home directory that is a dotfiles repo. A `warnings.json` with the old
+  `inside` wording keeps it until the next `up`.
 - **`init`** prints `wrote`/`kept` per file (every existing candidate is listed as kept), then the
   repo hint when `config.jsonc` was written; nothing written is exit 2 after the lines.
   `initConfig` now returns `{ path, wrote }` and never throws on an existing file.

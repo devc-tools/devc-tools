@@ -772,7 +772,7 @@ Deno.test('warned, not refused: host namespaces, --volumes-from, devices', async
   });
 });
 
-Deno.test('warned: a bind mount of a repo, of a folder inside one, of a folder holding one, naming the repo', async () => {
+Deno.test('warned: a bind mount of a repo or of a folder holding one, naming the repo; none for a folder inside one', async () => {
   await withTemp(async (t) => {
     const ctx = await setup(t);
     await makeRepo(`${t}/other`);
@@ -783,10 +783,6 @@ Deno.test('warned: a bind mount of a repo, of a folder inside one, of a folder h
       [
         `${t}/other`,
         `is the git repo ${t}/other: its git metadata is writable, no freezes`,
-      ],
-      [
-        `${t}/other/sub`,
-        `inside the git repo ${t}/other: its working tree is writable`,
       ],
       [
         `${t}/holder`,
@@ -803,11 +799,18 @@ Deno.test('warned: a bind mount of a repo, of a folder inside one, of a folder h
     assertEquals(
       riskWarning(
         (await passes(
-          { mounts: [`type=bind,source=${t}/other/sub,target=/m`] },
+          { mounts: [`type=bind,source=${t}/holder,target=/m`] },
           ctx,
         )).risks,
       ),
-      `devc-sbx: WARNING: the user devcontainer weakens the sandbox: mount ${t}/other/sub (inside the git repo ${t}/other: its working tree is writable)`,
+      `devc-sbx: WARNING: the user devcontainer weakens the sandbox: mount ${t}/holder (contains the git repo ${t}/holder/deep/r: its git metadata is writable, no freezes)`,
+    );
+    assertEquals(
+      (await passes(
+        { mounts: [`type=bind,source=${t}/other/sub,target=/m`] },
+        ctx,
+      )).risks,
+      [],
     );
     assertEquals(
       (await passes(
@@ -824,18 +827,20 @@ Deno.test('warned: a bind mount of a repo, of a folder inside one, of a folder h
   });
 });
 
-Deno.test('gitRepoTouched: the first repo found, ancestor before nested; a bare repo', async () => {
+Deno.test('gitRepoTouched: the mount itself or a nested repo, never an ancestor; a bare repo', async () => {
   await withTemp(async (t) => {
     await makeRepo(`${t}/a`);
     await makeRepo(`${t}/a/sub/nested`);
-    assertEquals(await gitRepoTouched(`${t}/a/sub`), {
+    assertEquals(await gitRepoTouched(`${t}/a`), {
       repo: `${t}/a`,
-      relation: 'inside',
+      relation: 'is',
     });
-    assertEquals(await gitRepoTouched(`${t}/a/sub/nested/x`), {
+    assertEquals(await gitRepoTouched(`${t}/a/sub`), {
       repo: `${t}/a/sub/nested`,
-      relation: 'inside',
+      relation: 'contains',
     });
+    await Deno.mkdir(`${t}/a/plain`);
+    assertEquals(await gitRepoTouched(`${t}/a/plain`), null);
     const bare = `${t}/b/store/x.git`;
     await Deno.mkdir(`${bare}/objects`, { recursive: true });
     await Deno.writeTextFile(`${bare}/HEAD`, 'ref: refs/heads/main\n');

@@ -248,10 +248,11 @@ devc-sbx: WARNING: the user devcontainer weakens the sandbox: --pid=host (the sa
   `--volumes-from`;
 - `--device` other than `/dev/net/tun` and `/dev/fuse` (also a device a Feature declares, named
   `[Feature <id>]`);
-- a mount whose source is in a git repo or holds one, naming the repo: `mount <source> (inside
-  the git repo <repo>: its working tree is writable)`, or `(is the git repo <repo>: …)` /
-  `(contains the git repo <repo>: …)`, where that repo's git settings and hooks are writable in
-  the sandbox, with no freezes and no audit.
+- a mount whose source is a git repo or holds one, naming the repo: `mount <source> (is the git
+  repo <repo>: its git metadata is writable, no freezes)` or `(contains the git repo <repo>: …)`,
+  where that repo's git settings and hooks are writable in the sandbox, with no freezes and no
+  audit. A mount inside a repo (a home directory that is a dotfiles repo, say) gives no warning:
+  only that repo's working tree is reachable, and changes there show in `git diff`.
 
 ## Commands
 
