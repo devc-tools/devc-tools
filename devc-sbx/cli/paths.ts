@@ -1,5 +1,6 @@
-// Host paths devc-sbx reads and writes. Configuration is read from one place only,
-// `configPathForProfile`; everything else here is state under `~/.cache/devc-sbx/`.
+// Host paths devc-sbx reads and writes. Configuration is read from `configDir` only, through
+// `configPathForProfile` and `userDevcontainerPathForProfile`; everything else here is state under
+// `~/.cache/devc-sbx/`.
 
 import { usageError } from './errors.ts';
 
@@ -29,6 +30,64 @@ export function configPathForProfile(profile: string, home: string): string {
   return `${configDir(home)}/config.jsonc`;
 }
 
+/** The user devcontainer file's names in `configDir`, in the order they are looked for. */
+export const USER_DEVCONTAINER_NAMES = [
+  'devc.jsonc',
+  'devc.json',
+  'devcontainer.jsonc',
+  'devcontainer.json',
+] as const;
+
+/**
+ * Every name devc-sbx reads in `configDir`. A user mount may not reach any of them (nor the
+ * directory itself); other subdirectories, such as a sandbox-only Claude home, are allowed. A new
+ * file devc-sbx reads from `configDir` must be added here.
+ */
+export const CONFIG_DIR_READ_NAMES: readonly string[] = [
+  'config.jsonc',
+  ...USER_DEVCONTAINER_NAMES,
+  'profiles',
+];
+
+/** Which user devcontainer candidates exist in `dir` (lstat: a dangling link counts). */
+export async function userDevcontainerCandidates(
+  dir: string,
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const name of USER_DEVCONTAINER_NAMES) {
+    try {
+      await Deno.lstat(`${dir}/${name}`);
+      found.push(`${dir}/${name}`);
+    } catch (err) {
+      if (!(err instanceof Deno.errors.NotFound)) throw err;
+    }
+  }
+  return found;
+}
+
+/**
+ * The user devcontainer file for `profile`, or null when there is none. The one function that
+ * names it (beside `init`'s starter). More than one candidate is exit 2: only one may be in use,
+ * and guessing which would silently drop the other's settings.
+ */
+export async function userDevcontainerPathForProfile(
+  profile: string,
+  home: string,
+): Promise<string | null> {
+  // Same refusal as the config file's: named profiles decide later where their file lives.
+  configPathForProfile(profile, home);
+  const dir = configDir(home);
+  const found = await userDevcontainerCandidates(dir);
+  if (found.length > 1) {
+    throw usageError(
+      `more than one user devcontainer file in ${dir}: ${
+        found.map((p) => p.slice(dir.length + 1)).join(', ')
+      }; keep one`,
+    );
+  }
+  return found[0] ?? null;
+}
+
 /** Where one sandbox's host state lives. */
 export interface StatePaths {
   dir: string;
@@ -44,8 +103,10 @@ export interface StatePaths {
   audit: string;
   /** The sandbox's `/etc/gitconfig`. */
   gitconfig: string;
-  /** The note the agents read (`~/.claude/CLAUDE.md` in the sandbox). */
+  /** The note the agents read (`/etc/claude-code/CLAUDE.md` in the sandbox). */
   agentNote: string;
+  /** The risky settings found at the last `up`, for its warning in `status` and "already up". */
+  warnings: string;
   /** How to reach the sandbox: user, workspace folder, remote env. */
   connection: string;
   /** The devcontainer config dir: `devcontainer.json`, `Dockerfile`, its `ca.crt`. */
@@ -65,6 +126,7 @@ export function statePaths(home: string, id: string): StatePaths {
     audit: `${dir}/git-audit.json`,
     gitconfig: `${dir}/gitconfig`,
     agentNote: `${dir}/agent-note.md`,
+    warnings: `${dir}/warnings.json`,
     connection: `${dir}/connection.json`,
     devcontainerDir,
     devcontainerJson: `${devcontainerDir}/devcontainer.json`,

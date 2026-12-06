@@ -8,12 +8,14 @@ import {
   assertRejects,
   assertStringIncludes,
 } from '@std/assert';
-import { audit, down, exec, reload, status, up } from '../commands.ts';
+import { audit, down, exec, init, reload, status, up } from '../commands.ts';
 import { proxySourceHash } from '../proxy_image.ts';
 import { SandboxError } from '../errors.ts';
 import { policyProblems } from '../policy.ts';
 import { sandboxId } from '../resources.ts';
 import { statePaths } from '../paths.ts';
+import { parseConfig } from '../config.ts';
+import { parseUserDevcontainer } from '../user_devcontainer.ts';
 import {
   type Call,
   FAKE_PEM,
@@ -175,8 +177,21 @@ Deno.test('up: policy, credential, proxy, network, sandbox; the token only in se
     );
 
     // The sandbox: devcontainer up with its own id labels and the merged config.
-    assertEquals(dc.calls.length, 1);
+    assertEquals(dc.calls.length, 2);
     assertEquals(dc.calls[0], [
+      'read-configuration',
+      '--workspace-folder',
+      folder,
+      '--config',
+      paths.devcontainerJson,
+      '--include-merged-configuration',
+      '--include-features-configuration',
+      '--id-label',
+      `devc-sbx.id=${id}`,
+      '--id-label',
+      'devc-sbx.role=sandbox',
+    ]);
+    assertEquals(dc.calls[1], [
       'up',
       '--workspace-folder',
       folder,
@@ -589,5 +604,291 @@ Deno.test('status reports containers, repos, clones, policy and audit', async ()
     assertStringIncludes(text, 'clones: /clones in volume devc-sbx-');
     assertStringIncludes(text, 'o/r: fetch; push *');
     assertStringIncludes(text, 'git audit: clean since');
+  });
+});
+
+// The user devcontainer file.
+
+async function writeUser(home: string, text: string, name = 'devc.jsonc') {
+  await Deno.writeTextFile(`${home}/.config/devc-sbx/${name}`, text);
+}
+
+/** A runner whose `docker ps` reports both containers running. */
+function runningRunner(): FakeRunner {
+  return healthyRunner().on(starts('docker', 'ps'), {
+    stdout: 'p1\tdevc-sbx-x-proxy\tproxy\trunning\tdefault\n' +
+      's1\tdevc-sbx-x-sandbox\tsandbox\trunning\tdefault\n',
+  });
+}
+
+Deno.test('up: the user file reaches the merged config; the folder .devcontainer is still not read', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await Deno.mkdir(`${home}/.config/devc-sbx/claude`);
+    await writeUser(
+      home,
+      `{
+  // comments are fine
+  "features": { "ghcr.io/devc-tools/features/podman-as-docker:0": {} },
+  "postCreateCommand": "echo user",
+  "mounts": ["type=bind,source=\${localEnv:HOME}/.config/devc-sbx/claude,target=/home/vscode/.claude"],
+}`,
+    );
+    await Deno.mkdir(`${folder}/.devcontainer`);
+    await Deno.writeTextFile(
+      `${folder}/.devcontainer/devcontainer.json`,
+      '{ "postStartCommand": "FOLDER-MARKER", "runArgs": ["--privileged"] }',
+    );
+    const deps = fakeDeps(home, healthyRunner());
+    assertEquals(await up(deps, folder), 0);
+    const paths = statePaths(home, await sandboxId(folder));
+    const text = await Deno.readTextFile(paths.devcontainerJson);
+    assertEquals(text.includes('FOLDER-MARKER'), false);
+    const merged = JSON.parse(text);
+    assertEquals(merged.postCreateCommand, 'echo user');
+    assert('ghcr.io/devc-tools/features/podman-as-docker:0' in merged.features);
+    assertEquals(
+      merged.mounts.filter((m: string) =>
+        m.includes('target=/home/vscode/.claude')
+      ).length,
+      1,
+    );
+    assertEquals(deps.errs.some((e) => e.includes('WARNING')), false);
+  });
+});
+
+Deno.test('up: a refused user file or a missing bind source is exit 2 before Docker', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const cases: Array<[string, string]> = [
+      ['{ "runArgs": ["--network=host"] }', 'add "network" to "unsafe"'],
+      [
+        '{ "mounts": ["type=bind,source=${localEnv:HOME}/.config/devc-sbx/nope,target=/n"] }',
+        `the mount source ${home}/.config/devc-sbx/nope does not exist; create it (mkdir -p`,
+      ],
+      ['{ "gitProtect": false }', 'is a devc setting'],
+    ];
+    for (const [text, needle] of cases) {
+      await writeUser(home, text);
+      const runner = healthyRunner();
+      const dc = new FakeDevcontainer();
+      const err = await assertRejects(
+        () => up(fakeDeps(home, runner, dc), folder),
+        SandboxError,
+      );
+      assertEquals(err.code, 2);
+      assertStringIncludes(
+        err.message,
+        `${home}/.config/devc-sbx/devc.jsonc: `,
+      );
+      assertStringIncludes(err.message, needle);
+      assertEquals(runner.calls, []);
+      assertEquals(dc.calls, []);
+    }
+    await writeUser(home, '{}', 'devcontainer.json');
+    const err = await assertRejects(
+      () => up(fakeDeps(home, healthyRunner()), folder),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertStringIncludes(
+      err.message,
+      'devc.jsonc, devcontainer.json; keep one',
+    );
+  });
+});
+
+Deno.test('up: a Feature declaring privileged is refused naming it, before the proxy starts', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const id = 'ghcr.io/example/features/dind:1';
+    const dc = new FakeDevcontainer(undefined, {
+      code: 0,
+      stdout: JSON.stringify({
+        featuresConfiguration: {
+          featureSets: [{
+            sourceInformation: { userFeatureId: id },
+            features: [{ id: 'dind', privileged: true }],
+          }],
+        },
+        mergedConfiguration: { privileged: true },
+      }),
+    });
+    const runner = healthyRunner();
+    const err = await assertRejects(
+      () => up(fakeDeps(home, runner, dc), folder),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertStringIncludes(err.message, `Feature ${id}: "privileged": true`);
+    assertEquals(runner.find('docker', 'run').length, 0);
+    assertEquals(dc.ups.length, 0);
+
+    // A failed read-configuration does not start the sandbox either.
+    const failing = new FakeDevcontainer(undefined, { code: 1, stdout: '' });
+    await assertRejects(
+      () => up(fakeDeps(home, healthyRunner(), failing), folder),
+      SandboxError,
+      'not starting it',
+    );
+    assertEquals(failing.ups.length, 0);
+
+    // Lifted by unsafe.
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      '{ "unsafe": ["privileged"] }',
+    );
+    const deps = fakeDeps(home, healthyRunner(), dc);
+    assertEquals(await up(deps, folder), 0);
+    assertStringIncludes(
+      deps.errs.join('\n'),
+      'devc-sbx: WARNING: sandbox protections are off (config "unsafe"): privileged (the sandbox can take over the Docker host)',
+    );
+  });
+});
+
+Deno.test('warnings: up, "already up" and status name risky settings and unsafe values every run', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await Deno.writeTextFile(`${t}/docker.sock`, '');
+    await writeUser(
+      home,
+      `{ "runArgs": ["--pid=host", "--device", "/dev/kvm", "--device=/dev/net/tun"], "mounts": ["type=bind,source=${t}/docker.sock,target=/var/run/docker.sock"] }`,
+    );
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      '{ "unsafe": ["docker-socket", "network"] }',
+    );
+    const kvm = 'ghcr.io/example/features/kvm:1';
+    const dc = new FakeDevcontainer(undefined, {
+      code: 0,
+      stdout: JSON.stringify({
+        featuresConfiguration: {
+          featureSets: [{
+            sourceInformation: { userFeatureId: kvm },
+            features: [{ id: 'kvm', devices: ['/dev/sgx'] }],
+          }],
+        },
+        mergedConfiguration: {},
+      }),
+    });
+    const unsafeLine =
+      'devc-sbx: WARNING: sandbox protections are off (config "unsafe"): docker-socket (the sandbox controls Docker on this machine and can read your credentials), network (the sandbox can bypass the proxy)';
+    const riskLine =
+      "devc-sbx: WARNING: the user devcontainer weakens the sandbox: --pid=host (the sandbox sees and can signal this machine's processes), --device /dev/kvm (the sandbox has a host device), device /dev/sgx [Feature " +
+      kvm + '] (the sandbox has a host device)';
+
+    const deps = fakeDeps(home, healthyRunner(), dc);
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(deps.errs.filter((e) => e.includes('WARNING')), [
+      unsafeLine,
+      riskLine,
+    ]);
+
+    const again = fakeDeps(home, runningRunner());
+    assertEquals(await up(again, folder), 0);
+    assertStringIncludes(again.lines.join('\n'), 'already up');
+    assertEquals(again.errs.filter((e) => e.includes('WARNING')), [
+      unsafeLine,
+      riskLine,
+    ]);
+
+    const st = fakeDeps(home, runningRunner());
+    assertEquals(await status(st, folder), 0);
+    assertStringIncludes(
+      st.lines.join('\n'),
+      `user devcontainer: ${home}/.config/devc-sbx/devc.jsonc`,
+    );
+    assertEquals(st.errs.filter((e) => e.includes('WARNING')), [
+      unsafeLine,
+      riskLine,
+    ]);
+
+    // With "unsafe": [] the risky line alone; with nothing risky, nothing.
+    await Deno.writeTextFile(`${home}/.config/devc-sbx/config.jsonc`, '{}');
+    await writeUser(home, '{ "runArgs": ["--ipc=host"] }');
+    const solo = fakeDeps(home, healthyRunner());
+    assertEquals(await up(solo, folder), 0);
+    assertEquals(solo.errs.filter((e) => e.includes('WARNING')), [
+      "devc-sbx: WARNING: the user devcontainer weakens the sandbox: --ipc=host (the sandbox shares this machine's IPC and shared memory)",
+    ]);
+    await writeUser(home, '{}');
+    const quiet = fakeDeps(home, healthyRunner());
+    assertEquals(await up(quiet, folder), 0);
+    assertEquals(quiet.errs.filter((e) => e.includes('WARNING')), []);
+    const st2 = fakeDeps(home, runningRunner());
+    await status(st2, folder);
+    assertEquals(st2.errs.filter((e) => e.includes('WARNING')), []);
+  });
+});
+
+Deno.test('status: no user file is "none"', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const deps = fakeDeps(home, new FakeRunner());
+    assertEquals(await status(deps, folder), 0);
+    assertStringIncludes(deps.lines.join('\n'), 'user devcontainer: none');
+  });
+});
+
+Deno.test('reload says the user file and unsafe take down and up', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const deps = fakeDeps(home, runningRunner());
+    assertEquals(await reload(deps, folder), 0);
+    assertStringIncludes(
+      deps.lines.at(-1)!,
+      'unsafe or the user devcontainer take "down" and "up"',
+    );
+  });
+});
+
+Deno.test('init writes config.jsonc and devc.jsonc, never overwrites, exit 2 when nothing is new', async () => {
+  await withTemp(async (home) => {
+    const dir = `${home}/.config/devc-sbx`;
+    const deps = fakeDeps(home, new FakeRunner());
+    assertEquals(await init(deps), 0);
+    assertEquals(deps.lines.slice(0, 2), [
+      `wrote ${dir}/config.jsonc`,
+      `wrote ${dir}/devc.jsonc`,
+    ]);
+    // Both starters validate.
+    parseConfig(await Deno.readTextFile(`${dir}/config.jsonc`), 'c');
+    assertEquals(
+      parseUserDevcontainer(await Deno.readTextFile(`${dir}/devc.jsonc`), 'u'),
+      {},
+    );
+
+    const err = await assertRejects(
+      () => init(fakeDeps(home, new FakeRunner())),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+
+    // An existing config is kept; devc.jsonc is written.
+    await Deno.remove(`${dir}/devc.jsonc`);
+    await Deno.writeTextFile(`${dir}/config.jsonc`, '{ "herdr": false }');
+    const d2 = fakeDeps(home, new FakeRunner());
+    assertEquals(await init(d2), 0);
+    assertEquals(d2.lines, [
+      `kept ${dir}/config.jsonc`,
+      `wrote ${dir}/devc.jsonc`,
+    ]);
+    assertEquals(
+      await Deno.readTextFile(`${dir}/config.jsonc`),
+      '{ "herdr": false }',
+    );
+
+    // Not beside an existing devcontainer.json.
+    await Deno.remove(`${dir}/devc.jsonc`);
+    await Deno.writeTextFile(`${dir}/devcontainer.json`, '{}');
+    const d3 = fakeDeps(home, new FakeRunner());
+    await assertRejects(() => init(d3), SandboxError);
+    assertEquals(d3.lines, [
+      `kept ${dir}/config.jsonc`,
+      `kept ${dir}/devcontainer.json`,
+    ]);
+    await assertRejects(() => Deno.stat(`${dir}/devc.jsonc`));
   });
 });

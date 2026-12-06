@@ -24,23 +24,23 @@ and keep commits to this plan's files.
 
 ## Checklist
 
-- [ ] Find the user file through a profile-ready seam; more than one candidate is exit 2
-- [ ] Load it: JSONC, devcontainer.json keys only, devc-only keys refused with an explanation
-- [ ] Guards (Contracts) on the user file, and again on the CLI's merged configuration
+- [x] Find the user file through a profile-ready seam; more than one candidate is exit 2
+- [x] Load it: JSONC, devcontainer.json keys only, devc-only keys refused with an explanation
+- [x] Guards (Contracts) on the user file, and again on the CLI's merged configuration
       (Features' declared properties)
-- [ ] `unsafe` in `config.jsonc`; warnings in `up` and `status`
-- [ ] Risky settings warned, not refused (Contracts, "Warned, not refused"): found on the user
+- [x] `unsafe` in `config.jsonc`; warnings in `up` and `status`
+- [x] Risky settings warned, not refused (Contracts, "Warned, not refused"): found on the user
       file and the merged configuration; the warning in `up` (also "already up") and `status`
-- [ ] Layering in `buildDevcontainerConfig`: defaults → user file → sandbox layer
-- [ ] The agent note moves to `/etc/claude-code/CLAUDE.md`
-- [ ] Missing bind sources from the user file reported before `up` starts anything
-- [ ] `devc-sbx init` also writes a starter `devc.jsonc` (never overwrites)
-- [ ] `status` names the user file in use
-- [ ] Docs: `devc-sbx/README.md` (user file, Claude home, podman-as-docker example, `unsafe`,
+- [x] Layering in `buildDevcontainerConfig`: defaults → user file → sandbox layer
+- [x] The agent note moves to `/etc/claude-code/CLAUDE.md`
+- [x] Missing bind sources from the user file reported before `up` starts anything
+- [x] `devc-sbx init` also writes a starter `devc.jsonc` (never overwrites)
+- [x] `status` names the user file in use
+- [x] Docs: `devc-sbx/README.md` (user file, Claude home, podman-as-docker example, `unsafe`,
       the risky-settings warning)
-- [ ] `.plans/design/devc-sbx.md`: the user file in "Shape"/"User config"; "Reading a safe
+- [x] `.plans/design/devc-sbx.md`: the user file in "Shape"/"User config"; "Reading a safe
       subset of a folder's `.devcontainer/`" stays in "Later"
-- [ ] Tests
+- [x] Tests
 
 ## Existing touchpoints
 
@@ -349,3 +349,67 @@ All answered by the user; nothing is open.
 
 ## Implementation notes
 
+
+Implemented unattended (no Docker, no `gh`). Choices made where the plan left one open:
+
+- **devc-core** (its own commit): `KNOWN_CONFIG_KEYS` and `DEVC_ONLY_KEYS` exported from
+  `overlay.ts`, with tests. devc-sbx parses the user file itself (jsonc-parser, the same
+  empty/comment-only rule as `loadOverlayFile`), because `loadOverlayFile` only warns on unknown
+  keys and passes devc-only ones through.
+- **Module.** `cli/user_devcontainer.ts`: parse, `guardUserLayer`, `guardMergedConfiguration`,
+  `assertBindSourcesExist`, `riskWarning`, the `init` starter. `paths.ts` holds
+  `USER_DEVCONTAINER_NAMES`, `CONFIG_DIR_READ_NAMES` (the overlap list) and
+  `userDevcontainerPathForProfile` (lstat, so a dangling link counts as a candidate).
+- **Order in `up`.** Config, user file, `planFolder`, the user-file guards and the missing-source
+  check all run before Docker is touched (planFolder moved ahead of the Docker/`gh` checks for
+  this; the owned targets come from the plan). After the "already up" check and the removal of
+  leftover containers, the Dockerfile and `devcontainer.json` are written and the CLI is asked
+  for `read-configuration --workspace-folder <F> --config <json> --include-merged-configuration
+  --include-features-configuration --id-label devc-sbx.id=<id> --id-label devc-sbx.role=sandbox`
+  (the id labels so it never picks up a devc container's metadata); its guard runs before the
+  proxy image, network, volumes or proxy are touched. A non-zero exit or no
+  `mergedConfiguration` in the output refuses to start (fail closed, exit 1).
+- **Merged-configuration guard.** Per Feature from `featuresConfiguration.featureSets` (named by
+  `sourceInformation.userFeatureId`, else its `id`): `privileged`, `capAdd`, `containerEnv`,
+  `mounts` (same source/target rules), and a `devices` list if one is ever present (the Feature
+  spec has none today; it is warned like `--device`). Then whatever `mergedConfiguration` holds
+  beyond the written config and the Features is attributed to the base image's devcontainer
+  metadata (`the image <image> (its devcontainer metadata)`): `privileged`, forbidden caps,
+  owned env keys whose value differs from the sandbox layer's, and mounts whose target is neither
+  a written-config nor a Feature target.
+- **Mount parsing.** Sources are checked in `mounts` (string and object), `runArgs`
+  `-v`/`--volume`/`--mount`, and `volume-opt=device=…` (a local volume over a host path).
+  `--tmpfs` and `type=tmpfs` targets get the owned-target check. A source is a host path when the
+  type is `bind`, or (untyped) it starts with `/`, `.`, `~` or holds `${`; `type=volume` sources
+  are volume names. `${localEnv:HOME}` is substituted with devc-sbx's own `home` before devc-core's
+  `substituteVars` (the folder for both workspace variables). Every check runs on the literal path
+  and its `realpath` (when it exists), against both the literal and real config/cache dirs. A
+  mount of `/` is refused as holding `~/.config/devc-sbx` (never liftable) before the socket rule.
+- **`runArgs` parsing** never consumes the next argument for a flag it does not know (so
+  `--init --privileged` is still seen); `--network-alias` is not `--network`;
+  `--privileged=false` passes; `--cap-add` values are split on commas. Owned env keys: the proxy
+  variables in any case; `GH_TOKEN`, `DEVC_SBX_*`, `NODE_EXTRA_CA_CERTS` as written (env names are
+  case-sensitive on Linux).
+- **Not refused, noted for the user:** `--label-file` (its labels cannot be read; the plan lists
+  only `--label`/`-l`); `--pid=container:x` and similar non-`host` namespace values are not
+  warned.
+- **Warnings in "already up" and `status`.** `up` records the risky settings it found (user file
+  and Features) in `~/.cache/devc-sbx/<id>/warnings.json`; "already up" and `status` print that
+  record (what the running sandbox was started with). Without a record, `status` checks the
+  current user file (no Features). The `unsafe` line always comes from the current
+  `config.jsonc`. `up` prints both lines just before starting the sandbox container.
+- **Git-repo warning walk.** Ancestors are checked for `.git` (lstat); a directory source is then
+  walked (links not followed, unreadable directories skipped) until the first `.git` or bare
+  repo. A home directory that is itself a repo makes every mount under it warn, as planned.
+- **`init`** prints `wrote`/`kept` per file (every existing candidate is listed as kept), then the
+  repo hint when `config.jsonc` was written; nothing written is exit 2 after the lines.
+  `initConfig` now returns `{ path, wrote }` and never throws on an existing file.
+
+Validation run here: in `devc-sbx/cli/`, `deno fmt --check`, `deno lint`, `deno task check`
+clean; `deno task test` 94 passed, 1 ignored (the e2e). devc-core: `deno task check` clean,
+`deno task test` 513 passed, 2 failed (the two pre-existing: `default_config_test` materialized
+config, `git_dirs_test` cliWorktreeMounts). Smoke run of `main.ts` in a temp home: `init` (both
+written, then both kept and exit 2), `up` refusing `--net=host` and a missing Claude home source
+(exit 2, before Docker), then "Docker is not installed" (exit 3). Host checks not run; the
+namespace check under "Host checks" (frozen git metadata against `unshare`) is still to be
+recorded here by the user.

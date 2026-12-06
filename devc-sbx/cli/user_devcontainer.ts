@@ -1,0 +1,927 @@
+// The user devcontainer file (`~/.config/devc-sbx/devc.jsonc` …): devcontainer.json settings the
+// user adds to every sandbox, merged between devc-sbx's defaults and its sandbox layer. It is host
+// configuration the sandbox cannot reach, so it is trusted; the guards here refuse only the
+// settings that would silently undo the sandbox (an `unsafe` value lifts some), and name the risky
+// ones `up` and `status` warn about. The same guards run again on the devcontainer CLI's merged
+// configuration, so a Feature that declares such a setting is caught too, named by its id.
+
+import { parse, type ParseError, printParseErrorCode } from 'jsonc-parser';
+import type { ConfigObject } from '@devc-tools/core/merge.ts';
+import { DEVC_ONLY_KEYS, KNOWN_CONFIG_KEYS } from '@devc-tools/core/overlay.ts';
+import { substituteVars } from '@devc-tools/core/default_config.ts';
+import { dirnamePosix, resolvePosix } from '@devc-tools/core/posix.ts';
+import type { UnsafeValue } from './config.ts';
+import { SandboxError, usageError } from './errors.ts';
+import { type FolderPlan, isWithin } from './folder.ts';
+import { cacheRoot, CONFIG_DIR_READ_NAMES, configDir } from './paths.ts';
+
+type Obj = Record<string, unknown>;
+
+function isObj(v: unknown): v is Obj {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** True when `text` holds nothing but whitespace and comments (as devc's overlay loader). */
+function isTokenFree(text: string): boolean {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '')
+    .trim() === '';
+}
+
+/**
+ * Parses the user file's text: JSONC, devcontainer.json keys only. An empty or comment-only file
+ * is no layer (`{}`). Every problem is exit 2 naming `path`.
+ */
+export function parseUserDevcontainer(
+  text: string,
+  path: string,
+): ConfigObject {
+  if (isTokenFree(text)) return {};
+  const errors: ParseError[] = [];
+  const raw = parse(text, errors, {
+    allowTrailingComma: true,
+    disallowComments: false,
+  });
+  if (errors.length > 0) {
+    const e = errors[0];
+    const line = text.slice(0, e.offset).split('\n').length;
+    throw usageError(`${path}: line ${line}: ${printParseErrorCode(e.error)}`);
+  }
+  if (!isObj(raw)) {
+    throw usageError(`${path}: must be a JSON object ({ … })`);
+  }
+  for (const key of Object.keys(raw)) {
+    if ((DEVC_ONLY_KEYS as readonly string[]).includes(key)) {
+      throw usageError(
+        `${path}: "${key}" is a devc setting, not a devcontainer.json one; devc-sbx does not read devc's settings`,
+      );
+    }
+    if (!KNOWN_CONFIG_KEYS.includes(key)) {
+      throw usageError(`${path}: "${key}" is not a devcontainer.json key`);
+    }
+  }
+  return raw;
+}
+
+/** Reads and parses the user file at `path`. */
+export async function loadUserDevcontainer(
+  path: string,
+): Promise<ConfigObject> {
+  let text: string;
+  try {
+    text = await Deno.readTextFile(path);
+  } catch (err) {
+    throw usageError(
+      `${path}: cannot be read (${err instanceof Error ? err.message : err})`,
+    );
+  }
+  return parseUserDevcontainer(text, path);
+}
+
+/** One risky setting found: allowed, but `up` and `status` warn about it every run. */
+export interface Risk {
+  /** The setting as written: `--pid=host`, `--device=/dev/kvm`, `mount <source>`. */
+  setting: string;
+  meaning: string;
+  /** The Feature that declared it, when one did. */
+  feature?: string;
+}
+
+/** The warning line for `risks`, or null when there are none. */
+export function riskWarning(risks: readonly Risk[]): string | null {
+  if (risks.length === 0) return null;
+  return `devc-sbx: WARNING: the user devcontainer weakens the sandbox: ${
+    risks.map((r) =>
+      `${r.setting}${
+        r.feature === undefined ? '' : ` [Feature ${r.feature}]`
+      } (${r.meaning})`
+    ).join(', ')
+  }`;
+}
+
+/** What the guards compare against: the host's devc-sbx dirs and the sandbox layer's targets. */
+export interface GuardContext {
+  home: string;
+  /** The sandboxed folder: `${localWorkspaceFolder}`. */
+  folder: string;
+  unsafe: readonly UnsafeValue[];
+  /** Targets the sandbox layer mounts: a user mount there would be dropped by the merge. */
+  ownedTargets: string[];
+  /** Targets a user mount may not be at or inside: git metadata and devc-sbx's files. */
+  ownedTrees: string[];
+}
+
+/** The owned targets of `plan` and the clones path (see the plan's Guards). */
+export function ownedTargetsFor(
+  plan: FolderPlan | null,
+  clonesPath: string,
+): Pick<GuardContext, 'ownedTargets' | 'ownedTrees'> {
+  const ownedTargets = new Set<string>([clonesPath]);
+  const ownedTrees = new Set<string>([
+    '/etc/devc-sbx',
+    '/etc/gitconfig',
+    '/etc/claude-code',
+  ]);
+  if (plan !== null) {
+    ownedTargets.add(plan.folder);
+    for (const c of plan.checkouts) {
+      if (c.kind !== 'bare') {
+        ownedTargets.add(c.path);
+        ownedTrees.add(`${c.path}/.git`);
+      }
+    }
+    for (const g of plan.frozenGitDirs) ownedTrees.add(g);
+    for (const m of plan.mounts) {
+      const t = /(?:^|,)target=([^,]*)/.exec(m)?.[1];
+      if (t !== undefined) ownedTargets.add(t);
+    }
+  }
+  return { ownedTargets: [...ownedTargets], ownedTrees: [...ownedTrees] };
+}
+
+/** The env keys the sandbox layer owns. */
+function ownedEnvKey(key: string): boolean {
+  const upper = key.toUpperCase();
+  return ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY'].includes(
+    upper,
+  ) || key === 'GH_TOKEN' || key.startsWith('DEVC_SBX_') ||
+    key === 'NODE_EXTRA_CA_CERTS';
+}
+
+/** Top-level keys the sandbox layer owns, and why. */
+const OWNED_KEYS: Record<string, string> = {
+  workspaceMount: 'devc-sbx mounts the folder itself, with its git freezes',
+  workspaceFolder: 'devc-sbx sets the folder itself',
+  dockerComposeFile:
+    'devc-sbx runs one container on its own network, not a Compose project',
+  service:
+    'devc-sbx runs one container on its own network, not a Compose project',
+  runServices:
+    'devc-sbx runs one container on its own network, not a Compose project',
+  image:
+    'the image is config.jsonc\'s "image": devc-sbx\'s own build adds the proxy CA',
+  build:
+    'the image is config.jsonc\'s "image": devc-sbx\'s own build adds the proxy CA',
+  dockerFile:
+    'the image is config.jsonc\'s "image": devc-sbx\'s own build adds the proxy CA',
+  context:
+    'the image is config.jsonc\'s "image": devc-sbx\'s own build adds the proxy CA',
+};
+
+/** `SYS_ADMIN` or `ALL`, in any case, with or without `CAP_`. */
+function forbiddenCap(cap: string): boolean {
+  const c = cap.trim().toUpperCase().replace(/^CAP_/, '');
+  return c === 'SYS_ADMIN' || c === 'ALL';
+}
+
+/** Basenames of the Docker and Podman API sockets. */
+const SOCKET_NAMES = ['docker.sock', 'docker.sock.raw', 'podman.sock'];
+/** Directories that hold `/var/run/docker.sock` or `/run/docker.sock`. */
+const SOCKET_DIRS = ['/', '/var', '/var/run', '/run'];
+
+/** The `runArgs` flags whose value may be the next argument. */
+const VALUE_FLAGS = new Set([
+  '--network',
+  '--net',
+  '--cap-add',
+  '--name',
+  '--label',
+  '-l',
+  '-e',
+  '--env',
+  '--env-file',
+  '-v',
+  '--volume',
+  '--mount',
+  '--tmpfs',
+  '--device',
+  '--pid',
+  '--userns',
+  '--ipc',
+  '--uts',
+  '--cgroupns',
+  '--volumes-from',
+  '--security-opt',
+]);
+const SHORT_VALUE_FLAGS = new Set(['-l', '-e', '-v']);
+
+interface Flag {
+  name: string;
+  value: string | undefined;
+  /** The flag as written, value included. */
+  written: string;
+}
+
+/** `runArgs` as flags. Never consumes the next argument for a flag it does not know. */
+function parseRunArgs(args: unknown[], where: string): Flag[] {
+  const flags: Flag[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (typeof a !== 'string') {
+      throw usageError(`${where}: runArgs[${i}]: must be a string`);
+    }
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      if (eq > 0) {
+        flags.push({
+          name: a.slice(0, eq),
+          value: a.slice(eq + 1),
+          written: a,
+        });
+      } else if (VALUE_FLAGS.has(a) && typeof args[i + 1] === 'string') {
+        const value = args[++i] as string;
+        flags.push({ name: a, value, written: `${a} ${value}` });
+      } else {
+        flags.push({ name: a, value: undefined, written: a });
+      }
+    } else if (a.startsWith('-') && a.length > 1) {
+      const name = a.slice(0, 2);
+      if (SHORT_VALUE_FLAGS.has(name)) {
+        const rest = a.slice(2);
+        if (rest !== '') {
+          flags.push({
+            name,
+            value: rest.startsWith('=') ? rest.slice(1) : rest,
+            written: a,
+          });
+        } else if (typeof args[i + 1] === 'string') {
+          const value = args[++i] as string;
+          flags.push({ name, value, written: `${a} ${value}` });
+        } else {
+          flags.push({ name, value: undefined, written: a });
+        }
+      } else {
+        flags.push({ name: a, value: undefined, written: a });
+      }
+    }
+  }
+  return flags;
+}
+
+/** One mount, in any form, as the guards see it. */
+interface MountUse {
+  /** How to name it in a message: `mounts[0] (…)`, `runArgs -v …`. */
+  setting: string;
+  type: string | undefined;
+  source: string | undefined;
+  target: string | undefined;
+  /** `volume-opt=device=…` values: a local volume over a host path. */
+  devices: string[];
+  /** Whether the source is a host path the user mounts (for the missing-source check). */
+  form: 'mount' | 'volume-flag';
+}
+
+/** A `--mount`-style spec (`type=bind,source=…,target=…`). */
+function parseMountSpec(spec: string, setting: string): MountUse {
+  const out: MountUse = {
+    setting,
+    type: undefined,
+    source: undefined,
+    target: undefined,
+    devices: [],
+    form: 'mount',
+  };
+  for (const part of spec.split(',')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    const key = part.slice(0, eq).trim().toLowerCase();
+    const value = part.slice(eq + 1);
+    if (key === 'type') out.type = value;
+    else if (key === 'source' || key === 'src') out.source = value;
+    else if (key === 'target' || key === 'destination' || key === 'dst') {
+      out.target = value;
+    } else if (key === 'volume-opt' && value.startsWith('device=')) {
+      out.devices.push(value.slice('device='.length));
+    }
+  }
+  return out;
+}
+
+function mountUses(
+  mounts: unknown,
+  flags: Flag[],
+  where: string,
+): MountUse[] {
+  const uses: MountUse[] = [];
+  if (mounts !== undefined && mounts !== null) {
+    if (!Array.isArray(mounts)) {
+      throw usageError(`${where}: mounts: must be a list`);
+    }
+    mounts.forEach((m, i) => {
+      if (typeof m === 'string') {
+        uses.push(parseMountSpec(m, `mount ${m}`));
+      } else if (isObj(m)) {
+        uses.push({
+          setting: `mount ${JSON.stringify(m)}`,
+          type: typeof m.type === 'string' ? m.type : undefined,
+          source: typeof m.source === 'string' ? m.source : undefined,
+          target: typeof m.target === 'string' ? m.target : undefined,
+          devices: [],
+          form: 'mount',
+        });
+      } else {
+        throw usageError(
+          `${where}: mounts[${i}]: must be a mount string or object`,
+        );
+      }
+    });
+  }
+  for (const f of flags) {
+    if (f.value === undefined) continue;
+    if (f.name === '--mount') {
+      uses.push(parseMountSpec(f.value, `runArgs ${f.written}`));
+    } else if (f.name === '-v' || f.name === '--volume') {
+      uses.push({
+        setting: `runArgs ${f.written}`,
+        type: undefined,
+        source: f.value,
+        target: undefined,
+        devices: [],
+        form: 'volume-flag',
+      });
+    } else if (f.name === '--tmpfs') {
+      uses.push({
+        setting: `runArgs ${f.written}`,
+        type: 'tmpfs',
+        source: undefined,
+        target: f.value.split(':')[0],
+        devices: [],
+        form: 'mount',
+      });
+    }
+  }
+  return uses;
+}
+
+/** `${localEnv:HOME}` as `home`, then devc-core's substitution (the folder for both folders). */
+function substitute(value: string, ctx: GuardContext): string {
+  const withHome = value.replace(
+    /\$\{localEnv:HOME(?::[^}]*)?\}/g,
+    ctx.home,
+  );
+  return substituteVars(withHome, ctx.folder, ctx.folder);
+}
+
+async function realOrNull(path: string): Promise<string | null> {
+  try {
+    return await Deno.realPath(path);
+  } catch {
+    return null;
+  }
+}
+
+/** Collects refusals; throws the first, as exit 2, once a check is done. */
+class Refusals {
+  constructor(
+    readonly where: string,
+    readonly unsafe: readonly UnsafeValue[],
+  ) {}
+
+  /** Refuses unless `lift` is in `unsafe`. */
+  refuse(setting: string, why: string, lift?: UnsafeValue): void {
+    if (lift !== undefined && this.unsafe.includes(lift)) return;
+    const how = lift === undefined
+      ? ''
+      : `; add "${lift}" to "unsafe" in config.jsonc to allow it`;
+    throw usageError(`${this.where}: ${setting}: ${why}${how}`);
+  }
+}
+
+/** The result of guarding one layer. */
+export interface GuardResult {
+  risks: Risk[];
+  /** Resolved host paths bind-mounted (for the missing-source check), with their setting. */
+  binds: Array<{ setting: string; path: string }>;
+}
+
+/** The devices a sandbox may have without a warning. */
+const QUIET_DEVICES = ['/dev/net/tun', '/dev/fuse'];
+
+/**
+ * True when `path` is inside a git work tree (it or an ancestor holds `.git`) or holds one (a
+ * `.git` or a bare repo anywhere under it, links not followed, stopping at the first; an
+ * unreadable directory counts as none).
+ */
+export async function touchesGitRepo(path: string): Promise<boolean> {
+  for (let p = path;; p = dirnamePosix(p)) {
+    try {
+      await Deno.lstat(`${p === '/' ? '' : p}/.git`);
+      return true;
+    } catch { /* none here */ }
+    if (p === '/' || p === '.' || p === '') break;
+  }
+  let info: Deno.FileInfo;
+  try {
+    info = await Deno.stat(path);
+  } catch {
+    return false;
+  }
+  if (!info.isDirectory) return false;
+  const stack = [path];
+  while (stack.length > 0) {
+    const dir = stack.pop()!;
+    const entries: Deno.DirEntry[] = [];
+    try {
+      for await (const e of Deno.readDir(dir)) entries.push(e);
+    } catch {
+      continue;
+    }
+    const by = new Map(entries.map((e) => [e.name, e]));
+    if (by.has('.git')) return true;
+    if (
+      by.get('HEAD')?.isFile && by.get('config')?.isFile &&
+      by.get('objects')?.isDirectory
+    ) {
+      return true;
+    }
+    for (const e of entries) {
+      if (e.isDirectory && !e.isSymlink) stack.push(`${dir}/${e.name}`);
+    }
+  }
+  return false;
+}
+
+/** Checks one host path a mount reaches (each of its literal and real forms). */
+function checkSource(
+  r: Refusals,
+  setting: string,
+  forms: string[],
+  ownDirs: string[][],
+): void {
+  const [configDirs, cacheDirs] = ownDirs;
+  for (const p of forms) {
+    for (const c of [...configDirs, ...cacheDirs]) {
+      if (isWithin(p, c)) {
+        r.refuse(
+          setting,
+          `the source ${p} holds ${c}, devc-sbx's own config and credentials`,
+        );
+      }
+    }
+    for (const c of cacheDirs) {
+      if (isWithin(c, p)) {
+        r.refuse(
+          setting,
+          `the source ${p} is inside ${c}, devc-sbx's state and credentials`,
+        );
+      }
+    }
+    for (const c of configDirs) {
+      if (p !== c && isWithin(c, p)) {
+        const name = p.slice(c.length + 1).split('/')[0];
+        if (CONFIG_DIR_READ_NAMES.includes(name)) {
+          r.refuse(
+            setting,
+            `the source ${p} is devc-sbx's own ${c}/${name}, which the sandbox must never reach (other folders in ${c}, such as ${c}/claude, are fine)`,
+          );
+        }
+      }
+    }
+    const base = p.slice(p.lastIndexOf('/') + 1);
+    if (SOCKET_NAMES.includes(base) || SOCKET_DIRS.includes(p)) {
+      r.refuse(
+        setting,
+        `the source ${p} is (or holds) the Docker socket: the sandbox would control Docker on this machine`,
+        'docker-socket',
+      );
+    }
+  }
+}
+
+/** The host's devc-sbx config and cache dirs, literal and real. */
+async function ownDirsOf(home: string): Promise<string[][]> {
+  const both = async (p: string) => {
+    const real = await realOrNull(p);
+    return real === null || real === p ? [p] : [p, real];
+  };
+  return [await both(configDir(home)), await both(cacheRoot(home))];
+}
+
+/** Guards every mount use; returns the risky ones and the bind sources. */
+async function guardMounts(
+  r: Refusals,
+  uses: MountUse[],
+  ctx: GuardContext,
+  feature: string | undefined,
+  result: GuardResult,
+): Promise<void> {
+  const ownDirs = await ownDirsOf(ctx.home);
+  for (const u of uses) {
+    // The target.
+    if (u.target !== undefined) {
+      const sub = substitute(u.target, ctx);
+      if (sub.startsWith('/')) {
+        const t = resolvePosix('/', sub);
+        if (ctx.ownedTargets.includes(t)) {
+          r.refuse(
+            u.setting,
+            `the target ${t} is one devc-sbx mounts in the sandbox itself`,
+          );
+        }
+        for (const o of ctx.ownedTrees) {
+          if (isWithin(o, t)) {
+            r.refuse(
+              u.setting,
+              `the target ${t} is ${
+                t === o ? '' : 'inside '
+              }${o}, which devc-sbx owns in the sandbox`,
+            );
+          }
+        }
+      }
+    }
+    // The source: which host paths it reaches.
+    const hostPaths: string[] = [];
+    let isBind = false;
+    if (u.type !== 'tmpfs' && u.source !== undefined && u.source !== '') {
+      let raw = substitute(u.source, ctx);
+      if (u.form === 'volume-flag') {
+        // `-v source:target[:options]`, or `-v target` (an anonymous volume).
+        const parts = raw.split(':');
+        if (parts.length < 2) raw = '';
+        else raw = parts[0];
+      }
+      const typed = u.type === 'bind';
+      const pathLike = raw.startsWith('/') || raw.startsWith('.') ||
+        raw.startsWith('~') || raw.includes('${');
+      if (raw !== '' && (typed || (u.type !== 'volume' && pathLike))) {
+        if (raw.includes('${') || !raw.startsWith('/')) {
+          r.refuse(
+            u.setting,
+            `the source ${raw} cannot be resolved for the check (a variable devc-sbx cannot substitute, or a relative path); write an absolute path or \${localEnv:HOME}/…`,
+          );
+        }
+        hostPaths.push(resolvePosix('/', raw));
+        isBind = true;
+      }
+    }
+    for (const d of u.devices) {
+      const sub = substitute(d, ctx);
+      if (sub.includes('${') || !sub.startsWith('/')) {
+        r.refuse(
+          u.setting,
+          `the volume device ${sub} cannot be resolved for the check`,
+        );
+      }
+      hostPaths.push(resolvePosix('/', sub));
+    }
+    for (const p of hostPaths) {
+      const real = await realOrNull(p);
+      checkSource(
+        r,
+        u.setting,
+        real === null || real === p ? [p] : [p, real],
+        ownDirs,
+      );
+      if (await touchesGitRepo(real ?? p)) {
+        result.risks.push({
+          setting: `mount ${p}`,
+          meaning: "that repo's git metadata is writable: no freezes",
+          ...(feature === undefined ? {} : { feature }),
+        });
+      }
+    }
+    if (isBind) result.binds.push({ setting: u.setting, path: hostPaths[0] });
+  }
+}
+
+/** The risky `runArgs` flags (warned, not refused). */
+function flagRisk(f: Flag): string | null {
+  const host = (v: string | undefined) => v === 'host';
+  switch (f.name) {
+    case '--pid':
+      return host(f.value)
+        ? "the sandbox sees and can signal this machine's processes"
+        : null;
+    case '--userns':
+      return host(f.value)
+        ? "the sandbox's users are this machine's users"
+        : null;
+    case '--ipc':
+      return host(f.value)
+        ? "the sandbox shares this machine's IPC and shared memory"
+        : null;
+    case '--uts':
+      return host(f.value)
+        ? "the sandbox can change this machine's hostname"
+        : null;
+    case '--cgroupns':
+      return host(f.value) ? "the sandbox sees this machine's cgroups" : null;
+    case '--volumes-from':
+      return "the sandbox mounts another container's volumes";
+    case '--device':
+      return f.value !== undefined &&
+          QUIET_DEVICES.includes(f.value.split(':')[0])
+        ? null
+        : 'the sandbox has a host device';
+  }
+  return null;
+}
+
+function checkEnv(r: Refusals, env: unknown, key: string): void {
+  if (env === undefined || env === null) return;
+  if (!isObj(env)) {
+    throw usageError(`${r.where}: ${key}: must be an object`);
+  }
+  for (const k of Object.keys(env)) {
+    if (ownedEnvKey(k)) {
+      r.refuse(
+        `${key}.${k}`,
+        'devc-sbx sets this variable itself (the proxy, its CA and the placeholder token)',
+      );
+    }
+  }
+}
+
+function checkPrivileged(r: Refusals, value: unknown): void {
+  if (value !== undefined && value !== null && value !== false) {
+    r.refuse(
+      `"privileged": ${JSON.stringify(value)}`,
+      'a privileged container can take over the Docker host',
+      'privileged',
+    );
+  }
+}
+
+function checkCapAdd(r: Refusals, caps: unknown): void {
+  if (caps === undefined || caps === null) return;
+  if (!Array.isArray(caps)) {
+    throw usageError(`${r.where}: capAdd: must be a list`);
+  }
+  for (const c of caps) {
+    if (typeof c === 'string' && forbiddenCap(c)) {
+      r.refuse(
+        `capAdd ${c}`,
+        'SYS_ADMIN (or ALL) lets the sandbox remount and escape more easily',
+        'sys-admin',
+      );
+    }
+  }
+}
+
+/**
+ * Guards the user file's layer. Refusals throw (exit 2) naming `where` and the setting; risky
+ * settings are returned. Bind sources are resolved for the missing-source check.
+ */
+export async function guardUserLayer(
+  layer: ConfigObject,
+  where: string,
+  ctx: GuardContext,
+): Promise<GuardResult> {
+  const r = new Refusals(where, ctx.unsafe);
+  const result: GuardResult = { risks: [], binds: [] };
+  for (const [key, why] of Object.entries(OWNED_KEYS)) {
+    if (key in layer) r.refuse(`"${key}"`, why);
+  }
+  checkPrivileged(r, layer.privileged);
+  checkCapAdd(r, layer.capAdd);
+  checkEnv(r, layer.containerEnv, 'containerEnv');
+  checkEnv(r, layer.remoteEnv, 'remoteEnv');
+
+  let flags: Flag[] = [];
+  if (layer.runArgs !== undefined && layer.runArgs !== null) {
+    if (!Array.isArray(layer.runArgs)) {
+      throw usageError(`${where}: runArgs: must be a list`);
+    }
+    flags = parseRunArgs(layer.runArgs, where);
+  }
+  for (const f of flags) {
+    const s = `runArgs ${f.written}`;
+    switch (f.name) {
+      case '--network':
+      case '--net':
+        r.refuse(
+          s,
+          'devc-sbx puts the sandbox on its own network, whose only way out is the proxy',
+          'network',
+        );
+        break;
+      case '--privileged':
+        if (f.value !== 'false') {
+          r.refuse(
+            s,
+            'a privileged container can take over the Docker host',
+            'privileged',
+          );
+        }
+        break;
+      case '--cap-add':
+        if ((f.value ?? '').split(',').some(forbiddenCap)) {
+          r.refuse(
+            s,
+            'SYS_ADMIN (or ALL) lets the sandbox remount and escape more easily',
+            'sys-admin',
+          );
+        }
+        break;
+      case '-e':
+      case '--env': {
+        const k = (f.value ?? '').split('=')[0];
+        if (ownedEnvKey(k)) {
+          r.refuse(
+            s,
+            'devc-sbx sets this variable itself (the proxy, its CA and the placeholder token)',
+          );
+        }
+        break;
+      }
+      case '--env-file':
+        r.refuse(
+          s,
+          'its variables cannot be checked against the ones devc-sbx owns; use "containerEnv"',
+        );
+        break;
+      case '--name':
+        r.refuse(s, 'devc-sbx names the sandbox container itself');
+        break;
+      case '--label':
+      case '-l':
+        if ((f.value ?? '').startsWith('devc-sbx.')) {
+          r.refuse(
+            s,
+            'devc-sbx.* labels are how devc-sbx finds its containers',
+          );
+        }
+        break;
+    }
+    const risk = flagRisk(f);
+    if (risk !== null) result.risks.push({ setting: f.written, meaning: risk });
+  }
+  await guardMounts(
+    r,
+    mountUses(layer.mounts, flags, where),
+    ctx,
+    undefined,
+    result,
+  );
+  return result;
+}
+
+/** The bind sources that do not exist: exit 2, naming the first. devc-sbx creates none. */
+export async function assertBindSourcesExist(
+  where: string,
+  binds: GuardResult['binds'],
+): Promise<void> {
+  for (const b of binds) {
+    try {
+      await Deno.stat(b.path);
+    } catch {
+      throw usageError(
+        `${where}: the mount source ${b.path} does not exist; create it (mkdir -p ${b.path})`,
+      );
+    }
+  }
+}
+
+/** One Feature in `read-configuration`'s `featuresConfiguration`. */
+interface FeatureMeta {
+  id: string;
+  meta: Obj;
+}
+
+function featuresOf(read: Obj): FeatureMeta[] {
+  const out: FeatureMeta[] = [];
+  const fc = read.featuresConfiguration;
+  if (!isObj(fc) || !Array.isArray(fc.featureSets)) return out;
+  for (const set of fc.featureSets) {
+    if (!isObj(set) || !Array.isArray(set.features)) continue;
+    const info = isObj(set.sourceInformation) ? set.sourceInformation : {};
+    for (const f of set.features) {
+      if (!isObj(f)) continue;
+      const id = typeof info.userFeatureId === 'string'
+        ? info.userFeatureId
+        : String(f.id ?? '(unnamed)');
+      out.push({ id, meta: f });
+    }
+  }
+  return out;
+}
+
+/** A mount's target, substituted and normalized, for telling whose mount it is. */
+function targetOf(m: unknown, ctx: GuardContext): string | undefined {
+  const t = typeof m === 'string'
+    ? parseMountSpec(m, '').target
+    : isObj(m) && typeof m.target === 'string'
+    ? m.target
+    : undefined;
+  if (t === undefined) return undefined;
+  const sub = substitute(t, ctx);
+  return sub.startsWith('/') ? resolvePosix('/', sub) : sub;
+}
+
+/**
+ * Guards the devcontainer CLI's own merged view of the written config (`read-configuration
+ * --include-merged-configuration --include-features-configuration`): each Feature's declared
+ * `privileged`, `capAdd`, `mounts`, `containerEnv` and `devices`, named by its id, then what the
+ * merged configuration holds beyond the written config and the Features (the base image's
+ * metadata). Returns the risky settings Features declare.
+ */
+export async function guardMergedConfiguration(
+  stdout: string,
+  written: ConfigObject,
+  image: string,
+  ctx: GuardContext,
+): Promise<Risk[]> {
+  const lines = stdout.trim().split('\n').filter(Boolean);
+  let read: unknown;
+  try {
+    read = JSON.parse(lines[lines.length - 1] ?? '');
+  } catch {
+    read = null;
+  }
+  if (!isObj(read) || !isObj(read.mergedConfiguration)) {
+    throw new SandboxError(
+      'the devcontainer CLI printed no merged configuration, so the sandbox config cannot be checked; not starting it',
+    );
+  }
+  const merged = read.mergedConfiguration;
+  const result: GuardResult = { risks: [], binds: [] };
+  const features = featuresOf(read);
+  const featureTargets = new Set<string>();
+  for (const { id, meta } of features) {
+    const r = new Refusals(`Feature ${id}`, ctx.unsafe);
+    checkPrivileged(r, meta.privileged);
+    checkCapAdd(r, meta.capAdd);
+    checkEnv(r, meta.containerEnv, 'containerEnv');
+    await guardMounts(r, mountUses(meta.mounts, [], r.where), ctx, id, result);
+    if (Array.isArray(meta.mounts)) {
+      for (const m of meta.mounts) {
+        const t = targetOf(m, ctx);
+        if (t !== undefined) featureTargets.add(t);
+      }
+    }
+    if (Array.isArray(meta.devices)) {
+      for (const d of meta.devices) {
+        const path = typeof d === 'string'
+          ? d
+          : isObj(d) && typeof d.path === 'string'
+          ? d.path
+          : JSON.stringify(d);
+        if (!QUIET_DEVICES.includes(path.split(':')[0])) {
+          result.risks.push({
+            setting: `device ${path}`,
+            meaning: 'the sandbox has a host device',
+            feature: id,
+          });
+        }
+      }
+    }
+  }
+
+  // What is left can only come from the base image's metadata.
+  const r = new Refusals(
+    `the image ${image} (its devcontainer metadata)`,
+    ctx.unsafe,
+  );
+  checkPrivileged(r, merged.privileged);
+  checkCapAdd(r, merged.capAdd);
+  for (const key of ['containerEnv', 'remoteEnv'] as const) {
+    const env = merged[key];
+    const ours = isObj(written[key]) ? written[key] as Obj : {};
+    if (!isObj(env)) continue;
+    for (const [k, v] of Object.entries(env)) {
+      if (ownedEnvKey(k) && ours[k] !== v) {
+        r.refuse(
+          `${key}.${k}`,
+          'devc-sbx sets this variable itself (the proxy, its CA and the placeholder token)',
+        );
+      }
+    }
+  }
+  const writtenTargets = new Set(
+    (Array.isArray(written.mounts) ? written.mounts : []).map((m) =>
+      targetOf(m, ctx)
+    ),
+  );
+  const unexplained = (Array.isArray(merged.mounts) ? merged.mounts : [])
+    .filter((m) => {
+      const t = targetOf(m, ctx);
+      return t === undefined ||
+        (!writtenTargets.has(t) && !featureTargets.has(t));
+    });
+  await guardMounts(
+    r,
+    mountUses(unexplained, [], r.where),
+    ctx,
+    undefined,
+    result,
+  );
+  return result.risks;
+}
+
+/** The starter `devc-sbx init` writes as `devc.jsonc`. It validates as is and adds nothing. */
+export const STARTER_USER_DEVCONTAINER =
+  `// devc-sbx user devcontainer: devcontainer.json settings added to every sandbox.
+// Only devcontainer.json keys; devc's own settings are not read. Settings that would undo the
+// sandbox (network, privileged, SYS_ADMIN, the Docker socket, devc-sbx's own files and env)
+// are refused; see the README.
+{
+  // A Claude home shared by every sandbox (login, sessions). Create the folder first:
+  //   mkdir -p ~/.config/devc-sbx/claude
+  // Keep it separate from devc's ~/.config/devc/.claude.
+  // "mounts": [
+  //   "type=bind,source=\${localEnv:HOME}/.config/devc-sbx/claude,target=/home/vscode/.claude"
+  // ]
+}
+`;

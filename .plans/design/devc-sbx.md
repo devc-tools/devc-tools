@@ -22,6 +22,7 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | 1     | [devc-sbx-proxy-git](../devc-sbx-proxy-git.md) | Go proxy: MITM, placeholder auth, git push/fetch rules                                 |
 | 2     | [devc-sbx-cli](../devc-sbx-cli.md)             | Deno CLI: sidecar, network, CA, folder mount with git freezes and audit, clones volume |
 | 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)       | `gh` / REST / GraphQL rules on api.github.com                                          |
+| —     | [devc-sbx-user-devcontainer](../devc-sbx-user-devcontainer.md) | A user devcontainer layer in `~/.config/devc-sbx/`, guarded             |
 | later | (not written)                                  | GitHub App tokens, Jira, release publishing of the image                               |
 
 ## Threat model
@@ -40,7 +41,8 @@ craft any HTTP request.
    Workspace files are out of scope: a change there is visible in `git diff`.
 4. **Nothing the sandbox can write is read as configuration on the host.** Rules and settings live
    only in `~/.config/devc-sbx/`. The mounted folder's `.devcontainer/` is never read: its
-   `initializeCommand` runs on the host and its `mounts`/`runArgs` could undo the sandbox.
+   `initializeCommand` runs on the host and its `mounts`/`runArgs` could undo the sandbox. No user
+   mount may reach the files devc-sbx reads there (or `~/.cache/devc-sbx/`).
 5. **The proxy's view of GitHub never comes from the sandbox.** Its check clones fetch from
    GitHub with the real credential; the only sandbox-supplied objects it handles are those of the
    push under check.
@@ -49,8 +51,10 @@ craft any HTTP request.
 
 ```
 host
- ├─ devc-sbx up [folder]          reads ~/.config/devc-sbx/config.jsonc (only)
+ ├─ devc-sbx up [folder]          reads ~/.config/devc-sbx/config.jsonc and the user
+ │    devcontainer file (devc.jsonc; guarded), and nothing else
  │    writes the resolved policy + credential file, starts the two containers
+ │    sandbox config = devc-sbx defaults → user devcontainer → sandbox layer
  │
  ├─ docker network devc-sbx-<id>-int  (--internal: no route out)
  │    ├─ sandbox container   HTTPS_PROXY → proxy:3128, GH_TOKEN=<placeholder>, trusts proxy CA
@@ -128,7 +132,23 @@ host
 ```
 
 Plan 3 adds `"api"` per repo. The resolved form the proxy reads is in devc-sbx-proxy-git; the
-rest is in devc-sbx-cli.
+rest is in devc-sbx-cli. `"unsafe": ["network" | "privileged" | "sys-admin" | "docker-socket"]`
+lifts one refusal of the user devcontainer each (never in the policy file); `up` and `status` warn
+every run while it is set.
+
+## User devcontainer — `~/.config/devc-sbx/devc.jsonc`
+
+One user-written devcontainer.json-style file (also `devc.json`, `devcontainer.jsonc`,
+`devcontainer.json`; more than one is an error), merged between devc-sbx's defaults and the
+sandbox layer (devc-sbx-user-devcontainer). devcontainer.json keys only; devc's own settings are
+refused. Guards refuse what would undo the sandbox — network, privileged, SYS_ADMIN, the Docker
+socket (each liftable by `unsafe`), and never liftable: mounts of devc-sbx's own config and state,
+its env keys, the image/build/workspace keys, the container name and `devc-sbx.*` labels, mounts
+on targets the sandbox layer owns. They run on the file and again on the devcontainer CLI's merged
+configuration (Features and the image). Risky settings (`--pid=host` and other host namespaces,
+`--volumes-from`, host devices, mounts of a git repo) pass with a warning every run. A Claude home
+shared across sandboxes is the user's bind mount on `~/.claude`; devc-sbx's agent note is at
+`/etc/claude-code/CLAUDE.md`.
 
 ## Later (not planned yet)
 

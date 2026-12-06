@@ -212,3 +212,55 @@ Deno.test('the agent note says the API is refused and to clone with git', () => 
   assertStringIncludes(note, '`gh repo clone`');
   assertStringIncludes(note, 'GitHub API is refused');
 });
+
+Deno.test('layering: defaults, then the user file, then the sandbox layer', async () => {
+  await withTemp(async (f) => {
+    await makeRepo(`${f}/a`);
+    const claude =
+      'type=bind,source=${localEnv:HOME}/.config/devc-sbx/claude,target=/home/vscode/.claude';
+    const c = buildDevcontainerConfig({
+      ...(await spec(f)),
+      userLayer: {
+        features: { 'ghcr.io/devc-tools/features/podman-as-docker:0': {} },
+        postCreateCommand: 'echo user',
+        containerEnv: { FOO: '1' },
+        runArgs: ['--device=/dev/net/tun'],
+        mounts: [claude],
+      },
+    });
+    const features = c.features as Record<string, unknown>;
+    assertEquals(
+      'ghcr.io/devc-tools/features/podman-as-docker:0' in features,
+      true,
+    );
+    assertEquals(AGENTS_FEATURE in features, true);
+    assertEquals(c.postCreateCommand, 'echo user');
+    const env = c.containerEnv as Record<string, string>;
+    assertEquals(env.FOO, '1');
+    assertEquals(env.GH_TOKEN, PLACEHOLDER);
+    // The sandbox layer's runArgs come after the user's.
+    assertEquals((c.runArgs as string[])[0], '--device=/dev/net/tun');
+    assertEquals(
+      (c.runArgs as string[]).includes('--network=devc-sbx-abc-int'),
+      true,
+    );
+    const mounts = c.mounts as string[];
+    // The user's mount is the only one on ~/.claude (it replaces the agents Feature's volume in
+    // the devcontainer CLI); the note is at the managed path, and nothing devc-sbx mounts is at
+    // ~/.claude/CLAUDE.md.
+    assertEquals(
+      mounts.filter((m) => m.includes('target=/home/vscode/.claude')),
+      [claude],
+    );
+    assertEquals(
+      mounts.includes(
+        'type=bind,source=/h/.cache/devc-sbx/abc/agent-note.md,target=/etc/claude-code/CLAUDE.md,readonly',
+      ),
+      true,
+    );
+    assertEquals(
+      mounts.some((m) => m.includes('target=/home/vscode/.claude/CLAUDE.md')),
+      false,
+    );
+  });
+});

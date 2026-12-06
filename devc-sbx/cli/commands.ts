@@ -16,15 +16,35 @@ import { selfExecDevcontainerRunner } from '../../devc/devcontainer_selfexec.ts'
 import { resolveRemoteEnv } from '@devc-tools/core/default_config.ts';
 import { mountSpecProblems } from '@devc-tools/core/mount_check.ts';
 import { isNotFound } from '@devc-tools/core/errors.ts';
-import { initConfig, loadConfig, type SandboxConfig } from './config.ts';
+import {
+  initConfig,
+  loadConfig,
+  type SandboxConfig,
+  unsafeWarning,
+  writeNewFile,
+} from './config.ts';
 import { LABEL_SOURCE, proxySourceHash } from './proxy_image.ts';
 import { EXIT, SandboxError, usageError } from './errors.ts';
 import {
   cacheRoot,
+  configDir,
   DEFAULT_PROFILE,
   type StatePaths,
   statePaths,
+  userDevcontainerCandidates,
+  userDevcontainerPathForProfile,
 } from './paths.ts';
+import {
+  assertBindSourcesExist,
+  guardMergedConfiguration,
+  guardUserLayer,
+  loadUserDevcontainer,
+  ownedTargetsFor,
+  type Risk,
+  riskWarning,
+  STARTER_USER_DEVCONTAINER,
+} from './user_devcontainer.ts';
+import type { ConfigObject } from '@devc-tools/core/merge.ts';
 import {
   assertValidPolicy,
   generatePlaceholder,
@@ -220,6 +240,40 @@ async function proxyUser(deps: Deps, docker: Docker): Promise<string | null> {
   return `${deps.uid}:${deps.gid}`;
 }
 
+/** The `unsafe` and risky-settings warnings, to stderr, once per run. */
+function printWarnings(
+  deps: Deps,
+  config: SandboxConfig | null,
+  risks: readonly Risk[],
+): void {
+  const unsafe = config === null ? null : unsafeWarning(config.unsafe);
+  if (unsafe !== null) deps.err(unsafe);
+  const risky = riskWarning(risks);
+  if (risky !== null) deps.err(risky);
+}
+
+/** The risky settings recorded at the last `up`, or null when there is no record. */
+async function savedRisks(paths: StatePaths): Promise<Risk[] | null> {
+  try {
+    const raw = JSON.parse(await Deno.readTextFile(paths.warnings));
+    return Array.isArray(raw) ? raw as Risk[] : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The user devcontainer file and its layer (`{}` when there is none). */
+async function userDevcontainer(
+  home: string,
+  profile: string,
+): Promise<{ path: string | null; layer: ConfigObject }> {
+  const path = await userDevcontainerPathForProfile(profile, home);
+  return {
+    path,
+    layer: path === null ? {} : await loadUserDevcontainer(path),
+  };
+}
+
 export interface UpOptions {
   maxRepos?: number;
 }
@@ -233,10 +287,7 @@ export async function up(
   assertFolderAllowed(folder, deps.home);
   const profile = DEFAULT_PROFILE;
   const { config } = await loadConfig(deps.home, profile);
-
-  const docker = new Docker(deps.runner);
-  await docker.assertRunning();
-  const token = await ghToken(deps.runner);
+  const userFile = await userDevcontainer(deps.home, profile);
 
   const plan = await planFolder(folder, {
     home: deps.home,
@@ -244,9 +295,33 @@ export async function up(
   });
   assertClonesPath(config.clones.path, plan);
 
+  // The user file's guards and missing bind sources, before Docker is touched.
+  const guardCtx = {
+    home: deps.home,
+    folder,
+    unsafe: config.unsafe,
+    ...ownedTargetsFor(plan, config.clones.path),
+  };
+  let risks: Risk[] = [];
+  if (userFile.path !== null) {
+    const guarded = await guardUserLayer(
+      userFile.layer,
+      userFile.path,
+      guardCtx,
+    );
+    await assertBindSourcesExist(userFile.path, guarded.binds);
+    risks = guarded.risks;
+  }
+
+  const docker = new Docker(deps.runner);
+  await docker.assertRunning();
+  const token = await ghToken(deps.runner);
+
   const id = await sandboxId(folder);
   const names = resourceNames(id);
   const paths = statePaths(deps.home, id);
+  const proxyLabels = containerLabels(id, 'proxy', folder, profile);
+  const sandboxLabels = containerLabels(id, 'sandbox', folder, profile);
   if (/[,"]/.test(paths.dir)) {
     throw usageError(
       `${paths.dir} holds a comma or quote and cannot be mounted`,
@@ -262,15 +337,83 @@ export async function up(
       'Run "devc-sbx down" first to pick up folder or config changes,',
     );
     deps.out('or "devc-sbx reload" for repo rule changes only.');
+    printWarnings(deps, config, (await savedRisks(paths)) ?? risks);
     return EXIT.ok;
   }
   await docker.removeContainers(existing.map((r) => r.id));
 
+  // The sandbox's devcontainer config, checked by the devcontainer CLI's own merged view (which
+  // adds what Features and the image declare) before anything is started.
+  await Deno.mkdir(paths.devcontainerDir, { recursive: true });
+  const placeholder = generatePlaceholder();
+  const clonesVolume = clonesVolumeName(config.clones.volume, id, profile);
+  await writeInPlace(
+    `${paths.devcontainerDir}/Dockerfile`,
+    dockerfileText(config.image, config.clones.path),
+    0o644,
+  );
+  const merged = buildDevcontainerConfig({
+    config,
+    plan,
+    placeholder,
+    network: names.network,
+    containerName: names.sandbox,
+    labels: {
+      'devc-sbx.folder': sandboxLabels['devc-sbx.folder'],
+      'devc-sbx.profile': profile,
+    },
+    clonesVolume,
+    caCertPath: paths.caCert,
+    gitconfigPath: paths.gitconfig,
+    agentNotePath: paths.agentNote,
+    userLayer: userFile.layer,
+  });
+  const problems = mountSpecProblems(merged, folder);
+  if (problems.length > 0) {
+    throw new SandboxError(
+      [
+        'the sandbox config has invalid mounts:',
+        ...problems.map((p) => `  ${p.entry}: ${p.reason}`),
+      ].join('\n'),
+    );
+  }
+  await writeInPlace(
+    paths.devcontainerJson,
+    JSON.stringify(merged, null, 2) + '\n',
+    0o644,
+  );
+  const read = await deps.devcontainer.run([
+    'read-configuration',
+    '--workspace-folder',
+    folder,
+    '--config',
+    paths.devcontainerJson,
+    '--include-merged-configuration',
+    '--include-features-configuration',
+    '--id-label',
+    `${LABEL_ID}=${id}`,
+    '--id-label',
+    `${LABEL_ROLE}=sandbox`,
+  ]);
+  if (read.code !== 0) {
+    throw new SandboxError(
+      `reading the sandbox's merged configuration failed (exit code ${read.code}); not starting it`,
+    );
+  }
+  risks = [
+    ...risks,
+    ...await guardMergedConfiguration(
+      read.stdout,
+      merged,
+      config.image,
+      guardCtx,
+    ),
+  ];
+  await writeInPlace(paths.warnings, JSON.stringify(risks) + '\n', 0o644);
+
   await ensureProxyImage(deps, docker);
 
   // Host state. The sandbox mounts none of policy.json or secrets/.
-  await Deno.mkdir(paths.devcontainerDir, { recursive: true });
-  const placeholder = generatePlaceholder();
   const policy = resolvePolicy(config, placeholder);
   assertValidPolicy(policy);
   await writeInPlace(paths.policy, policyText(policy), 0o644);
@@ -278,8 +421,6 @@ export async function up(
 
   await auditAtUp(deps, folder, paths);
 
-  const proxyLabels = containerLabels(id, 'proxy', folder, profile);
-  const sandboxLabels = containerLabels(id, 'sandbox', folder, profile);
   await docker.ensureInternalNetwork(names.network, {
     [LABEL_ID]: id,
   });
@@ -287,7 +428,6 @@ export async function up(
   // containers on the default bridge network it joins for internet access.
   const internalSubnets = await docker.networkSubnets(names.network);
   await docker.ensureVolume(PROXY_CACHE_VOLUME, {});
-  const clonesVolume = clonesVolumeName(config.clones.volume, id, profile);
   await docker.ensureVolume(
     clonesVolume,
     config.clones.volume === 'per-sandbox' ? { [LABEL_ID]: id } : {},
@@ -390,41 +530,8 @@ export async function up(
   }
   await writeInPlace(paths.gitconfig, gitconfigText(identity), 0o644);
   await writeInPlace(paths.agentNote, agentNoteText(config.clones.path), 0o644);
-  await writeInPlace(
-    `${paths.devcontainerDir}/Dockerfile`,
-    dockerfileText(config.image, config.clones.path),
-    0o644,
-  );
-  const merged = buildDevcontainerConfig({
-    config,
-    plan,
-    placeholder,
-    network: names.network,
-    containerName: names.sandbox,
-    labels: {
-      'devc-sbx.folder': sandboxLabels['devc-sbx.folder'],
-      'devc-sbx.profile': profile,
-    },
-    clonesVolume,
-    caCertPath: paths.caCert,
-    gitconfigPath: paths.gitconfig,
-    agentNotePath: paths.agentNote,
-  });
-  const problems = mountSpecProblems(merged, folder);
-  if (problems.length > 0) {
-    throw new SandboxError(
-      [
-        'the sandbox config has invalid mounts:',
-        ...problems.map((p) => `  ${p.entry}: ${p.reason}`),
-      ].join('\n'),
-    );
-  }
-  await writeInPlace(
-    paths.devcontainerJson,
-    JSON.stringify(merged, null, 2) + '\n',
-    0o644,
-  );
 
+  printWarnings(deps, config, risks);
   deps.out('Starting the sandbox container…');
   const args = buildUpArgs({
     localFolder: folder,
@@ -604,6 +711,24 @@ export async function status(
   } catch (err) {
     deps.out(`config: ${err instanceof Error ? err.message : err}`);
   }
+  let userRisks: Risk[] = [];
+  try {
+    const user = await userDevcontainer(deps.home, DEFAULT_PROFILE);
+    deps.out(`user devcontainer: ${user.path ?? 'none'}`);
+    if (user.path !== null && config !== null) {
+      userRisks = (await guardUserLayer(user.layer, user.path, {
+        home: deps.home,
+        folder,
+        unsafe: config.unsafe,
+        ...ownedTargetsFor(null, config.clones.path),
+      })).risks;
+    }
+  } catch (err) {
+    deps.out(
+      `user devcontainer: ${err instanceof Error ? err.message : err}`,
+    );
+  }
+  printWarnings(deps, config, (await savedRisks(paths)) ?? userRisks);
   if (config !== null) {
     const vol = clonesVolumeName(config.clones.volume, id, DEFAULT_PROFILE);
     deps.out(
@@ -672,7 +797,7 @@ export async function reload(
   deps.out('devc-sbx: proxy reloaded with:');
   for (const l of policySummary(policy)) deps.out(l);
   deps.out(
-    'Changes to agents, herdr, git, image or clones take "down" and "up".',
+    'Changes to agents, herdr, git, image, clones, unsafe or the user devcontainer take "down" and "up".',
   );
   return EXIT.ok;
 }
@@ -729,11 +854,38 @@ export async function execCaptured(
   return await deps.runner.run('docker', dockerExecArgv(info, { cmd }));
 }
 
+/**
+ * Writes each missing file: `config.jsonc` and the user devcontainer `devc.jsonc` (not when any
+ * user devcontainer candidate exists). Never overwrites; exit 2 only when nothing was written.
+ */
 export async function init(deps: Deps): Promise<number> {
-  const path = await initConfig(deps.home);
-  deps.out(
-    `Wrote ${path}. List the GitHub repos the sandbox may use under "github.repos".`,
-  );
+  let wrote = 0;
+  const config = await initConfig(deps.home);
+  deps.out(`${config.wrote ? 'wrote' : 'kept'} ${config.path}`);
+  if (config.wrote) wrote++;
+  const dir = configDir(deps.home);
+  const existing = await userDevcontainerCandidates(dir);
+  if (existing.length > 0) {
+    for (const p of existing) deps.out(`kept ${p}`);
+  } else {
+    const path = `${dir}/devc.jsonc`;
+    if (await writeNewFile(path, STARTER_USER_DEVCONTAINER)) {
+      deps.out(`wrote ${path}`);
+      wrote++;
+    } else {
+      deps.out(`kept ${path}`);
+    }
+  }
+  if (wrote === 0) {
+    throw usageError(
+      `nothing to write: the files in ${dir} exist; edit them instead`,
+    );
+  }
+  if (config.wrote) {
+    deps.out(
+      'List the GitHub repos the sandbox may use under "github.repos" in config.jsonc.',
+    );
+  }
   return EXIT.ok;
 }
 

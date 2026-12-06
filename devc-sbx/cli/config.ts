@@ -41,6 +41,19 @@ export const AGENTS: Record<string, string> = {
 
 export const DEFAULT_IMAGE = 'mcr.microsoft.com/devcontainers/base:ubuntu';
 
+/**
+ * The `unsafe` values: each lifts one of the user devcontainer's overridable refusals, and what it
+ * means, as `up` and `status` print it every run.
+ */
+export const UNSAFE_MEANINGS = {
+  network: 'the sandbox can bypass the proxy',
+  privileged: 'the sandbox can take over the Docker host',
+  'sys-admin': 'the sandbox can remount and escape more easily',
+  'docker-socket':
+    'the sandbox controls Docker on this machine and can read your credentials',
+} as const;
+export type UnsafeValue = keyof typeof UNSAFE_MEANINGS;
+
 /** The validated config with every default filled in. */
 export interface SandboxConfig {
   github: { repos: Record<string, RepoEntry>; unlisted: Unlisted };
@@ -55,6 +68,8 @@ export interface SandboxConfig {
   herdr: boolean;
   git: { name?: string; email?: string };
   image: string;
+  /** Refusals of the user devcontainer the user lifted. Never in the policy file. */
+  unsafe: UnsafeValue[];
 }
 
 /** `owner/repo`, as the policy schema's `propertyNames` has it. */
@@ -242,7 +257,7 @@ export function validateConfig(raw: unknown): SandboxConfig {
   if (!isObj(raw)) fail('(top level)', 'must be an object');
   onlyKeys(
     raw,
-    ['github', 'egress', 'clones', 'agents', 'herdr', 'git', 'image'],
+    ['github', 'egress', 'clones', 'agents', 'herdr', 'git', 'image', 'unsafe'],
     '',
   );
 
@@ -348,6 +363,22 @@ export function validateConfig(raw: unknown): SandboxConfig {
     : str(raw.image, 'image');
   if (/\s/.test(image)) fail('image', 'must not contain whitespace');
 
+  const unsafe = arr(raw.unsafe, 'unsafe').map((v, i) => {
+    const k = `unsafe[${i}]`;
+    if (typeof v !== 'string' || !(v in UNSAFE_MEANINGS)) {
+      fail(
+        k,
+        `${JSON.stringify(v)} is not one of ${
+          Object.keys(UNSAFE_MEANINGS).map((m) => `"${m}"`).join(', ')
+        }`,
+      );
+    }
+    return v as UnsafeValue;
+  });
+  unsafe.forEach((v, i) => {
+    if (unsafe.indexOf(v) !== i) fail(`unsafe[${i}]`, `"${v}" is listed twice`);
+  });
+
   return {
     github: { repos, unlisted },
     egress: { mode, private: priv, allow, deny },
@@ -356,7 +387,16 @@ export function validateConfig(raw: unknown): SandboxConfig {
     herdr,
     git,
     image,
+    unsafe,
   };
+}
+
+/** The warning `up` and `status` print when `unsafe` is set, or null. */
+export function unsafeWarning(unsafe: readonly UnsafeValue[]): string | null {
+  if (unsafe.length === 0) return null;
+  return `devc-sbx: WARNING: sandbox protections are off (config "unsafe"): ${
+    unsafe.map((v) => `${v} (${UNSAFE_MEANINGS[v]})`).join(', ')
+  }`;
 }
 
 /** Parses JSONC text (comments and trailing commas allowed) and validates it. */
@@ -452,21 +492,32 @@ export const STARTER_CONFIG =
   // Commit name and email in the sandbox. Default: your own git config's user.name/email.
   // "git": { "name": "Your Name", "email": "you@example.com" },
   // The base image the sandbox is built from.
-  // "image": "${DEFAULT_IMAGE}"
+  // "image": "${DEFAULT_IMAGE}",
+  // Lift refusals of ~/.config/devc-sbx/devc.jsonc that protect the sandbox: any of "network",
+  // "privileged", "sys-admin", "docker-socket". Each weakens it; up and status warn every run.
+  // "unsafe": []
 }
 `;
 
-/** Writes the starter config. Never overwrites: an existing file is exit 2. */
-export async function initConfig(home: string): Promise<string> {
-  const path = configPathForProfile(DEFAULT_PROFILE, home);
+/** Writes `text` to a new file at `path`; false (and nothing written) when it exists. */
+export async function writeNewFile(
+  path: string,
+  text: string,
+): Promise<boolean> {
   await Deno.mkdir(path.slice(0, path.lastIndexOf('/')), { recursive: true });
   try {
-    await Deno.writeTextFile(path, STARTER_CONFIG, { createNew: true });
+    await Deno.writeTextFile(path, text, { createNew: true });
   } catch (err) {
-    if (err instanceof Deno.errors.AlreadyExists) {
-      throw usageError(`${path} already exists; edit it instead`);
-    }
+    if (err instanceof Deno.errors.AlreadyExists) return false;
     throw err;
   }
-  return path;
+  return true;
+}
+
+/** Writes the starter config unless one exists. Never overwrites. */
+export async function initConfig(
+  home: string,
+): Promise<{ path: string; wrote: boolean }> {
+  const path = configPathForProfile(DEFAULT_PROFILE, home);
+  return { path, wrote: await writeNewFile(path, STARTER_CONFIG) };
 }

@@ -105,6 +105,17 @@ export function starts(cmd: string, ...prefix: string[]) {
   return (c: Call) => c.cmd === cmd && prefix.every((p, i) => c.args[i] === p);
 }
 
+/** `read-configuration`'s answer with nothing declared by Features or the image. */
+export const EMPTY_READ_CONFIGURATION = JSON.stringify({
+  configuration: {},
+  featuresConfiguration: { featureSets: [] },
+  mergedConfiguration: {},
+}) + '\n';
+
+/**
+ * A scripted devcontainer CLI: `up` answers `result`, `read-configuration` answers `readConfig`
+ * (by default, a merged configuration nothing adds to). Every call is recorded.
+ */
 export class FakeDevcontainer implements DevcontainerRunner {
   calls: string[][] = [];
   constructor(
@@ -117,10 +128,20 @@ export class FakeDevcontainer implements DevcontainerRunner {
         remoteWorkspaceFolder: '/x',
       }) + '\n',
     },
+    public readConfig: { code: number; stdout: string } = {
+      code: 0,
+      stdout: EMPTY_READ_CONFIGURATION,
+    },
   ) {}
   run(args: string[]): Promise<{ code: number; stdout: string }> {
     this.calls.push(args);
-    return Promise.resolve(this.result);
+    return Promise.resolve(
+      args[0] === 'read-configuration' ? this.readConfig : this.result,
+    );
+  }
+  /** The `up` calls only. */
+  get ups(): string[][] {
+    return this.calls.filter((a) => a[0] === 'up');
   }
 }
 

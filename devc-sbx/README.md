@@ -10,8 +10,9 @@ agent can edit the files in that folder, run commands and use git and GitHub, bu
 - **It cannot plant code your own git would run.** Every repo's `.git/config` and `.git/hooks`
   are read-only inside the sandbox, and when you stop it, devc-sbx checks that none of your
   repos' git settings changed.
-- **Nothing in the folder configures it.** Settings live only in
-  `~/.config/devc-sbx/config.jsonc` on your computer, which the sandbox cannot see.
+- **Nothing in the folder configures it.** Settings live only in `~/.config/devc-sbx/` on your
+  computer (`config.jsonc`, and optionally your own devcontainer settings in `devc.jsonc`), which
+  the sandbox cannot see.
 
 You do not need to know Docker or devcontainers to use it.
 
@@ -40,7 +41,7 @@ checkout's source no longer matches.
 ## Quick start
 
 ```sh
-devc-sbx init          # writes ~/.config/devc-sbx/config.jsonc
+devc-sbx init          # writes ~/.config/devc-sbx/config.jsonc and devc.jsonc
 # edit it: list the GitHub repos the agent may use (see below)
 cd ~/code/my-project
 devc-sbx up            # start the sandbox for this folder
@@ -50,8 +51,9 @@ devc-sbx down          # stop it and check your repos' git settings
 
 ## The config file
 
-`~/.config/devc-sbx/config.jsonc` is the only file devc-sbx reads. It applies to every
-sandbox. Comments are allowed.
+`~/.config/devc-sbx/config.jsonc` holds devc-sbx's settings; your own devcontainer settings go in
+[the user devcontainer file](#your-own-devcontainer-settings-devcjsonc) beside it. Both apply to
+every sandbox. Comments are allowed.
 
 ```jsonc
 {
@@ -79,7 +81,8 @@ sandbox. Comments are allowed.
   "agents": ["claude"], // any of "claude", "copilot", "pi", "opencode"
   "herdr": true, // the Herdr terminal multiplexer
   "git": { "name": "Your Name", "email": "you@example.com" }, // optional
-  "image": "mcr.microsoft.com/devcontainers/base:ubuntu" // optional
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu", // optional
+  "unsafe": [] // optional; see "Lifting a refusal" below
 }
 ```
 
@@ -126,10 +129,129 @@ sandbox. Comments are allowed.
 
 A mistake in the file stops `up` with a message naming the setting.
 
+## Your own devcontainer settings: `devc.jsonc`
+
+For the usual devcontainer knobs — Features (e.g. Docker inside the sandbox), extra mounts,
+`postCreateCommand`, `remoteUser`, VS Code customizations, a Claude login shared by every sandbox —
+write a devcontainer.json-style file at `~/.config/devc-sbx/devc.jsonc` (`devc-sbx init` writes a
+commented one). It is added to every sandbox, between devc-sbx's own defaults and the sandbox's
+own settings, which always win.
+
+- **One file.** devc-sbx looks for `devc.jsonc`, `devc.json`, `devcontainer.jsonc` and
+  `devcontainer.json` in `~/.config/devc-sbx/`; with more than one, `up` stops and asks you to
+  keep one. An empty or comment-only file adds nothing. `devc-sbx status` names the file in use.
+- **devcontainer.json keys only.** devc's own settings (`baselineFeatures`, `gitProtect`,
+  `bridgeClientMount`, `$replace`) are refused: devc-sbx does not read devc's settings or its
+  `~/.config/devc/` files, and never the folder's `.devcontainer/`.
+- **`${localWorkspaceFolder}` is the sandboxed folder**, which the agent can write. Keep files
+  this file points at (a seccomp profile, a script) in `~/.config/devc-sbx/` and reference them as
+  `${localEnv:HOME}/.config/devc-sbx/…`.
+- **Bind mount sources must exist.** `up` stops before starting anything when one does not, and
+  says what to create; devc-sbx never creates them for you.
+- `reload` does not re-read this file (nor `unsafe`): changes take `down` and `up`.
+
+### A Claude home shared by every sandbox
+
+By default each sandbox has its own `~/.claude` (a Docker volume), so you log in to Claude once per
+sandbox. To log in once for all of them, mount a host folder **as** `~/.claude`:
+
+```sh
+mkdir -p ~/.config/devc-sbx/claude
+```
+
+```jsonc
+{
+  "mounts": [
+    "type=bind,source=${localEnv:HOME}/.config/devc-sbx/claude,target=/home/vscode/.claude"
+  ]
+}
+```
+
+Your mount replaces the per-sandbox volume on that path. Use a **sandbox-only** folder like this
+one, not devc's `~/.config/devc/.claude`: an agent in the sandbox can write hooks, status line
+commands, skills and settings into its Claude home, and those would then run in your less
+restricted devc containers. devc-sbx's note to the agent is at `/etc/claude-code/CLAUDE.md`
+(Claude Code reads it in addition to `~/.claude/CLAUDE.md`), so it never covers your own.
+
+### Example: Docker inside the sandbox (podman-as-docker)
+
+Copy the Feature's [`seccomp-podman.json`](../features/podman-as-docker/seccomp-podman.json) to
+`~/.config/devc-sbx/`, then:
+
+```jsonc
+{
+  "features": { "ghcr.io/devc-tools/features/podman-as-docker:0": {} },
+  "runArgs": [
+    "--security-opt",
+    "seccomp=${localEnv:HOME}/.config/devc-sbx/seccomp-podman.json",
+    "--device=/dev/net/tun" // only for private nested networking; see the Feature's README
+  ]
+}
+```
+
+Images pull through the proxy like any other download. See
+[features/podman-as-docker](../features/podman-as-docker/README.md) for what it costs.
+
+### What is refused
+
+These would silently undo the sandbox, so `up` stops (exit 2) and names the file (or the Feature
+that declared it) and the setting. They are checked in your file and again in the devcontainer
+CLI's merged configuration, which adds what Features and the image declare.
+
+| Refused                                                                                                                                                      | Lifted by `unsafe` |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
+| `runArgs` `--network` / `--net` (any form)                                                                                                                   | `"network"`        |
+| `runArgs` `--privileged`; `"privileged": true`                                                                                                               | `"privileged"`     |
+| `--cap-add` / `capAdd` with `SYS_ADMIN` or `ALL`                                                                                                             | `"sys-admin"`      |
+| A mount of the Docker or Podman socket, or of `/`, `/var`, `/var/run` or `/run`                                                                              | `"docker-socket"`  |
+| A mount of `~/.config/devc-sbx` (or a folder holding it), of `config.jsonc`, the user file or `profiles` in it, or of anything in `~/.cache/devc-sbx`        | never              |
+| A mount source devc-sbx cannot resolve (a variable left, a relative path)                                                                                    | never              |
+| `GH_TOKEN`, `DEVC_SBX_*`, the proxy variables (any case), `NODE_EXTRA_CA_CERTS` in `containerEnv`, `remoteEnv` or `-e`; `--env-file`                         | never              |
+| `image`, `build`, `dockerFile`, `context`, `workspaceMount`, `workspaceFolder`, `dockerComposeFile`, `service`, `runServices`; `--name`; `devc-sbx.*` labels | never              |
+| A mount on the folder, a repo, the clones path, inside any `.git`, or on `/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`                               | never              |
+
+Everything else passes: `securityOpt` and `--security-opt` of any value, other capabilities
+(`NET_ADMIN`), other mounts (a `node_modules` volume inside a repo is fine), Features, lifecycle
+commands (`initializeCommand` runs on your computer, from a file only you write), `remoteUser`,
+`containerUser`, `customizations`, `forwardPorts`. Subfolders of `~/.config/devc-sbx` other than
+the files above, such as `claude/`, may be mounted.
+
+### Lifting a refusal: `unsafe`
+
+```jsonc
+// in config.jsonc
+"unsafe": ["docker-socket"]
+```
+
+Each value lifts one refusal from the table: `"network"` (the sandbox can bypass the proxy),
+`"privileged"` (it can take over the Docker host), `"sys-admin"` (it can remount and escape more
+easily), `"docker-socket"` (it controls Docker on your computer and can read your credentials).
+While any is set, `up` and `status` print, every time:
+
+```
+devc-sbx: WARNING: sandbox protections are off (config "unsafe"): docker-socket (the sandbox controls Docker on this machine and can read your credentials)
+```
+
+### Risky settings: warned, not refused
+
+These weaken the sandbox but have real uses, so they pass, and `up` (also when the sandbox is
+already up) and `status` name each one every run:
+
+```
+devc-sbx: WARNING: the user devcontainer weakens the sandbox: --pid=host (the sandbox sees and can signal this machine's processes)
+```
+
+- `runArgs` `--pid=host`, `--userns=host`, `--ipc=host`, `--uts=host`, `--cgroupns=host`,
+  `--volumes-from`;
+- `--device` other than `/dev/net/tun` and `/dev/fuse` (also a device a Feature declares, named
+  `[Feature <id>]`);
+- a mount whose source is in a git repo or holds one: that repo's git settings and hooks are
+  writable in the sandbox, with no freezes and no audit.
+
 ## Commands
 
 ```
-devc-sbx init                               write a starter config (never overwrites)
+devc-sbx init                               write starter config.jsonc and devc.jsonc (never overwrites)
 devc-sbx up [folder] [--max-repos N]        start the sandbox (folder: here by default)
 devc-sbx down [folder] [--accept-audit]     stop and remove it, then check git settings
 devc-sbx status [folder]                    what is running, repos, clones, rules, audit
@@ -143,7 +265,7 @@ Exit codes: 0 ok; 1 something failed; 2 bad arguments, config, or a folder that 
 protected; 3 Docker or `gh` missing, not running, or not logged in; 4 the audit found changes.
 
 `reload` applies `github` and `egress` changes to a running sandbox. Changes to agents, Herdr,
-git identity, image or clones need `down` and `up`.
+git identity, image, clones, `unsafe` or `devc.jsonc` need `down` and `up`.
 
 ## The folder
 
@@ -179,11 +301,11 @@ then, every `audit` and `up` reports the changes again.
 
 ## What is where
 
-- `~/.config/devc-sbx/config.jsonc` — your settings.
+- `~/.config/devc-sbx/config.jsonc` — your settings; `devc.jsonc` — your devcontainer settings.
 - `~/.cache/devc-sbx/<id>/` — one sandbox's state: the resolved rules (`policy.json`), your
   token (`secrets/github-token`, readable only by you, seen only by the proxy), the proxy's
-  certificate, the audit snapshot and the generated container config. `<id>` comes from the
-  folder's path.
+  certificate, the audit snapshot, the risky settings found at the last `up` (`warnings.json`)
+  and the generated container config. `<id>` comes from the folder's path.
 - Docker: containers `devc-sbx-<id>-proxy` and `devc-sbx-<id>-sandbox`, network
   `devc-sbx-<id>-int` (no route to the internet; only the proxy has one, and it listens only on
   this network, not on the default one it uses to reach the internet), volumes

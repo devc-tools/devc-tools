@@ -10,6 +10,7 @@ import {
   loadConfig,
   parseConfig,
   STARTER_CONFIG,
+  unsafeWarning,
   validateConfig,
 } from '../config.ts';
 import { SandboxError } from '../errors.ts';
@@ -35,6 +36,7 @@ Deno.test('an empty config takes every default', () => {
     herdr: true,
     git: {},
     image: DEFAULT_IMAGE,
+    unsafe: [],
   });
 });
 
@@ -163,11 +165,15 @@ Deno.test('a missing config suggests devc-sbx init; init writes once', async () 
     assertEquals(err.code, 2);
     assertEquals(err.message.includes('devc-sbx init'), true);
 
-    const path = await initConfig(home);
-    assertEquals(path, `${home}/.config/devc-sbx/config.jsonc`);
+    const first = await initConfig(home);
+    assertEquals(first, {
+      path: `${home}/.config/devc-sbx/config.jsonc`,
+      wrote: true,
+    });
     assertEquals((await loadConfig(home)).config, validateConfig({}));
-    const again = await assertRejects(() => initConfig(home), SandboxError);
-    assertEquals(again.code, 2);
+    await Deno.writeTextFile(first.path, '{ "herdr": false }');
+    assertEquals((await initConfig(home)).wrote, false);
+    assertEquals(await Deno.readTextFile(first.path), '{ "herdr": false }');
   });
 });
 
@@ -237,4 +243,22 @@ Deno.test('egress: private, deny and host:port entries', () => {
     validateConfig({ egress: { allow: ['fd00::5:80'] } })
   ) as Error;
   assertStringIncludes(err.message, 'in brackets');
+});
+
+Deno.test('unsafe: the four values; others and duplicates name unsafe[i]; the warning', () => {
+  assertEquals(
+    validateConfig({
+      unsafe: ['network', 'privileged', 'sys-admin', 'docker-socket'],
+    }).unsafe,
+    ['network', 'privileged', 'sys-admin', 'docker-socket'],
+  );
+  refuses({ unsafe: ['network', 'nope'] }, 'unsafe[1]');
+  refuses({ unsafe: [3] }, 'unsafe[0]');
+  refuses({ unsafe: ['network', 'network'] }, 'unsafe[1]');
+  refuses({ unsafe: 'network' }, 'unsafe');
+  assertEquals(unsafeWarning([]), null);
+  assertEquals(
+    unsafeWarning(['network', 'privileged', 'sys-admin', 'docker-socket']),
+    'devc-sbx: WARNING: sandbox protections are off (config "unsafe"): network (the sandbox can bypass the proxy), privileged (the sandbox can take over the Docker host), sys-admin (the sandbox can remount and escape more easily), docker-socket (the sandbox controls Docker on this machine and can read your credentials)',
+  );
 });

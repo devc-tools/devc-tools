@@ -1,6 +1,7 @@
-// The sandbox container's devcontainer config, built from devc-sbx's own defaults and the
-// global config only — never devc's overlays, never the folder's `.devcontainer/` — and merged
-// with devc-core's `mergeConfigs`, as devc layers its own.
+// The sandbox container's devcontainer config, built from devc-sbx's own defaults, the user
+// devcontainer file (`~/.config/devc-sbx/devc.jsonc`, guarded) and the sandbox layer only — never
+// devc's overlays, never the folder's `.devcontainer/` — and merged with devc-core's
+// `mergeConfigs`, as devc layers its own.
 
 import { type ConfigObject, mergeConfigs } from '@devc-tools/core/merge.ts';
 import { AGENTS, type SandboxConfig } from './config.ts';
@@ -13,8 +14,11 @@ export const NODE_FEATURE = 'ghcr.io/devcontainers/features/node:1';
 export const GH_FEATURE = 'ghcr.io/devcontainers/features/github-cli:1';
 /** Agents that install with npm and so need Node in the image. */
 const NEEDS_NODE = new Set(['pi']);
-/** Where the agents Feature's `~/.claude` lives (a literal, as in that Feature). */
-export const CLAUDE_NOTE_PATH = '/home/vscode/.claude/CLAUDE.md';
+/**
+ * Claude Code's managed-policy memory file on Linux: read before, and in addition to,
+ * `~/.claude/CLAUDE.md`, so the note never shadows the user's own Claude home (their mount).
+ */
+export const CLAUDE_NOTE_PATH = '/etc/claude-code/CLAUDE.md';
 
 export interface SandboxSpec {
   config: SandboxConfig;
@@ -27,6 +31,8 @@ export interface SandboxSpec {
   caCertPath: string;
   gitconfigPath: string;
   agentNotePath: string;
+  /** The user devcontainer file's layer, already guarded; `{}` when there is none. */
+  userLayer?: ConfigObject;
 }
 
 /** The sandbox's environment. The placeholder is the only token in it. */
@@ -72,7 +78,9 @@ export function featuresFor(config: SandboxConfig): Record<string, unknown> {
 
 /**
  * The merged devcontainer config. Layers: devc-sbx's defaults (the build, Features), then the
- * sandbox layer (folder mounts, clones volume, CA, gitconfig, env, network). Pure.
+ * user devcontainer file, then the sandbox layer (folder mounts, clones volume, CA, gitconfig,
+ * the agent note, env, network, name and labels). A user mount on a Feature's target (the agents
+ * Feature's `~/.claude` volume) replaces it; the sandbox layer's settings always win. Pure.
  */
 export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
   const { config, plan } = spec;
@@ -103,7 +111,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
       ...Object.entries(spec.labels).map(([k, v]) => `--label=${k}=${v}`),
     ],
   };
-  return mergeConfigs([defaults, sandbox]);
+  return mergeConfigs([defaults, spec.userLayer ?? {}, sandbox]);
 }
 
 /**
