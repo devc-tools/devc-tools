@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc-sbx): implement [devc-sbx-workspace-paths](devc-sbx-workspace-paths.md) (draft: fill in contracts, then build; may run unattended), then write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition). Open for the user: a manual `up` + `down` audit on a real folder; podman/unsafe host checks; devc-sbx-gh-api operation groups.
+Next (devc-sbx): write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition). Open for the user: devc-sbx-workspace-paths host checks (`paths.mode: "workspaces"` on a real code folder); a manual `up` + `down` audit on a real folder; podman/unsafe host checks; devc-sbx-gh-api operation groups.
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -14,11 +14,6 @@ Next (devc-sbx): implement [devc-sbx-workspace-paths](devc-sbx-workspace-paths.m
 ## Status
 
 ### Pending
-
-- [devc-sbx-workspace-paths](devc-sbx-workspace-paths.md) — **draft, next.** `paths.mode`:
-  `host` (default) or `workspaces`, mounting the folder, repos and worktrees under
-  `/workspaces/<path under code root>` through devc-core's own mapping, so Claude session keys
-  match devc's. Absolute worktree pointers are refused in that mode.
 
 - [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
@@ -243,6 +238,22 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-workspace-paths](devc-sbx-workspace-paths.md) — `paths.mode` in
+  `config.jsonc`: `"host"` (default, unchanged) or `"workspaces"`, which mounts the folder, its
+  repos, worktrees and frozen git pieces at `/workspaces/<path under a code root>` through
+  devc-core's `defaultTarget`/`longestRootAncestor`, so Claude session keys match devc's.
+  devc-sbx's own `paths.codeRoots` (`~` expanded, real paths); one root per sandbox (the longest
+  holding the folder and any outside git dir). Exit 2: folder under no code root or is one,
+  absolute worktree/gitdir/commondir links in the folder (`git worktree repair
+  --relative-paths`), an outside git dir under another root, two sources on one target. Guards
+  follow the mapped targets and substitute `${containerWorkspaceFolder}` as the CLI does; `up`
+  and `status` print the layout (`status` flags a running sandbox with another). Deno tests 111
+  pass (2 e2e ignored; a new gated `workspaces` e2e). **Still to run by the user:** the host
+  checks (`up` with `"workspaces"` on a real code folder with relative worktrees, `pwd` is
+  `/workspaces/<rel>`, `claude --resume` lists the devc-container sessions with the shared Claude
+  home, commit and push from a worktree, clean audit at `down`; and the e2e with
+  `DEVC_SBX_E2E=1`).
 
 - [devc-sbx-user-devcontainer](devc-sbx-user-devcontainer.md) — one user-authored devcontainer
   file in `~/.config/devc-sbx/` (`devc.jsonc`, `devc.json`, `devcontainer.jsonc` or
