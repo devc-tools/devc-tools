@@ -17,6 +17,25 @@ Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (th
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
   then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
 
+- [devc-sbx-egress-private](devc-sbx-egress-private.md) — **ready.** The proxy refuses
+  tunnels and plain HTTP to the user's machine and local network by default: `egress.private`
+  (`"deny"` default) classes the address actually dialed (loopback, RFC1918, link-local, CGNAT,
+  IPv6 equivalents, the proxy's own Docker subnets) and the `*.docker.internal` names, so DNS
+  rebinding cannot bypass it. `egress.allow` takes `host[:port]` entries, which are also
+  exceptions (`host.docker.internal:5432`); a new `egress.deny` list. 403 with
+  `devc-sbx: <reason>` naming the entry to add. Schema, Go loader, CLI config, starter text,
+  fixtures (rebinding-style test), and a rebuild of `devc-sbx-proxy:dev` when its source changed.
+
+- [devc-sbx-user-devcontainer](devc-sbx-user-devcontainer.md) — **ready.** One
+  user-authored devcontainer file in `~/.config/devc-sbx/` (`devc.jsonc`, `devc.json`,
+  `devcontainer.jsonc` or `devcontainer.json`; more than one is exit 2), merged between devc-sbx's
+  defaults and its sandbox layer; devc-only keys refused. Guards refuse only what undoes the
+  sandbox (network, privileged, SYS_ADMIN, the Docker socket — each liftable by `"unsafe"` in
+  `config.jsonc`, with a warning on every `up`/`status` — and, never liftable, devc-sbx's own
+  config/cache dirs, env and settings); podman-as-docker's runArgs and securityOpt pass. A shared
+  sandbox-only Claude home by a user mount; the agent note moves to `/etc/claude-code/CLAUDE.md`.
+  `init` writes a starter `devc.jsonc`. Host check: frozen `.git/config` holds under `unshare -Urm`.
+
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
   only) and a media view with frame playback, tags and layer toggles. Normal blend only at first;
