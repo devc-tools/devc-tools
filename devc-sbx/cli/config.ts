@@ -3,6 +3,7 @@
 
 import { parse, type ParseError, printParseErrorCode } from 'jsonc-parser';
 import { isNotFound } from '@devc-tools/core/errors.ts';
+import { unfoldHome } from '@devc-tools/core/mounts.ts';
 import { configPathForProfile, DEFAULT_PROFILE } from './paths.ts';
 import { usageError } from './errors.ts';
 
@@ -30,6 +31,8 @@ export interface RepoEntry {
 export type Unlisted = 'refuse' | 'anonymous';
 export type EgressMode = 'open' | 'allowlist';
 export type EgressPrivate = 'deny' | 'allow';
+/** Where the folder is mounted in the sandbox: at its own path, or under `/workspaces` as devc does. */
+export type PathsMode = 'host' | 'workspaces';
 
 /** The agent CLIs the sandbox can install, and the agents Feature option for each. */
 export const AGENTS: Record<string, string> = {
@@ -70,6 +73,8 @@ export interface SandboxConfig {
   image: string;
   /** Refusals of the user devcontainer the user lifted. Never in the policy file. */
   unsafe: UnsafeValue[];
+  /** The mount layout; `codeRoots` as written (`~` kept), see {@link resolveCodeRoots}. */
+  paths: { mode: PathsMode; codeRoots: string[] };
 }
 
 /** `owner/repo`, as the policy schema's `propertyNames` has it. */
@@ -241,6 +246,51 @@ function containerPath(v: unknown, key: string): string {
   return s;
 }
 
+/**
+ * A code root: an absolute host path, `~` or `~/<rest>`, normalized (one trailing `/` trimmed),
+ * not `/`, nothing a mount spec cannot hold.
+ */
+function codeRoot(v: unknown, key: string): string {
+  let s = str(v, key);
+  if (s.length > 1 && s.endsWith('/')) s = s.slice(0, -1);
+  if (!s.startsWith('/') && s !== '~' && !s.startsWith('~/')) {
+    fail(key, `"${s}" must be an absolute path, ~ or ~/<folder>`);
+  }
+  if (s === '/') fail(key, 'must not be /');
+  const rest = s.startsWith('/') ? s.slice(1) : s.slice(2);
+  if (
+    s !== '~' &&
+    rest.split('/').some((p) => p === '' || p === '.' || p === '..')
+  ) {
+    fail(key, `"${s}" must be a plain path (no //, . or ..)`);
+  }
+  // deno-lint-ignore no-control-regex
+  if (/[,"\x00-\x1f]/.test(s)) {
+    fail(key, `"${s}" must not contain a comma, quote or control character`);
+  }
+  return s;
+}
+
+/**
+ * The code roots as host paths: `~` expanded through devc-core's `unfoldHome`, then the real path
+ * when the root exists (the folder is always a real path), the expanded path otherwise.
+ */
+export async function resolveCodeRoots(
+  codeRoots: readonly string[],
+  home: string,
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const r of codeRoots) {
+    const expanded = unfoldHome(r, home);
+    let real = expanded;
+    try {
+      real = await Deno.realPath(expanded);
+    } catch { /* a root that does not exist yet holds no folder */ }
+    if (!out.includes(real)) out.push(real);
+  }
+  return out;
+}
+
 /** One git identity value: a single line. */
 function identity(v: unknown, key: string): string | undefined {
   if (v === undefined) return undefined;
@@ -257,7 +307,17 @@ export function validateConfig(raw: unknown): SandboxConfig {
   if (!isObj(raw)) fail('(top level)', 'must be an object');
   onlyKeys(
     raw,
-    ['github', 'egress', 'clones', 'agents', 'herdr', 'git', 'image', 'unsafe'],
+    [
+      'github',
+      'egress',
+      'clones',
+      'agents',
+      'herdr',
+      'git',
+      'image',
+      'unsafe',
+      'paths',
+    ],
     '',
   );
 
@@ -379,6 +439,24 @@ export function validateConfig(raw: unknown): SandboxConfig {
     if (unsafe.indexOf(v) !== i) fail(`unsafe[${i}]`, `"${v}" is listed twice`);
   });
 
+  const pathsRaw = obj(raw.paths, 'paths');
+  onlyKeys(pathsRaw, ['mode', 'codeRoots'], 'paths');
+  const pathsMode = pathsRaw.mode ?? 'host';
+  if (pathsMode !== 'host' && pathsMode !== 'workspaces') {
+    fail('paths.mode', 'must be "host" or "workspaces"');
+  }
+  const codeRoots = arr(pathsRaw.codeRoots, 'paths.codeRoots').map((r, i) =>
+    codeRoot(r, `paths.codeRoots[${i}]`)
+  );
+  codeRoots.forEach((r, i) => {
+    if (codeRoots.indexOf(r) !== i) {
+      fail(`paths.codeRoots[${i}]`, `"${r}" is listed twice`);
+    }
+  });
+  if (pathsMode === 'workspaces' && codeRoots.length === 0) {
+    fail('paths.codeRoots', 'required when paths.mode is "workspaces"');
+  }
+
   return {
     github: { repos, unlisted },
     egress: { mode, private: priv, allow, deny },
@@ -388,6 +466,7 @@ export function validateConfig(raw: unknown): SandboxConfig {
     git,
     image,
     unsafe,
+    paths: { mode: pathsMode, codeRoots },
   };
 }
 
@@ -495,7 +574,12 @@ export const STARTER_CONFIG =
   // "image": "${DEFAULT_IMAGE}",
   // Lift refusals of ~/.config/devc-sbx/devc.jsonc that protect the sandbox: any of "network",
   // "privileged", "sys-admin", "docker-socket". Each weakens it; up and status warn every run.
-  // "unsafe": []
+  // "unsafe": [],
+  // Where the folder is in the sandbox. "host" (default): at its own path. "workspaces": at
+  // /workspaces/<its path under a code root>, as devc mounts it, so agent sessions keyed by the
+  // folder's path match devc's. Worktree links must then be relative
+  // ("git worktree repair --relative-paths").
+  // "paths": { "mode": "workspaces", "codeRoots": ["~/code"] }
 }
 `;
 

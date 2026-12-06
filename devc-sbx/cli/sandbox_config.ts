@@ -102,7 +102,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
   }
   const sandbox: ConfigObject = {
     workspaceMount: plan.workspaceMount,
-    workspaceFolder: plan.folder,
+    workspaceFolder: plan.workspaceFolder,
     mounts,
     containerEnv: sandboxEnv(spec.placeholder, config.clones.path),
     runArgs: [

@@ -8,9 +8,13 @@ import {
   resolvePosix,
 } from '@devc-tools/core/posix.ts';
 import {
+  defaultTarget,
   gitDirProtectMounts,
   gitProtectMounts,
 } from '@devc-tools/core/mounts.ts';
+import { longestRootAncestor } from '@devc-tools/core/worktree.ts';
+import { relativeUnderPosix } from '@devc-tools/core/posix.ts';
+import type { PathsMode } from './config.ts';
 import { usageError } from './errors.ts';
 import { cacheRoot, configDir } from './paths.ts';
 
@@ -265,15 +269,52 @@ function badPathChar(path: string): string | null {
   return null;
 }
 
+/**
+ * Where host paths are in the sandbox: at their own path (`host`), or under `/workspaces` by
+ * their path under one code root (`workspaces`, devc's own mapping).
+ */
+export type PathLayout =
+  | { mode: 'host' }
+  | { mode: 'workspaces'; codeRoot: string };
+
+/**
+ * A host path's path in the sandbox. Under `workspaces`, devc-core's `defaultTarget` for a source
+ * row under the code root, so devc and devc-sbx always agree; `hostPath` is strictly under it.
+ */
+export function containerPathFor(layout: PathLayout, hostPath: string): string {
+  if (layout.mode === 'host') return hostPath;
+  if (relativeUnderPosix(layout.codeRoot, hostPath) === null) {
+    throw new Error(`${hostPath} is not under ${layout.codeRoot}`);
+  }
+  return defaultTarget('source', hostPath, layout.codeRoot);
+}
+
+/** `paths` resolved for planning: the mode and the code roots as real host paths. */
+export interface PathsOption {
+  mode: PathsMode;
+  codeRoots: string[];
+}
+
+/** The `up` and `status` line naming the layout. */
+export function layoutLine(plan: FolderPlan): string {
+  return plan.layout.mode === 'host'
+    ? 'host (the folder is at its own path in the sandbox)'
+    : `workspaces (the folder is ${plan.workspaceFolder} in the sandbox; code root ${plan.layout.codeRoot})`;
+}
+
 /** The folder's contents and the mounts that sandbox it. */
 export interface FolderPlan {
   folder: string;
+  /** Where host paths are in the sandbox. */
+  layout: PathLayout;
+  /** The folder's path in the sandbox. */
+  workspaceFolder: string;
   /** The folder is itself a repo or worktree, so it is mounted read-write. */
   folderIsCheckout: boolean;
   checkouts: Checkout[];
   /** Git dirs whose `config`/`hooks` are frozen, real paths. */
   frozenGitDirs: string[];
-  /** Git dirs outside the folder, mounted at their own path. */
+  /** Git dirs outside the folder (host paths), mounted beside it. */
   outsideGitDirs: string[];
   /** `hooks` dirs to create empty on the host before `up` (a bind source must exist). */
   hooksToCreate: string[];
@@ -281,12 +322,85 @@ export interface FolderPlan {
   mounts: string[];
 }
 
-function bind(path: string, ro: boolean): string {
+function assertMountable(path: string): void {
   const why = badPathChar(path);
   if (why !== null) {
     throw usageError(`refusing ${path}: a path with ${why} cannot be mounted`);
   }
-  return `type=bind,source=${path},target=${path}${ro ? ',readonly' : ''}`;
+}
+
+/** True when a pointer file's value is an absolute path. */
+function isAbsolutePointer(value: string): boolean {
+  return value.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(value);
+}
+
+/**
+ * Under `workspaces`, refuses a checkout in the folder whose link files hold an absolute path:
+ * it names a host path that does not exist in the sandbox. Read from files only.
+ */
+async function assertRelativePointers(c: Checkout): Promise<void> {
+  if (c.kind !== 'worktree' && c.kind !== 'linked') return;
+  const files: Array<[string, string | null]> = [
+    [`${c.path}/.git`, await readGitdirPointer(`${c.path}/.git`)],
+  ];
+  if (c.kind === 'worktree') {
+    for (const f of ['gitdir', 'commondir']) {
+      files.push([`${c.gitDir}/${f}`, await firstLine(`${c.gitDir}/${f}`)]);
+    }
+  }
+  for (const [file, value] of files) {
+    if (value === null || !isAbsolutePointer(value)) continue;
+    throw usageError(
+      `${file} holds an absolute path (${value}), which does not exist in the sandbox under paths.mode "workspaces". ${
+        c.kind === 'worktree'
+          ? `Run "git worktree repair --relative-paths" in ${c.path} (git 2.48+)`
+          : 'Make its gitdir: line relative'
+      }, or set paths.mode to "host"`,
+    );
+  }
+}
+
+/**
+ * The layout for `folder`: under `workspaces`, the longest code root holding the folder and every
+ * git dir outside it (devc's choice for a worktree: the longest root holding it and its primary),
+ * so every relative link keeps working in the sandbox. Refusals are exit 2.
+ */
+function chooseLayout(
+  folder: string,
+  outside: Array<{ gitDir: string; usedBy: string }>,
+  paths: PathsOption | undefined,
+): PathLayout {
+  if (paths === undefined || paths.mode === 'host') return { mode: 'host' };
+  const roots = paths.codeRoots;
+  // As devc's mirror: a code root itself has no path under a code root to mirror.
+  if (roots.includes(folder)) {
+    throw usageError(
+      `${folder} is a code root itself; paths.mode "workspaces" mounts a folder inside one at /workspaces/<its path under it>. Pick a folder inside it, or set paths.mode to "host"`,
+    );
+  }
+  const holding = roots.filter((r) => relativeUnderPosix(r, folder) !== null);
+  if (holding.length === 0) {
+    throw usageError(
+      `${folder} is under no code root (paths.codeRoots: ${
+        roots.join(', ')
+      }); paths.mode "workspaces" mounts a folder at /workspaces/<its path under a code root>. Add its code root, or set paths.mode to "host"`,
+    );
+  }
+  let candidates = holding;
+  for (const o of outside) {
+    candidates = candidates.filter((r) =>
+      relativeUnderPosix(r, o.gitDir) !== null
+    );
+    if (candidates.length === 0) {
+      throw usageError(
+        `${o.gitDir} (used by ${o.usedBy}) is under no code root that also holds ${folder}; under paths.mode "workspaces" both must mirror from one code root. Move it, add a code root holding both, or set paths.mode to "host"`,
+      );
+    }
+  }
+  return {
+    mode: 'workspaces',
+    codeRoot: longestRootAncestor(folder, candidates)!,
+  };
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -299,12 +413,14 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /**
- * Discovers `folder` (a real path) and builds its mount set. Everything is mounted at its own
- * path, so absolute `gitdir:` pointers keep working. Refusals are exit 2 and name the path.
+ * Discovers `folder` (a real path) and builds its mount set. Under `host` (the default)
+ * everything is mounted at its own path, so absolute `gitdir:` pointers keep working; under
+ * `workspaces` at `/workspaces/<path under one code root>`, so only relative pointers do.
+ * Refusals are exit 2 and name the path.
  */
 export async function planFolder(
   folder: string,
-  opts: { home: string; maxRepos?: number },
+  opts: { home: string; maxRepos?: number; paths?: PathsOption },
 ): Promise<FolderPlan> {
   assertFolderAllowed(folder, opts.home);
   const bad = badPathChar(folder);
@@ -352,15 +468,36 @@ export async function planFolder(
   const outsideGitDirs = frozenGitDirs.filter((g) => !isWithin(folder, g));
   for (const g of outsideGitDirs) assertFolderAllowed(g, opts.home);
 
+  const usedBy = (g: string) =>
+    checkouts.find((c) =>
+      (c.kind === 'worktree' && c.commonDir === g) ||
+      (c.kind === 'linked' && c.gitDir === g)
+    )?.path ?? folder;
+  const layout = chooseLayout(
+    folder,
+    outsideGitDirs.map((g) => ({ gitDir: g, usedBy: usedBy(g) })),
+    opts.paths,
+  );
+  if (layout.mode === 'workspaces') {
+    for (const c of checkouts) await assertRelativePointers(c);
+  }
+  const at = (p: string) => containerPathFor(layout, p);
+
   const mounts: string[] = [];
   const hooksToCreate: string[] = [];
   // Every source is `bind`'s path or derived from one under it, so `bind` checks them all.
   const add = (...specs: string[]) => mounts.push(...specs);
+  const bind = (path: string, ro: boolean): string => {
+    assertMountable(path);
+    return `type=bind,source=${path},target=${at(path)}${
+      ro ? ',readonly' : ''
+    }`;
+  };
   for (const c of checkouts) {
     if (c.kind === 'bare') continue;
     if (c.path !== folder) add(bind(c.path, false));
     if (c.kind === 'primary') {
-      add(...gitProtectMounts({ source: c.path, target: c.path }, ''));
+      add(...gitProtectMounts({ source: c.path, target: at(c.path) }, ''));
     } else {
       // The `.git` file itself: the pointer host git follows.
       add(bind(`${c.path}/.git`, true));
@@ -369,7 +506,7 @@ export async function planFolder(
   for (const g of frozenGitDirs) {
     if (!primaryGitDirs.has(g)) {
       add(bind(g, false));
-      add(...gitDirProtectMounts({ source: g, target: g }, ''));
+      add(...gitDirProtectMounts({ source: g, target: at(g) }, ''));
     }
     if (await exists(`${g}/config.worktree`)) {
       add(bind(`${g}/config.worktree`, true));
@@ -385,16 +522,37 @@ export async function planFolder(
     }
   }
 
+  const workspaceMount = bind(folder, !folderIsCheckout);
+  assertDistinctTargets([workspaceMount, ...mounts]);
   return {
     folder,
+    layout,
+    workspaceFolder: at(folder),
     folderIsCheckout,
     checkouts,
     frozenGitDirs,
     outsideGitDirs,
     hooksToCreate,
-    workspaceMount: bind(folder, !folderIsCheckout),
+    workspaceMount,
     mounts,
   };
+}
+
+/** Refuses (exit 2) two bind mounts with one target and different sources. */
+export function assertDistinctTargets(specs: string[]): void {
+  const byTarget = new Map<string, string>();
+  for (const spec of specs) {
+    const source = /(?:^|,)source=([^,]*)/.exec(spec)?.[1];
+    const target = /(?:^|,)target=([^,]*)/.exec(spec)?.[1];
+    if (source === undefined || target === undefined) continue;
+    const other = byTarget.get(target);
+    if (other !== undefined && other !== source) {
+      throw usageError(
+        `two mounts map to ${target} in the sandbox: ${other} and ${source}`,
+      );
+    }
+    byTarget.set(target, source);
+  }
 }
 
 /** The names under `<gitDir>/worktrees/` that are directories, sorted. */

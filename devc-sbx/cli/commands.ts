@@ -19,6 +19,7 @@ import { isNotFound } from '@devc-tools/core/errors.ts';
 import {
   initConfig,
   loadConfig,
+  resolveCodeRoots,
   type SandboxConfig,
   unsafeWarning,
   writeNewFile,
@@ -72,9 +73,11 @@ import {
 } from './resources.ts';
 import {
   assertFolderAllowed,
+  containerPathFor,
   createHooksDirs,
   type FolderPlan,
   isWithin,
+  layoutLine,
   planFolder,
 } from './folder.ts';
 import {
@@ -159,8 +162,8 @@ async function writeInPlace(path: string, text: string, mode: number) {
 /** `clones.path` must not overlap the folder or any other mount in the sandbox. */
 export function assertClonesPath(clonesPath: string, plan: FolderPlan): void {
   const targets = [
-    plan.folder,
-    ...plan.outsideGitDirs,
+    plan.workspaceFolder,
+    ...plan.outsideGitDirs.map((g) => containerPathFor(plan.layout, g)),
     '/etc/devc-sbx',
     '/etc/gitconfig',
   ];
@@ -278,6 +281,23 @@ export interface UpOptions {
   maxRepos?: number;
 }
 
+/** Plans `folder` under the config's `paths` (code roots resolved on this host). */
+async function planWithConfig(
+  deps: Deps,
+  folder: string,
+  config: SandboxConfig,
+  maxRepos?: number,
+): Promise<FolderPlan> {
+  return await planFolder(folder, {
+    home: deps.home,
+    maxRepos,
+    paths: {
+      mode: config.paths.mode,
+      codeRoots: await resolveCodeRoots(config.paths.codeRoots, deps.home),
+    },
+  });
+}
+
 export async function up(
   deps: Deps,
   folderArg: string | undefined,
@@ -289,16 +309,14 @@ export async function up(
   const { config } = await loadConfig(deps.home, profile);
   const userFile = await userDevcontainer(deps.home, profile);
 
-  const plan = await planFolder(folder, {
-    home: deps.home,
-    maxRepos: opts.maxRepos,
-  });
+  const plan = await planWithConfig(deps, folder, config, opts.maxRepos);
   assertClonesPath(config.clones.path, plan);
 
   // The user file's guards and missing bind sources, before Docker is touched.
   const guardCtx = {
     home: deps.home,
     folder,
+    containerFolder: plan.workspaceFolder,
     unsafe: config.unsafe,
     ...ownedTargetsFor(plan, config.clones.path),
   };
@@ -558,8 +576,10 @@ export async function up(
   const info: ContainerInfo = {
     containerId: String(outcome.containerId),
     remoteUser: String(outcome.remoteUser ?? 'root'),
-    remoteWorkspaceFolder: String(outcome.remoteWorkspaceFolder ?? folder),
-    remoteEnv: resolveRemoteEnv(merged, folder, folder),
+    remoteWorkspaceFolder: String(
+      outcome.remoteWorkspaceFolder ?? plan.workspaceFolder,
+    ),
+    remoteEnv: resolveRemoteEnv(merged, plan.workspaceFolder, folder),
   };
   await writeInPlace(
     paths.connection,
@@ -573,6 +593,7 @@ export async function up(
       plan.checkouts.filter((c) => c.kind !== 'bare').length
     } (git metadata frozen), clones: ${config.clones.path} (volume ${clonesVolume})`,
   );
+  deps.out(`  paths: ${layoutLine(plan)}`);
   for (const l of policySummary(policy)) deps.out(l);
   deps.out('Open a shell in it with "devc-sbx exec".');
   return EXIT.ok;
@@ -686,21 +707,6 @@ export async function status(
     }`,
   );
 
-  try {
-    const plan = await planFolder(folder, { home: deps.home });
-    const count = (k: string) =>
-      plan.checkouts.filter((c) => c.kind === k).length;
-    deps.out(
-      `repos: ${count('primary')} repos, ${count('worktree')} worktrees, ${
-        count('linked') + count('bare')
-      } other git dirs`,
-    );
-  } catch (err) {
-    deps.out(
-      `repos: cannot be sandboxed: ${err instanceof Error ? err.message : err}`,
-    );
-  }
-
   let config: SandboxConfig | null = null;
   try {
     config = (await loadConfig(
@@ -711,6 +717,43 @@ export async function status(
   } catch (err) {
     deps.out(`config: ${err instanceof Error ? err.message : err}`);
   }
+
+  let plan: FolderPlan | null = null;
+  try {
+    plan = config === null
+      ? await planFolder(folder, { home: deps.home })
+      : await planWithConfig(deps, folder, config);
+    const count = (k: string) =>
+      plan!.checkouts.filter((c) => c.kind === k).length;
+    deps.out(
+      `repos: ${count('primary')} repos, ${count('worktree')} worktrees, ${
+        count('linked') + count('bare')
+      } other git dirs`,
+    );
+  } catch (err) {
+    deps.out(
+      `repos: cannot be sandboxed: ${err instanceof Error ? err.message : err}`,
+    );
+  }
+  if (config !== null && plan !== null) {
+    let running: string | null = null;
+    if (byRole(rows, 'sandbox')?.state === 'running') {
+      try {
+        const saved = JSON.parse(await Deno.readTextFile(paths.connection));
+        if (typeof saved.remoteWorkspaceFolder === 'string') {
+          running = saved.remoteWorkspaceFolder;
+        }
+      } catch { /* no saved connection: nothing to compare */ }
+    }
+    deps.out(
+      `paths: ${layoutLine(plan)}${
+        running !== null && running !== plan.workspaceFolder
+          ? ` — the running sandbox has it at ${running}; "devc-sbx down" and "up" to apply`
+          : ''
+      }`,
+    );
+  }
+
   let userRisks: Risk[] = [];
   try {
     const user = await userDevcontainer(deps.home, DEFAULT_PROFILE);
@@ -719,8 +762,9 @@ export async function status(
       userRisks = (await guardUserLayer(user.layer, user.path, {
         home: deps.home,
         folder,
+        containerFolder: plan?.workspaceFolder ?? folder,
         unsafe: config.unsafe,
-        ...ownedTargetsFor(null, config.clones.path),
+        ...ownedTargetsFor(plan, config.clones.path),
       })).risks;
     }
   } catch (err) {

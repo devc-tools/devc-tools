@@ -910,3 +910,177 @@ Deno.test('init writes config.jsonc and devc.jsonc, never overwrites, exit 2 whe
     await assertRejects(() => Deno.stat(`${dir}/devc.jsonc`));
   });
 });
+
+// paths.mode "workspaces".
+
+/** CONFIG with `paths` set to workspaces over `root`, plus `extra` top-level keys. */
+function wsConfig(root: string, extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    github: { repos: { 'o/r': { push: [{ branch: '*' }] } } },
+    git: { email: 'cfg@example.com' },
+    paths: { mode: 'workspaces', codeRoots: [root] },
+    ...extra,
+  });
+}
+
+Deno.test('up: workspaces mounts the folder under /workspaces and says so', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, wsConfig(t));
+    const dc = new FakeDevcontainer({
+      code: 0,
+      stdout: JSON.stringify({
+        outcome: 'success',
+        containerId: 'sandbox123',
+        remoteUser: 'vscode',
+        remoteWorkspaceFolder: '/workspaces/work',
+      }) + '\n',
+    });
+    const deps = fakeDeps(home, healthyRunner(), dc);
+    assertEquals(await up(deps, folder), 0);
+    const paths = statePaths(home, await sandboxId(folder));
+    const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
+    assertEquals(merged.workspaceFolder, '/workspaces/work');
+    assertEquals(
+      merged.workspaceMount,
+      `type=bind,source=${folder},target=/workspaces/work,readonly`,
+    );
+    for (
+      const want of [
+        `type=bind,source=${folder}/app,target=/workspaces/work/app`,
+        `type=bind,source=${folder}/app/.git/config,target=/workspaces/work/app/.git/config,readonly`,
+      ]
+    ) {
+      assert(merged.mounts.includes(want), `mounts lack ${want}`);
+    }
+    // The devcontainer CLI still gets the host folder; the label and the audit stay host paths.
+    assertEquals(dc.ups[0].slice(1, 3), ['--workspace-folder', folder]);
+    assert(merged.runArgs.includes(`--label=devc-sbx.folder=${folder}`));
+    const snap = JSON.parse(await Deno.readTextFile(paths.audit));
+    assertEquals(snap.entries[0].path, `${folder}/app/.git`);
+    const conn = JSON.parse(await Deno.readTextFile(paths.connection));
+    assertEquals(conn.remoteWorkspaceFolder, '/workspaces/work');
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      `  paths: workspaces (the folder is /workspaces/work in the sandbox; code root ${t})`,
+    );
+  });
+});
+
+Deno.test('up: host mode says so', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const deps = fakeDeps(home, healthyRunner());
+    assertEquals(await up(deps, folder), 0);
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      '  paths: host (the folder is at its own path in the sandbox)',
+    );
+    const merged = JSON.parse(
+      await Deno.readTextFile(
+        statePaths(home, await sandboxId(folder)).devcontainerJson,
+      ),
+    );
+    assertEquals(merged.workspaceFolder, folder);
+  });
+});
+
+Deno.test('up: workspaces refusals are exit 2 before Docker', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, wsConfig('/elsewhere/code'));
+    const runner = healthyRunner();
+    const dc = new FakeDevcontainer();
+    const err = await assertRejects(
+      () => up(fakeDeps(home, runner, dc), folder),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertStringIncludes(err.message, `${folder} is under no code root`);
+    assertEquals(runner.calls, []);
+    assertEquals(dc.calls, []);
+
+    // The clones path is compared with the folder's path in the sandbox.
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      wsConfig(t, { clones: { path: '/workspaces/work/clones' } }),
+    );
+    const clones = await assertRejects(
+      () => up(fakeDeps(home, healthyRunner()), folder),
+      SandboxError,
+    );
+    assertEquals(clones.code, 2);
+    assertStringIncludes(clones.message, 'overlaps /workspaces/work');
+  });
+});
+
+Deno.test('up: workspaces guards the user file on the mapped targets and ${containerWorkspaceFolder}', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, wsConfig(t));
+    for (
+      const target of [
+        '/workspaces/work/app/.git/hooks',
+        '${containerWorkspaceFolder}/app/.git',
+        '/workspaces/work/app',
+      ]
+    ) {
+      await writeUser(
+        home,
+        JSON.stringify({ mounts: [`type=volume,source=v,target=${target}`] }),
+      );
+      const runner = healthyRunner();
+      const err = await assertRejects(
+        () => up(fakeDeps(home, runner), folder),
+        SandboxError,
+      );
+      assertEquals(err.code, 2, err.message);
+      assertStringIncludes(err.message, 'the target /workspaces/work/app');
+      assertEquals(runner.calls, []);
+    }
+  });
+});
+
+Deno.test('status: the paths line, and a running sandbox with another layout', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const paths = statePaths(home, await sandboxId(folder));
+    await Deno.writeTextFile(
+      paths.connection,
+      JSON.stringify({ remoteWorkspaceFolder: folder }),
+    );
+    const running = () =>
+      new FakeRunner().on(starts('docker', 'ps'), {
+        stdout: 'p1\tdevc-sbx-x-proxy\tproxy\trunning\tdefault\n' +
+          's1\tdevc-sbx-x-sandbox\tsandbox\trunning\tdefault\n',
+      });
+    let deps = fakeDeps(home, running());
+    assertEquals(await status(deps, folder), 0);
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      'paths: host (the folder is at its own path in the sandbox)',
+    );
+    assertEquals(deps.lines.join('\n').includes('the running sandbox'), false);
+
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      wsConfig(t),
+    );
+    deps = fakeDeps(home, running());
+    assertEquals(await status(deps, folder), 0);
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      `paths: workspaces (the folder is /workspaces/work in the sandbox; code root ${t}) — the running sandbox has it at ${folder}; "devc-sbx down" and "up" to apply`,
+    );
+
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      wsConfig('/elsewhere'),
+    );
+    deps = fakeDeps(home, running());
+    assertEquals(await status(deps, folder), 0);
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      'repos: cannot be sandboxed: ',
+    );
+    assertStringIncludes(deps.lines.join('\n'), 'is under no code root');
+  });
+});

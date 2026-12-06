@@ -12,7 +12,7 @@ import { substituteVars } from '@devc-tools/core/default_config.ts';
 import { resolvePosix } from '@devc-tools/core/posix.ts';
 import type { UnsafeValue } from './config.ts';
 import { SandboxError, usageError } from './errors.ts';
-import { type FolderPlan, isWithin } from './folder.ts';
+import { containerPathFor, type FolderPlan, isWithin } from './folder.ts';
 import { cacheRoot, CONFIG_DIR_READ_NAMES, configDir } from './paths.ts';
 
 type Obj = Record<string, unknown>;
@@ -105,6 +105,11 @@ export interface GuardContext {
   home: string;
   /** The sandboxed folder: `${localWorkspaceFolder}`. */
   folder: string;
+  /**
+   * The folder's path in the sandbox: `${containerWorkspaceFolder}`. The folder itself under
+   * `paths.mode: "host"`, `/workspaces/…` under `"workspaces"`.
+   */
+  containerFolder: string;
   unsafe: readonly UnsafeValue[];
   /** Targets the sandbox layer mounts: a user mount there would be dropped by the merge. */
   ownedTargets: string[];
@@ -112,7 +117,10 @@ export interface GuardContext {
   ownedTrees: string[];
 }
 
-/** The owned targets of `plan` and the clones path (see the plan's Guards). */
+/**
+ * The owned targets of `plan` and the clones path (see the plan's Guards), by their paths in the
+ * sandbox (the plan's layout).
+ */
 export function ownedTargetsFor(
   plan: FolderPlan | null,
   clonesPath: string,
@@ -124,14 +132,15 @@ export function ownedTargetsFor(
     '/etc/claude-code',
   ]);
   if (plan !== null) {
-    ownedTargets.add(plan.folder);
+    const at = (p: string) => containerPathFor(plan.layout, p);
+    ownedTargets.add(plan.workspaceFolder);
     for (const c of plan.checkouts) {
       if (c.kind !== 'bare') {
-        ownedTargets.add(c.path);
-        ownedTrees.add(`${c.path}/.git`);
+        ownedTargets.add(at(c.path));
+        ownedTrees.add(`${at(c.path)}/.git`);
       }
     }
-    for (const g of plan.frozenGitDirs) ownedTrees.add(g);
+    for (const g of plan.frozenGitDirs) ownedTrees.add(at(g));
     for (const m of plan.mounts) {
       const t = /(?:^|,)target=([^,]*)/.exec(m)?.[1];
       if (t !== undefined) ownedTargets.add(t);
@@ -355,13 +364,16 @@ function mountUses(
   return uses;
 }
 
-/** `${localEnv:HOME}` as `home`, then devc-core's substitution (the folder for both folders). */
+/**
+ * `${localEnv:HOME}` as `home`, then devc-core's substitution: `${containerWorkspaceFolder}` is
+ * the folder's path in the sandbox, `${localWorkspaceFolder}` the host folder.
+ */
 function substitute(value: string, ctx: GuardContext): string {
   const withHome = value.replace(
     /\$\{localEnv:HOME(?::[^}]*)?\}/g,
     ctx.home,
   );
-  return substituteVars(withHome, ctx.folder, ctx.folder);
+  return substituteVars(withHome, ctx.containerFolder, ctx.folder);
 }
 
 async function realOrNull(path: string): Promise<string | null> {

@@ -49,6 +49,7 @@ async function setup(
   return {
     home,
     folder,
+    containerFolder: plan.workspaceFolder,
     unsafe,
     ...ownedTargetsFor(plan, '/clones'),
     cfg,

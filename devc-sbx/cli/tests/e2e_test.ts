@@ -208,3 +208,122 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name:
+    'e2e: paths.mode "workspaces": /workspaces layout, relative worktree, push, clean audit',
+  ignore: !enabled,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    assert(repo !== '', 'set DEVC_SBX_E2E_REPO=<owner>/<repo>');
+    await withTemp(async (t) => {
+      const home = `${t}/home`;
+      await Deno.mkdir(`${home}/.config/devc-sbx`, { recursive: true });
+      await Deno.writeTextFile(
+        `${home}/.config/devc-sbx/config.jsonc`,
+        JSON.stringify({
+          github: {
+            repos: {
+              [repo]: {
+                push: [{ branch: 'devc-sbx-e2e-*', delete: true }],
+              },
+            },
+          },
+          agents: [],
+          herdr: false,
+          paths: { mode: 'workspaces', codeRoots: [`${t}/code`] },
+        }),
+      );
+      const folder = `${t}/code/tools/work`;
+      const app = `${folder}/app`;
+      await makeRepo(app);
+      await git(app, 'remote', 'add', 'origin', `https://github.com/${repo}`);
+      await Deno.mkdir(`${folder}/app.worktrees`);
+      await git(
+        app,
+        'worktree',
+        'add',
+        '-q',
+        '--relative-paths',
+        `${folder}/app.worktrees/wt`,
+        '-b',
+        'wt',
+      );
+      const W = '/workspaces/tools/work';
+
+      const lines: string[] = [];
+      const deps: Deps = {
+        ...defaultDeps(),
+        devcontainer: mainRunner,
+        home,
+        out: (l) => lines.push(l),
+        err: (l) => lines.push(l),
+      };
+      const sh = (script: string, cwd = `${W}/app`) =>
+        execCaptured(deps, folder, [
+          'sh',
+          '-c',
+          `cd "$1" && ${script}`,
+          'sh',
+          cwd,
+        ]);
+      const rand = crypto.randomUUID().slice(0, 8);
+
+      let downCode = -1;
+      assertEquals(await up(deps, folder), 0, lines.join('\n'));
+      try {
+        assertStringIncludes(lines.join('\n'), `the folder is ${W}`);
+        const pwd = await execCaptured(deps, folder, ['pwd']);
+        assertEquals(pwd.stdout.trim(), W);
+        // The host path does not exist in the sandbox.
+        assert((await sh(`test -e ${folder}`)).code !== 0);
+
+        // Frozen git metadata at the mapped paths.
+        for (
+          const [what, script] of [
+            ['.git/config', 'echo x >> .git/config'],
+            ['worktree .git', `echo x >> ${W}/app.worktrees/wt/.git`],
+            ['worktree gitdir', 'echo x >> .git/worktrees/wt/gitdir'],
+          ]
+        ) {
+          const r = await sh(script);
+          assert(r.code !== 0, `${what} should not be writable`);
+        }
+
+        // The relative worktree works in the sandbox: commit and push from it.
+        const wt = `${W}/app.worktrees/wt`;
+        const list = await sh('git worktree list --porcelain');
+        assertEquals(list.code, 0, list.stderr);
+        assertStringIncludes(list.stdout, `worktree ${wt}`);
+        assertEquals(list.stdout.includes('prunable'), false, list.stdout);
+        await sh(
+          'echo e2e > e2e.txt && git add e2e.txt && git -c user.name=e2e -c user.email=e2e@example.com commit -qm e2e',
+          wt,
+        );
+        const push = await sh(
+          `git push -q origin HEAD:devc-sbx-e2e-${rand}`,
+          wt,
+        );
+        assertEquals(push.code, 0, push.stderr);
+        const del = await sh(`git push -q origin :devc-sbx-e2e-${rand}`, wt);
+        assertEquals(del.code, 0, del.stderr);
+      } finally {
+        downCode = await down(deps, folder);
+        await new Deno.Command('docker', {
+          args: [
+            'volume',
+            'rm',
+            `devc-sbx-${await sandboxId(folder)}-clones`,
+          ],
+        }).output();
+      }
+      assertEquals(downCode, 0, lines.join('\n'));
+      // The host's own git still reads the worktree after the sandbox (relative links).
+      assertStringIncludes(
+        await git(app, 'worktree', 'list'),
+        `${folder}/app.worktrees/wt`,
+      );
+    });
+  },
+});

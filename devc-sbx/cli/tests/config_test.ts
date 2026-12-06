@@ -9,6 +9,7 @@ import {
   initConfig,
   loadConfig,
   parseConfig,
+  resolveCodeRoots,
   STARTER_CONFIG,
   unsafeWarning,
   validateConfig,
@@ -37,6 +38,7 @@ Deno.test('an empty config takes every default', () => {
     git: {},
     image: DEFAULT_IMAGE,
     unsafe: [],
+    paths: { mode: 'host', codeRoots: [] },
   });
 });
 
@@ -261,4 +263,48 @@ Deno.test('unsafe: the four values; others and duplicates name unsafe[i]; the wa
     unsafeWarning(['network', 'privileged', 'sys-admin', 'docker-socket']),
     'devc-sbx: WARNING: sandbox protections are off (config "unsafe"): network (the sandbox can bypass the proxy), privileged (the sandbox can take over the Docker host), sys-admin (the sandbox can remount and escape more easily), docker-socket (the sandbox controls Docker on this machine and can read your credentials)',
   );
+});
+
+Deno.test('paths: host by default; workspaces needs code roots; each error names its key', () => {
+  assertEquals(validateConfig({ paths: {} }).paths, {
+    mode: 'host',
+    codeRoots: [],
+  });
+  assertEquals(
+    validateConfig({
+      paths: { mode: 'workspaces', codeRoots: ['~/code/', '/srv/src', '~'] },
+    }).paths,
+    { mode: 'workspaces', codeRoots: ['~/code', '/srv/src', '~'] },
+  );
+  // host ignores code roots, but they are still checked.
+  assertEquals(
+    validateConfig({ paths: { codeRoots: ['~/code'] } }).paths.mode,
+    'host',
+  );
+  refuses({ paths: { mode: 'devc' } }, 'paths.mode');
+  refuses({ paths: { mode: 'workspaces' } }, 'paths.codeRoots');
+  refuses({ paths: { mode: 'workspaces', codeRoots: [] } }, 'paths.codeRoots');
+  refuses({ paths: { root: '/x' } }, 'paths.root');
+  refuses({ paths: { codeRoots: '~/code' } }, 'paths.codeRoots');
+  for (const bad of ['code', '/', '/a/../b', '/a//b', '~x', '/a,b', '']) {
+    refuses({ paths: { codeRoots: [bad] } }, 'paths.codeRoots[0]');
+  }
+  refuses(
+    { paths: { codeRoots: ['/a', '/a/'] } },
+    'paths.codeRoots[1]',
+  );
+});
+
+Deno.test('resolveCodeRoots: ~ expanded, real paths when they exist', async () => {
+  await withTemp(async (t) => {
+    await Deno.mkdir(`${t}/real/code`, { recursive: true });
+    await Deno.symlink(`${t}/real`, `${t}/home`);
+    assertEquals(
+      await resolveCodeRoots(
+        ['~/code', '/no/such/root', '~/code'],
+        `${t}/home`,
+      ),
+      [`${t}/real/code`, '/no/such/root'],
+    );
+  });
 });
