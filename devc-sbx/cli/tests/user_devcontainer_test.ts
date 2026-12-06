@@ -14,6 +14,7 @@ import { planFolder } from '../folder.ts';
 import { userDevcontainerPathForProfile } from '../paths.ts';
 import {
   assertBindSourcesExist,
+  gitRepoTouched,
   type GuardContext,
   guardMergedConfiguration,
   guardUserLayer,
@@ -21,7 +22,6 @@ import {
   parseUserDevcontainer,
   riskWarning,
   STARTER_USER_DEVCONTAINER,
-  touchesGitRepo,
 } from '../user_devcontainer.ts';
 import { makeRepo, withTemp } from './helpers.ts';
 
@@ -474,6 +474,58 @@ Deno.test('refused: owned keys, --name and devc-sbx labels', async () => {
   });
 });
 
+Deno.test('refused: a --label-file setting a devc-sbx label, or one that cannot be checked; never liftable', async () => {
+  await withTemp(async (t) => {
+    const ctx = { ...(await setup(t)), unsafe: UNSAFE };
+    const bad = `${ctx.cfg}/bad.labels`;
+    await Deno.writeTextFile(
+      bad,
+      '# mine\n\nmine=1\n  devc-sbx.role=proxy\n',
+    );
+    const good = `${ctx.cfg}/good.labels`;
+    await Deno.writeTextFile(
+      good,
+      '\uFEFF# devc-sbx.role=proxy is only a comment\n\nmine=1\nother\nx.devc-sbx.y=2\n',
+    );
+    const msg = await refused(
+      { runArgs: ['--label-file', bad] },
+      ctx,
+      `runArgs --label-file ${bad}`,
+      `the label file ${bad} sets devc-sbx.role`,
+      'devc-sbx.* labels',
+    );
+    assert(!msg.includes('"unsafe"'), msg);
+    await refused(
+      {
+        runArgs: [
+          '--label-file=${localEnv:HOME}/.config/devc-sbx/bad.labels',
+        ],
+      },
+      ctx,
+      `the label file ${bad} sets devc-sbx.role`,
+    );
+    await passes({ runArgs: ['--label-file', good] }, ctx);
+    await passes({
+      runArgs: ['--label-file=${localEnv:HOME}/.config/devc-sbx/good.labels'],
+    }, ctx);
+    await refused(
+      { runArgs: ['--label-file', `${t}/missing.labels`] },
+      ctx,
+      `the label file ${t}/missing.labels cannot be read for the check`,
+    );
+    await refused(
+      { runArgs: ['--label-file=labels.txt'] },
+      ctx,
+      'the label file labels.txt cannot be resolved for the check',
+    );
+    await refused(
+      { runArgs: ['--label-file=/x/${devcontainerId}/l'] },
+      ctx,
+      'cannot be resolved for the check',
+    );
+  });
+});
+
 Deno.test('refused: mount targets the sandbox owns; a node_modules volume is fine', async () => {
   await withTemp(async (t) => {
     const ctx = { ...(await setup(t)), unsafe: UNSAFE };
@@ -720,24 +772,43 @@ Deno.test('warned, not refused: host namespaces, --volumes-from, devices', async
   });
 });
 
-Deno.test('warned: a bind mount of a repo, of a folder inside one, of a folder holding one', async () => {
+Deno.test('warned: a bind mount of a repo, of a folder inside one, of a folder holding one, naming the repo', async () => {
   await withTemp(async (t) => {
     const ctx = await setup(t);
     await makeRepo(`${t}/other`);
     await Deno.mkdir(`${t}/other/sub`);
     await makeRepo(`${t}/holder/deep/r`);
     await Deno.mkdir(`${t}/plain/x`, { recursive: true });
-    for (const src of [`${t}/other`, `${t}/other/sub`, `${t}/holder`]) {
+    const cases: Array<[string, string]> = [
+      [
+        `${t}/other`,
+        `is the git repo ${t}/other: its git metadata is writable, no freezes`,
+      ],
+      [
+        `${t}/other/sub`,
+        `inside the git repo ${t}/other: its working tree is writable`,
+      ],
+      [
+        `${t}/holder`,
+        `contains the git repo ${t}/holder/deep/r: its git metadata is writable, no freezes`,
+      ],
+    ];
+    for (const [src, meaning] of cases) {
       const r = await passes(
         { mounts: [`type=bind,source=${src},target=/m`] },
         ctx,
       );
-      assertEquals(r.risks.map((x) => x.setting), [`mount ${src}`]);
-      assertEquals(
-        r.risks[0].meaning,
-        "that repo's git metadata is writable: no freezes",
-      );
+      assertEquals(r.risks, [{ setting: `mount ${src}`, meaning }]);
     }
+    assertEquals(
+      riskWarning(
+        (await passes(
+          { mounts: [`type=bind,source=${t}/other/sub,target=/m`] },
+          ctx,
+        )).risks,
+      ),
+      `devc-sbx: WARNING: the user devcontainer weakens the sandbox: mount ${t}/other/sub (inside the git repo ${t}/other: its working tree is writable)`,
+    );
     assertEquals(
       (await passes(
         { mounts: [`type=bind,source=${t}/plain,target=/m`] },
@@ -749,7 +820,31 @@ Deno.test('warned: a bind mount of a repo, of a folder inside one, of a folder h
       (await passes({ mounts: ['type=volume,source=v,target=/m'] }, ctx)).risks,
       [],
     );
-    assertEquals(await touchesGitRepo(`${t}/plain/x`), false);
+    assertEquals(await gitRepoTouched(`${t}/plain/x`), null);
+  });
+});
+
+Deno.test('gitRepoTouched: the first repo found, ancestor before nested; a bare repo', async () => {
+  await withTemp(async (t) => {
+    await makeRepo(`${t}/a`);
+    await makeRepo(`${t}/a/sub/nested`);
+    assertEquals(await gitRepoTouched(`${t}/a/sub`), {
+      repo: `${t}/a`,
+      relation: 'inside',
+    });
+    assertEquals(await gitRepoTouched(`${t}/a/sub/nested/x`), {
+      repo: `${t}/a/sub/nested`,
+      relation: 'inside',
+    });
+    const bare = `${t}/b/store/x.git`;
+    await Deno.mkdir(`${bare}/objects`, { recursive: true });
+    await Deno.writeTextFile(`${bare}/HEAD`, 'ref: refs/heads/main\n');
+    await Deno.writeTextFile(`${bare}/config`, '');
+    assertEquals(await gitRepoTouched(`${t}/b`), {
+      repo: bare,
+      relation: 'contains',
+    });
+    assertEquals(await gitRepoTouched(bare), { repo: bare, relation: 'is' });
   });
 });
 

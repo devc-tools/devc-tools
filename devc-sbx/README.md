@@ -198,17 +198,20 @@ These would silently undo the sandbox, so `up` stops (exit 2) and names the file
 that declared it) and the setting. They are checked in your file and again in the devcontainer
 CLI's merged configuration, which adds what Features and the image declare.
 
-| Refused                                                                                                                                                      | Lifted by `unsafe` |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
-| `runArgs` `--network` / `--net` (any form)                                                                                                                   | `"network"`        |
-| `runArgs` `--privileged`; `"privileged": true`                                                                                                               | `"privileged"`     |
-| `--cap-add` / `capAdd` with `SYS_ADMIN` or `ALL`                                                                                                             | `"sys-admin"`      |
-| A mount of the Docker or Podman socket, or of `/`, `/var`, `/var/run` or `/run`                                                                              | `"docker-socket"`  |
-| A mount of `~/.config/devc-sbx` (or a folder holding it), of `config.jsonc`, the user file or `profiles` in it, or of anything in `~/.cache/devc-sbx`        | never              |
-| A mount source devc-sbx cannot resolve (a variable left, a relative path)                                                                                    | never              |
-| `GH_TOKEN`, `DEVC_SBX_*`, the proxy variables (any case), `NODE_EXTRA_CA_CERTS` in `containerEnv`, `remoteEnv` or `-e`; `--env-file`                         | never              |
-| `image`, `build`, `dockerFile`, `context`, `workspaceMount`, `workspaceFolder`, `dockerComposeFile`, `service`, `runServices`; `--name`; `devc-sbx.*` labels | never              |
-| A mount on the folder, a repo, the clones path, inside any `.git`, or on `/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`                               | never              |
+| Refused                                                                                                                                                                                | Lifted by `unsafe` |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `runArgs` `--network` / `--net` (any form)                                                                                                                                             | `"network"`        |
+| `runArgs` `--privileged`; `"privileged": true`                                                                                                                                         | `"privileged"`     |
+| `--cap-add` / `capAdd` with `SYS_ADMIN` or `ALL`                                                                                                                                       | `"sys-admin"`      |
+| A mount of the Docker or Podman socket, or of `/`, `/var`, `/var/run` or `/run`                                                                                                        | `"docker-socket"`  |
+| A mount of `~/.config/devc-sbx` (or a folder holding it), of `config.jsonc`, the user file or `profiles` in it, or of anything in `~/.cache/devc-sbx`                                  | never              |
+| A mount source devc-sbx cannot resolve (a variable left, a relative path)                                                                                                              | never              |
+| `GH_TOKEN`, `DEVC_SBX_*`, the proxy variables (any case), `NODE_EXTRA_CA_CERTS` in `containerEnv`, `remoteEnv` or `-e`; `--env-file`                                                   | never              |
+| `image`, `build`, `dockerFile`, `context`, `workspaceMount`, `workspaceFolder`, `dockerComposeFile`, `service`, `runServices`; `--name`; `devc-sbx.*` labels, also in a `--label-file` | never              |
+| A mount on the folder, a repo, the clones path, inside any `.git`, or on `/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`                                                         | never              |
+
+A `--label-file` is read on your computer (its path substituted as mount sources are) and refused
+when it sets a `devc-sbx.*` label, or when it cannot be read and so cannot be checked.
 
 Everything else passes: `securityOpt` and `--security-opt` of any value, other capabilities
 (`NET_ADMIN`), other mounts (a `node_modules` volume inside a repo is fine), Features, lifecycle
@@ -245,8 +248,10 @@ devc-sbx: WARNING: the user devcontainer weakens the sandbox: --pid=host (the sa
   `--volumes-from`;
 - `--device` other than `/dev/net/tun` and `/dev/fuse` (also a device a Feature declares, named
   `[Feature <id>]`);
-- a mount whose source is in a git repo or holds one: that repo's git settings and hooks are
-  writable in the sandbox, with no freezes and no audit.
+- a mount whose source is in a git repo or holds one, naming the repo: `mount <source> (inside
+  the git repo <repo>: its working tree is writable)`, or `(is the git repo <repo>: …)` /
+  `(contains the git repo <repo>: …)`, where that repo's git settings and hooks are writable in
+  the sandbox, with no freezes and no audit.
 
 ## Commands
 

@@ -188,6 +188,7 @@ const VALUE_FLAGS = new Set([
   '--name',
   '--label',
   '-l',
+  '--label-file',
   '-e',
   '--env',
   '--env-file',
@@ -398,16 +399,23 @@ export interface GuardResult {
 /** The devices a sandbox may have without a warning. */
 const QUIET_DEVICES = ['/dev/net/tun', '/dev/fuse'];
 
+/** A git repo a mount reaches: the mount is the repo, is inside it, or holds it. */
+export interface RepoTouch {
+  /** The repo: its work tree (the directory holding `.git`) or a bare repo's directory. */
+  repo: string;
+  relation: 'is' | 'inside' | 'contains';
+}
+
 /**
- * True when `path` is inside a git work tree (it or an ancestor holds `.git`) or holds one (a
- * `.git` or a bare repo anywhere under it, links not followed, stopping at the first; an
- * unreadable directory counts as none).
+ * The first git repo `path` touches, or null: `path` or an ancestor holds `.git` (`is`/`inside`),
+ * else `.git` or a bare repo somewhere under it (`contains`; links not followed, stopping at the
+ * first; an unreadable directory counts as none).
  */
-export async function touchesGitRepo(path: string): Promise<boolean> {
+export async function gitRepoTouched(path: string): Promise<RepoTouch | null> {
   for (let p = path;; p = dirnamePosix(p)) {
     try {
       await Deno.lstat(`${p === '/' ? '' : p}/.git`);
-      return true;
+      return { repo: p, relation: p === path ? 'is' : 'inside' };
     } catch { /* none here */ }
     if (p === '/' || p === '.' || p === '') break;
   }
@@ -415,9 +423,9 @@ export async function touchesGitRepo(path: string): Promise<boolean> {
   try {
     info = await Deno.stat(path);
   } catch {
-    return false;
+    return null;
   }
-  if (!info.isDirectory) return false;
+  if (!info.isDirectory) return null;
   const stack = [path];
   while (stack.length > 0) {
     const dir = stack.pop()!;
@@ -428,18 +436,30 @@ export async function touchesGitRepo(path: string): Promise<boolean> {
       continue;
     }
     const by = new Map(entries.map((e) => [e.name, e]));
-    if (by.has('.git')) return true;
     if (
-      by.get('HEAD')?.isFile && by.get('config')?.isFile &&
-      by.get('objects')?.isDirectory
+      by.has('.git') ||
+      (by.get('HEAD')?.isFile && by.get('config')?.isFile &&
+        by.get('objects')?.isDirectory)
     ) {
-      return true;
+      return { repo: dir, relation: dir === path ? 'is' : 'contains' };
     }
     for (const e of entries) {
       if (e.isDirectory && !e.isSymlink) stack.push(`${dir}/${e.name}`);
     }
   }
-  return false;
+  return null;
+}
+
+/** The warning's meaning for a mount that touches `t`. */
+export function repoTouchMeaning(t: RepoTouch): string {
+  switch (t.relation) {
+    case 'is':
+      return `is the git repo ${t.repo}: its git metadata is writable, no freezes`;
+    case 'inside':
+      return `inside the git repo ${t.repo}: its working tree is writable`;
+    case 'contains':
+      return `contains the git repo ${t.repo}: its git metadata is writable, no freezes`;
+  }
 }
 
 /** Checks one host path a mount reaches (each of its literal and real forms). */
@@ -574,15 +594,62 @@ async function guardMounts(
         real === null || real === p ? [p] : [p, real],
         ownDirs,
       );
-      if (await touchesGitRepo(real ?? p)) {
+      const touch = await gitRepoTouched(real ?? p);
+      if (touch !== null) {
         result.risks.push({
           setting: `mount ${p}`,
-          meaning: "that repo's git metadata is writable: no freezes",
+          meaning: repoTouchMeaning(touch),
           ...(feature === undefined ? {} : { feature }),
         });
       }
     }
     if (isBind) result.binds.push({ setting: u.setting, path: hostPaths[0] });
+  }
+}
+
+/**
+ * Refuses a `--label-file` that sets a `devc-sbx.` label, or that cannot be read for the check.
+ * Docker's format: one `key=value` per line, `#` comments and blank lines ignored.
+ */
+async function checkLabelFile(
+  r: Refusals,
+  setting: string,
+  value: string | undefined,
+  ctx: GuardContext,
+): Promise<void> {
+  const sub = substitute(value ?? '', ctx);
+  if (sub === '' || sub.includes('${') || !sub.startsWith('/')) {
+    r.refuse(
+      setting,
+      `the label file ${
+        sub === '' ? '(none given)' : sub
+      } cannot be resolved for the check (a variable devc-sbx cannot substitute, or a relative path); write an absolute path or \${localEnv:HOME}/…`,
+    );
+  }
+  const path = resolvePosix('/', sub);
+  let text: string;
+  try {
+    text = await Deno.readTextFile(path);
+  } catch (err) {
+    r.refuse(
+      setting,
+      `the label file ${path} cannot be read for the check (${
+        err instanceof Error ? err.message : err
+      })`,
+    );
+    return;
+  }
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.trimStart();
+    if (line === '' || line.startsWith('#')) continue;
+    const key = line.split('=')[0];
+    if (key.startsWith('devc-sbx.')) {
+      r.refuse(
+        setting,
+        `the label file ${path} sets ${key}: devc-sbx.* labels are how devc-sbx finds its containers`,
+      );
+    }
   }
 }
 
@@ -743,6 +810,9 @@ export async function guardUserLayer(
             'devc-sbx.* labels are how devc-sbx finds its containers',
           );
         }
+        break;
+      case '--label-file':
+        await checkLabelFile(r, s, f.value, ctx);
         break;
     }
     const risk = flagRisk(f);

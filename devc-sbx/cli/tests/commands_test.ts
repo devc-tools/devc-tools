@@ -822,6 +822,31 @@ Deno.test('warnings: up, "already up" and status name risky settings and unsafe 
   });
 });
 
+Deno.test('warnings: a mount inside a git repo names the repo, in the saved record too', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await makeRepo(`${t}/other`);
+    await Deno.mkdir(`${t}/other/sub`);
+    await writeUser(
+      home,
+      `{ "mounts": ["type=bind,source=${t}/other/sub,target=/m"] }`,
+    );
+    const line =
+      `devc-sbx: WARNING: the user devcontainer weakens the sandbox: mount ${t}/other/sub (inside the git repo ${t}/other: its working tree is writable)`;
+    const deps = fakeDeps(home, healthyRunner());
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(deps.errs.filter((e) => e.includes('WARNING')), [line]);
+    const paths = statePaths(home, await sandboxId(folder));
+    assertEquals(JSON.parse(await Deno.readTextFile(paths.warnings)), [{
+      setting: `mount ${t}/other/sub`,
+      meaning: `inside the git repo ${t}/other: its working tree is writable`,
+    }]);
+    const st = fakeDeps(home, runningRunner());
+    assertEquals(await status(st, folder), 0);
+    assertEquals(st.errs.filter((e) => e.includes('WARNING')), [line]);
+  });
+});
+
 Deno.test('status: no user file is "none"', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);

@@ -390,9 +390,14 @@ Implemented unattended (no Docker, no `gh`). Choices made where the plan left on
   `--privileged=false` passes; `--cap-add` values are split on commas. Owned env keys: the proxy
   variables in any case; `GH_TOKEN`, `DEVC_SBX_*`, `NODE_EXTRA_CA_CERTS` as written (env names are
   case-sensitive on Linux).
-- **Not refused, noted for the user:** `--label-file` (its labels cannot be read; the plan lists
-  only `--label`/`-l`); `--pid=container:x` and similar non-`host` namespace values are not
-  warned.
+- **Not refused, noted for the user:** `--pid=container:x` and similar non-`host` namespace
+  values are not warned.
+- **`--label-file` (follow-up).** `runArgs` `--label-file <f>` / `--label-file=<f>` is read on the
+  host (the path substituted as mount sources are; a variable left or a relative path is refused
+  as unresolvable) in Docker's format (one `key=value` per line, leading whitespace and a UTF-8
+  BOM dropped, `#` comments and blank lines ignored) and refused, like `--label`, when a key
+  starts with `devc-sbx.`. An unreadable file is refused too (it cannot be checked). Never lifted
+  by `unsafe`.
 - **Warnings in "already up" and `status`.** `up` records the risky settings it found (user file
   and Features) in `~/.cache/devc-sbx/<id>/warnings.json`; "already up" and `status` print that
   record (what the running sandbox was started with). Without a record, `status` checks the
@@ -401,9 +406,19 @@ Implemented unattended (no Docker, no `gh`). Choices made where the plan left on
 - **Git-repo warning walk.** Ancestors are checked for `.git` (lstat); a directory source is then
   walked (links not followed, unreadable directories skipped) until the first `.git` or bare
   repo. A home directory that is itself a repo makes every mount under it warn, as planned.
+  Follow-up: `gitRepoTouched` returns the first repo found and how the mount relates to it, and
+  the warning (and the `warnings.json` record, which stores the same text) names it:
+  `mount <p> (is the git repo <r>: its git metadata is writable, no freezes)`,
+  `mount <p> (inside the git repo <r>: its working tree is writable)` for an ancestor, and
+  `mount <p> (contains the git repo <r>: its git metadata is writable, no freezes)` for a nested
+  `.git` or bare repo. A `warnings.json` written before this keeps its old wording until the
+  next `up`.
 - **`init`** prints `wrote`/`kept` per file (every existing candidate is listed as kept), then the
   repo hint when `config.jsonc` was written; nothing written is exit 2 after the lines.
   `initConfig` now returns `{ path, wrote }` and never throws on an existing file.
+
+Follow-up validation (`--label-file`, repo named in the warning): `deno fmt --check`,
+`deno lint`, `deno task check` clean; `deno task test` 97 passed, 1 ignored.
 
 Validation run here: in `devc-sbx/cli/`, `deno fmt --check`, `deno lint`, `deno task check`
 clean; `deno task test` 94 passed, 1 ignored (the e2e). devc-core: `deno task check` clean,
