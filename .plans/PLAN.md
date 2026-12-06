@@ -249,8 +249,9 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   `--volumes-from`, other devices and repo mounts warned every run. Missing bind sources exit 2
   before Docker. A shared sandbox-only Claude home by a user mount on `~/.claude`; the agent note
   is at `/etc/claude-code/CLAUDE.md`. `init` also writes a starter `devc.jsonc`; `status` names
-  the file. Deno tests 94 pass; devc-core 513 pass (2 pre-existing failures). **Still to run by
-  the user:** the host checks (init on an existing config, the shared Claude home, podman-as-docker
+  the file. Deno tests 94 pass; devc-core 513 pass (2 pre-existing failures). Host checks passed 2026-12-05: the shared Claude home (login kept across sandboxes), a mount
+  inside a dotfiles home repo gives no warning. **Still to run by the user:** the remaining host
+  checks (init on an existing config, podman-as-docker
   `docker run hello-world`, frozen `.git/config` against `unshare -Urm` with podman installed —
   record the outcome in the plan, a failure goes back to the user — and the `unsafe` and
   `--pid=host` warnings on a real `up`).
@@ -266,8 +267,9 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Schema, Go loader, CLI config, starter text, `policySummary` lines, shared fixtures
   (`fixtures/egress*`), and `up` rebuilds `devc-sbx-proxy:dev` when its source hash label
   differs. Go tests pass (also `-race`; rebinding-style integration test); Deno tests 67 pass.
-  **Still to run by the user:** the host checks (host server refused then opened by an
-  exception, metadata refused, the rebuild of an older proxy image).
+  Host checks passed 2026-12-05: a host server refused then opened by a `host:port` exception
+  and `reload`, the metadata address refused, the open internet still reached, and the proxy
+  image rebuilt on `up`.
 
 - [devc-sbx-push-workflows](devc-sbx-push-workflows.md) — a per-repo `"workflows"`
   switch in the proxy's policy (schema, Go loader, CLI config), default `false`: a push (branch or
@@ -290,7 +292,9 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   The sandbox carries its own `--id-label`s (devc-core's `buildUpArgs` gained `idLabels`), so devc
   never sees it; exec goes through devc-core's `dockerExecArgv`. Unit tests over a fake runner (58
   pass). Host e2e passed on 2026-12-05 (`DEVC_SBX_E2E=1` against a throwaway repo: 60 pass).
-  **Still to run by the user:** a manual `up` on a real folder (commit and push from a repo and a worktree, clone into `/clones`, only the
+  Manual `up` on a folder with a repo and worktree passed 2026-12-05 (clone into `/clones`,
+  pushes per the rules, placeholder-only `env`, freezes). **Still to run by the user:** a manual
+  `up` on a real folder (commit and push from a repo and a worktree, clone into `/clones`, only the
   placeholder in `env`, clean audit at `down`).
 
 - [devc-sbx-proxy-git](devc-sbx-proxy-git.md) — the Go proxy of devc-sbx
