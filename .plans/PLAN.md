@@ -1,6 +1,8 @@
 # Plan Status
 
-Next: devc-sbx — implement [devc-sbx-workspace-paths](devc-sbx-workspace-paths.md) (draft: fill in contracts, then build; may run unattended), then write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition). Open for the user: a manual `up` + `down` audit on a real folder; podman/unsafe host checks; devc-sbx-gh-api operation groups.
+Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
+
+Next (devc-sbx): implement [devc-sbx-workspace-paths](devc-sbx-workspace-paths.md) (draft: fill in contracts, then build; may run unattended), then write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition). Open for the user: a manual `up` + `down` audit on a real folder; podman/unsafe host checks; devc-sbx-gh-api operation groups.
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
