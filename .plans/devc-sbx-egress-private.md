@@ -5,7 +5,8 @@ accepted by default is reaching the user's Mac (Docker Desktop's `host.docker.in
 Docker gateway, sibling containers, the LAN, or cloud metadata through the proxy's tunnels. Today
 `egress.mode: "open"` tunnels to any address but loopback and unspecified, so a sandbox can reach a
 database or dev server on the host. This plan adds `egress.private` (default `"deny"`), port-aware
-`egress.allow` entries as exceptions, and an `egress.deny` list. Design: `.plans/design/devc-sbx.md`.
+`egress.allow` entries (those naming an exact host and a port are also private-address
+exceptions), and an `egress.deny` list. Design: `.plans/design/devc-sbx.md`.
 After devc-sbx-proxy-git and devc-sbx-cli (both implemented).
 
 The new default tightens existing sandboxes (host access was allowed); that is intended. GitHub's
@@ -91,8 +92,12 @@ and keep commits to this plan's files.
   (`[fd00::5]`, `[fd00::5]:8080`). `<port>` is 1–65535, no leading zero. No port = every port.
 - `deny`: optional, default `[]`.
 - `allow` keeps its meaning under `mode: "allowlist"` (the hosts the sandbox may reach), now
-  port-aware. Under `private: "deny"` **every** `allow` entry, in either mode, is also an
-  exception to the private-address refusal for the host (and port) it names.
+  port-aware. Under `private: "deny"`, an `allow` entry with an **exact host and a port**
+  (`host.docker.internal:5432`, `10.0.0.5:8080`, `[fd00::5]:8080`), in either mode, is also an
+  **exception** to the private-address refusal for exactly that host and port. A wildcard entry
+  (`*.example.com:8443`) or an entry without a port (`registry.npmjs.org`, `host.docker.internal`)
+  is never an exception: it keeps only its public meaning (the allowlist). An exception cannot
+  open the always-refused classes (`[::1]:80`, `127.0.0.1:5432` stay refused).
 - A `deny` entry that matches `github.com`, `api.github.com` or `uploads.github.com` exactly is a
   policy error (those hosts are governed by the repo rules, never by egress).
 - Invalid: unknown `private` value, a port of 0 or above 65535, a port on a `*` alone, uppercase,
@@ -110,15 +115,16 @@ For a request to `host:port` (`port` is the CONNECT port, or the URL's port, def
 1. `deny` matches `host[:port]` → refuse (any mode).
 2. `mode: "allowlist"` and no `allow` entry and not one of GitHub's download hosts → refuse
    (today's rule and text).
-3. Name check before dialing, under `private: "deny"` and no `allow` entry for `host[:port]`:
+3. Name check before dialing, under `private: "deny"` and no exception (exact `host:port` entry
+   in `allow`) for the request's host and port:
    `localhost`, `*.localhost`, `host.docker.internal`, `gateway.docker.internal` and anything
    under `.docker.internal` → refuse.
 4. Dial. In the dial-time hook, the address **actually dialed** (after DNS, every address tried)
    is classed:
    - **always refused** (any `private` value, any `allow` entry): loopback (`127.0.0.0/8`,
      `::1`), unspecified / this network (`0.0.0.0/8`, `::`), multicast, broadcast.
-   - **private**, refused under `private: "deny"` unless an `allow` entry matched
-     `host[:port]`: `10/8`, `172.16/12`, `192.168/16`, `169.254/16` (cloud metadata included),
+   - **private**, refused under `private: "deny"` unless an exception (exact `host:port` entry in
+     `allow`) matched the request's host and port: `10/8`, `172.16/12`, `192.168/16`, `169.254/16` (cloud metadata included),
      `100.64/10`, `fc00::/7`, `fe80::/10`, and every subnet of an interface the proxy container is
      attached to (read once at start; covers the Docker gateway and sibling containers whatever
      address pool Docker uses).
@@ -149,9 +155,11 @@ reason stays 502 `could not connect to <addr>`. Reasons, after `devc-sbx: `:
 - `<host> is in egress.deny`
 - `<host> is not in the sandbox's egress allowlist` (unchanged)
 - `<host> is the Docker host or this machine; add "<host>:<port>" to egress.allow to open it`
-  (step 3)
+  (step 3; `<host>:<port>` is the request's own, the only entry form that is an exception)
 - `<host> resolves to <ip>, a <class> address; add "<host>:<port>" to egress.allow to open it, or
-  set egress.private to "allow"` (step 4, private)
+  set egress.private to "allow"` (step 4, private; same `<host>:<port>`). When the policy has a
+  wildcard or port-less `allow` entry matching the host, the reason adds `(only an exact
+  "host:port" entry opens a private address)`.
 - `<host> resolves to <ip>, a <class> address, which is never allowed` (step 4, always refused)
 
 Log line: op `tunnel` or `http`, verdict refuse, `reason` the same text; a new optional `ip` field
@@ -171,7 +179,8 @@ file under `proxy/` (sorted paths, path and content), and the schema; record the
 `policySummary` adds, after "other sites":
 
 - `  this machine and local network: refused` / `… : allowed (egress.private is "allow")`
-- `  exceptions: host.docker.internal:5432, …` when `private` is `"deny"` and `allow` is non-empty
+- `  exceptions: host.docker.internal:5432, …` when `private` is `"deny"` and `allow` has
+  exact-host-with-port entries (only those are listed)
 - `  always refused: *.example.net, …` when `deny` is non-empty
 
 ## Concept boundaries
@@ -179,8 +188,9 @@ file under `proxy/` (sorted paths, path and content), and the schema; record the
 - **Private** here means the address classes above, decided at dial time. It is not the
   `github.unlisted` notion of a private repo, and not Docker's `--internal` network (which is what
   keeps the sandbox itself from dialing out; this is about where the proxy dials).
-- **Exception**: an `egress.allow` entry seen from the private check. There is one list, not a
-  second "private allow" list.
+- **Exception**: an `egress.allow` entry with an exact host and a port, seen from the private
+  check. There is one list, not a second "private allow" list; wildcard and port-less entries are
+  allowlist entries only.
 - **egress.deny** is not `github.unlisted: "refuse"`; it never applies to the GitHub MITM hosts.
 
 ## .gitignore
@@ -195,8 +205,12 @@ Nothing new.
   name; `host.docker.internal:5432` allowed with the exception and `:5433` refused; a name
   resolving to `10.1.2.3`, `172.17.0.1`, `192.168.65.254`, `169.254.169.254`, `100.64.0.1`,
   `fd00::1`, `fe80::1`, `::ffff:10.0.0.1`, `64:ff9b::a00:1` refused; `127.0.0.1` refused even with
-  `private: "allow"` and an exception; `deny` beats `allow`; `*.suffix:port` matching; allowlist
-  mode with a private exception.
+  `private: "allow"` and an exception (`[::1]:80` in `allow` does not open `::1`); `deny` beats
+  `allow`; `*.suffix:port` matching; allowlist mode with a private exception. **Not
+  exceptions:** a port-less entry (`host.docker.internal` in `allow`, request
+  `host.docker.internal:5432`) is refused by name with the hint (and the "only an exact" note); a
+  wildcard with port (`*.internal.example:8080`, name resolving to `10.1.2.3`) is refused at dial;
+  in allowlist mode both still allow a public address for their host.
 - Invalid policies in `schema/invalid/`: `egress-private-bad.json`, `egress-port-zero.json`,
   `egress-ipv6-unbracketed.json`, `egress-deny-github.json`.
 - `AddrClass` table test (including attached-subnet membership).
@@ -226,6 +240,15 @@ Nothing new.
 - Add `"host.docker.internal:8000"` to `egress.allow`, `devc-sbx reload`: the first curl reaches
   the server.
 - The first `up` after this plan on a machine with an older `devc-sbx-proxy:dev` rebuilds it.
+
+## Resolved questions
+
+All answered by the user; nothing is open.
+
+- **Which `allow` entries are private exceptions:** only an exact host with a port
+  (`host.docker.internal:5432`). Wildcard entries and entries without a port keep only their
+  public (allowlist) meaning. Loopback stays refused whatever the entry (`[::1]:80` opens
+  nothing). See Contracts, Refusals and Tests.
 
 ## Implementation notes
 

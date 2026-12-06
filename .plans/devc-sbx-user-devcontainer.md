@@ -29,12 +29,15 @@ and keep commits to this plan's files.
 - [ ] Guards (Contracts) on the user file, and again on the CLI's merged configuration
       (Features' declared properties)
 - [ ] `unsafe` in `config.jsonc`; warnings in `up` and `status`
+- [ ] Risky settings warned, not refused (Contracts, "Warned, not refused"): found on the user
+      file and the merged configuration; the warning in `up` (also "already up") and `status`
 - [ ] Layering in `buildDevcontainerConfig`: defaults → user file → sandbox layer
 - [ ] The agent note moves to `/etc/claude-code/CLAUDE.md`
 - [ ] Missing bind sources from the user file reported before `up` starts anything
 - [ ] `devc-sbx init` also writes a starter `devc.jsonc` (never overwrites)
 - [ ] `status` names the user file in use
-- [ ] Docs: `devc-sbx/README.md` (user file, Claude home, podman-as-docker example, `unsafe`)
+- [ ] Docs: `devc-sbx/README.md` (user file, Claude home, podman-as-docker example, `unsafe`,
+      the risky-settings warning)
 - [ ] `.plans/design/devc-sbx.md`: the user file in "Shape"/"User config"; "Reading a safe
       subset of a folder's `.devcontainer/`" stays in "Later"
 - [ ] Tests
@@ -136,7 +139,7 @@ that lifts it when there is one.
   devc-sbx reads there: `config.jsonc`, the four user-file names, `profiles`. One constant in
   `paths.ts` lists them; a new file devc-sbx reads from `configDir` must be added to it. Other
   subdirectories (e.g. `~/.config/devc-sbx/claude`) are allowed: that is where a sandbox-only
-  Claude home goes.
+  Claude home goes. **Decided** (the user confirmed): these are the only config-dir refusals.
 - A source that cannot be resolved for the check (a `${…}` left after substitution, or a relative
   path).
 - Env (`containerEnv`, `remoteEnv`, `runArgs` `-e`/`--env`): `GH_TOKEN`, `DEVC_SBX_*`,
@@ -158,9 +161,30 @@ that lifts it when there is one.
 included); Features (including `podman-as-docker` with its declared volume and `DOCKER_HOST`);
 `mounts` of other host paths; lifecycle commands, `initializeCommand` included (it runs on the
 host, from a file only the user writes); `remoteUser`, `containerUser`, `customizations`,
-`forwardPorts`. Deliberately **not** refused, by decision: `--pid`, `--ipc`, `--userns`, `--uts`,
-`--cgroupns`, other `--device` values, `--volumes-from`. Do not add refusals beyond the tables
-without the user.
+`forwardPorts`. Deliberately **not** refused, by decision: the settings under "Warned, not
+refused". Do not add refusals beyond the tables without the user.
+
+**Warned, not refused** (decided by the user): these weaken the sandbox but have real uses, so
+they pass, and `up` (including the "already up" path) and `status` print a warning **every run**
+naming each one found, in the same style as the `unsafe` warning (below). They are detected on the
+user file and on the merged configuration (a Feature that declares one is named by its id):
+
+| Setting                                                                                   | Meaning printed                                         |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `runArgs` `--pid=host` (any form: `--pid host`)                                            | the sandbox sees and can signal this machine's processes |
+| `runArgs` `--userns=host`                                                                  | the sandbox's users are this machine's users             |
+| `runArgs` `--ipc=host`                                                                     | the sandbox shares this machine's IPC and shared memory  |
+| `runArgs` `--uts=host`                                                                     | the sandbox can change this machine's hostname           |
+| `runArgs` `--cgroupns=host`                                                                | the sandbox sees this machine's cgroups                  |
+| `runArgs` `--volumes-from` (any value)                                                     | the sandbox mounts another container's volumes           |
+| `runArgs` `--device` (any form) other than `/dev/net/tun` and `/dev/fuse`; Features' `devices` likewise | the sandbox has a host device                 |
+| A user mount (any form) whose resolved source is inside a git work tree (it or an ancestor holds `.git`) or holds one (devc-sbx-cli's `walkGit`, stopped at the first repo; an unreadable directory counts as none) | that repo's git metadata is writable: no freezes |
+
+Message, to stderr, once per run, one line after the `unsafe` line when both apply:
+`devc-sbx: WARNING: the user devcontainer weakens the sandbox: <setting> (<meaning>), …` where
+`<setting>` is the form written (`--pid=host`, `--device=/dev/kvm`, `mount <source>`), suffixed
+`[Feature <id>]` when a Feature declared it. Nothing is printed when none is found. `unsafe` does
+not silence it (there is nothing to lift).
 
 ### `unsafe` in `config.jsonc`
 
@@ -263,6 +287,14 @@ Nothing new.
   `<repo>/.git/hooks`, `/etc/gitconfig` refused, and a `<repo>/node_modules` volume allowed.
 - Feature metadata: a merged-configuration fixture where a Feature declares `privileged: true`, and
   one declaring a socket mount → refused naming the Feature id; lifted by `unsafe`.
+- Warned, not refused: each of `--pid=host`, `--pid host`, `--userns=host`, `--ipc=host`,
+  `--uts=host`, `--cgroupns=host`, `--volumes-from x`, `--device=/dev/kvm`, `--device /dev/kvm`
+  passes `up` and is named in the warning by `up` (also "already up") and `status`;
+  `--device=/dev/net/tun` and `--device=/dev/fuse` pass with no warning; a Feature declaring a
+  device is named `[Feature <id>]`; a bind mount of a repo, of a folder inside one, and of a folder
+  holding one each warn `mount <source>`; a bind mount of a plain folder and a named volume do not;
+  the warning is printed with `unsafe: []` and alongside the `unsafe` line when both apply; nothing
+  is printed when none is found.
 - `unsafe`: each value lifts only its refusal; the secrets overlap and owned env stay refused with
   every value set; bad values and duplicates exit 2; `up` (also "already up") and `status` print
   the warning naming every value; nothing printed with `[]`.
@@ -297,6 +329,23 @@ Nothing new.
   namespace), and `devc-sbx audit` stays clean. Record the outcome in "Implementation notes"; a
   pass here is what allows podman-as-docker in sandboxes. A failure stops and goes to the user.
 - `unsafe: ["docker-socket"]` with a socket mount: `up` starts and warns; `status` warns.
+- `runArgs: ["--pid=host"]`: `up` starts and warns naming it; `status` warns.
+
+## Resolved questions
+
+All answered by the user; nothing is open.
+
+- **Claude home under `~/.config/devc-sbx`:** mounts of subfolders such as
+  `~/.config/devc-sbx/claude` are allowed. Refused only: `~/.config/devc-sbx` itself or anything
+  containing it, anything overlapping `~/.cache/devc-sbx`, and the names devc-sbx reads in the
+  config dir (`config.jsonc`, the four user-file names, `profiles`). See Guards.
+- **Risky `runArgs` and repo mounts:** `--pid=host`, `--userns=host`, `--ipc=host`, `--uts=host`,
+  `--cgroupns=host`, `--volumes-from`, `--device` other than `/dev/net/tun` and `/dev/fuse`, and a
+  user mount whose source is or contains a git repo (which gets no freezes) are not refused; `up`
+  and `status` warn every run naming each. See "Warned, not refused".
+- **`initializeCommand` and `${localWorkspaceFolder}`:** kept as planned. Both are allowed; the
+  README tells the user to keep files the user file references (e.g. podman's seccomp profile) in
+  `~/.config/devc-sbx/`, since `${localWorkspaceFolder}` is the agent-writable sandboxed folder.
 
 ## Implementation notes
 
