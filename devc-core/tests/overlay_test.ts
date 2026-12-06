@@ -8,10 +8,12 @@ import {
   bridgeClientMount,
   bridgeMount,
   DEVC_CONFIG_FEATURE,
+  DEVC_ONLY_KEYS,
   devcContributions,
   emptyOverlay,
   findProjectOverlayPath,
   findUserOverlayPath,
+  KNOWN_CONFIG_KEYS,
   loadOverlayFile,
   loadOverlays,
   readBridgeClientMount,
@@ -875,5 +877,36 @@ Deno.test('repo overlay: broken metadata warns once, only when repos/ exists', a
     } finally {
       setLogger(null);
     }
+  });
+});
+
+Deno.test('the exported key lists: devc-only keys are not devcontainer.json keys', () => {
+  assertEquals([...DEVC_ONLY_KEYS], [
+    'baselineFeatures',
+    'gitProtect',
+    'bridgeClientMount',
+    '$replace',
+  ]);
+  for (const key of DEVC_ONLY_KEYS) {
+    assertEquals(KNOWN_CONFIG_KEYS.includes(key), false, key);
+  }
+  for (const key of ['mounts', 'runArgs', 'features', 'remoteUser']) {
+    assert(KNOWN_CONFIG_KEYS.includes(key), key);
+  }
+});
+
+Deno.test('every exported known key loads without an unknown-key warning', async () => {
+  await withTemp(async (dir) => {
+    const warnings: string[] = [];
+    setLogger((_level, message) => warnings.push(message));
+    try {
+      const raw: Record<string, unknown> = {};
+      for (const key of KNOWN_CONFIG_KEYS) if (key !== 'mounts') raw[key] = 1;
+      await write(`${dir}/devc.json`, JSON.stringify(raw));
+      await loadOverlayFile(`${dir}/devc.json`);
+    } finally {
+      setLogger(null);
+    }
+    assertEquals(warnings.filter((w) => w.includes('unknown key')), []);
   });
 });

@@ -104,8 +104,12 @@ export const GIT_PROTECT_KEY = 'gitProtect';
  */
 export const BRIDGE_CLIENT_MOUNT_KEY = 'bridgeClientMount';
 
-/** The devc-only keys an overlay may carry. Everything else must be a `devcontainer.json` key. */
-const DEVC_ONLY_KEYS = [
+/**
+ * The devc-only keys an overlay may carry. Everything else must be a `devcontainer.json` key.
+ * Exported so another reader of devcontainer-shaped files (devc-sbx's user file) can tell a devc
+ * setting from a typo without copying the list.
+ */
+export const DEVC_ONLY_KEYS = [
   'baselineFeatures',
   GIT_PROTECT_KEY,
   BRIDGE_CLIENT_MOUNT_KEY,
@@ -121,7 +125,7 @@ const DEVC_ONLY_KEYS = [
  * keys to the whole spec, and losing "you wrote `mount`, not `mounts`" with it would have been a
  * real cost.
  */
-const KNOWN_CONFIG_KEYS: readonly string[] = [
+export const KNOWN_CONFIG_KEYS: readonly string[] = [
   'name',
   'image',
   'build',
