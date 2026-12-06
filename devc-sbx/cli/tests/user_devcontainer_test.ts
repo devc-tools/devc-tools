@@ -8,7 +8,7 @@ import {
   assertStringIncludes,
   assertThrows,
 } from '@std/assert';
-import type { UnsafeValue } from '../config.ts';
+import { reservedRootOf, type UnsafeValue } from '../config.ts';
 import { SandboxError } from '../errors.ts';
 import { planFolder } from '../folder.ts';
 import { userDevcontainerPathForProfile } from '../paths.ts';
@@ -881,4 +881,13 @@ Deno.test('a missing bind source is exit 2 naming it', async () => {
       `/u/devc.jsonc: the mount source ${t}/nope does not exist; create it (mkdir -p ${t}/nope)`,
     );
   });
+});
+
+Deno.test("ownedTargetsFor: the sandbox layer's own trees are all under a reserved paths.target root", () => {
+  const { ownedTargets, ownedTrees } = ownedTargetsFor(null, '/clones');
+  for (const p of ownedTrees) {
+    assertEquals(reservedRootOf(p) !== null, true, p);
+  }
+  // The clones path is checked against the target at up (assertClonesPath).
+  assertEquals(ownedTargets, ['/clones']);
 });

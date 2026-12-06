@@ -211,7 +211,7 @@ Deno.test({
 
 Deno.test({
   name:
-    'e2e: paths.mode "workspaces": /workspaces layout, relative worktree, push, clean audit',
+    'e2e: paths.target "/workspaces": the folder is /workspaces, nested repos, relative worktree, push, clean audit',
   ignore: !enabled,
   sanitizeResources: false,
   sanitizeOps: false,
@@ -232,12 +232,14 @@ Deno.test({
           },
           agents: [],
           herdr: false,
-          paths: { mode: 'workspaces', codeRoots: [`${t}/code`] },
+          paths: { target: '/workspaces' },
         }),
       );
-      const folder = `${t}/code/tools/work`;
+      const folder = `${t}/code-sbx`;
       const app = `${folder}/app`;
       await makeRepo(app);
+      // A nested repo: /workspaces/tools/lib.
+      await makeRepo(`${folder}/tools/lib`);
       await git(app, 'remote', 'add', 'origin', `https://github.com/${repo}`);
       await Deno.mkdir(`${folder}/app.worktrees`);
       await git(
@@ -250,7 +252,7 @@ Deno.test({
         '-b',
         'wt',
       );
-      const W = '/workspaces/tools/work';
+      const W = '/workspaces';
 
       const lines: string[] = [];
       const deps: Deps = {
@@ -278,6 +280,13 @@ Deno.test({
         assertEquals(pwd.stdout.trim(), W);
         // The host path does not exist in the sandbox.
         assert((await sh(`test -e ${folder}`)).code !== 0);
+        // The nested repo is at its path in the folder, its config frozen.
+        const lib = await sh('git rev-parse --show-toplevel', `${W}/tools/lib`);
+        assertEquals(lib.stdout.trim(), `${W}/tools/lib`, lib.stderr);
+        assert(
+          (await sh('echo x >> .git/config', `${W}/tools/lib`)).code !== 0,
+          'tools/lib .git/config should not be writable',
+        );
 
         // Frozen git metadata at the mapped paths.
         for (

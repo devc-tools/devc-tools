@@ -8,13 +8,10 @@ import {
   resolvePosix,
 } from '@devc-tools/core/posix.ts';
 import {
-  defaultTarget,
   gitDirProtectMounts,
   gitProtectMounts,
 } from '@devc-tools/core/mounts.ts';
-import { longestRootAncestor } from '@devc-tools/core/worktree.ts';
 import { relativeUnderPosix } from '@devc-tools/core/posix.ts';
-import type { PathsMode } from './config.ts';
 import { usageError } from './errors.ts';
 import { cacheRoot, configDir } from './paths.ts';
 
@@ -270,36 +267,34 @@ function badPathChar(path: string): string | null {
 }
 
 /**
- * Where host paths are in the sandbox: at their own path (`host`), or under `/workspaces` by
- * their path under one code root (`workspaces`, devc's own mapping).
+ * Where host paths are in the sandbox: at their own path (`host`, `paths.target` unset), or the
+ * folder at `target` and everything inside it at `<target>/<path relative to the folder>`.
  */
 export type PathLayout =
   | { mode: 'host' }
-  | { mode: 'workspaces'; codeRoot: string };
+  | { mode: 'target'; folder: string; target: string };
 
 /**
- * A host path's path in the sandbox. Under `workspaces`, devc-core's `defaultTarget` for a source
- * row under the code root, so devc and devc-sbx always agree; `hostPath` is strictly under it.
+ * A host path's path in the sandbox. Under a target, the folder is the target and a path strictly
+ * inside it `<target>/<rel>` (devc-core's `relativeUnderPosix`). devc-core's `defaultTarget` is
+ * not used: it always roots at `/workspaces` and maps the root itself to `/workspaces/<basename>`.
+ * Throws on a path outside the folder: a bug, never user input (planning refuses those first).
  */
 export function containerPathFor(layout: PathLayout, hostPath: string): string {
   if (layout.mode === 'host') return hostPath;
-  if (relativeUnderPosix(layout.codeRoot, hostPath) === null) {
-    throw new Error(`${hostPath} is not under ${layout.codeRoot}`);
+  if (hostPath === layout.folder) return layout.target;
+  const rel = relativeUnderPosix(layout.folder, hostPath);
+  if (rel === null) {
+    throw new Error(`${hostPath} is not inside ${layout.folder}`);
   }
-  return defaultTarget('source', hostPath, layout.codeRoot);
-}
-
-/** `paths` resolved for planning: the mode and the code roots as real host paths. */
-export interface PathsOption {
-  mode: PathsMode;
-  codeRoots: string[];
+  return `${layout.target}/${rel}`;
 }
 
 /** The `up` and `status` line naming the layout. */
 export function layoutLine(plan: FolderPlan): string {
   return plan.layout.mode === 'host'
     ? 'host (the folder is at its own path in the sandbox)'
-    : `workspaces (the folder is ${plan.workspaceFolder} in the sandbox; code root ${plan.layout.codeRoot})`;
+    : `the folder is ${plan.workspaceFolder} in the sandbox`;
 }
 
 /** The folder's contents and the mounts that sandbox it. */
@@ -335,7 +330,7 @@ function isAbsolutePointer(value: string): boolean {
 }
 
 /**
- * Under `workspaces`, refuses a checkout in the folder whose link files hold an absolute path:
+ * With a target, refuses a checkout in the folder whose link files hold an absolute path:
  * it names a host path that does not exist in the sandbox. Read from files only.
  */
 async function assertRelativePointers(c: Checkout): Promise<void> {
@@ -351,56 +346,33 @@ async function assertRelativePointers(c: Checkout): Promise<void> {
   for (const [file, value] of files) {
     if (value === null || !isAbsolutePointer(value)) continue;
     throw usageError(
-      `${file} holds an absolute path (${value}), which does not exist in the sandbox under paths.mode "workspaces". ${
+      `${file} holds an absolute path (${value}), which does not exist in the sandbox with paths.target set. ${
         c.kind === 'worktree'
           ? `Run "git worktree repair --relative-paths" in ${c.path} (git 2.48+)`
           : 'Make its gitdir: line relative'
-      }, or set paths.mode to "host"`,
+      }, or remove paths.target`,
     );
   }
 }
 
 /**
- * The layout for `folder`: under `workspaces`, the longest code root holding the folder and every
- * git dir outside it (devc's choice for a worktree: the longest root holding it and its primary),
- * so every relative link keeps working in the sandbox. Refusals are exit 2.
+ * The layout for `folder`: with a target, the folder is the root. A git dir outside it (a
+ * worktree's main repo, a submodule's git dir) has no place under the target, so it is refused
+ * rather than mounted elsewhere. Refusals are exit 2.
  */
 function chooseLayout(
   folder: string,
   outside: Array<{ gitDir: string; usedBy: string }>,
-  paths: PathsOption | undefined,
+  target: string | undefined,
 ): PathLayout {
-  if (paths === undefined || paths.mode === 'host') return { mode: 'host' };
-  const roots = paths.codeRoots;
-  // As devc's mirror: a code root itself has no path under a code root to mirror.
-  if (roots.includes(folder)) {
+  if (target === undefined) return { mode: 'host' };
+  const o = outside[0];
+  if (o !== undefined) {
     throw usageError(
-      `${folder} is a code root itself; paths.mode "workspaces" mounts a folder inside one at /workspaces/<its path under it>. Pick a folder inside it, or set paths.mode to "host"`,
+      `${o.gitDir} (used by ${o.usedBy}) is outside ${folder}; with paths.target only the folder is mounted, at ${target}, so it has no place in the sandbox. Run "devc-sbx up" in a folder that holds both, or remove paths.target`,
     );
   }
-  const holding = roots.filter((r) => relativeUnderPosix(r, folder) !== null);
-  if (holding.length === 0) {
-    throw usageError(
-      `${folder} is under no code root (paths.codeRoots: ${
-        roots.join(', ')
-      }); paths.mode "workspaces" mounts a folder at /workspaces/<its path under a code root>. Add its code root, or set paths.mode to "host"`,
-    );
-  }
-  let candidates = holding;
-  for (const o of outside) {
-    candidates = candidates.filter((r) =>
-      relativeUnderPosix(r, o.gitDir) !== null
-    );
-    if (candidates.length === 0) {
-      throw usageError(
-        `${o.gitDir} (used by ${o.usedBy}) is under no code root that also holds ${folder}; under paths.mode "workspaces" both must mirror from one code root. Move it, add a code root holding both, or set paths.mode to "host"`,
-      );
-    }
-  }
-  return {
-    mode: 'workspaces',
-    codeRoot: longestRootAncestor(folder, candidates)!,
-  };
+  return { mode: 'target', folder, target };
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -414,13 +386,14 @@ async function exists(path: string): Promise<boolean> {
 
 /**
  * Discovers `folder` (a real path) and builds its mount set. Under `host` (the default)
- * everything is mounted at its own path, so absolute `gitdir:` pointers keep working; under
- * `workspaces` at `/workspaces/<path under one code root>`, so only relative pointers do.
+ * everything is mounted at its own path, so absolute `gitdir:` pointers keep working; with a
+ * `target` the folder is mounted there and everything in it at `<target>/<rel>`, so only
+ * relative pointers do.
  * Refusals are exit 2 and name the path.
  */
 export async function planFolder(
   folder: string,
-  opts: { home: string; maxRepos?: number; paths?: PathsOption },
+  opts: { home: string; maxRepos?: number; target?: string },
 ): Promise<FolderPlan> {
   assertFolderAllowed(folder, opts.home);
   const bad = badPathChar(folder);
@@ -476,9 +449,9 @@ export async function planFolder(
   const layout = chooseLayout(
     folder,
     outsideGitDirs.map((g) => ({ gitDir: g, usedBy: usedBy(g) })),
-    opts.paths,
+    opts.target,
   );
-  if (layout.mode === 'workspaces') {
+  if (layout.mode === 'target') {
     for (const c of checkouts) await assertRelativePointers(c);
   }
   const at = (p: string) => containerPathFor(layout, p);

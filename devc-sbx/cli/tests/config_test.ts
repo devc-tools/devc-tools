@@ -9,7 +9,7 @@ import {
   initConfig,
   loadConfig,
   parseConfig,
-  resolveCodeRoots,
+  reservedRootOf,
   STARTER_CONFIG,
   unsafeWarning,
   validateConfig,
@@ -38,7 +38,7 @@ Deno.test('an empty config takes every default', () => {
     git: {},
     image: DEFAULT_IMAGE,
     unsafe: [],
-    paths: { mode: 'host', codeRoots: [] },
+    paths: {},
   });
 });
 
@@ -265,46 +265,62 @@ Deno.test('unsafe: the four values; others and duplicates name unsafe[i]; the wa
   );
 });
 
-Deno.test('paths: host by default; workspaces needs code roots; each error names its key', () => {
-  assertEquals(validateConfig({ paths: {} }).paths, {
-    mode: 'host',
-    codeRoots: [],
-  });
+Deno.test('paths.target: unset by default; a plain absolute path off the reserved roots', () => {
+  assertEquals(validateConfig({ paths: {} }).paths, {});
   assertEquals(
-    validateConfig({
-      paths: { mode: 'workspaces', codeRoots: ['~/code/', '/srv/src', '~'] },
-    }).paths,
-    { mode: 'workspaces', codeRoots: ['~/code', '/srv/src', '~'] },
+    validateConfig({ paths: { target: '/workspaces' } }).paths,
+    { target: '/workspaces' },
   );
-  // host ignores code roots, but they are still checked.
   assertEquals(
-    validateConfig({ paths: { codeRoots: ['~/code'] } }).paths.mode,
-    'host',
+    validateConfig({ paths: { target: '/srv/code/' } }).paths,
+    { target: '/srv/code' },
   );
-  refuses({ paths: { mode: 'devc' } }, 'paths.mode');
-  refuses({ paths: { mode: 'workspaces' } }, 'paths.codeRoots');
-  refuses({ paths: { mode: 'workspaces', codeRoots: [] } }, 'paths.codeRoots');
-  refuses({ paths: { root: '/x' } }, 'paths.root');
-  refuses({ paths: { codeRoots: '~/code' } }, 'paths.codeRoots');
-  for (const bad of ['code', '/', '/a/../b', '/a//b', '~x', '/a,b', '']) {
-    refuses({ paths: { codeRoots: [bad] } }, 'paths.codeRoots[0]');
+  refuses({ paths: { mode: 'workspaces' } }, 'paths.mode');
+  refuses({ paths: { codeRoots: ['~/code'] } }, 'paths.codeRoots');
+  refuses({ paths: 'workspaces' }, 'paths');
+  for (
+    const bad of [
+      'workspaces',
+      '~/code',
+      '/',
+      '/a//b',
+      '/a/./b',
+      '/a/../b',
+      '/a,b',
+      '/a"b',
+      '/a\nb',
+      '',
+      7,
+    ]
+  ) {
+    refuses({ paths: { target: bad } }, 'paths.target');
   }
-  refuses(
-    { paths: { codeRoots: ['/a', '/a/'] } },
-    'paths.codeRoots[1]',
-  );
-});
-
-Deno.test('resolveCodeRoots: ~ expanded, real paths when they exist', async () => {
-  await withTemp(async (t) => {
-    await Deno.mkdir(`${t}/real/code`, { recursive: true });
-    await Deno.symlink(`${t}/real`, `${t}/home`);
-    assertEquals(
-      await resolveCodeRoots(
-        ['~/code', '/no/such/root', '~/code'],
-        `${t}/home`,
-      ),
-      [`${t}/real/code`, '/no/such/root'],
-    );
-  });
+  for (
+    const reserved of [
+      '/etc',
+      '/etc/devc-sbx',
+      '/usr/local/src',
+      '/bin',
+      '/sbin',
+      '/lib',
+      '/lib64',
+      '/proc',
+      '/sys',
+      '/dev',
+      '/run',
+      '/tmp',
+      '/var/x',
+      '/root',
+      '/boot',
+      '/home',
+      '/home/vscode',
+      '/home/vscode/code',
+      '/opt',
+    ]
+  ) {
+    refuses({ paths: { target: reserved } }, 'paths.target');
+  }
+  assertEquals(reservedRootOf('/lib32/x'), '/lib*');
+  assertEquals(reservedRootOf('/workspaces'), null);
+  assertEquals(reservedRootOf('/srv/etc'), null);
 });

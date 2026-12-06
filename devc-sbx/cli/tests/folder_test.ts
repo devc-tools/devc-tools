@@ -8,7 +8,6 @@ import {
   assertDistinctTargets,
   containerPathFor,
   layoutLine,
-  type PathsOption,
   planFolder,
   walkGit,
 } from '../folder.ts';
@@ -260,90 +259,113 @@ Deno.test('more repos than --max-repos is refused, and the limit can be raised',
   });
 });
 
-// paths.mode "workspaces": devc's code-root mapping.
+// paths.target: the folder is the target, everything in it <target>/<rel>.
 
 /** A bind spec from `source` to `target`. */
 const map = (source: string, target: string, readonly = false) =>
   `type=bind,source=${source},target=${target}${readonly ? ',readonly' : ''}`;
 
-const ws = (...codeRoots: string[]): PathsOption => ({
-  mode: 'workspaces',
-  codeRoots,
-});
-
-async function refusedWs(
-  folder: string,
-  paths: PathsOption,
-  ...needles: string[]
-) {
+async function refusedWs(folder: string, ...needles: string[]) {
   const err = await assertRejects(
-    () => planFolder(folder, { home: HOME, paths }),
+    () => planFolder(folder, { home: HOME, target: '/workspaces' }),
     SandboxError,
   );
   assertEquals(err.code, 2);
   for (const n of needles) assertStringIncludes(err.message, n);
 }
 
-Deno.test('workspaces: a folder of repos and relative worktrees maps every target under /workspaces', async () => {
+async function relWorktree(repo: string, path: string, branch: string) {
+  await git(
+    repo,
+    'worktree',
+    'add',
+    '-q',
+    '--relative-paths',
+    path,
+    '-b',
+    branch,
+  );
+}
+
+Deno.test('target: the folder is /workspaces; nested repos and worktrees map by their path in it', async () => {
   await withTemp(async (t) => {
-    const f = `${t}/tools`;
-    await makeRepo(`${f}/a`);
-    await makeRepo(`${f}/b`);
-    await Deno.mkdir(`${f}/a.worktrees`);
-    await git(
-      `${f}/a`,
-      'worktree',
-      'add',
-      '-q',
-      '--relative-paths',
-      `${f}/a.worktrees/feat`,
-      '-b',
-      'feat',
-    );
-    const plan = await planFolder(f, { home: HOME, paths: ws(t) });
-    assertEquals(plan.layout, { mode: 'workspaces', codeRoot: t });
-    assertEquals(plan.workspaceFolder, '/workspaces/tools');
-    assertEquals(
-      plan.workspaceMount,
-      map(f, '/workspaces/tools', true),
-    );
-    const W = '/workspaces/tools';
-    const wtDir = 'a/.git/worktrees/feat';
+    const f = `${t}/code-sbx`;
+    await makeRepo(`${f}/aaa`);
+    await Deno.mkdir(`${f}/aaa.worktrees`);
+    await relWorktree(`${f}/aaa`, `${f}/aaa.worktrees/x`, 'x');
+    await makeRepo(`${f}/tools/bbb`);
+    await Deno.mkdir(`${f}/tools/bbb.worktrees`);
+    await relWorktree(`${f}/tools/bbb`, `${f}/tools/bbb.worktrees/y`, 'y');
+    const plan = await planFolder(f, { home: HOME, target: '/workspaces' });
+    assertEquals(plan.layout, {
+      mode: 'target',
+      folder: f,
+      target: '/workspaces',
+    });
+    assertEquals(plan.workspaceFolder, '/workspaces');
+    assertEquals(plan.workspaceMount, map(f, '/workspaces', true));
+    const W = '/workspaces';
+    const ax = 'aaa/.git/worktrees/x';
+    const by = 'tools/bbb/.git/worktrees/y';
     assertEquals(plan.mounts, [
-      map(`${f}/a`, `${W}/a`),
-      map(`${f}/a/.git`, `${W}/a/.git`),
-      map(`${f}/a/.git/config`, `${W}/a/.git/config`, true),
-      map(`${f}/a/.git/hooks`, `${W}/a/.git/hooks`, true),
-      map(`${f}/a.worktrees/feat`, `${W}/a.worktrees/feat`),
-      map(`${f}/a.worktrees/feat/.git`, `${W}/a.worktrees/feat/.git`, true),
-      map(`${f}/b`, `${W}/b`),
-      map(`${f}/b/.git`, `${W}/b/.git`),
-      map(`${f}/b/.git/config`, `${W}/b/.git/config`, true),
-      map(`${f}/b/.git/hooks`, `${W}/b/.git/hooks`, true),
-      map(`${f}/${wtDir}/gitdir`, `${W}/${wtDir}/gitdir`, true),
-      map(`${f}/${wtDir}/commondir`, `${W}/${wtDir}/commondir`, true),
+      map(`${f}/aaa`, `${W}/aaa`),
+      map(`${f}/aaa/.git`, `${W}/aaa/.git`),
+      map(`${f}/aaa/.git/config`, `${W}/aaa/.git/config`, true),
+      map(`${f}/aaa/.git/hooks`, `${W}/aaa/.git/hooks`, true),
+      map(`${f}/aaa.worktrees/x`, `${W}/aaa.worktrees/x`),
+      map(`${f}/aaa.worktrees/x/.git`, `${W}/aaa.worktrees/x/.git`, true),
+      map(`${f}/tools/bbb`, `${W}/tools/bbb`),
+      map(`${f}/tools/bbb/.git`, `${W}/tools/bbb/.git`),
+      map(`${f}/tools/bbb/.git/config`, `${W}/tools/bbb/.git/config`, true),
+      map(`${f}/tools/bbb/.git/hooks`, `${W}/tools/bbb/.git/hooks`, true),
+      map(
+        `${f}/tools/bbb.worktrees/y`,
+        `${W}/tools/bbb.worktrees/y`,
+      ),
+      map(
+        `${f}/tools/bbb.worktrees/y/.git`,
+        `${W}/tools/bbb.worktrees/y/.git`,
+        true,
+      ),
+      map(`${f}/${ax}/gitdir`, `${W}/${ax}/gitdir`, true),
+      map(`${f}/${ax}/commondir`, `${W}/${ax}/commondir`, true),
+      map(`${f}/${by}/gitdir`, `${W}/${by}/gitdir`, true),
+      map(`${f}/${by}/commondir`, `${W}/${by}/commondir`, true),
     ]);
-    // Host paths stay host paths.
-    assertEquals(plan.frozenGitDirs, [`${f}/a/.git`, `${f}/b/.git`]);
+    // Every repo and worktree discovered and frozen, as in host mode; host paths stay host paths.
+    const host = await planFolder(f, { home: HOME });
+    assertEquals(plan.checkouts, host.checkouts);
+    assertEquals(plan.frozenGitDirs, host.frozenGitDirs);
+    assertEquals(plan.frozenGitDirs, [
+      `${f}/aaa/.git`,
+      `${f}/tools/bbb/.git`,
+    ]);
+    assertEquals(plan.mounts.length, host.mounts.length);
     assertEquals(
       layoutLine(plan),
-      `workspaces (the folder is /workspaces/tools in the sandbox; code root ${t})`,
+      'the folder is /workspaces in the sandbox',
     );
   });
 });
 
-Deno.test('workspaces: a repo folder is /workspaces/<path under the code root>; host mode is unchanged', async () => {
+Deno.test('target: a repo folder is /workspaces itself; host mode is unchanged', async () => {
   await withTemp(async (t) => {
     const f = `${t}/x/app`;
     await makeRepo(f);
-    const plan = await planFolder(f, { home: HOME, paths: ws(t) });
-    assertEquals(plan.workspaceFolder, '/workspaces/x/app');
-    assertEquals(plan.workspaceMount, map(f, '/workspaces/x/app'));
-    const host = await planFolder(f, {
-      home: HOME,
-      paths: { mode: 'host', codeRoots: [t] },
-    });
+    const plan = await planFolder(f, { home: HOME, target: '/workspaces' });
+    assertEquals(plan.workspaceFolder, '/workspaces');
+    assertEquals(plan.workspaceMount, map(f, '/workspaces'));
+    assertEquals(plan.mounts, [
+      map(`${f}/.git`, '/workspaces/.git'),
+      map(`${f}/.git/config`, '/workspaces/.git/config', true),
+      map(`${f}/.git/hooks`, '/workspaces/.git/hooks', true),
+    ]);
+    const host = await planFolder(f, { home: HOME, target: undefined });
     assertEquals(host, await planFolder(f, { home: HOME }));
+    // Any target, not only /workspaces.
+    const srv = await planFolder(f, { home: HOME, target: '/srv/app' });
+    assertEquals(srv.workspaceFolder, '/srv/app');
+    assertEquals(srv.mounts[0], map(`${f}/.git`, '/srv/app/.git'));
     assertEquals(host.workspaceFolder, f);
     assertEquals(
       layoutLine(host),
@@ -352,81 +374,66 @@ Deno.test('workspaces: a repo folder is /workspaces/<path under the code root>; 
   });
 });
 
-Deno.test('workspaces: the longest code root holding the folder, and one holding its outside primary too', async () => {
+Deno.test('target: a git dir outside the folder is refused, naming it and its checkout', async () => {
   await withTemp(async (t) => {
     await makeRepo(`${t}/main`);
     await Deno.mkdir(`${t}/inner`);
-    await git(
-      `${t}/main`,
-      'worktree',
-      'add',
-      '-q',
-      '--relative-paths',
-      `${t}/inner/wt`,
-      '-b',
-      'wt',
+    await relWorktree(`${t}/main`, `${t}/inner/wt`, 'wt');
+    await refusedWs(
+      `${t}/inner`,
+      `${t}/main/.git (used by ${t}/inner/wt) is outside ${t}/inner`,
+      'Run "devc-sbx up" in a folder that holds both',
+      'remove paths.target',
     );
-    // Only the outer root holds both the worktree and its primary.
-    const plan = await planFolder(`${t}/inner/wt`, {
-      home: HOME,
-      paths: ws(`${t}/inner`, t),
-    });
-    assertEquals(plan.layout, { mode: 'workspaces', codeRoot: t });
-    assertEquals(plan.workspaceFolder, '/workspaces/inner/wt');
-    assertEquals(plan.outsideGitDirs, [`${t}/main/.git`]);
-    const g = `${t}/main/.git`;
-    assertEquals(plan.mounts, [
-      map(`${t}/inner/wt/.git`, '/workspaces/inner/wt/.git', true),
-      map(g, '/workspaces/main/.git'),
-      map(`${g}/config`, '/workspaces/main/.git/config', true),
-      map(`${g}/hooks`, '/workspaces/main/.git/hooks', true),
-      map(
-        `${g}/worktrees/wt/gitdir`,
-        '/workspaces/main/.git/worktrees/wt/gitdir',
-        true,
-      ),
-      map(
-        `${g}/worktrees/wt/commondir`,
-        '/workspaces/main/.git/worktrees/wt/commondir',
-        true,
-      ),
-    ]);
-    // A primary under no root that holds the folder too.
+    // The worktree as the folder itself: its main repo is outside it too.
     await refusedWs(
       `${t}/inner/wt`,
-      ws(`${t}/inner`),
-      `${t}/main/.git (used by ${t}/inner/wt) is under no code root that also holds ${t}/inner/wt`,
+      `${t}/main/.git (used by ${t}/inner/wt) is outside ${t}/inner/wt`,
     );
-    // Nested roots without an outside git dir: the longest wins.
-    await makeRepo(`${t}/inner/solo`);
+    // host mode mounts it beside the folder, as before.
     assertEquals(
-      (await planFolder(`${t}/inner/solo`, {
-        home: HOME,
-        paths: ws(t, `${t}/inner`),
-      })).workspaceFolder,
-      '/workspaces/solo',
+      (await planFolder(`${t}/inner`, { home: HOME })).outsideGitDirs,
+      [`${t}/main/.git`],
+    );
+    // A folder holding both is fine: the main repo is /workspaces/main.
+    const plan = await planFolder(t, { home: HOME, target: '/workspaces' });
+    assertEquals(plan.outsideGitDirs, []);
+    assertEquals(
+      plan.mounts.includes(map(`${t}/inner/wt`, '/workspaces/inner/wt')),
+      true,
+    );
+    assertEquals(
+      plan.mounts.includes(map(`${t}/main/.git`, '/workspaces/main/.git')),
+      true,
     );
   });
 });
 
-Deno.test('workspaces: refused when the folder is under no code root, or is one', async () => {
+Deno.test('target: a submodule git dir outside the folder is refused', async () => {
   await withTemp(async (t) => {
     await makeRepo(`${t}/app`);
-    await refusedWs(
+    await Deno.mkdir(`${t}/app/.git/modules`);
+    await git(
+      t,
+      'clone',
+      '-q',
+      '--separate-git-dir',
+      `${t}/app/.git/modules/lib`,
       `${t}/app`,
-      ws('/elsewhere/code', '/other'),
-      `${t}/app is under no code root (paths.codeRoots: /elsewhere/code, /other)`,
-      'set paths.mode to "host"',
+      `${t}/app/lib`,
+    );
+    await Deno.writeTextFile(
+      `${t}/app/lib/.git`,
+      'gitdir: ../.git/modules/lib\n',
     );
     await refusedWs(
-      `${t}/app`,
-      ws(`${t}/app`, t),
-      `${t}/app is a code root itself`,
+      `${t}/app/lib`,
+      `${t}/app/.git/modules/lib (used by ${t}/app/lib) is outside ${t}/app/lib`,
     );
   });
 });
 
-Deno.test('workspaces: absolute worktree and gitdir links are refused, naming the file', async () => {
+Deno.test('target: absolute worktree and gitdir links are refused, naming the file', async () => {
   await withTemp(async (t) => {
     const f = `${t}/f`;
     await makeRepo(`${f}/a`);
@@ -434,7 +441,6 @@ Deno.test('workspaces: absolute worktree and gitdir links are refused, naming th
     await git(`${f}/a`, 'worktree', 'add', '-q', `${f}/wt`, '-b', 'wt');
     await refusedWs(
       f,
-      ws(t),
       `${f}/wt/.git holds an absolute path (${f}/a/.git/worktrees/wt)`,
       `git worktree repair --relative-paths" in ${f}/wt`,
     );
@@ -442,7 +448,7 @@ Deno.test('workspaces: absolute worktree and gitdir links are refused, naming th
     await planFolder(f, { home: HOME });
     // Only the back link absolute.
     await git(`${f}/a`, 'worktree', 'repair', '--relative-paths');
-    await planFolder(f, { home: HOME, paths: ws(t) });
+    await planFolder(f, { home: HOME, target: '/workspaces' });
     const relGitdir = await Deno.readTextFile(
       `${f}/a/.git/worktrees/wt/gitdir`,
     );
@@ -452,7 +458,6 @@ Deno.test('workspaces: absolute worktree and gitdir links are refused, naming th
     );
     await refusedWs(
       f,
-      ws(t),
       `${f}/a/.git/worktrees/wt/gitdir holds an absolute path (${f}/wt/.git)`,
     );
     await Deno.writeTextFile(`${f}/a/.git/worktrees/wt/gitdir`, relGitdir);
@@ -462,13 +467,12 @@ Deno.test('workspaces: absolute worktree and gitdir links are refused, naming th
     );
     await refusedWs(
       f,
-      ws(t),
       `${f}/a/.git/worktrees/wt/commondir holds an absolute path`,
     );
   });
 });
 
-Deno.test('workspaces: a submodule-style .git file must point relatively', async () => {
+Deno.test('target: a submodule-style .git file must point relatively', async () => {
   await withTemp(async (t) => {
     const f = `${t}/f`;
     await makeRepo(`${f}/app`);
@@ -484,7 +488,6 @@ Deno.test('workspaces: a submodule-style .git file must point relatively', async
     );
     await refusedWs(
       f,
-      ws(t),
       `${f}/app/lib/.git holds an absolute path`,
       'Make its gitdir: line relative',
     );
@@ -492,10 +495,10 @@ Deno.test('workspaces: a submodule-style .git file must point relatively', async
       `${f}/app/lib/.git`,
       'gitdir: ../.git/modules/lib\n',
     );
-    const plan = await planFolder(f, { home: HOME, paths: ws(t) });
+    const plan = await planFolder(f, { home: HOME, target: '/workspaces' });
     const g = `${f}/app/.git/modules/lib`;
     assertEquals(
-      plan.mounts.includes(map(g, '/workspaces/f/app/.git/modules/lib')),
+      plan.mounts.includes(map(g, '/workspaces/app/.git/modules/lib')),
       true,
     );
   });
@@ -503,13 +506,11 @@ Deno.test('workspaces: a submodule-style .git file must point relatively', async
 
 Deno.test('containerPathFor and assertDistinctTargets', () => {
   assertEquals(containerPathFor({ mode: 'host' }, '/a/b'), '/a/b');
-  assertEquals(
-    containerPathFor({ mode: 'workspaces', codeRoot: '/c' }, '/c/x/y'),
-    '/workspaces/x/y',
-  );
-  assertThrows(() =>
-    containerPathFor({ mode: 'workspaces', codeRoot: '/c' }, '/c')
-  );
+  const layout = { mode: 'target', folder: '/c', target: '/w' } as const;
+  assertEquals(containerPathFor(layout, '/c'), '/w');
+  assertEquals(containerPathFor(layout, '/c/x/y'), '/w/x/y');
+  assertThrows(() => containerPathFor(layout, '/cx'));
+  assertThrows(() => containerPathFor(layout, '/d/x'));
   assertDistinctTargets([map('/a', '/t'), map('/a', '/t', true)]);
   const err = assertThrows(
     () => assertDistinctTargets([map('/a', '/t'), map('/b', '/t')]),

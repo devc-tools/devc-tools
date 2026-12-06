@@ -19,7 +19,6 @@ import { isNotFound } from '@devc-tools/core/errors.ts';
 import {
   initConfig,
   loadConfig,
-  resolveCodeRoots,
   type SandboxConfig,
   unsafeWarning,
   writeNewFile,
@@ -281,7 +280,7 @@ export interface UpOptions {
   maxRepos?: number;
 }
 
-/** Plans `folder` under the config's `paths` (code roots resolved on this host). */
+/** Plans `folder` under the config's `paths`. */
 async function planWithConfig(
   deps: Deps,
   folder: string,
@@ -291,10 +290,7 @@ async function planWithConfig(
   return await planFolder(folder, {
     home: deps.home,
     maxRepos,
-    paths: {
-      mode: config.paths.mode,
-      codeRoots: await resolveCodeRoots(config.paths.codeRoots, deps.home),
-    },
+    target: config.paths.target,
   });
 }
 

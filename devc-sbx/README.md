@@ -83,7 +83,7 @@ every sandbox. Comments are allowed.
   "git": { "name": "Your Name", "email": "you@example.com" }, // optional
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu", // optional
   "unsafe": [], // optional; see "Lifting a refusal" below
-  "paths": { "mode": "host" } // optional; "workspaces" mounts under /workspaces, see "The folder"
+  "paths": { "target": "/workspaces" } // optional; where the folder is mounted, see "The folder"
 }
 ```
 
@@ -276,8 +276,8 @@ git identity, image, clones, `unsafe` or `devc.jsonc` need `down` and `up`.
 
 ## The folder
 
-The folder is mounted at its own path in the sandbox (or under `/workspaces`, see
-[below](#where-the-folder-is-in-the-sandbox-paths)). It can be one repo, or a folder holding many
+The folder is mounted at its own path in the sandbox (or at a path you pick, such as
+`/workspaces`, see [below](#where-the-folder-is-in-the-sandbox-paths)). It can be one repo, or a folder holding many
 repos and their worktrees (`my-repo.worktrees/feature`). devc-sbx finds every repo in it by
 reading files — it never runs git on your computer in a folder the sandbox could change.
 
@@ -295,30 +295,35 @@ point at each other (`git worktree repair` fixes it), and more than 500 repos an
 ### Where the folder is in the sandbox: `paths`
 
 ```jsonc
-"paths": {
-  "mode": "workspaces", // "host" (the default): at its own path
-  "codeRoots": ["~/code"] // the folders your projects live under; required for "workspaces"
-}
+"paths": { "target": "/workspaces" } // optional; without it, the folder is at its own path
 ```
 
-- **`"host"`** (the default): the folder, its repos and worktrees are at the same paths as on
-  your computer (`/Users/you/code/tools/app`). Works with any repo layout.
-- **`"workspaces"`**: they are at `/workspaces/<path under the code root>`, as devc mounts
-  them: `~/code/tools/app` is `/workspaces/tools/app`. Agents that key their sessions by folder
-  (Claude Code does) then see the same project in a sandbox and in a devc container. The mapping
-  is devc's own code, but devc-sbx reads only its own `codeRoots`, never devc's settings. When
-  code roots are nested, the longest one holding the folder (and any worktree's main repo outside
-  it) is used.
+- **Without `target`** (the default): the folder, its repos and worktrees are at the same paths
+  as on your computer (`/Users/you/code-sbx/aaa`). Works with any repo layout.
+- **With `target`**: the folder you run `up` in is mounted at the target, and everything in it at
+  `<target>/<its path in the folder>`. `up` in `~/code-sbx` holding `aaa`, `aaa.worktrees/x`,
+  `tools/bbb` and `tools/bbb.worktrees/y`, with `"target": "/workspaces"`, gives
+  `/workspaces/aaa`, `/workspaces/aaa.worktrees/x`, `/workspaces/tools/bbb` and
+  `/workspaces/tools/bbb.worktrees/y`; the shell starts in `/workspaces`. Every repo and worktree
+  is found, frozen and audited as without a target. `/workspaces` is where devc mounts projects,
+  so agents that key their sessions by folder (Claude Code does) see the same paths in a sandbox
+  and in a devc container.
 
-`"workspaces"` needs **relative worktree links**, since your computer's paths do not exist in the
+The target must be an absolute path without `//`, `.` or `..` (a trailing `/` is dropped), with
+no comma, quote or control character, and not `/` or under `/bin`, `/boot`, `/dev`, `/etc`,
+`/home`, `/lib*`, `/opt`, `/proc`, `/root`, `/run`, `/sbin`, `/sys`, `/tmp`, `/usr` or `/var`
+(the container's own trees, the sandbox user's home and devc-sbx's own files). It must not
+overlap `clones.path`.
+
+A target needs **relative worktree links**, since your computer's paths do not exist in the
 sandbox. git writes absolute ones by default; switch a repo with
 `git worktree repair --relative-paths` (git 2.48 or later; `git config worktree.useRelativePaths
-true` for new worktrees). `up` refuses (exit 2, naming the path): a folder under no code root, a
-folder that is a code root itself, a worktree or submodule in the folder whose `.git` link, `gitdir`
-or `commondir` file holds an absolute path, and a worktree's main repo outside the folder that is
-not under the same code root. `up` and `status` print the mode and the folder's path in the
-sandbox; `status` also says when the running sandbox was started with another layout (`down` and
-`up` apply it). The audit and the clones volume are the same in both modes.
+true` for new worktrees). With a target, `up` refuses (exit 2, naming the path): a worktree or
+submodule in the folder whose `.git` link, `gitdir` or `commondir` file holds an absolute path,
+and a git dir outside the folder (a worktree's main repo or a submodule's git dir) — it has no
+place under the target; run `up` in a folder that holds both. `up` and `status` print where the
+folder is in the sandbox; `status` also says when the running sandbox was started with another
+layout (`down` and `up` apply it). The audit and the clones volume are the same either way.
 
 ## The audit
 
