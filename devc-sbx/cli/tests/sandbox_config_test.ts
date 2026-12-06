@@ -2,6 +2,7 @@ import { assertEquals, assertStringIncludes } from '@std/assert';
 import { validateConfig } from '../config.ts';
 import { planFolder } from '../folder.ts';
 import {
+  agentNoteText,
   AGENTS_FEATURE,
   buildDevcontainerConfig,
   dockerfileText,
@@ -203,4 +204,11 @@ Deno.test('the gitconfig parses: credential helper, SSH rewrites, identity', asy
     await Deno.writeTextFile(file, gitconfigText({}));
     assertEquals(await gitConfigGet(file, '--get', 'user.name'), '');
   });
+});
+
+Deno.test('the agent note says the API is refused and to clone with git', () => {
+  const note = agentNoteText('/clones');
+  assertStringIncludes(note, 'git clone https://github.com/<owner>/<repo>');
+  assertStringIncludes(note, '`gh repo clone`');
+  assertStringIncludes(note, 'GitHub API is refused');
 });

@@ -275,6 +275,46 @@ func TestRuleSelection(t *testing.T) {
 	}
 }
 
+// A branch equal to the default branch but for case collides with it in a clone on a
+// case-insensitive filesystem; it is treated as the default branch, which no rule then matches.
+func TestDefaultBranchCaseVariant(t *testing.T) {
+	rules := []Rule{
+		{Branch: "*", Force: true},
+		{Branch: "MAIN", Force: true},
+		{Branch: "M*", Force: true},
+		{Branch: "main", Default: true},
+	}
+	for _, b := range []string{"MAIN", "Main", "mAIN"} {
+		if got := MatchBranch(rules, b, "main"); got != nil {
+			t.Errorf("MatchBranch(%q) with default main = %+v, want no rule", b, got)
+		}
+	}
+	if got := MatchBranch(rules, "main", "main"); got == nil || !got.Default {
+		t.Errorf("main: got %+v, want the default rule", got)
+	}
+	if got := MatchBranch(rules, "mainline", "main"); got == nil || got.Branch != "*" {
+		t.Errorf("mainline: got %+v, want *", got)
+	}
+	// The default branch itself may have capitals; its lower-case variant is refused too.
+	if got := MatchBranch([]Rule{{Branch: "*"}, {Branch: "Main", Default: true}}, "main", "Main"); got != nil {
+		t.Errorf("main with default Main: got %+v, want no rule", got)
+	}
+
+	main := "main"
+	repo := &Repo{Name: "o/r", Push: rules, Workflows: true}
+	got := Decide(repo, []Command{
+		{Old: strings.Repeat("0", 40), New: strings.Repeat("1", 40), Ref: "refs/heads/feature"},
+		{Old: strings.Repeat("0", 40), New: strings.Repeat("1", 40), Ref: "refs/heads/MAIN"},
+	}, fixtureChecker{t: t, c: fixtureCase{Name: "case variant", DefaultBranch: &main}})
+	want := ReasonPrefix + "MAIN differs from the default branch main of o/r only in case"
+	if got[1].Verdict != Refuse || got[1].Reason != want {
+		t.Errorf("MAIN: got %s %q, want refuse %q", got[1].Verdict, got[1].Reason, want)
+	}
+	if got[0].Verdict != Refuse || got[0].Reason != ReasonOtherRefused {
+		t.Errorf("feature: got %s %q, want the other-refused reason", got[0].Verdict, got[0].Reason)
+	}
+}
+
 func TestGlob(t *testing.T) {
 	for _, c := range []struct {
 		p, n string

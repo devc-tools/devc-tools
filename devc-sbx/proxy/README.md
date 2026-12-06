@@ -12,7 +12,8 @@ configures it.
 ## Command line
 
 ```
-devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--credential-file <file>]
+devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]]
+               [--credential-file <file>]
 devc-sbx-proxy ca-cert --state-dir <dir>   # print the CA's public PEM, creating the CA if missing
 devc-sbx-proxy version
 ```
@@ -20,6 +21,11 @@ devc-sbx-proxy version
 - `--policy`: the resolved policy (`policy.json`), shape in
   [../schema/policy.schema.json](../schema/policy.schema.json). Unknown keys are an error. A bad
   policy at start exits 2; at reload it is logged and the old one kept.
+- `--listen-net`: listen only on this container's own addresses inside these subnets, on
+  `--listen`'s port, instead of on `--listen`'s address. The CLI passes the internal network's
+  subnets, so the proxy is not reachable from other containers on Docker's default bridge
+  network, which it joins for internet access (before or after it starts: either way works).
+  No address in the subnets within 10 s exits 1.
 - `--credential-file` (default `/run/devc-sbx/github-token`): the real token, first line.
   Never logged. Missing or empty: the proxy runs, and requests that would need the token are
   refused.
@@ -33,7 +39,7 @@ devc-sbx-proxy version
 | Host                                      | Handling                                                   |
 | ----------------------------------------- | ---------------------------------------------------------- |
 | `github.com`                              | intercepted (TLS from the proxy's CA); git rules below     |
-| `api.github.com`, `uploads.github.com`    | intercepted, refused (403) until devc-sbx-gh-api           |
+| `api.github.com`, `uploads.github.com`    | intercepted, refused (403 JSON) until devc-sbx-gh-api      |
 | anything else, `egress.mode: "open"`      | CONNECT tunnel, not intercepted, no credential             |
 | anything else, `egress.mode: "allowlist"` | tunnel only for `egress.allow` and GitHub's download hosts |
 
@@ -57,7 +63,10 @@ Each command of a push is a **create**, **update** (fast-forward or not) or **de
 
 - Branches: the rule is picked by pattern (`*` matches anything, `/` included; an exact rule
   beats a glob, then the most literal characters, then the earliest). The repo's default branch
-  (looked up on api.github.com) matches only a rule with `"default": true` naming it. Create is
+  (looked up on api.github.com) matches only a rule with `"default": true` naming it. A branch
+  that differs from the default branch only in case (`MAIN` for `main`) is treated as the
+  default branch, so no rule matches it and it is refused (it would collide with the default
+  branch in a clone on a case-insensitive filesystem). Create is
   allowed; a fast-forward is allowed; a non-fast-forward needs `force`; a delete needs `delete`.
 - Tags: picked the same way from `tags`. Create is allowed; moving needs `force`; delete needs
   `delete`.
@@ -90,7 +99,13 @@ remote: devc-sbx: not a fast-forward and the rule for feat does not allow force
 ! [remote rejected] feat -> feat (devc-sbx: refs/heads/feat changes .github/workflows/ci.yml (workflow files are not allowed in o/r))
 ```
 
-Other refusals are HTTP 403 with a `text/plain` body `devc-sbx: <reason>`.
+Other refusals on github.com are HTTP 403 with a `text/plain` body `devc-sbx: <reason>`. On
+api.github.com and uploads.github.com every refusal is HTTP 403 with
+`Content-Type: application/json` and GitHub's own error shape,
+`{"message":"devc-sbx: <reason>"}`, which `gh` prints. Until devc-sbx-gh-api the API is refused
+whole, so `gh` commands that use it fail with that message; `gh repo clone` is one of them (it
+looks the repo up through the API first), and `git clone https://github.com/<owner>/<repo>` is the
+way to clone.
 
 ### Log
 

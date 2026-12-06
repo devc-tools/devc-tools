@@ -41,7 +41,11 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if normHost(rh) != host {
 			s.logLine(entry{Host: host, Op: opAPI, Verdict: policy.Refuse, Reason: "Host header names another host"})
-			refuse(w, http.StatusBadRequest, "the Host header does not match the CONNECT host")
+			if host != hostGitHub {
+				refuseAPI(w, "the Host header does not match the CONNECT host")
+			} else {
+				refuse(w, http.StatusBadRequest, "the Host header does not match the CONNECT host")
+			}
 			return
 		}
 	}
@@ -51,7 +55,7 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// api.github.com and uploads.github.com open in a later plan (devc-sbx-gh-api).
 		stripPlaceholder(r.Header, st.policy.Placeholder)
 		s.logLine(entry{Host: host, Op: opAPI, Verdict: policy.Refuse, Reason: "the GitHub API is not open to the sandbox"})
-		refuse(w, http.StatusForbidden, host+" is not open to the sandbox (the GitHub API is refused)")
+		refuseAPI(w, host+" is not open to the sandbox (the GitHub API is refused)")
 		return
 	}
 

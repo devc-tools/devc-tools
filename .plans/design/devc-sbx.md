@@ -17,12 +17,12 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 
 ## Sub-plans
 
-| Order | Plan                                                   | What                                                                |
-| ----- | ------------------------------------------------------ | ------------------------------------------------------------------- |
-| 1     | [devc-sbx-proxy-git](../devc-sbx-proxy-git.md) | Go proxy: MITM, placeholder auth, git push/fetch rules              |
+| Order | Plan                                           | What                                                                                   |
+| ----- | ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 1     | [devc-sbx-proxy-git](../devc-sbx-proxy-git.md) | Go proxy: MITM, placeholder auth, git push/fetch rules                                 |
 | 2     | [devc-sbx-cli](../devc-sbx-cli.md)             | Deno CLI: sidecar, network, CA, folder mount with git freezes and audit, clones volume |
-| 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)       | `gh` / REST / GraphQL rules on api.github.com                       |
-| later | (not written)                                          | GitHub App tokens, Jira, release publishing of the image            |
+| 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)       | `gh` / REST / GraphQL rules on api.github.com                                          |
+| later | (not written)                                  | GitHub App tokens, Jira, release publishing of the image                               |
 
 ## Threat model
 
@@ -102,14 +102,14 @@ host
           { "branch": "*", "force": true },
           { "branch": "main", "default": true }
         ],
-        "tags": [{ "tag": "v*" }],         // create only; "force"/"delete" allow moving/removing
-        "workflows": false                 // default; true allows new .github/workflows|actions files
+        "tags": [{ "tag": "v*" }], // create only; "force"/"delete" allow moving/removing
+        "workflows": false // default; true allows new .github/workflows|actions files
       },
-      "emeraldwalk/other": {}            // listed: fetch with credential, no pushes
+      "emeraldwalk/other": {} // listed: fetch with credential, no pushes
     },
-    "unlisted": "refuse"                 // "refuse" (default) | "anonymous" (public, no credential)
+    "unlisted": "refuse" // "refuse" (default) | "anonymous" (public, no credential)
   },
-  "egress": { "mode": "open" },          // "open" | "allowlist"; allowlist adds "allow": [hosts]
+  "egress": { "mode": "open" }, // "open" | "allowlist"; allowlist adds "allow": [hosts]
   "clones": { "path": "/clones", "volume": "per-sandbox" },
   "agents": ["claude"],
   "herdr": true
@@ -122,7 +122,15 @@ rest is in devc-sbx-cli.
 ## Later (not planned yet)
 
 - GitHub App installation tokens minted by the proxy, scoped to configured repos.
-- Jira: a second host family behind the same per-host rule interface.
+- Jira: a second host family behind the same per-host rule interface. The rule for it and any
+  later credential: **each credential gets its own placeholder**, and a placeholder is swapped
+  only on its own credential's hosts. The proxy decides by **destination host first**: the host
+  picks the one credential that may be injected there (none for a tunnelled host), and only then
+  is the request checked for that credential's placeholder. So a credential can only ever be
+  sent to its own hosts, whatever placeholder a request carries — the GitHub token never goes to
+  Jira, and a GitHub placeholder sent to Jira is just a string (stripped, never swapped). The
+  current single-credential code already decides host-first: only the intercepted GitHub hosts
+  can inject, and every other host is tunnelled or forwarded without a credential.
 - Publishing `ghcr.io/devc-tools/devc-sbx-proxy` from `release.yml`, version pinned by the CLI.
 - Content checks on push (LFS pointers), run in the check clone.
 - Reading a safe subset of a folder's `.devcontainer/devcontainer.json`, opt-in.

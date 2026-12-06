@@ -465,11 +465,14 @@ func TestHTTPThroughProxy(t *testing.T) {
 	h.upstreamRepo("o/r")
 	c := h.client()
 
-	get := func(u string, auth string) (int, string) {
+	getFull := func(u, auth, hostHeader string) (int, string, string) {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodGet, u, nil)
 		if auth != "" {
 			req.Header.Set("Authorization", auth)
+		}
+		if hostHeader != "" {
+			req.Host = hostHeader
 		}
 		resp, err := c.Do(req)
 		if err != nil {
@@ -477,11 +480,32 @@ func TestHTTPThroughProxy(t *testing.T) {
 		}
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(b)
+		return resp.StatusCode, resp.Header.Get("Content-Type"), string(b)
+	}
+	get := func(u string, auth string) (int, string) {
+		t.Helper()
+		code, _, body := getFull(u, auth, "")
+		return code, body
 	}
 
-	if code, body := get("https://api.github.com/repos/o/r", "token "+testPH); code != 403 || !strings.HasPrefix(body, "devc-sbx: ") {
-		t.Errorf("api.github.com: %d %q", code, body)
+	// api.github.com and uploads.github.com refuse in GitHub's JSON error shape, which gh prints.
+	for _, u := range []string{"https://api.github.com/repos/o/r", "https://uploads.github.com/repos/o/r/releases/1/assets"} {
+		code, ctype, body := getFull(u, "token "+testPH, "")
+		var msg struct {
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal([]byte(body), &msg); code != 403 || !strings.HasPrefix(ctype, "application/json") ||
+			err != nil || msg.Message != "devc-sbx: "+strings.Split(u, "/")[2]+" is not open to the sandbox (the GitHub API is refused)" {
+			t.Errorf("%s: %d %q %q", u, code, ctype, body)
+		}
+	}
+	if code, ctype, body := getFull("https://api.github.com/user", "", "github.com"); code != 403 || !strings.HasPrefix(ctype, "application/json") ||
+		!strings.Contains(body, `"message":"devc-sbx: the Host header does not match`) {
+		t.Errorf("api.github.com, other Host: %d %q %q", code, ctype, body)
+	}
+	// Refusals on github.com stay plain text.
+	if code, ctype, _ := getFull("https://github.com/o/other/info/refs?service=git-upload-pack", "token "+testPH, ""); code != 403 || !strings.HasPrefix(ctype, "text/plain") {
+		t.Errorf("github.com refusal: %d %q", code, ctype)
 	}
 	if code, body := get("https://github.com/o/other/info/refs?service=git-upload-pack", "token "+testPH); code != 403 || !strings.Contains(body, "not in the sandbox's repo list") {
 		t.Errorf("unlisted fetch: %d %q", code, body)

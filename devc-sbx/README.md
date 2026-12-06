@@ -77,8 +77,10 @@ sandbox. Comments are allowed.
 ```
 
 - **Always installed:** git and the GitHub CLI (`gh`). `gh` is given the stand-in token, so its
-  calls go through the proxy too. The GitHub API is refused for now, so only `gh` commands that
-  are plain git underneath (like `gh repo clone`) work yet.
+  calls go through the proxy too. The GitHub API is refused for now, so `gh` commands that use it
+  (nearly all of them, `gh pr` and `gh issue` among them) fail with a `devc-sbx:` message. That
+  includes `gh repo clone`, which looks the repo up through the API before cloning: until the API
+  opens, clone with `git clone https://github.com/<owner>/<repo>`.
 - **Push rules.** No rules means no pushes. `*` matches any characters, `/` included. A branch
   with no matching rule is refused. Your repo's default branch (usually `main`) is only matched by
   a rule naming it with `"default": true`, so `*` never lets the agent push to it. `"force": true`
@@ -161,7 +163,8 @@ then, every `audit` and `up` reports the changes again.
   certificate, the audit snapshot and the generated container config. `<id>` comes from the
   folder's path.
 - Docker: containers `devc-sbx-<id>-proxy` and `devc-sbx-<id>-sandbox`, network
-  `devc-sbx-<id>-int` (no route to the internet; only the proxy has one), volumes
+  `devc-sbx-<id>-int` (no route to the internet; only the proxy has one, and it listens only on
+  this network, not on the default one it uses to reach the internet), volumes
   `devc-sbx-proxy-cache` (the proxy's certificate and its own copies of your repos, used to
   check pushes) and the clones volume. `down` removes containers and the network, never volumes.
 

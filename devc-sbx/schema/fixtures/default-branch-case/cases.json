@@ -1,0 +1,122 @@
+[
+  {
+    "name": "an upper-case variant of the default branch is not matched by *",
+    "repo": "o/r",
+    "default_branch": "main",
+    "commands": [
+      [
+        "0000000000000000000000000000000000000000",
+        "1111111111111111111111111111111111111111",
+        "refs/heads/MAIN"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/MAIN",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: MAIN differs from the default branch main of o/r only in case"
+      }
+    ]
+  },
+  {
+    "name": "a rule naming the variant exactly does not match it either",
+    "repo": "o/r",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/MAIN"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/MAIN",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: MAIN differs from the default branch main of o/r only in case"
+      }
+    ]
+  },
+  {
+    "name": "a mixed-case variant is refused",
+    "repo": "o/r",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/Main"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/Main",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: Main differs from the default branch main of o/r only in case"
+      }
+    ]
+  },
+  {
+    "name": "the default branch itself takes its default rule",
+    "repo": "o/r",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/main",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  },
+  {
+    "name": "a lower-case variant of a capitalised default branch is refused",
+    "repo": "o/r",
+    "default_branch": "MAIN",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/main"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/main",
+        "verdict": "refuse",
+        "reason_prefix": "devc-sbx: main differs from the default branch MAIN of o/r only in case"
+      }
+    ]
+  },
+  {
+    "name": "a branch that only starts like the default branch is not a variant",
+    "repo": "o/r",
+    "default_branch": "main",
+    "commands": [
+      [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "refs/heads/mainline"
+      ]
+    ],
+    "ancestry": {},
+    "expect": [
+      {
+        "ref": "refs/heads/mainline",
+        "verdict": "allow",
+        "reason_prefix": ""
+      }
+    ]
+  }
+]

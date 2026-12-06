@@ -292,6 +292,9 @@ export async function up(
   await docker.ensureInternalNetwork(names.network, {
     [LABEL_ID]: id,
   });
+  // The proxy listens only on its address in these subnets, so it is not reachable from other
+  // containers on the default bridge network it joins for internet access.
+  const internalSubnets = await docker.networkSubnets(names.network);
   await docker.ensureVolume(PROXY_CACHE_VOLUME, {});
   const clonesVolume = clonesVolumeName(config.clones.volume, id, profile);
   await docker.ensureVolume(
@@ -368,12 +371,15 @@ export async function up(
       PROXY_STATE_DIR,
       '--listen',
       `:${PROXY_PORT}`,
+      '--listen-net',
+      internalSubnets.join(','),
       '--credential-file',
       `${PROXY_SECRETS_DIR}/github-token`,
     ],
     'starting the proxy',
   );
   // The proxy alone reaches the internet: the default bridge network as well as the internal one.
+  // It does not listen there (--listen-net above), whichever happens first.
   await docker.must(
     ['network', 'connect', 'bridge', names.proxy],
     'connecting the proxy to the internet',

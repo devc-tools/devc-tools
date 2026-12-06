@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -442,6 +443,21 @@ func (s *Server) upstreamError(w http.ResponseWriter, r *http.Request, err error
 		return
 	}
 	refuse(w, http.StatusBadGateway, "upstream request to "+normHost(r.URL.Hostname())+" failed")
+}
+
+// refuseAPI writes a refusal on api.github.com or uploads.github.com: 403 with GitHub's own
+// error shape, {"message":"devc-sbx: <reason>"}, which gh prints (it shows nothing of a
+// text/plain body).
+func refuseAPI(w http.ResponseWriter, reason string) {
+	body, _ := json.Marshal(struct {
+		Message string `json:"message"`
+	}{policy.ReasonPrefix + reason})
+	h := w.Header()
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Del("Content-Length")
+	w.WriteHeader(http.StatusForbidden)
+	w.Write(append(body, '\n')) //nolint:errcheck // client gone
 }
 
 // refuse writes a plain-text refusal: "devc-sbx: <reason>\n".

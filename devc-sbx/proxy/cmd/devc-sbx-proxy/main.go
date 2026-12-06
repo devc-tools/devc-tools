@@ -1,6 +1,6 @@
 // Command devc-sbx-proxy is devc-sbx's credential-injecting GitHub proxy.
 //
-//	devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--credential-file <file>]
+//	devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>]
 //	devc-sbx-proxy ca-cert --state-dir <dir>
 //	devc-sbx-proxy version
 package main
@@ -33,6 +33,8 @@ const (
 	defaultCredential = "/run/devc-sbx/github-token"
 	shutdownGrace     = 30 * time.Second
 	pollInterval      = 2 * time.Second
+	// How long --listen-net waits for an address in its subnets to appear.
+	listenNetWait = 10 * time.Second
 )
 
 func main() {
@@ -73,12 +75,18 @@ func serve(args []string) int {
 	policyPath := fs.String("policy", "", "resolved policy file (policy.json)")
 	stateDir := fs.String("state-dir", defaultStateDir, "state dir: CA and check clones")
 	listen := fs.String("listen", ":3128", "listen address")
+	listenNet := fs.String("listen-net", "", "comma-separated subnets: listen only on this host's addresses in them, on --listen's port")
 	credPath := fs.String("credential-file", defaultCredential, "file holding the GitHub token")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *policyPath == "" || fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--credential-file <file>]")
+		fmt.Fprintln(os.Stderr, "usage: devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>]")
+		return 2
+	}
+	subnets, err := parseSubnets(*listenNet)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "devc-sbx-proxy: --listen-net:", err)
 		return 2
 	}
 
@@ -102,13 +110,31 @@ func serve(args []string) int {
 		srv.LogEvent("credential", terr.Error())
 	}
 
-	ln, err := net.Listen("tcp", *listen)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "devc-sbx-proxy:", err)
-		return 1
+	addrs := []string{*listen}
+	if len(subnets) > 0 {
+		if addrs, err = subnetListenAddrs(*listen, subnets, net.InterfaceAddrs, listenNetWait); err != nil {
+			fmt.Fprintln(os.Stderr, "devc-sbx-proxy: --listen-net:", err)
+			return 1
+		}
+	}
+	var lns []net.Listener
+	for _, a := range addrs {
+		ln, err := net.Listen("tcp", a)
+		if err != nil {
+			for _, l := range lns {
+				l.Close()
+			}
+			fmt.Fprintln(os.Stderr, "devc-sbx-proxy:", err)
+			return 1
+		}
+		lns = append(lns, ln)
 	}
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 60 * time.Second}
-	srv.LogEvent("start", "devc-sbx-proxy "+version+" listening on "+ln.Addr().String())
+	bound := make([]string, len(lns))
+	for i, ln := range lns {
+		bound[i] = ln.Addr().String()
+	}
+	srv.LogEvent("start", "devc-sbx-proxy "+version+" listening on "+strings.Join(bound, ", "))
 
 	reload := func(why string) {
 		p, err := policy.Load(*policyPath)
@@ -130,8 +156,10 @@ func serve(args []string) int {
 
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
-	served := make(chan error, 1)
-	go func() { served <- hs.Serve(ln) }()
+	served := make(chan error, len(lns))
+	for _, ln := range lns {
+		go func() { served <- hs.Serve(ln) }()
+	}
 	for {
 		select {
 		case err := <-served:
@@ -149,6 +177,66 @@ func serve(args []string) int {
 			cancel()
 			return 0
 		}
+	}
+}
+
+// parseSubnets reads --listen-net: comma-separated CIDRs; empty means none.
+func parseSubnets(v string) ([]*net.IPNet, error) {
+	var out []*net.IPNet
+	for _, f := range strings.Split(v, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		_, n, err := net.ParseCIDR(f)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+// subnetListenAddrs is the --listen-net mechanism: the listen addresses are this host's own
+// addresses inside the given subnets (the sandbox's internal network), on listen's port, and no
+// others. So the proxy is not reachable on the default bridge network it is connected to for
+// internet access, however late or early that connection is made. It waits up to wait for such
+// an address to appear.
+func subnetListenAddrs(listen string, subnets []*net.IPNet, ifAddrs func() ([]net.Addr, error), wait time.Duration) ([]string, error) {
+	_, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		as, err := ifAddrs()
+		if err != nil {
+			return nil, err
+		}
+		var out []string
+		for _, a := range as {
+			ipn, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			for _, n := range subnets {
+				if n.Contains(ipn.IP) {
+					out = append(out, net.JoinHostPort(ipn.IP.String(), port))
+					break
+				}
+			}
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+		if !time.Now().Before(deadline) {
+			nets := make([]string, len(subnets))
+			for i, n := range subnets {
+				nets[i] = n.String()
+			}
+			return nil, fmt.Errorf("no address of this host is in %s", strings.Join(nets, ", "))
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 

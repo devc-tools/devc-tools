@@ -118,6 +118,25 @@ export class Docker {
     );
   }
 
+  /** The network's subnets (CIDRs), from its IPAM config. */
+  async networkSubnets(name: string): Promise<string[]> {
+    const out = await this.must(
+      [
+        'network',
+        'inspect',
+        '--format',
+        '{{range .IPAM.Config}}{{.Subnet}} {{end}}',
+        name,
+      ],
+      `inspecting network ${name}`,
+    );
+    const subnets = out.split(/\s+/).filter((s) => s !== '');
+    if (subnets.length === 0) {
+      throw new SandboxError(`network ${name} has no subnet`);
+    }
+    return subnets;
+  }
+
   async removeNetwork(name: string): Promise<boolean> {
     if (!(await this.networkExists(name))) return false;
     await this.must(['network', 'rm', name], `removing network ${name}`);

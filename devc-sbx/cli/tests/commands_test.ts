@@ -34,6 +34,12 @@ const CONFIG = `{
 function healthyRunner(): FakeRunner {
   return new FakeRunner()
     .on(starts('gh', 'auth', 'token'), { stdout: TOKEN + '\n' })
+    .on(
+      (c) =>
+        c.cmd === 'docker' && c.args[1] === 'inspect' &&
+        c.args.some((a) => a.includes('.IPAM.Config')),
+      { stdout: '172.20.0.0/16 \n' },
+    )
     .on(starts('docker', 'network', 'inspect'), { code: 1 })
     .on((c) => c.cmd === 'docker' && c.args.includes('ca-cert'), {
       stdout: FAKE_PEM,
@@ -155,6 +161,15 @@ Deno.test('up: policy, credential, proxy, network, sandbox; the token only in se
       argsOf(runner.find('docker', 'network', 'connect')),
       ['network', 'connect', 'bridge', `devc-sbx-${id}-proxy`],
     );
+    // The proxy listens only on its address in the internal network's subnet, not on the
+    // default bridge it joins for internet access.
+    assertEquals(
+      proxyRun.slice(
+        proxyRun.indexOf('--listen'),
+        proxyRun.indexOf('--listen') + 4,
+      ),
+      ['--listen', ':3128', '--listen-net', '172.20.0.0/16'],
+    );
 
     // The sandbox: devcontainer up with its own id labels and the merged config.
     assertEquals(dc.calls.length, 1);
@@ -195,6 +210,34 @@ Deno.test('up: policy, credential, proxy, network, sandbox; the token only in se
     assertEquals(snap.entries[0].path, `${folder}/app/.git`);
     const conn = JSON.parse(await Deno.readTextFile(paths.connection));
     assertEquals(conn.remoteUser, 'vscode');
+  });
+});
+
+Deno.test('up: the proxy listens on every subnet of the internal network, and refuses a network with none', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const ipam = (stdout: string) => ({
+      match: (c: Call) =>
+        c.cmd === 'docker' && c.args.some((a) => a.includes('.IPAM.Config')),
+      answer: { stdout },
+    });
+    const runner = healthyRunner();
+    runner.rules.unshift(ipam('172.20.0.0/16 fd00:1::/64 \n'));
+    assertEquals(await up(fakeDeps(home, runner), folder), 0);
+    const proxyRun = argsOf(runner.find('docker', 'run', '-d'));
+    assertEquals(
+      proxyRun[proxyRun.indexOf('--listen-net') + 1],
+      '172.20.0.0/16,fd00:1::/64',
+    );
+
+    const none = healthyRunner();
+    none.rules.unshift(ipam('\n'));
+    const err = await assertRejects(
+      () => up(fakeDeps(`${t}/home`, none), `${t}/work`),
+      SandboxError,
+    );
+    assertStringIncludes(err.message, 'has no subnet');
+    assertEquals(none.find('docker', 'run', '-d').length, 0);
   });
 });
 

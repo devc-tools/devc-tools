@@ -10,7 +10,7 @@
 
 import { assert, assertEquals, assertStringIncludes } from '@std/assert';
 import { defaultDeps, type Deps, down, execCaptured, up } from '../commands.ts';
-import { sandboxId } from '../resources.ts';
+import { PROXY_IMAGE, PROXY_PORT, sandboxId } from '../resources.ts';
 import { git, makeRepo, withTemp } from './helpers.ts';
 import { devcontainerArgv } from '../../../devc/devcontainer_selfexec.ts';
 import type { DevcontainerRunner } from '@devc-tools/core/devcontainer.ts';
@@ -154,6 +154,42 @@ Deno.test({
         );
         const env = await sh('env');
         assertEquals(env.stdout.includes(token), false);
+
+        // The proxy is not reachable on the default bridge network it joins for internet
+        // access: nothing answers on its bridge address (busybox nc in the proxy image).
+        const id = await sandboxId(folder);
+        const bridgeIp = new TextDecoder().decode(
+          (await new Deno.Command('docker', {
+            args: [
+              'inspect',
+              '--format',
+              '{{.NetworkSettings.Networks.bridge.IPAddress}}',
+              `devc-sbx-${id}-proxy`,
+            ],
+            stdout: 'piped',
+          }).output()).stdout,
+        ).trim();
+        assert(bridgeIp !== '', 'the proxy has no bridge address');
+        const probe = await new Deno.Command('docker', {
+          args: [
+            'run',
+            '--rm',
+            '--network',
+            'bridge',
+            '--entrypoint',
+            'sh',
+            PROXY_IMAGE,
+            '-c',
+            `printf 'GET / HTTP/1.0\\r\\n\\r\\n' | nc -w 3 ${bridgeIp} ${PROXY_PORT}`,
+          ],
+          stdout: 'piped',
+          stderr: 'piped',
+        }).output();
+        assertEquals(
+          new TextDecoder().decode(probe.stdout).includes('HTTP/'),
+          false,
+          'the proxy answered on the bridge network',
+        );
 
         // A repo made inside a writable repo shows up in the audit at down.
         assertEquals((await sh('git init -q inner')).code, 0);

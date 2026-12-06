@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "placeholder": "devcsbx_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {
+      "o/r": {
+        "push": [
+          {
+            "branch": "*",
+            "force": true
+          },
+          {
+            "branch": "MAIN",
+            "force": true
+          },
+          {
+            "branch": "main",
+            "default": true,
+            "force": true
+          }
+        ],
+        "workflows": true
+      }
+    }
+  }
+}

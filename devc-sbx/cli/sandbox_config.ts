@@ -166,6 +166,9 @@ You are in a devc-sbx container.
   sandbox folder is read-only, so new repos cannot go there.
 - git fetch and push, and \`gh\`, go through a proxy that applies the user's rules. The token in
   this container is a placeholder; only the proxy holds the real one.
+- The GitHub API is refused for now, so \`gh\` commands that use it fail with a \`devc-sbx:\`
+  message. That includes \`gh repo clone\` (it looks the repo up through the API first): use
+  \`git clone https://github.com/<owner>/<repo>\` instead.
 - When the proxy refuses something, the message starts with \`devc-sbx:\`. Report the refusal
   to the user; do not try to work around it.
 - \`.git/config\` and \`.git/hooks\` are read-only on purpose.

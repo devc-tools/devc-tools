@@ -170,6 +170,8 @@ func Decide(repo *Repo, cmds []Command, c Checker) []RefVerdict {
 		}
 		rule := MatchBranch(repo.Push, b, def)
 		switch {
+		case rule == nil && b != def && strings.EqualFold(b, def):
+			refuse("%s differs from the default branch %s of %s only in case", b, def, repo.Name)
 		case rule == nil && b == def:
 			refuse("%s is the default branch of %s; a rule needs \"default\": true", b, repo.Name)
 		case rule == nil:
@@ -275,11 +277,16 @@ func checkWorkflows(repo *Repo, cmd Command, v *RefVerdict, c Checker, defaultBr
 
 // MatchBranch picks the rule for branch b, given the repo's default branch def.
 //
-// When b is the default branch, only a rule with "default": true naming it exactly matches.
-// Otherwise "default" rules are skipped, and among the rest: an exact match wins, then the
+// When b is the default branch, only a rule with "default": true naming it exactly matches. A
+// branch that equals the default branch but for case is treated as the default branch too (it
+// would collide with it in a clone on a case-insensitive filesystem), so no rule matches it: a
+// "default" rule names the default branch exactly. Otherwise "default" rules are skipped, and among the rest: an exact match wins, then the
 // pattern with the most literal characters, then the earliest.
 func MatchBranch(rules []Rule, b, def string) *Rule {
-	if b == def {
+	if strings.EqualFold(b, def) {
+		if b != def {
+			return nil
+		}
 		for i := range rules {
 			if rules[i].Default && rules[i].Branch == def {
 				return &rules[i]
