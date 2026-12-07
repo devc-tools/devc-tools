@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc-sbx): implement devc-sbx-workspace-modes (ready; config `workspace: { mode, target }` after devc-sbx-config-layout; its step 1 checks the devcontainer CLI takes a volume `workspaceMount`), then write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition). Open for the user/an agent: the devc-sbx-claude-credential capture pass. Open for the user: devc-sbx-config-layout host checks (move `github` under `services`, rename or drop `paths` in `~/.config/devc-sbx/config.jsonc`; `up` on ~/code-sbx with defaults gives `/workspaces`); devc-sbx-workspace-paths host checks (now with the default target on a folder of repos); a manual `up` + `down` audit on a real folder; podman/unsafe host checks; devc-sbx-gh-api operation groups.
+Next (devc-sbx): write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition; devc-sbx-workspace-modes is implemented, so it can build on bind and volume workspaces). Open for the user/an agent: the devc-sbx-claude-credential capture pass. Open for the user: devc-sbx-workspace-modes host checks (remove `clones` from `~/.config/devc-sbx/config.jsonc`; the e2e run; bind mode in ~/code-sbx; volume mode; see its Completed entry); devc-sbx-config-layout host checks (move `github` under `services`, rename or drop `paths` in `~/.config/devc-sbx/config.jsonc`; `up` on ~/code-sbx with defaults gives `/workspaces`); devc-sbx-workspace-paths host checks (now with the default target on a folder of repos); a manual `up` + `down` audit on a real folder; podman/unsafe host checks; devc-sbx-gh-api operation groups.
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -14,18 +14,6 @@ Next (devc-sbx): implement devc-sbx-workspace-modes (ready; config `workspace: {
 ## Status
 
 ### Pending
-
-- [devc-sbx-workspace-modes](devc-sbx-workspace-modes.md) — **ready, next (devc-sbx).** Two
-  workspace modes under `workspace: { "mode", "target" }`: **bind** (the default; today's folder mount;
-  its top level becomes writable so agents can add worktrees, repos and clones; freezes and the
-  audit protect what existed at `up` and report the rest) and **volume** (opt-in; a per-sandbox
-  Docker volume as the `workspaceMount` at the target, filled by cloning through the proxy;
-  the sandbox still identified by the folder, never mounted; nothing agent-written on the
-  host). The clones volume and `clones` key are removed; `devc-sbx rm` removes volumes and
-  state after naming unpushed branches; Claude homes get no special handling. Audit adds every
-  `.git/info/` file, `.gitmodules` and index gitlinks; threat model item 3 rewritten. Step 1
-  verifies the devcontainer CLI accepts a volume `workspaceMount` (else volume mode stops).
-  Before devc-web-sandboxes.
 
 - [devc-sbx-claude-credential](devc-sbx-claude-credential.md) — **not ready (capture pass
   first).** No real Claude credential in the sandbox: `up` and `reload` run a configured
@@ -258,6 +246,31 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-workspace-modes](devc-sbx-workspace-modes.md) — `workspace: { "mode", "target" }`:
+  **bind** (the default) mounts the folder read-write, its top level included, so agents add
+  worktrees, repos and clones beside the others; every repo, worktree and git dir found at `up`
+  (bare repos too, now) stays frozen and audited. **volume** mounts a per-sandbox labelled
+  volume `devc-sbx-<id>-workspace` at the target (`"host"` refused); the folder only names the
+  sandbox; no walk, freezes or audit; `status` lists unpushed work (run in the sandbox). The
+  clones volume, `DEVC_SBX_CLONES` and the `clones` key are removed (`clones` is exit 2 saying
+  to remove it). New `devc-sbx rm [folder] [--yes]` removes containers, network, `devc-sbx.id`
+  volumes and state after listing them (and unpushed work) and asking. Audit snapshot v2: every
+  `.git/info/` file, `.gitmodules` and index gitlinks (index v2–4, sha1/sha256 parsed from
+  bytes); v1 still read. Step 0 (git, run here): a committed `.gitmodules` + an index gitlink
+  make host `git status`/`git diff` run the planted repo's `core.fsmonitor` and hooks; only
+  index gitlinks act. Step 1 (from the devcontainer CLI's source, to confirm on Docker): with
+  both `workspaceMount` and `workspaceFolder` set, the CLI binds nothing of `--workspace-folder`.
+  Threat model item 3 rewritten; README gains the modes table, "Using the folder from your Mac",
+  a mid-session audit note and a Claude home section. Deno tests 135 pass (3 e2e ignored).
+  **Still to run by the user:** remove `clones` from `~/.config/devc-sbx/config.jsonc` (copy out
+  an old `devc-sbx-<id>-clones` volume first if it holds work); the e2e run
+  (`DEVC_SBX_E2E=1 DEVC_SBX_E2E_REPO=<owner>/<repo> deno task test`, now three runs incl. volume
+  mode, which also checks step 1's mounts); bind mode in ~/code-sbx — create a worktree inside
+  the sandbox (`git worktree add ../<repo>.worktrees/x`), push from it, and see the `down` audit
+  report it (`devc-sbx audit` mid-session too); volume mode — `"workspace": { "mode": "volume" }`
+  in an empty folder, `up`, clone + push inside, `down`/`up` keeps the work, `status` shows
+  unpushed work, `devc-sbx rm` names it and removes the volume.
 
 - [devc-sbx-config-layout](devc-sbx-config-layout.md) — `config.jsonc` reordered: sandbox
   settings first, alphabetical (`agents`, `clones`, `egress`, `git`, `herdr`, `image`,

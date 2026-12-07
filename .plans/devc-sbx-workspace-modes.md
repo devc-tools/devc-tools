@@ -33,11 +33,9 @@ Design: `.plans/design/devc-sbx.md`. After devc-sbx-workspace-paths and devc-sbx
 (implemented); **before
 devc-web-sandboxes**, which depends on how the workspace is mounted.
 
-**Status: ready.** All open questions were answered by the user on 2026-12-06 (below). The
-touchpoints and contracts are filled from the code as of 2026-12-06, and updated to
-devc-sbx-config-layout's config shape (`workspace.target`, `services.github`) the same day. Step 1 (the devcontainer
-CLI check) can still stop volume mode; bind mode, the audit and the clones removal do not depend
-on it.
+**Status: implemented** (2026-12-06). Step 1 was answered from the devcontainer CLI's source
+(volume mode works as written; the e2e volume run confirms it on a Docker host). Host checks are
+the user's (below).
 
 ## Decided with the user (2026-12-06)
 
@@ -95,37 +93,37 @@ on it.
 
 ## Checklist
 
-- [ ] Step 0 (capture, recorded under Implementation notes): does host `git status` (and
+- [x] Step 0 (capture, recorded under Implementation notes): does host `git status` (and
       `git diff`, `git log -p`, prompt integrations calling `git status --porcelain`) in a repo
       recurse into a directory that a committed `.gitmodules` + gitlink names, when that
       directory holds a planted `.git` (with and without `submodule.<name>.url` in
       `.git/config`; with and without `status.submoduleSummary`/`diff.submodule`)? Does a
       planted submodule's `.git/config` (`core.fsmonitor`, `core.hooksPath`) take effect then?
-- [ ] Step 1 (check, recorded under Implementation notes): the devcontainer CLI accepts
+- [x] Step 1 (check, recorded under Implementation notes): the devcontainer CLI accepts
       `workspaceMount: "type=volume,source=<v>,target=<t>"` with `workspaceFolder: <t>` and
       `--workspace-folder <host folder>`, and does not also bind the host folder (inspect the
       started container's mounts). If it does not, **stop volume mode** and record what it needs
       (a primary bind mount, another key); bind mode and the rest go ahead.
-- [ ] Config: `workspace.mode` (Contracts) beside `workspace.target`, validated, defaulted;
+- [x] Config: `workspace.mode` (Contracts) beside `workspace.target`, validated, defaulted;
       `"host"` refused in volume mode; `clones` refused; starter
       config updated
-- [ ] Clones removed: the volume mount, `DEVC_SBX_CLONES`, `assertClonesPath`,
+- [x] Clones removed: the volume mount, `DEVC_SBX_CLONES`, `assertClonesPath`,
       `clonesVolumeName`, the `clones:` summary and status lines, the Dockerfile `mkdir` (volume
       mode's target `mkdir` replaces it), `ownedTargetsFor`'s `clonesPath` parameter
-- [ ] bind: a non-repo folder's top level mounted read-write; the agent note updated
-- [ ] Audit: every `info/` file hashed, `.gitmodules` hash per checkout, gitlinks from each
+- [x] bind: a non-repo folder's top level mounted read-write; the agent note updated
+- [x] Audit: every `info/` file hashed, `.gitmodules` hash per checkout, gitlinks from each
       index; snapshot version 2 (v1 still read)
-- [ ] volume: the workspace volume as `workspaceMount` at the target; no folder walk, freezes,
+- [x] volume: the workspace volume as `workspaceMount` at the target; no folder walk, freezes,
       hooks dirs or audit
-- [ ] volume: `status` lines (volume, repos, unpushed work when running; "start it" when not)
-- [ ] `devc-sbx rm` (Contracts); `down` keeps volumes
-- [ ] Guards: `ownedTargetsFor` covers the workspace target in volume mode
-- [ ] Design doc: threat model item 3 rewritten; clones removed from the Shape diagram, the
+- [x] volume: `status` lines (volume, repos, unpushed work when running; "start it" when not)
+- [x] `devc-sbx rm` (Contracts); `down` keeps volumes
+- [x] Guards: `ownedTargetsFor` covers the workspace target in volume mode
+- [x] Design doc: threat model item 3 rewritten; clones removed from the Shape diagram, the
       Decisions and the config example; the workspace-modes Decisions bullet updated from
       "planned" to the built shape; Sub-plans rows
-- [ ] README: modes side by side; "Using the folder from your Mac"; "The audit" (mid-session);
+- [x] README: modes side by side; "Using the folder from your Mac"; "The audit" (mid-session);
       clones removed; the Claude home section rewritten; `rm` in Commands
-- [ ] Tests (unit with the fake runner; e2e gated on `DEVC_SBX_E2E=1` gets a volume-mode run)
+- [x] Tests (unit with the fake runner; e2e gated on `DEVC_SBX_E2E=1` gets a volume-mode run)
 
 ## Existing touchpoints
 
@@ -461,3 +459,110 @@ None.
   unpushed work when running and "start it" when not; `rm` names the unpushed branches and
   removes the volume after `y`.
 - an old config with `clones` is refused with the removal message.
+
+## Implementation notes
+
+### Step 0 (capture, 2026-12-06; git 2.56.0, run in a scratch dir, no Docker needed)
+
+A repo `host` with a committed `.gitmodules` (`[submodule "sub"] path = sub url = …`) and a
+gitlink `sub` (mode 160000) in its index, and a planted repo at `sub/` whose `.git/config` sets
+`core.fsmonitor` to a command and `core.hooksPath` to a dir holding `post-index-change`:
+
+- `git status`, `git status --porcelain` and `git diff` in `host` **run the planted repo's
+  `core.fsmonitor` command and its `post-index-change` hook**, whether the submodule is clean or
+  dirty, with or without `submodule.sub.url` in `host`'s `.git/config` (no `git submodule init`
+  needed), and with `status.submoduleSummary=true` / `diff.submodule=log` too. That is code
+  execution on the host from agent-written files, through a repo whose own metadata is frozen.
+- `git status --ignore-submodules=all` runs neither. `git log -p` runs neither.
+- A gitlink only in a commit (removed from the index: `git rm --cached sub`) is not walked:
+  status shows `D  sub` / `?? sub/` and nothing runs. As expected, the index entry is what status
+  acts on; so reading gitlinks from the index (Contracts → Audit) covers the case that runs.
+- A planted repo with no gitlink (an untracked nested repo) is shown as `?? sub/` and nothing
+  runs.
+
+This is not new with this plan (an agent could already plant `sub/.git` and a gitlink in any
+writable repo's index), and it is what threat model item 3 and the audit's new `.gitmodules` /
+`new gitlink` findings cover: the planted `.git` is also a `new .git:` finding. The README's
+"Using the folder from your Mac" says to run `devc-sbx audit` before any host git in the folder
+and to turn off prompt/editor git integration for it.
+
+### Step 1 (from source, to confirm on a Docker host)
+
+From `@devcontainers/cli` 0.88.0's source (`devc-core/node_modules/@devcontainers/cli/dist/spec-node/devContainersSpecCLI.js`,
+minified; names as in the bundle):
+
+- `Uv(cliHost, workspace, config, mountWorkspaceGitRoot, mountGitWorktreeCommonDir, …)` (upstream
+  `getWorkspaceConfiguration`) computes the workspace mount. It returns `config.workspaceFolder`
+  and `config.workspaceMount` as given when **both** are set: its whole default block (the
+  `/workspaces/<basename>` bind of `--workspace-folder`, the git-root lookup, and the
+  worktree common-dir bind returned as `additionalMountString`) runs only
+  `if (workspace && (!workspaceFolder || !("workspaceMount" in config)))`. So with both keys set,
+  `additionalMountString` is undefined and the host folder is not mounted. The caller then
+  re-applies `workspaceMount` from the substituted config.
+- `u9(...)` (upstream `spawnDevContainer`) builds `docker run`: `--mount <workspaceMount>`
+  (verbatim string, so `type=volume,source=…,target=…` passes through), `--mount
+  <additionalMountString>` only when set, then `config.mounts` and the CLI's `--mount` flags. No
+  other argument names the workspace folder; `--workspace-folder` only feeds the
+  `devcontainer.local_folder` label, `${localWorkspaceFolder}` substitution and config lookup
+  (devc-sbx passes `--config`, so no file in the folder is read for configuration).
+- `Nn(...)` (container properties) uses the container-side `workspaceFolder` as the exec cwd.
+
+Conclusion: a volume `workspaceMount` with `workspaceFolder` and a host `--workspace-folder` works
+and binds nothing of the host folder. The e2e volume run (`DEVC_SBX_E2E=1`) checks the started
+container's mounts (`docker inspect`) on a Docker host.
+
+### Choices made during implementation
+
+- **Bare repos are frozen wherever they are.** Before, a bare repo on the read-only top level
+  was read-only whole and not frozen; with the top level writable it would have become writable
+  unfrozen, so every bare repo found at `up` is now frozen (mounted at its own path, `config` and
+  `hooks` read-only), like the git dirs inside repos. Without this, bind mode would have weakened
+  the protection of what existed at `up`.
+- **Per-repo bind mounts kept** (they make each repo and git dir a mountpoint, so it cannot be
+  renamed away, and keep `assertDistinctTargets` meaningful). `FolderPlan.folderIsCheckout` kept
+  as information; it no longer changes the mount mode.
+- **Workspace shape**: `SandboxSpec.workspace: WorkspaceSpec` (`mode`, `folder`,
+  `workspaceMount`, `workspaceFolder`, `mounts`), built by `bindWorkspace(plan)` or
+  `volumeWorkspace(folder, volume, target)` in `sandbox_config.ts`. `dockerfileText(image,
+  volumeTarget | null)`, `agentNoteText(mode, target)` (target: the workspace's path in the
+  sandbox, the folder's own path under `"host"`), `sandboxEnv(placeholder)`,
+  `ownedTargetsFor(plan, volumeTarget = null)` (the volume target is both an owned target and an
+  owned tree, so on or under it is refused).
+- **Which mode a command sees**: `up` writes `~/.cache/devc-sbx/<id>/workspace.json`
+  (`{ mode, target, volume? }`). `down`, `audit`, `status` and `rm` use it, falling back to the
+  config's mode (never up, or up before this plan), then bind. `status` says when the config's
+  mode differs from the sandbox's (`down` and `up` apply it).
+- **A bind-mode snapshot left when switching to volume mode**: a volume-mode `up` removes it when
+  the folder still matches it, and keeps and reports it (as `up` does in bind mode) when it does
+  not, so unaccepted findings are never dropped. `down`/`audit` print
+  `git audit: none (volume workspace)` only when there is no snapshot.
+- **Audit details**: findings for `.gitmodules` and gitlinks are reported only for checkouts in
+  both snapshots (a new checkout is already its `new .git:` finding, as new hooks are not listed
+  for a new `.git`). The index hash size (20 or 32) comes from `extensions.objectformat` in the
+  repo's (common dir's) config. The index is read only when it is a regular file (lstat); a
+  `.git` that is a symlink is not followed (gitlinks `[]`; `up` refuses it anyway). `fileHash` no
+  longer reads anything that is not a regular file (a FIFO would block the audit). `info/` values
+  are the sha256, `link:<target>` or `other`. `indexGitlinks(bytes, hashLen)` is exported for
+  the tests.
+- **Unpushed work**: one `sh -c` script run through `execCaptured` with the target as `$1`:
+  `find <target> -name .git -prune`, then per repo `git for-each-ref` (`%(upstream)`,
+  `%(upstream:track,nobracket)`) and `git status --porcelain | wc -l`, as tab-separated lines.
+  The host reads at most 2000 lines, strips C0/C1 control characters from every field and lists
+  at most 50 repos (`… and N more repo(s)`). Branch items: `<n> unpushed commit(s) on <b>`,
+  `<b> (no upstream)`, `<b> (upstream gone)`. A failed listing prints
+  `unpushed work could not be listed …`.
+- **`rm`**: "no sandbox" means no containers, no network, no labelled volume and no state dir.
+  The listing (containers, network, each labelled volume with the unpushed work under the
+  workspace volume, the state dir, `the folder <folder> is not touched` in both modes, and in
+  bind mode the `down`-style audit) is printed before the `--yes`/TTY check, so a non-TTY run
+  without `--yes` shows what would go before exiting 2. `Deps.ask(question)` reads the answer
+  (Deno's `prompt` by default).
+- **Removed** with the clones volume: `assertClonesPath`, `clonesVolumeName`,
+  `VOLUME_NAME_RE`, `looksLikeHostPath` and `containerPath` in `config.ts` (no other users).
+  `clones` joins `MOVED_KEYS`, so it is refused before any other key check.
+- **The e2e volume run** inspects the sandbox's mounts (`docker inspect .Mounts`): the volume at
+  the target and no source under the folder. That is step 1's confirmation on a Docker host.
+- **README** "Using the folder from your Mac": prompt settings named for powerlevel10k
+  (`POWERLEVEL9K_VCS_DISABLED_WORKDIR_PATTERN`) and starship (`ignore_submodules`); the
+  advice not to change the repos' `.git/config` from the host while the sandbox runs comes from
+  git-protect-live-check (a host rewrite can drop the read-only mount).
