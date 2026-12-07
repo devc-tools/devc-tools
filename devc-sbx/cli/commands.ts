@@ -1,4 +1,4 @@
-// The commands: up, down, status, audit, reload, exec, init. Every host effect goes through
+// The commands: up, down, rm, status, audit, reload, exec, init. Every host effect goes through
 // `Deps`, so tests drive them with a fake runner and a temp home.
 
 import { fromFileUrl } from '@std/path';
@@ -22,6 +22,7 @@ import {
   loadConfig,
   type SandboxConfig,
   unsafeWarning,
+  type WorkspaceMode,
   writeNewFile,
 } from './config.ts';
 import { LABEL_SOURCE, proxySourceHash } from './proxy_image.ts';
@@ -56,7 +57,6 @@ import {
   resolvePolicy,
 } from './policy.ts';
 import {
-  clonesVolumeName,
   containerLabels,
   LABEL_ID,
   LABEL_ROLE,
@@ -70,13 +70,12 @@ import {
   PROXY_STATE_DIR,
   resourceNames,
   sandboxId,
+  workspaceVolumeName,
 } from './resources.ts';
 import {
   assertFolderAllowed,
-  containerPathFor,
   createHooksDirs,
   type FolderPlan,
-  isWithin,
   layoutLine,
   planFolder,
 } from './folder.ts';
@@ -89,9 +88,12 @@ import {
 } from './audit.ts';
 import {
   agentNoteText,
+  bindWorkspace,
   buildDevcontainerConfig,
   dockerfileText,
   gitconfigText,
+  volumeWorkspace,
+  type WorkspaceSpec,
 } from './sandbox_config.ts';
 import {
   type ContainerRow,
@@ -116,8 +118,10 @@ export interface Deps {
   /** The proxy's source dir (its Dockerfile), built when the image is missing. */
   proxySource: string;
   now(): Date;
-  /** Whether stdin and stdout are a terminal (exec's `-t`). */
+  /** Whether stdin and stdout are a terminal (exec's `-t`, rm's confirmation). */
   isTty: boolean;
+  /** Prints `question` and reads one line from the terminal; null at end of input. */
+  ask(question: string): Promise<string | null>;
 }
 
 export function defaultDeps(): Deps {
@@ -135,6 +139,7 @@ export function defaultDeps(): Deps {
     proxySource: fromFileUrl(new URL('../proxy', import.meta.url)),
     now: () => new Date(),
     isTty: Deno.stdin.isTerminal() && Deno.stdout.isTerminal(),
+    ask: (q) => Promise.resolve(prompt(q.trimEnd())),
   };
 }
 
@@ -157,23 +162,6 @@ export async function resolveFolder(arg: string | undefined): Promise<string> {
 async function writeInPlace(path: string, text: string, mode: number) {
   await Deno.writeTextFile(path, text, { mode });
   await Deno.chmod(path, mode);
-}
-
-/** `clones.path` must not overlap the folder or any other mount in the sandbox. */
-export function assertClonesPath(clonesPath: string, plan: FolderPlan): void {
-  const targets = [
-    plan.workspaceFolder,
-    ...plan.outsideGitDirs.map((g) => containerPathFor(plan.layout, g)),
-    '/etc/devc-sbx',
-    '/etc/gitconfig',
-  ];
-  for (const t of targets) {
-    if (isWithin(t, clonesPath) || isWithin(clonesPath, t)) {
-      throw usageError(
-        `config: clones.path: "${clonesPath}" overlaps ${t} in the sandbox; pick another path`,
-      );
-    }
-  }
 }
 
 async function readPolicy(path: string): Promise<Policy | null> {
@@ -234,6 +222,47 @@ async function auditAtUp(deps: Deps, folder: string, paths: StatePaths) {
   await writeSnapshot(paths.audit, await takeSnapshot(folder, deps.now()));
 }
 
+/**
+ * At a volume-mode `up`: a snapshot left by an earlier bind-mode `up` is removed when the folder
+ * still matches it, and kept (reported, so `down` and `audit` keep reporting it until accepted)
+ * when it does not.
+ */
+async function leftoverSnapshotAtUp(
+  deps: Deps,
+  folder: string,
+  paths: StatePaths,
+) {
+  const existing = await readSnapshot(paths.audit);
+  if (existing === null) return;
+  let findings: string[] = [];
+  if (existing.folder === folder) {
+    try {
+      findings = compareSnapshots(
+        existing,
+        await takeSnapshot(folder, deps.now()),
+      );
+    } catch (err) {
+      findings = [
+        `the folder could not be read (${
+          err instanceof Error ? err.message : err
+        })`,
+      ];
+    }
+  }
+  if (findings.length === 0) {
+    await Deno.remove(paths.audit);
+    return;
+  }
+  shout(
+    deps,
+    'git metadata changed since the last bind-mode snapshot (not accepted yet):',
+    [
+      ...auditReport(findings, existing),
+      'The snapshot is kept. Check these, then run "devc-sbx audit --accept".',
+    ],
+  );
+}
+
 /** `--user` for the proxy on a Linux engine, where it must read the 0600 credential file. */
 async function proxyUser(deps: Deps, docker: Docker): Promise<string | null> {
   if (deps.platform !== 'linux' || deps.uid === null || deps.gid === null) {
@@ -263,6 +292,50 @@ async function savedRisks(paths: StatePaths): Promise<Risk[] | null> {
   } catch {
     return null;
   }
+}
+
+/** What the last `up` mounted as the workspace (`StatePaths.workspace`). */
+export interface WorkspaceState {
+  mode: WorkspaceMode;
+  /** The workspace's path in the sandbox. */
+  target: string;
+  /** Volume mode's workspace volume. */
+  volume?: string;
+}
+
+async function readWorkspaceState(
+  paths: StatePaths,
+): Promise<WorkspaceState | null> {
+  try {
+    const raw = JSON.parse(await Deno.readTextFile(paths.workspace));
+    return raw?.mode === 'bind' || raw?.mode === 'volume'
+      ? raw as WorkspaceState
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The sandbox's workspace mode: what its last `up` mounted, or (never up, or up before this was
+ * recorded) what the config says; bind when neither is known.
+ */
+async function workspaceModeOf(
+  deps: Deps,
+  paths: StatePaths,
+): Promise<WorkspaceMode> {
+  const saved = await readWorkspaceState(paths);
+  if (saved !== null) return saved.mode;
+  try {
+    return (await loadConfig(deps.home, DEFAULT_PROFILE)).config.workspace.mode;
+  } catch {
+    return 'bind';
+  }
+}
+
+/** The `workspace:` line for volume mode. */
+function volumeLine(volume: string, target: string): string {
+  return `volume ${volume} at ${target} (nothing written to this machine)`;
 }
 
 /** The user devcontainer file and its layer (`{}` when there is none). */
@@ -308,16 +381,27 @@ export async function up(
   const { config } = await loadConfig(deps.home, profile);
   const userFile = await userDevcontainer(deps.home, profile);
 
-  const plan = await planWithConfig(deps, folder, config, opts.maxRepos);
-  assertClonesPath(config.clones.path, plan);
+  const id = await sandboxId(folder);
+  const volumeMode = config.workspace.mode === 'volume';
+  // Volume mode never walks, mounts or reads the folder: it only names the sandbox.
+  const plan = volumeMode
+    ? null
+    : await planWithConfig(deps, folder, config, opts.maxRepos);
+  const workspace: WorkspaceSpec = plan === null
+    ? volumeWorkspace(
+      folder,
+      workspaceVolumeName(id),
+      config.workspace.target,
+    )
+    : bindWorkspace(plan);
 
   // The user file's guards and missing bind sources, before Docker is touched.
   const guardCtx = {
     home: deps.home,
     folder,
-    containerFolder: plan.workspaceFolder,
+    containerFolder: workspace.workspaceFolder,
     unsafe: config.unsafe,
-    ...ownedTargetsFor(plan, config.clones.path),
+    ...ownedTargetsFor(plan, volumeMode ? config.workspace.target : null),
   };
   let risks: Risk[] = [];
   if (userFile.path !== null) {
@@ -334,7 +418,6 @@ export async function up(
   await docker.assertRunning();
   const token = await ghToken(deps.runner);
 
-  const id = await sandboxId(folder);
   const names = resourceNames(id);
   const paths = statePaths(deps.home, id);
   const proxyLabels = containerLabels(id, 'proxy', folder, profile);
@@ -363,15 +446,17 @@ export async function up(
   // adds what Features and the image declare) before anything is started.
   await Deno.mkdir(paths.devcontainerDir, { recursive: true });
   const placeholder = generatePlaceholder();
-  const clonesVolume = clonesVolumeName(config.clones.volume, id, profile);
   await writeInPlace(
     `${paths.devcontainerDir}/Dockerfile`,
-    dockerfileText(config.image, config.clones.path),
+    dockerfileText(
+      config.image,
+      volumeMode ? workspace.workspaceFolder : null,
+    ),
     0o644,
   );
   const merged = buildDevcontainerConfig({
     config,
-    plan,
+    workspace,
     placeholder,
     network: names.network,
     containerName: names.sandbox,
@@ -379,7 +464,6 @@ export async function up(
       'devc-sbx.folder': sandboxLabels['devc-sbx.folder'],
       'devc-sbx.profile': profile,
     },
-    clonesVolume,
     caCertPath: paths.caCert,
     gitconfigPath: paths.gitconfig,
     agentNotePath: paths.agentNote,
@@ -436,7 +520,8 @@ export async function up(
   await writeInPlace(paths.policy, policyText(policy), 0o644);
   await writeCredential(paths, token);
 
-  await auditAtUp(deps, folder, paths);
+  if (volumeMode) await leftoverSnapshotAtUp(deps, folder, paths);
+  else await auditAtUp(deps, folder, paths);
 
   await docker.ensureInternalNetwork(names.network, {
     [LABEL_ID]: id,
@@ -445,10 +530,10 @@ export async function up(
   // containers on the default bridge network it joins for internet access.
   const internalSubnets = await docker.networkSubnets(names.network);
   await docker.ensureVolume(PROXY_CACHE_VOLUME, {});
-  await docker.ensureVolume(
-    clonesVolume,
-    config.clones.volume === 'per-sandbox' ? { [LABEL_ID]: id } : {},
-  );
+  if (volumeMode) {
+    // Kept by `down`; `devc-sbx rm` removes it (by this label).
+    await docker.ensureVolume(workspaceVolumeName(id), { [LABEL_ID]: id });
+  }
 
   const user = await proxyUser(deps, docker);
   const userArgs = user === null ? [] : ['--user', user];
@@ -533,7 +618,7 @@ export async function up(
     'connecting the proxy to the internet',
   );
 
-  await createHooksDirs(plan);
+  if (plan !== null) await createHooksDirs(plan);
 
   const host = await hostGitIdentity(deps.runner, cacheRoot(deps.home));
   const identity = {
@@ -546,7 +631,21 @@ export async function up(
     );
   }
   await writeInPlace(paths.gitconfig, gitconfigText(identity), 0o644);
-  await writeInPlace(paths.agentNote, agentNoteText(config.clones.path), 0o644);
+  await writeInPlace(
+    paths.agentNote,
+    agentNoteText(config.workspace.mode, workspace.workspaceFolder),
+    0o644,
+  );
+  const state: WorkspaceState = {
+    mode: config.workspace.mode,
+    target: workspace.workspaceFolder,
+    ...(volumeMode ? { volume: workspaceVolumeName(id) } : {}),
+  };
+  await writeInPlace(
+    paths.workspace,
+    JSON.stringify(state, null, 2) + '\n',
+    0o644,
+  );
 
   printWarnings(deps, config, risks);
   deps.out('Starting the sandbox container…');
@@ -576,9 +675,9 @@ export async function up(
     containerId: String(outcome.containerId),
     remoteUser: String(outcome.remoteUser ?? 'root'),
     remoteWorkspaceFolder: String(
-      outcome.remoteWorkspaceFolder ?? plan.workspaceFolder,
+      outcome.remoteWorkspaceFolder ?? workspace.workspaceFolder,
     ),
-    remoteEnv: resolveRemoteEnv(merged, plan.workspaceFolder, folder),
+    remoteEnv: resolveRemoteEnv(merged, workspace.workspaceFolder, folder),
   };
   await writeInPlace(
     paths.connection,
@@ -587,12 +686,20 @@ export async function up(
   );
 
   deps.out(`devc-sbx is up for ${folder}`);
-  deps.out(
-    `  repos: ${
-      plan.checkouts.filter((c) => c.kind !== 'bare').length
-    } (git metadata frozen), clones: ${config.clones.path} (volume ${clonesVolume})`,
-  );
-  deps.out(`  workspace: ${layoutLine(plan)}`);
+  if (plan !== null) {
+    deps.out(
+      `  repos: ${
+        plan.checkouts.filter((c) => c.kind !== 'bare').length
+      } (git metadata frozen)`,
+    );
+    deps.out(`  workspace: ${layoutLine(plan)}`);
+  } else {
+    deps.out(
+      `  workspace: ${
+        volumeLine(workspaceVolumeName(id), workspace.workspaceFolder)
+      }`,
+    );
+  }
   for (const l of policySummary(policy)) deps.out(l);
   deps.out('Open a shell in it with "devc-sbx exec".');
   return EXIT.ok;
@@ -630,6 +737,11 @@ async function runAudit(
 ): Promise<number> {
   const paths = statePaths(deps.home, await sandboxId(folder));
   const snap = await readSnapshot(paths.audit);
+  if (snap === null && (await workspaceModeOf(deps, paths)) === 'volume') {
+    // Nothing of the folder is mounted, and nothing in the volume is read on this machine.
+    deps.out('git audit: none (volume workspace)');
+    return EXIT.ok;
+  }
   if (snap === null) {
     if (opts.accept) {
       await Deno.mkdir(paths.dir, { recursive: true });
@@ -717,40 +829,69 @@ export async function status(
     deps.out(`config: ${err instanceof Error ? err.message : err}`);
   }
 
-  let plan: FolderPlan | null = null;
-  try {
-    plan = config === null
-      ? await planFolder(folder, { home: deps.home })
-      : await planWithConfig(deps, folder, config);
-    const count = (k: string) =>
-      plan!.checkouts.filter((c) => c.kind === k).length;
+  const saved = await readWorkspaceState(paths);
+  const mode: WorkspaceMode = saved?.mode ?? config?.workspace.mode ?? 'bind';
+  const sandboxRunning = byRole(rows, 'sandbox')?.state === 'running';
+  if (config !== null && config.workspace.mode !== mode) {
     deps.out(
-      `repos: ${count('primary')} repos, ${count('worktree')} worktrees, ${
-        count('linked') + count('bare')
-      } other git dirs`,
-    );
-  } catch (err) {
-    deps.out(
-      `repos: cannot be sandboxed: ${err instanceof Error ? err.message : err}`,
+      `workspace mode: the sandbox is ${mode}, the config says ${config.workspace.mode}; "devc-sbx down" and "up" to apply`,
     );
   }
-  if (config !== null && plan !== null) {
-    let running: string | null = null;
-    if (byRole(rows, 'sandbox')?.state === 'running') {
-      try {
-        const saved = JSON.parse(await Deno.readTextFile(paths.connection));
-        if (typeof saved.remoteWorkspaceFolder === 'string') {
-          running = saved.remoteWorkspaceFolder;
-        }
-      } catch { /* no saved connection: nothing to compare */ }
-    }
+
+  let plan: FolderPlan | null = null;
+  let volumeTarget: string | null = null;
+  if (mode === 'volume') {
+    const volume = saved?.volume ?? workspaceVolumeName(id);
+    volumeTarget = saved?.target ?? config?.workspace.target ?? '/workspaces';
     deps.out(
-      `workspace: ${layoutLine(plan)}${
-        running !== null && running !== plan.workspaceFolder
-          ? ` — the running sandbox has it at ${running}; "devc-sbx down" and "up" to apply`
-          : ''
+      `workspace: ${volumeLine(volume, volumeTarget)}${
+        (await docker.volumeExists(volume)) ? '' : ' (not created yet)'
       }`,
     );
+    if (sandboxRunning) {
+      for (const l of await unpushedWork(deps, folder, volumeTarget)) {
+        deps.out(`  ${l}`);
+      }
+    } else {
+      deps.out('  start it (devc-sbx up) to see unpushed work');
+    }
+  } else {
+    try {
+      plan = config === null
+        ? await planFolder(folder, { home: deps.home })
+        : await planWithConfig(deps, folder, config);
+      const count = (k: string) =>
+        plan!.checkouts.filter((c) => c.kind === k).length;
+      deps.out(
+        `repos: ${count('primary')} repos, ${count('worktree')} worktrees, ${
+          count('linked') + count('bare')
+        } other git dirs`,
+      );
+    } catch (err) {
+      deps.out(
+        `repos: cannot be sandboxed: ${
+          err instanceof Error ? err.message : err
+        }`,
+      );
+    }
+    if (config !== null && plan !== null) {
+      let running: string | null = null;
+      if (sandboxRunning) {
+        try {
+          const conn = JSON.parse(await Deno.readTextFile(paths.connection));
+          if (typeof conn.remoteWorkspaceFolder === 'string') {
+            running = conn.remoteWorkspaceFolder;
+          }
+        } catch { /* no saved connection: nothing to compare */ }
+      }
+      deps.out(
+        `workspace: ${layoutLine(plan)}${
+          running !== null && running !== plan.workspaceFolder
+            ? ` — the running sandbox has it at ${running}; "devc-sbx down" and "up" to apply`
+            : ''
+        }`,
+      );
+    }
   }
 
   let userRisks: Risk[] = [];
@@ -761,9 +902,9 @@ export async function status(
       userRisks = (await guardUserLayer(user.layer, user.path, {
         home: deps.home,
         folder,
-        containerFolder: plan?.workspaceFolder ?? folder,
+        containerFolder: volumeTarget ?? plan?.workspaceFolder ?? folder,
         unsafe: config.unsafe,
-        ...ownedTargetsFor(plan, config.clones.path),
+        ...ownedTargetsFor(plan, volumeTarget),
       })).risks;
     }
   } catch (err) {
@@ -772,14 +913,6 @@ export async function status(
     );
   }
   printWarnings(deps, config, (await savedRisks(paths)) ?? userRisks);
-  if (config !== null) {
-    const vol = clonesVolumeName(config.clones.volume, id, DEFAULT_PROFILE);
-    deps.out(
-      `clones: ${config.clones.path} in volume ${vol}${
-        (await docker.volumeExists(vol)) ? '' : ' (not created yet)'
-      }`,
-    );
-  }
 
   const policy = await readPolicy(paths.policy);
   if (policy !== null) {
@@ -789,7 +922,11 @@ export async function status(
 
   const snap = await readSnapshot(paths.audit);
   if (snap === null) {
-    deps.out('git audit: no snapshot');
+    deps.out(
+      mode === 'volume'
+        ? 'git audit: none (volume workspace)'
+        : 'git audit: no snapshot',
+    );
   } else {
     const findings = compareSnapshots(
       snap,
@@ -840,8 +977,187 @@ export async function reload(
   deps.out('devc-sbx: proxy reloaded with:');
   for (const l of policySummary(policy)) deps.out(l);
   deps.out(
-    'Changes to agents, clones, git, herdr, image, workspace, unsafe or the user devcontainer take "down" and "up".',
+    'Changes to agents, herdr, git, image, workspace, unsafe or the user devcontainer take "down" and "up".',
   );
+  return EXIT.ok;
+}
+
+/** At most this many lines of the sandbox's unpushed-work report are read. */
+const UNPUSHED_MAX_LINES = 2000;
+/** At most this many repos are listed; the rest are counted. */
+const UNPUSHED_MAX_REPOS = 50;
+
+/**
+ * Lists, in the sandbox (never on this machine: the repos' config and hooks are agent-written),
+ * every repo under `$1`: its branches and their upstream state, and its uncommitted file count.
+ */
+const UNPUSHED_SCRIPT = `
+find "$1" -name .git -prune -print 2>/dev/null | sort | while IFS= read -r g; do
+  r=\${g%/.git}
+  printf 'repo\\t%s\\n' "$r"
+  git -C "$r" for-each-ref --format='branch%09%(refname:short)%09%(upstream)%09%(upstream:track,nobracket)' refs/heads 2>/dev/null
+  printf 'dirty\\t%s\\n' "$(git -C "$r" status --porcelain 2>/dev/null | wc -l)"
+done
+`;
+
+/** Untrusted text from the sandbox: control characters (tabs included) dropped. */
+function clean(text: string): string {
+  // deno-lint-ignore no-control-regex
+  return text.replace(/[\x00-\x1f\x7f-\x9f]/g, '');
+}
+
+/**
+ * Parses {@link UNPUSHED_SCRIPT}'s output (untrusted: capped, control characters stripped) into
+ * one line per repo with something to push or commit; repos with nothing are omitted.
+ */
+export function unpushedLines(stdout: string): string[] {
+  const repos: Array<{ path: string; branches: string[]; dirty: number }> = [];
+  for (const raw of stdout.split('\n').slice(0, UNPUSHED_MAX_LINES)) {
+    const f = raw.split('\t').map(clean);
+    const cur = repos.at(-1);
+    if (f[0] === 'repo' && f[1]) {
+      repos.push({ path: f[1], branches: [], dirty: 0 });
+    } else if (f[0] === 'branch' && cur !== undefined && f[1]) {
+      const [, branch, upstream = '', track = ''] = f;
+      const ahead = /ahead (\d+)/.exec(track)?.[1];
+      if (upstream === '') cur.branches.push(`${branch} (no upstream)`);
+      else if (track === 'gone') {
+        cur.branches.push(`${branch} (upstream gone)`);
+      } else if (ahead !== undefined) {
+        cur.branches.push(`${ahead} unpushed commit(s) on ${branch}`);
+      }
+    } else if (f[0] === 'dirty' && cur !== undefined) {
+      cur.dirty = Number.parseInt(f[1] ?? '', 10) || 0;
+    }
+  }
+  const lines = repos
+    .filter((r) => r.branches.length > 0 || r.dirty > 0)
+    .map((r) => {
+      const parts = [];
+      if (r.branches.length > 0) parts.push(r.branches.join(', '));
+      if (r.dirty > 0) parts.push(`${r.dirty} uncommitted file(s)`);
+      return `${r.path}: ${parts.join('; ')}`;
+    });
+  if (lines.length > UNPUSHED_MAX_REPOS) {
+    const more = lines.length - UNPUSHED_MAX_REPOS;
+    return [
+      ...lines.slice(0, UNPUSHED_MAX_REPOS),
+      `… and ${more} more repo(s)`,
+    ];
+  }
+  return lines;
+}
+
+/** The running sandbox's unpushed work under `target`, as {@link unpushedLines}. */
+async function unpushedWork(
+  deps: Deps,
+  folder: string,
+  target: string,
+): Promise<string[]> {
+  let result: { code: number; stdout: string };
+  try {
+    result = await execCaptured(deps, folder, [
+      'sh',
+      '-c',
+      UNPUSHED_SCRIPT,
+      'sh',
+      target,
+    ]);
+  } catch (err) {
+    return [
+      `unpushed work could not be listed: ${
+        err instanceof Error ? err.message : err
+      }`,
+    ];
+  }
+  if (result.code !== 0) {
+    return [
+      `unpushed work could not be listed (exit code ${result.code})`,
+    ];
+  }
+  const lines = unpushedLines(result.stdout);
+  return lines.length === 0 ? ['no unpushed work found'] : lines;
+}
+
+/**
+ * Removes the sandbox for the folder: its containers and network, the volumes labelled with its
+ * id, and its state dir; after listing them (and, in volume mode, the unpushed work) and asking.
+ * Never the folder, the proxy's shared cache or an unlabelled volume.
+ */
+export async function rm(
+  deps: Deps,
+  folderArg: string | undefined,
+  opts: { yes?: boolean } = {},
+): Promise<number> {
+  const folder = await resolveFolder(folderArg);
+  const id = await sandboxId(folder);
+  const names = resourceNames(id);
+  const paths = statePaths(deps.home, id);
+  const docker = new Docker(deps.runner);
+  await docker.assertRunning();
+  const rows = await docker.containers(id);
+  const network = await docker.networkExists(names.network);
+  const volumes = await docker.volumes(id);
+  let stateDir = true;
+  try {
+    await Deno.lstat(paths.dir);
+  } catch {
+    stateDir = false;
+  }
+  if (rows.length === 0 && !network && volumes.length === 0 && !stateDir) {
+    deps.out(`devc-sbx: no sandbox for ${folder}`);
+    return EXIT.ok;
+  }
+
+  const mode = await workspaceModeOf(deps, paths);
+  const workspaceVolume = workspaceVolumeName(id);
+  const sandbox = byRole(rows, 'sandbox');
+  deps.out(`devc-sbx rm removes the sandbox for ${folder}:`);
+  for (const r of rows) deps.out(`  container ${r.name} (${r.state})`);
+  if (network) deps.out(`  network ${names.network}`);
+  for (const v of volumes) {
+    deps.out(`  volume ${v}`);
+    if (v !== workspaceVolume) continue;
+    if (sandbox?.state === 'running') {
+      const target = (await readWorkspaceState(paths))?.target ??
+        '/workspaces';
+      for (const l of await unpushedWork(deps, folder, target)) {
+        deps.out(`    ${l}`);
+      }
+    } else {
+      deps.out(
+        '    the sandbox is not running, so unpushed work cannot be listed; run devc-sbx up to see it first',
+      );
+    }
+  }
+  if (stateDir) {
+    deps.out(
+      `  state ${paths.dir} (policy, credential, git audit snapshot, generated config)`,
+    );
+  }
+  deps.out(`  the folder ${folder} is not touched`);
+  if (mode === 'bind') {
+    // The last look at the folder's git metadata before the snapshot goes.
+    await runAudit(deps, folder, { atDown: true });
+  }
+
+  if (!opts.yes) {
+    if (!deps.isTty) {
+      throw usageError('rm needs --yes when not run from a terminal');
+    }
+    const answer = (await deps.ask('Remove these? [y/N] '))?.trim()
+      .toLowerCase();
+    if (answer !== 'y' && answer !== 'yes') {
+      deps.out('devc-sbx: nothing removed');
+      return EXIT.runtime;
+    }
+  }
+
+  await docker.removeContainers(rows.map((r) => r.id));
+  await docker.removeNetwork(names.network);
+  await docker.removeVolumes(volumes);
+  if (stateDir) await Deno.remove(paths.dir, { recursive: true });
+  deps.out(`devc-sbx: removed the sandbox for ${folder}`);
   return EXIT.ok;
 }
 

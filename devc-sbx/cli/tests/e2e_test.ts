@@ -9,7 +9,14 @@
 // home; `docker` and `gh` still use the real one.
 
 import { assert, assertEquals, assertStringIncludes } from '@std/assert';
-import { defaultDeps, type Deps, down, execCaptured, up } from '../commands.ts';
+import {
+  defaultDeps,
+  type Deps,
+  down,
+  execCaptured,
+  rm,
+  up,
+} from '../commands.ts';
 import { PROXY_IMAGE, PROXY_PORT, sandboxId } from '../resources.ts';
 import { git, makeRepo, withTemp } from './helpers.ts';
 import { devcontainerArgv } from '../../../devc/devcontainer_selfexec.ts';
@@ -40,7 +47,8 @@ const unlisted = Deno.env.get('DEVC_SBX_E2E_UNLISTED') ??
   'octocat/Hello-World';
 
 Deno.test({
-  name: 'e2e: up, freezes, clones, pushes, no real token, audit at down',
+  name:
+    'e2e: up, freezes, a writable top (worktree, git init, clone), pushes, no real token, audit at down',
   ignore: !enabled,
   sanitizeResources: false,
   sanitizeOps: false,
@@ -115,20 +123,26 @@ Deno.test({
             ['.git/hooks/pre-push', 'echo x > .git/hooks/pre-push'],
             ['worktree .git', `echo x >> ${folder}/app.worktrees/wt/.git`],
             ['worktree commondir', 'echo x >> .git/worktrees/wt/commondir'],
-            ['git init at the top', `git init -q ${folder}/new`],
           ]
         ) {
           const r = await sh(script);
           assert(r.code !== 0, `${what} should not be writable`);
         }
 
-        // Clones: allowed works, unlisted is refused by the proxy.
+        // The folder's top level is writable: a worktree beside the repo, a new repo.
+        const feat = await sh(
+          `git worktree add -q ../app.worktrees/feat -b feat-${rand}`,
+        );
+        assertEquals(feat.code, 0, feat.stderr);
+        assertEquals((await sh(`git init -q ${folder}/new`)).code, 0);
+
+        // Clones into the top level: allowed works, unlisted is refused by the proxy.
         const ok = await sh(
-          `git clone -q https://github.com/${repo} "$DEVC_SBX_CLONES/e2e-${rand}"`,
+          `git clone -q https://github.com/${repo} ${folder}/e2e-${rand}`,
         );
         assertEquals(ok.code, 0, ok.stderr);
         const no = await sh(
-          `git clone -q https://github.com/${unlisted} "$DEVC_SBX_CLONES/no-${rand}"`,
+          `git clone -q https://github.com/${unlisted} ${folder}/no-${rand}`,
         );
         assert(no.code !== 0);
         assertStringIncludes(no.stderr, 'devc-sbx:');
@@ -199,16 +213,20 @@ Deno.test({
         assertEquals((await sh('git init -q inner')).code, 0);
       } finally {
         downCode = await down(deps, folder);
-        await new Deno.Command('docker', {
-          args: [
-            'volume',
-            'rm',
-            `devc-sbx-${await sandboxId(folder)}-clones`,
-          ],
-        }).output();
       }
       assertEquals(downCode, 4, lines.join('\n'));
-      assertStringIncludes(lines.join('\n'), `new .git: ${app}/inner/.git`);
+      const report = lines.join('\n');
+      for (
+        const want of [
+          `new .git: ${app}/inner/.git`,
+          `new .git: ${folder}/new/.git`,
+          `new .git: ${folder}/app.worktrees/feat/.git`,
+          `changed pointer: ${app}/.git`,
+          `new .git: ${folder}/e2e-${rand}/.git`,
+        ]
+      ) {
+        assertStringIncludes(report, want);
+      }
     });
   },
 });
@@ -325,13 +343,6 @@ Deno.test({
         assertEquals(del.code, 0, del.stderr);
       } finally {
         downCode = await down(deps, folder);
-        await new Deno.Command('docker', {
-          args: [
-            'volume',
-            'rm',
-            `devc-sbx-${await sandboxId(folder)}-clones`,
-          ],
-        }).output();
       }
       assertEquals(downCode, 0, lines.join('\n'));
       // The host's own git still reads the worktree after the sandbox (relative links).
@@ -339,6 +350,144 @@ Deno.test({
         await git(app, 'worktree', 'list'),
         `${folder}/app.worktrees/wt`,
       );
+    });
+  },
+});
+
+Deno.test({
+  name:
+    'e2e: volume mode: nothing of the folder mounted, clone + push inside, down keeps the work, rm removes it',
+  ignore: !enabled,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    assert(repo !== '', 'set DEVC_SBX_E2E_REPO=<owner>/<repo>');
+    await withTemp(async (t) => {
+      const home = `${t}/home`;
+      await Deno.mkdir(`${home}/.config/devc-sbx`, { recursive: true });
+      await Deno.writeTextFile(
+        `${home}/.config/devc-sbx/config.jsonc`,
+        JSON.stringify({
+          agents: [],
+          herdr: false,
+          workspace: { mode: 'volume' },
+          services: {
+            github: {
+              repos: {
+                [repo]: {
+                  push: [{ branch: 'devc-sbx-e2e-*', delete: true }],
+                },
+              },
+            },
+          },
+        }),
+      );
+      // An empty folder: it only names the sandbox.
+      const folder = `${t}/vol-sbx`;
+      await Deno.mkdir(folder);
+      const W = '/workspaces';
+      const id = await sandboxId(folder);
+      const volume = `devc-sbx-${id}-workspace`;
+
+      const lines: string[] = [];
+      const deps: Deps = {
+        ...defaultDeps(),
+        devcontainer: mainRunner,
+        home,
+        out: (l) => lines.push(l),
+        err: (l) => lines.push(l),
+      };
+      const sh = (script: string, cwd = W) =>
+        execCaptured(deps, folder, [
+          'sh',
+          '-c',
+          `cd "$1" && ${script}`,
+          'sh',
+          cwd,
+        ]);
+      const volumeExists = async () =>
+        (await new Deno.Command('docker', {
+          args: ['volume', 'inspect', volume],
+          stdout: 'null',
+          stderr: 'null',
+        }).output()).code === 0;
+      const rand = crypto.randomUUID().slice(0, 8);
+      const name = repo.split('/')[1];
+
+      let removed = false;
+      assertEquals(await up(deps, folder), 0, lines.join('\n'));
+      try {
+        assertStringIncludes(lines.join('\n'), `volume ${volume} at ${W}`);
+        // Step 1 of the plan, on a real engine: the volume is the workspace mount and the host
+        // folder is not mounted at all.
+        const mounts = JSON.parse(
+          new TextDecoder().decode(
+            (await new Deno.Command('docker', {
+              args: [
+                'inspect',
+                '--format',
+                '{{json .Mounts}}',
+                `devc-sbx-${id}-sandbox`,
+              ],
+              stdout: 'piped',
+            }).output()).stdout,
+          ),
+        ) as Array<
+          { Type: string; Name?: string; Source: string; Destination: string }
+        >;
+        assert(
+          mounts.some((m) =>
+            m.Type === 'volume' && m.Name === volume && m.Destination === W
+          ),
+          JSON.stringify(mounts),
+        );
+        assertEquals(
+          mounts.filter((m) => m.Source.startsWith(folder)),
+          [],
+          JSON.stringify(mounts),
+        );
+
+        // Clone, commit and push from inside the volume.
+        const clone = await sh(
+          `git clone -q https://github.com/${repo} ${W}/${name}`,
+        );
+        assertEquals(clone.code, 0, clone.stderr);
+        await sh(
+          'echo e2e > e2e.txt && git add e2e.txt && git -c user.name=e2e -c user.email=e2e@example.com commit -qm e2e',
+          `${W}/${name}`,
+        );
+        const push = await sh(
+          `git push -q origin HEAD:devc-sbx-e2e-${rand}`,
+          `${W}/${name}`,
+        );
+        assertEquals(push.code, 0, push.stderr);
+        const del = await sh(
+          `git push -q origin :devc-sbx-e2e-${rand}`,
+          `${W}/${name}`,
+        );
+        assertEquals(del.code, 0, del.stderr);
+        // Nothing landed in the host folder.
+        assertEquals([...Deno.readDirSync(folder)], []);
+
+        // down keeps the volume; up again finds the work.
+        lines.length = 0;
+        assertEquals(await down(deps, folder), 0, lines.join('\n'));
+        assertStringIncludes(
+          lines.join('\n'),
+          'git audit: none (volume workspace)',
+        );
+        assert(await volumeExists(), 'down removed the workspace volume');
+        assertEquals(await up(deps, folder), 0, lines.join('\n'));
+        const kept = await sh('cat e2e.txt', `${W}/${name}`);
+        assertEquals(kept.stdout.trim(), 'e2e', kept.stderr);
+
+        // rm removes the containers, the volume and the state.
+        assertEquals(await rm(deps, folder, { yes: true }), 0);
+        removed = true;
+        assertEquals(await volumeExists(), false);
+      } finally {
+        if (!removed) await rm(deps, folder, { yes: true });
+      }
     });
   },
 });

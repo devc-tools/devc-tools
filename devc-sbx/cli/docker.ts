@@ -192,6 +192,27 @@ export class Docker {
       .code === 0;
   }
 
+  /** The volumes labelled with sandbox `id` (never an unlabelled one), sorted. */
+  async volumes(id: string): Promise<string[]> {
+    const out = await this.must(
+      [
+        'volume',
+        'ls',
+        '--filter',
+        `label=${LABEL_ID}=${id}`,
+        '--format',
+        '{{.Name}}',
+      ],
+      'listing the sandbox volumes',
+    );
+    return out.split('\n').map((l) => l.trim()).filter(Boolean).sort();
+  }
+
+  async removeVolumes(names: string[]): Promise<void> {
+    if (names.length === 0) return;
+    await this.must(['volume', 'rm', ...names], 'removing the sandbox volumes');
+  }
+
   /** Every container (running or not) labeled with sandbox `id`. */
   async containers(id: string): Promise<ContainerRow[]> {
     const out = await this.must(

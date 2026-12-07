@@ -107,6 +107,8 @@ export interface StatePaths {
   agentNote: string;
   /** The risky settings found at the last `up`, for its warning in `status` and "already up". */
   warnings: string;
+  /** The workspace the last `up` mounted: `{ mode, target, volume? }`. */
+  workspace: string;
   /** How to reach the sandbox: user, workspace folder, remote env. */
   connection: string;
   /** The devcontainer config dir: `devcontainer.json`, `Dockerfile`, its `ca.crt`. */
@@ -127,6 +129,7 @@ export function statePaths(home: string, id: string): StatePaths {
     gitconfig: `${dir}/gitconfig`,
     agentNote: `${dir}/agent-note.md`,
     warnings: `${dir}/warnings.json`,
+    workspace: `${dir}/workspace.json`,
     connection: `${dir}/connection.json`,
     devcontainerDir,
     devcontainerJson: `${devcontainerDir}/devcontainer.json`,

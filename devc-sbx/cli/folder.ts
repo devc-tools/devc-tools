@@ -290,11 +290,11 @@ export function containerPathFor(layout: PathLayout, hostPath: string): string {
   return `${layout.target}/${rel}`;
 }
 
-/** The `up` and `status` line naming the layout. */
+/** The `up` and `status` `workspace:` line for bind mode. */
 export function layoutLine(plan: FolderPlan): string {
   return plan.layout.mode === 'host'
-    ? 'host (the folder is at its own path)'
-    : `the folder is ${plan.workspaceFolder} in the sandbox`;
+    ? 'bind, host (the folder is at its own path; agent-written files land in it)'
+    : `bind, the folder is ${plan.workspaceFolder} in the sandbox (agent-written files land in ${plan.folder})`;
 }
 
 /** The folder's contents and the mounts that sandbox it. */
@@ -304,7 +304,7 @@ export interface FolderPlan {
   layout: PathLayout;
   /** The folder's path in the sandbox. */
   workspaceFolder: string;
-  /** The folder is itself a repo or worktree, so it is mounted read-write. */
+  /** The folder is itself a repo or worktree. (The folder is mounted read-write either way.) */
   folderIsCheckout: boolean;
   checkouts: Checkout[];
   /** Git dirs whose `config`/`hooks` are frozen, real paths. */
@@ -417,10 +417,11 @@ export async function planFolder(
   const checkouts: Checkout[] = [];
   for (const f of found) checkouts.push(await classify(f));
 
-  // Read-write regions: every repo, worktree and linked checkout (bare repos are git dirs).
-  const rw = checkouts.filter((c) => c.kind !== 'bare').map((c) => c.path);
-  const inRw = (p: string) => rw.some((r) => isWithin(r, p));
-  const folderIsCheckout = rw.includes(folder);
+  // The whole folder is read-write (bind mode's top level too, so agents can add worktrees and
+  // repos beside the others); what is frozen is every git dir found here.
+  const folderIsCheckout = checkouts.some((c) =>
+    c.kind !== 'bare' && c.path === folder
+  );
 
   // Git dirs to freeze. A primary's `.git` is frozen with its repo (gitProtectMounts); every other
   // git dir is mounted at its own path (a mountpoint cannot be renamed away) and frozen.
@@ -435,12 +436,9 @@ export async function planFolder(
     }
     if (c.kind === 'linked') standalone.add(c.gitDir);
   }
+  // Every bare repo: the whole folder is writable, so each is frozen (and becomes a mountpoint).
   for (const c of checkouts) {
-    // A bare repo in the read-only part of the folder is read-only whole; one inside a repo, or
-    // one a worktree here uses, is writable and so is frozen.
-    if (c.kind === 'bare' && (inRw(c.path) || standalone.has(c.path))) {
-      standalone.add(c.path);
-    }
+    if (c.kind === 'bare') standalone.add(c.path);
   }
   const frozenGitDirs = [...primaryGitDirs, ...standalone].sort();
   const outsideGitDirs = frozenGitDirs.filter((g) => !isWithin(folder, g));
@@ -500,7 +498,8 @@ export async function planFolder(
     }
   }
 
-  const workspaceMount = bind(folder, !folderIsCheckout);
+  // Read-write whether or not the folder is itself a repo (workspace-modes: bind mode).
+  const workspaceMount = bind(folder, false);
   assertDistinctTargets([workspaceMount, ...mounts]);
   return {
     folder,

@@ -1,10 +1,10 @@
 import { assertEquals, assertMatch } from '@std/assert';
 import {
-  clonesVolumeName,
   containerLabels,
   labelArgs,
   resourceNames,
   sandboxId,
+  workspaceVolumeName,
 } from '../resources.ts';
 import { statePaths } from '../paths.ts';
 
@@ -37,16 +37,8 @@ Deno.test('names never start with devc- alone', () => {
   for (const v of Object.values(n)) assertMatch(v, /^devc-sbx-/);
 });
 
-Deno.test('clones volume per config', () => {
-  assertEquals(
-    clonesVolumeName('per-sandbox', 'abc', 'default'),
-    'devc-sbx-abc-clones',
-  );
-  assertEquals(
-    clonesVolumeName('shared', 'abc', 'default'),
-    'devc-sbx-default-clones',
-  );
-  assertEquals(clonesVolumeName('mine', 'abc', 'default'), 'mine');
+Deno.test('the workspace volume is one per sandbox', () => {
+  assertEquals(workspaceVolumeName('abc'), 'devc-sbx-abc-workspace');
 });
 
 Deno.test('labels carry id, role, folder and profile', () => {

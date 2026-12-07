@@ -9,6 +9,7 @@ import {
   exec,
   init,
   reload,
+  rm,
   status,
   up,
   VERSION,
@@ -26,7 +27,8 @@ Usage:
   devc-sbx init                             write a starter ~/.config/devc-sbx/config.jsonc
   devc-sbx up [folder] [--max-repos N]      start the sandbox for folder (default: here)
   devc-sbx down [folder] [--accept-audit]   stop and remove it, then audit git metadata
-  devc-sbx status [folder]                  containers, repos, clones, policy, audit
+  devc-sbx rm [folder] [--yes]              remove it with its volumes and state (asks first)
+  devc-sbx status [folder]                  containers, workspace, repos, policy, audit
   devc-sbx audit [folder] [--accept]        compare git metadata with the snapshot
   devc-sbx reload [folder]                  re-read repo rules and the GitHub token
   devc-sbx exec [folder] [-- cmd…]          a shell (or cmd) in the sandbox
@@ -47,6 +49,7 @@ const FLAGS: Record<string, string[]> = {
   init: [],
   up: ['--max-repos'],
   down: ['--accept-audit'],
+  rm: ['--yes'],
   status: [],
   audit: ['--accept'],
   reload: [],
@@ -115,6 +118,8 @@ export async function run(argv: string[], deps?: Deps): Promise<number> {
       return await down(d, p.folder, {
         acceptAudit: p.flags.has('--accept-audit'),
       });
+    case 'rm':
+      return await rm(d, p.folder, { yes: p.flags.has('--yes') });
     case 'status':
       return await status(d, p.folder);
     case 'audit':

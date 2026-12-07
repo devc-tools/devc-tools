@@ -8,7 +8,17 @@ import {
   assertRejects,
   assertStringIncludes,
 } from '@std/assert';
-import { audit, down, exec, init, reload, status, up } from '../commands.ts';
+import {
+  audit,
+  down,
+  exec,
+  init,
+  reload,
+  rm,
+  status,
+  unpushedLines,
+  up,
+} from '../commands.ts';
 import { proxySourceHash } from '../proxy_image.ts';
 import { SandboxError } from '../errors.ts';
 import { policyProblems } from '../policy.ts';
@@ -135,10 +145,8 @@ Deno.test('up: policy, credential, proxy, network, sandbox; the token only in se
     );
     assertEquals(
       runner.find('docker', 'volume', 'create').map((c) => c.args.at(-1)),
-      [
-        'devc-sbx-proxy-cache',
-        `devc-sbx-${id}-clones`,
-      ],
+      // Bind mode: the proxy's cache only; no clones or workspace volume.
+      ['devc-sbx-proxy-cache'],
     );
     const proxyRun = argsOf(runner.find('docker', 'run', '-d'));
     assertEquals(proxyRun.slice(0, 4), [
@@ -425,22 +433,27 @@ Deno.test('up: Docker or gh missing or logged out is exit 3', async () => {
   });
 });
 
-Deno.test('up: a clones path inside the folder is exit 2', async () => {
+Deno.test('up: an old clones key is exit 2 with the removal message', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     await Deno.writeTextFile(
       `${home}/.config/devc-sbx/config.jsonc`,
       JSON.stringify({
-        clones: { path: `${folder}/clones` },
+        clones: { path: '/clones', volume: 'per-sandbox' },
         workspace: { target: 'host' },
       }),
     );
+    const runner = healthyRunner();
     const err = await assertRejects(
-      () => up(fakeDeps(home, healthyRunner()), folder),
+      () => up(fakeDeps(home, runner), folder),
       SandboxError,
     );
     assertEquals(err.code, 2);
-    assertStringIncludes(err.message, 'clones.path');
+    assertStringIncludes(
+      err.message,
+      'config: clones: removed; agents clone into the workspace now (see the README); remove this key',
+    );
+    assertEquals(runner.calls, []);
   });
 });
 
@@ -594,7 +607,7 @@ Deno.test('exec goes through devc-core dockerExecArgv with the saved connection'
   });
 });
 
-Deno.test('status reports containers, repos, clones, policy and audit', async () => {
+Deno.test('status reports containers, workspace, repos, policy and audit', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     await up(fakeDeps(home, healthyRunner()), folder);
@@ -607,7 +620,11 @@ Deno.test('status reports containers, repos, clones, policy and audit', async ()
     assertStringIncludes(text, 'proxy: running (devc-sbx-x-proxy)');
     assertStringIncludes(text, 'sandbox: not created');
     assertStringIncludes(text, 'repos: 1 repos, 0 worktrees');
-    assertStringIncludes(text, 'clones: /clones in volume devc-sbx-');
+    assertEquals(text.includes('clones'), false);
+    assertStringIncludes(
+      text,
+      'workspace: bind, host (the folder is at its own path; agent-written files land in it)',
+    );
     assertStringIncludes(text, 'o/r: fetch; push *');
     assertStringIncludes(text, 'git audit: clean since');
   });
@@ -951,7 +968,7 @@ Deno.test('up: the default workspace.target mounts the folder at /workspaces and
     assertEquals(merged.workspaceFolder, '/workspaces');
     assertEquals(
       merged.workspaceMount,
-      `type=bind,source=${folder},target=/workspaces,readonly`,
+      `type=bind,source=${folder},target=/workspaces`,
     );
     for (
       const want of [
@@ -970,7 +987,7 @@ Deno.test('up: the default workspace.target mounts the folder at /workspaces and
     assertEquals(conn.remoteWorkspaceFolder, '/workspaces');
     assertStringIncludes(
       deps.lines.join('\n'),
-      '  workspace: the folder is /workspaces in the sandbox',
+      `  workspace: bind, the folder is /workspaces in the sandbox (agent-written files land in ${folder})`,
     );
   });
 });
@@ -982,7 +999,7 @@ Deno.test('up: host mode says so', async () => {
     assertEquals(await up(deps, folder), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
-      '  workspace: host (the folder is at its own path)',
+      '  workspace: bind, host (the folder is at its own path; agent-written files land in it)',
     );
     const merged = JSON.parse(
       await Deno.readTextFile(
@@ -1022,18 +1039,6 @@ Deno.test('up: workspace.target refusals are exit 2 before Docker', async () => 
     assertEquals(runner.calls, []);
     assertEquals(dc.calls, []);
     await gitIn(`${t}/main`, 'worktree', 'remove', '--force', `${folder}/wt`);
-
-    // The clones path is compared with the target.
-    await Deno.writeTextFile(
-      `${home}/.config/devc-sbx/config.jsonc`,
-      wsConfig('/workspaces', { clones: { path: '/workspaces/clones' } }),
-    );
-    const clones = await assertRejects(
-      () => up(fakeDeps(home, healthyRunner()), folder),
-      SandboxError,
-    );
-    assertEquals(clones.code, 2);
-    assertStringIncludes(clones.message, 'overlaps /workspaces in the sandbox');
 
     // A reserved target is a config error.
     await Deno.writeTextFile(
@@ -1093,7 +1098,7 @@ Deno.test('status: the workspace line, and a running sandbox with another layout
     assertEquals(await status(deps, folder), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
-      'workspace: host (the folder is at its own path)',
+      'workspace: bind, host (the folder is at its own path; agent-written files land in it)',
     );
     assertEquals(deps.lines.join('\n').includes('the running sandbox'), false);
 
@@ -1105,7 +1110,7 @@ Deno.test('status: the workspace line, and a running sandbox with another layout
     assertEquals(await status(deps, folder), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
-      `workspace: the folder is /workspaces in the sandbox — the running sandbox has it at ${folder}; "devc-sbx down" and "up" to apply`,
+      `workspace: bind, the folder is /workspaces in the sandbox (agent-written files land in ${folder}) — the running sandbox has it at ${folder}; "devc-sbx down" and "up" to apply`,
     );
 
     // A planning refusal: a git dir outside the folder.
@@ -1127,5 +1132,380 @@ Deno.test('status: the workspace line, and a running sandbox with another layout
       'repos: cannot be sandboxed: ',
     );
     assertStringIncludes(deps.lines.join('\n'), 'is outside');
+  });
+});
+
+// Volume mode and rm.
+
+/** wsConfig with `"workspace": { "mode": "volume" }` (target: the default unless given). */
+function volConfig(target?: string): string {
+  return JSON.stringify({
+    git: { email: 'cfg@example.com' },
+    workspace: {
+      mode: 'volume',
+      ...(target === undefined ? {} : { target }),
+    },
+    services: { github: { repos: { 'o/r': { push: [{ branch: '*' }] } } } },
+  });
+}
+
+/** What the unpushed-work script prints for two repos (one with work, one clean). */
+const UNPUSHED_OUT = [
+  'repo\t/workspaces/app',
+  'branch\tmain\trefs/remotes/origin/main\tahead 2',
+  'branch\tfeat\t\t',
+  'branch\tdone\trefs/remotes/origin/done\t',
+  'dirty\t3',
+  'repo\t/workspaces/clean',
+  'branch\tmain\trefs/remotes/origin/main\t',
+  'dirty\t0',
+].join('\n') + '\n';
+
+Deno.test('volume mode up: the labelled workspace volume, never the folder', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, volConfig());
+    // A folder bind mode would refuse (a worktree whose main repo is outside it): volume mode
+    // never walks or plans it.
+    await makeRepo(`${t}/main`);
+    await gitIn(
+      `${t}/main`,
+      'worktree',
+      'add',
+      '-q',
+      '--relative-paths',
+      `${folder}/wt`,
+      '-b',
+      'wt',
+    );
+    await Deno.remove(`${folder}/app/.git/hooks`, { recursive: true });
+    const runner = healthyRunner();
+    const dc = new FakeDevcontainer();
+    const deps = fakeDeps(home, runner, dc);
+    assertEquals(await up(deps, folder), 0);
+    const id = await sandboxId(folder);
+    const paths = statePaths(home, id);
+    const vol = `devc-sbx-${id}-workspace`;
+
+    const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
+    assertEquals(
+      merged.workspaceMount,
+      `type=volume,source=${vol},target=/workspaces`,
+    );
+    assertEquals(merged.workspaceFolder, '/workspaces');
+    for (const m of merged.mounts as string[]) {
+      assertEquals(m.includes(folder), false, m);
+    }
+    assertEquals(JSON.stringify(merged).includes('DEVC_SBX_CLONES'), false);
+    // The folder is the devcontainer CLI's --workspace-folder: the sandbox's identity only.
+    assertEquals(dc.calls[0].slice(1, 3), ['--workspace-folder', folder]);
+    assertEquals(dc.ups[0].slice(1, 3), ['--workspace-folder', folder]);
+    assertEquals(
+      runner.find('docker', 'volume', 'create').map((c) => c.args),
+      [
+        ['volume', 'create', 'devc-sbx-proxy-cache'],
+        ['volume', 'create', '--label', `devc-sbx.id=${id}`, vol],
+      ],
+    );
+    // No audit snapshot, no hooks dirs made in the folder.
+    await assertRejects(() => Deno.stat(paths.audit));
+    await assertRejects(() => Deno.stat(`${folder}/app/.git/hooks`));
+    assertStringIncludes(
+      await Deno.readTextFile(`${paths.devcontainerDir}/Dockerfile`),
+      'mkdir -p /workspaces && chmod 1777 /workspaces',
+    );
+    assertStringIncludes(
+      await Deno.readTextFile(paths.agentNote),
+      '- The workspace is /workspaces, a Docker volume',
+    );
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(paths.workspace)),
+      { mode: 'volume', target: '/workspaces', volume: vol },
+    );
+    const text = deps.lines.join('\n');
+    assertStringIncludes(
+      text,
+      `  workspace: volume ${vol} at /workspaces (nothing written to this machine)`,
+    );
+    assertEquals(text.includes('git metadata frozen'), false);
+  });
+});
+
+Deno.test('volume mode: a user mount on or under the target is refused', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, volConfig('/srv/ws'));
+    await writeUser(
+      home,
+      JSON.stringify({
+        mounts: ['type=volume,source=nm,target=/srv/ws/app/node_modules'],
+      }),
+    );
+    const runner = healthyRunner();
+    const err = await assertRejects(
+      () => up(fakeDeps(home, runner), folder),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertStringIncludes(err.message, 'inside /srv/ws');
+    assertEquals(runner.calls, []);
+  });
+});
+
+Deno.test('volume mode down keeps the volume; audit says there is none', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, volConfig());
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const runner = new FakeRunner().on(starts('docker', 'ps'), {
+      stdout: 'p1\tdevc-sbx-x-proxy\tproxy\trunning\tdefault\n',
+    });
+    const deps = fakeDeps(home, runner);
+    assertEquals(await down(deps, folder), 0);
+    assertEquals(runner.find('docker', 'network', 'rm').length, 1);
+    assertEquals(runner.find('docker', 'volume', 'rm'), []);
+    assertStringIncludes(deps.lines.join('\n'), '(volumes kept)');
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      'git audit: none (volume workspace)',
+    );
+    const a = fakeDeps(home, new FakeRunner());
+    assertEquals(await audit(a, folder), 0);
+    assertEquals(a.lines, ['git audit: none (volume workspace)']);
+  });
+});
+
+Deno.test('volume mode status: running, stopped, and the volume not created yet', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, volConfig());
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const vol = `devc-sbx-${await sandboxId(folder)}-workspace`;
+
+    const running = runningRunner().on(starts('docker', 'exec'), {
+      stdout: UNPUSHED_OUT,
+    });
+    let deps = fakeDeps(home, running);
+    assertEquals(await status(deps, folder), 0);
+    let text = deps.lines.join('\n');
+    assertStringIncludes(
+      text,
+      `workspace: volume ${vol} at /workspaces (nothing written to this machine)\n` +
+        '  /workspaces/app: 2 unpushed commit(s) on main, feat (no upstream); 3 uncommitted file(s)',
+    );
+    assertEquals(text.includes('/workspaces/clean'), false);
+    assertStringIncludes(text, 'git audit: none (volume workspace)');
+    assertEquals(text.includes('\nrepos:'), false);
+    // The listing ran in the sandbox, at the target.
+    const execArgs = argsOf(running.find('docker', 'exec'));
+    assertEquals(execArgs.slice(-2), ['sh', '/workspaces']);
+
+    const stopped = new FakeRunner().on(starts('docker', 'ps'), {
+      stdout: 'p1\tdevc-sbx-x-proxy\tproxy\texited\tdefault\n',
+    });
+    deps = fakeDeps(home, stopped);
+    assertEquals(await status(deps, folder), 0);
+    text = deps.lines.join('\n');
+    assertStringIncludes(text, '  start it (devc-sbx up) to see unpushed work');
+    assertEquals(stopped.find('docker', 'exec'), []);
+
+    const absent = new FakeRunner().on(starts('docker', 'volume', 'inspect'), {
+      code: 1,
+    });
+    deps = fakeDeps(home, absent);
+    assertEquals(await status(deps, folder), 0);
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      `workspace: volume ${vol} at /workspaces (nothing written to this machine) (not created yet)`,
+    );
+  });
+});
+
+Deno.test('unpushedLines: untrusted output is sanitized and capped', () => {
+  assertEquals(unpushedLines(UNPUSHED_OUT), [
+    '/workspaces/app: 2 unpushed commit(s) on main, feat (no upstream); 3 uncommitted file(s)',
+  ]);
+  assertEquals(
+    unpushedLines(
+      'repo\t/w/\x1b[31mevil\x07\nbranch\tm\x1b]0;x\x07ain\trefs/remotes/o/m\tgone\ndirty\tnope\n',
+    ),
+    ['/w/[31mevil: m]0;xain (upstream gone)'],
+  );
+  assertEquals(unpushedLines('garbage\nbranch\tx\t\t\n'), []);
+  const many = Array.from(
+    { length: 60 },
+    (_, i) => `repo\t/w/r${i}\ndirty\t1`,
+  ).join('\n');
+  const lines = unpushedLines(many);
+  assertEquals(lines.length, 51);
+  assertEquals(lines.at(-1), '… and 10 more repo(s)');
+});
+
+/** A runner for rm: containers, the network and `volumes` (labelled) exist. */
+function rmRunner(
+  id: string,
+  running = true,
+  volumes = [`devc-sbx-${id}-workspace`, `devc-sbx-${id}-clones`],
+): FakeRunner {
+  const state = running ? 'running' : 'exited';
+  return new FakeRunner()
+    .on(starts('docker', 'ps'), {
+      stdout: `p1\tdevc-sbx-${id}-proxy\tproxy\t${state}\tdefault\n` +
+        `s1\tdevc-sbx-${id}-sandbox\tsandbox\t${state}\tdefault\n`,
+    })
+    .on(starts('docker', 'volume', 'ls'), {
+      stdout: volumes.map((v) => v + '\n').join(''),
+    })
+    .on(starts('docker', 'exec'), { stdout: UNPUSHED_OUT });
+}
+
+Deno.test('rm --yes: containers, network, labelled volumes and state go; unpushed work listed first', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, volConfig());
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const id = await sandboxId(folder);
+    const paths = statePaths(home, id);
+    const runner = rmRunner(id);
+    const deps = fakeDeps(home, runner);
+    assertEquals(await rm(deps, folder, { yes: true }), 0);
+    // Only volumes carrying this sandbox's id label are listed, and those are removed.
+    assertEquals(argsOf(runner.find('docker', 'volume', 'ls')), [
+      'volume',
+      'ls',
+      '--filter',
+      `label=devc-sbx.id=${id}`,
+      '--format',
+      '{{.Name}}',
+    ]);
+    assertEquals(argsOf(runner.find('docker', 'volume', 'rm')), [
+      'volume',
+      'rm',
+      `devc-sbx-${id}-clones`,
+      `devc-sbx-${id}-workspace`,
+    ]);
+    assertEquals(argsOf(runner.find('docker', 'rm', '-f')), [
+      'rm',
+      '-f',
+      'p1',
+      's1',
+    ]);
+    assertEquals(runner.find('docker', 'network', 'rm').length, 1);
+    await assertRejects(() => Deno.stat(paths.dir));
+    // The folder is untouched.
+    assertEquals((await Deno.stat(`${folder}/app/README`)).isFile, true);
+    const text = deps.lines.join('\n');
+    assertStringIncludes(
+      text,
+      `  volume devc-sbx-${id}-workspace\n    /workspaces/app: 2 unpushed commit(s) on main, feat (no upstream); 3 uncommitted file(s)`,
+    );
+    assertStringIncludes(text, `  the folder ${folder} is not touched`);
+    assertStringIncludes(text, `devc-sbx: removed the sandbox for ${folder}`);
+    assertEquals(
+      runner.find('docker', 'volume', 'rm').flatMap((c) => c.args)
+        .includes('devc-sbx-proxy-cache'),
+      false,
+    );
+  });
+});
+
+Deno.test('rm: a stopped sandbox cannot list unpushed work; declined removes nothing', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, volConfig());
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const id = await sandboxId(folder);
+    const runner = rmRunner(id, false);
+    const deps = { ...fakeDeps(home, runner), isTty: true };
+    deps.answers.push('n');
+    assertEquals(await rm(deps, folder), 1);
+    const text = deps.lines.join('\n');
+    assertStringIncludes(
+      text,
+      '    the sandbox is not running, so unpushed work cannot be listed; run devc-sbx up to see it first',
+    );
+    assertStringIncludes(text, 'Remove these? [y/N] ');
+    assertStringIncludes(text, 'devc-sbx: nothing removed');
+    assertEquals(runner.find('docker', 'exec'), []);
+    assertEquals(runner.find('docker', 'volume', 'rm'), []);
+    assertEquals(runner.find('docker', 'rm'), []);
+    assertEquals(
+      (await Deno.stat(statePaths(home, id).dir)).isDirectory,
+      true,
+    );
+
+    // "yes" at the prompt removes.
+    const yes = { ...fakeDeps(home, rmRunner(id, false)), isTty: true };
+    yes.answers.push('yes');
+    assertEquals(await rm(yes, folder), 0);
+  });
+});
+
+Deno.test('rm: not a terminal and no --yes is exit 2; nothing to remove is 0', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, volConfig());
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const id = await sandboxId(folder);
+    const runner = rmRunner(id);
+    const err = await assertRejects(
+      () => rm(fakeDeps(home, runner), folder),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertEquals(err.message, 'rm needs --yes when not run from a terminal');
+    assertEquals(runner.find('docker', 'volume', 'rm'), []);
+
+    const other = `${t}/other`;
+    await Deno.mkdir(other);
+    const deps = fakeDeps(
+      home,
+      new FakeRunner().on(starts('docker', 'network', 'inspect'), { code: 1 }),
+    );
+    assertEquals(await rm(deps, other, { yes: true }), 0);
+    assertEquals(deps.lines, [`devc-sbx: no sandbox for ${other}`]);
+  });
+});
+
+Deno.test('rm in bind mode audits the folder first and says it is not touched', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await up(fakeDeps(home, healthyRunner()), folder);
+    await makeRepo(`${folder}/planted`);
+    const id = await sandboxId(folder);
+    const runner = rmRunner(id, true, []);
+    const deps = fakeDeps(home, runner);
+    assertEquals(await rm(deps, folder, { yes: true }), 0);
+    assertStringIncludes(
+      deps.errs.join('\n'),
+      `new .git: ${folder}/planted/.git`,
+    );
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      `  the folder ${folder} is not touched`,
+    );
+    assertEquals(runner.find('docker', 'volume', 'rm'), []);
+    assertEquals(runner.find('docker', 'exec'), []);
+  });
+});
+
+Deno.test('volume mode up after bind mode: a clean snapshot goes, one with findings is kept', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const paths = statePaths(home, await sandboxId(folder));
+    await up(fakeDeps(home, healthyRunner()), folder);
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      volConfig(),
+    );
+    assertEquals(await up(fakeDeps(home, healthyRunner()), folder), 0);
+    await assertRejects(() => Deno.stat(paths.audit));
+
+    // Back to bind, a change, then volume again: the findings are kept and reported.
+    await Deno.writeTextFile(`${home}/.config/devc-sbx/config.jsonc`, CONFIG);
+    await up(fakeDeps(home, healthyRunner()), folder);
+    await makeRepo(`${folder}/planted`);
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      volConfig(),
+    );
+    const deps = fakeDeps(home, healthyRunner());
+    assertEquals(await up(deps, folder), 0);
+    assertStringIncludes(deps.errs.join('\n'), `new .git: ${folder}/planted`);
+    const a = fakeDeps(home, new FakeRunner());
+    assertEquals(await audit(a, folder), 4);
   });
 });

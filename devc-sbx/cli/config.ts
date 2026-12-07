@@ -85,6 +85,12 @@ export const UNSAFE_MEANINGS = {
 } as const;
 export type UnsafeValue = keyof typeof UNSAFE_MEANINGS;
 
+/**
+ * `workspace.mode`: `bind` (the folder is mounted; agent-written files land in it) or `volume` (a
+ * Docker volume per sandbox at the target; nothing of the folder is mounted).
+ */
+export type WorkspaceMode = 'bind' | 'volume';
+
 /** `workspace.target`'s value for the folder at its own path in the sandbox. */
 export const HOST_TARGET = 'host';
 /** `workspace.target`'s default: where devc mounts projects. */
@@ -102,7 +108,6 @@ export interface GitHubService {
  */
 export interface SandboxConfig {
   agents: string[];
-  clones: { path: string; volume: string };
   egress: {
     mode: EgressMode;
     private: EgressPrivate;
@@ -115,9 +120,11 @@ export interface SandboxConfig {
   /**
    * Where the folder is in the sandbox. `target` is an absolute container path (the folder there,
    * everything in it at `<target>/<path relative to the folder>`; default `/workspaces`) or
-   * {@link HOST_TARGET} (the folder and everything in it at their own host paths).
+   * {@link HOST_TARGET} (the folder and everything in it at their own host paths; bind mode only).
+   * `mode`: `bind` mounts the folder; `volume` mounts the sandbox's own Docker volume at `target`
+   * and nothing of the folder.
    */
-  workspace: { target: string };
+  workspace: { mode: WorkspaceMode; target: string };
   /** Refusals of the user devcontainer the user lifted. Never in the policy file. */
   unsafe: UnsafeValue[];
   /** The services the proxy holds credentials for. */
@@ -172,9 +179,6 @@ function egressEntry(v: unknown, key: string): string {
   }
   return m[3] === undefined ? host : `${host}:${m[3]}`;
 }
-/** Docker's volume-name syntax. */
-export const VOLUME_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
-
 type Obj = Record<string, unknown>;
 
 function isObj(v: unknown): v is Obj {
@@ -272,27 +276,6 @@ function readRepo(v: unknown, key: string): RepoEntry {
   return entry;
 }
 
-/** True when `value` reads as a host path rather than a volume name. */
-export function looksLikeHostPath(value: string): boolean {
-  return value.startsWith('/') || value.startsWith('~') ||
-    value.startsWith('.');
-}
-
-/** An absolute, normalized container path that is not `/`. */
-function containerPath(v: unknown, key: string): string {
-  const s = str(v, key);
-  if (!s.startsWith('/')) fail(key, `"${s}" must be an absolute path`);
-  if (s === '/') fail(key, 'must not be /');
-  const parts = s.slice(1).split('/');
-  if (parts.some((p) => p === '' || p === '.' || p === '..')) {
-    fail(key, `"${s}" must be a plain path (no //, ., .. or trailing /)`);
-  }
-  if (/[,"\s]/.test(s)) {
-    fail(key, `"${s}" must not contain a comma, quote or space`);
-  }
-  return s;
-}
-
 /**
  * `workspace.target`: {@link HOST_TARGET}, or an absolute, normalized container path (one trailing
  * `/` trimmed), not `/`, nothing a mount spec cannot hold, and not on a reserved root (see
@@ -366,6 +349,8 @@ function readGitHub(v: unknown, where: string): GitHubService {
 const MOVED_KEYS: Record<string, string> = {
   github:
     'moved; put this block under "services": { "github": { … } } (same contents)',
+  clones:
+    'removed; agents clone into the workspace now (see the README); remove this key',
   paths:
     'renamed; "paths": { "target": … } is now "workspace": { "target": … } (default "/workspaces"; "host" for the folder at its own path)',
 };
@@ -382,7 +367,6 @@ export function validateConfig(raw: unknown): SandboxConfig {
     raw,
     [
       'agents',
-      'clones',
       'egress',
       'git',
       'herdr',
@@ -406,30 +390,6 @@ export function validateConfig(raw: unknown): SandboxConfig {
     });
   if (new Set(agents).size !== agents.length) {
     fail('agents', 'lists an agent twice');
-  }
-
-  const clonesRaw = obj(raw.clones, 'clones');
-  onlyKeys(clonesRaw, ['path', 'volume'], 'clones');
-  const clonesPath = clonesRaw.path === undefined
-    ? '/clones'
-    : containerPath(clonesRaw.path, 'clones.path');
-  const volume = clonesRaw.volume === undefined
-    ? 'per-sandbox'
-    : str(clonesRaw.volume, 'clones.volume');
-  if (looksLikeHostPath(volume)) {
-    fail(
-      'clones.volume',
-      `"${volume}" looks like a host path; clones live in a Docker volume, never on the host disk (a writable .git there would be read by host git). Use "per-sandbox", "shared" or a volume name`,
-    );
-  }
-  if (
-    volume !== 'per-sandbox' && volume !== 'shared' &&
-    !VOLUME_NAME_RE.test(volume)
-  ) {
-    fail(
-      'clones.volume',
-      `"${volume}" must be "per-sandbox", "shared" or a Docker volume name ([a-zA-Z0-9][a-zA-Z0-9_.-]*)`,
-    );
   }
 
   const egressRaw = obj(raw.egress, 'egress');
@@ -474,10 +434,20 @@ export function validateConfig(raw: unknown): SandboxConfig {
   if (/\s/.test(image)) fail('image', 'must not contain whitespace');
 
   const workspaceRaw = obj(raw.workspace, 'workspace');
-  onlyKeys(workspaceRaw, ['target'], 'workspace');
+  onlyKeys(workspaceRaw, ['mode', 'target'], 'workspace');
+  const wsMode = workspaceRaw.mode === undefined ? 'bind' : workspaceRaw.mode;
+  if (wsMode !== 'bind' && wsMode !== 'volume') {
+    fail('workspace.mode', 'must be "bind" or "volume"');
+  }
   const target = workspaceRaw.target === undefined
     ? DEFAULT_TARGET
     : mountTarget(workspaceRaw.target, 'workspace.target');
+  if (wsMode === 'volume' && target === HOST_TARGET) {
+    fail(
+      'workspace.target',
+      `"${HOST_TARGET}" is for bind mode only; a volume workspace is mounted at a path (default ${DEFAULT_TARGET})`,
+    );
+  }
 
   const unsafe = arr(raw.unsafe, 'unsafe').map((v, i) => {
     const k = `unsafe[${i}]`;
@@ -501,12 +471,11 @@ export function validateConfig(raw: unknown): SandboxConfig {
 
   return {
     agents,
-    clones: { path: clonesPath, volume },
     egress: { mode, private: priv, allow, deny },
     git,
     herdr,
     image,
-    workspace: { target },
+    workspace: { mode: wsMode, target },
     unsafe,
     services: { github },
   };
@@ -567,9 +536,6 @@ export const STARTER_CONFIG =
 
   // Agent CLIs to install: any of "claude", "copilot", "pi", "opencode".
   "agents": ["claude"],
-  // Where the sandbox clones other repos: a path in the sandbox backed by a Docker volume.
-  // "per-sandbox" (one volume per folder), "shared" (one for all sandboxes) or a volume name.
-  "clones": { "path": "/clones", "volume": "per-sandbox" },
   "egress": {
     // "open": the sandbox can reach any other site (not through your GitHub credential).
     // "allowlist": only GitHub and the hosts in "allow".
@@ -592,10 +558,15 @@ export const STARTER_CONFIG =
   // The base image the sandbox is built from.
   // "image": "${DEFAULT_IMAGE}",
   "workspace": {
+    // "bind": the folder you run "devc-sbx up" in is mounted; agents work in it and what they
+    // write lands in it on this machine. "volume": a Docker volume of its own instead, filled
+    // by cloning in the sandbox; nothing of the folder is mounted and work leaves only by push.
+    "mode": "bind",
     // Where the folder you run "devc-sbx up" in is in the sandbox. A path: the folder is mounted
     // there and everything in it at <target>/<its path in the folder>; "/workspaces" matches
     // devc, so agent sessions keyed by the path match devc's. Worktree links must then be
-    // relative ("git worktree repair --relative-paths"). "host": the folder at its own path.
+    // relative ("git worktree repair --relative-paths"). "host": the folder at its own path
+    // (bind mode only). In volume mode, where the volume is mounted.
     "target": "${DEFAULT_TARGET}"
   },
   // Lift refusals of ~/.config/devc-sbx/devc.jsonc that protect the sandbox: any of "network",

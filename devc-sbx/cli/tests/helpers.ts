@@ -153,9 +153,11 @@ export function fakeDeps(
   home: string,
   runner: FakeRunner,
   devcontainer = new FakeDevcontainer(),
-): Deps & { lines: string[]; errs: string[] } {
+): Deps & { lines: string[]; errs: string[]; answers: string[] } {
   const lines: string[] = [];
   const errs: string[] = [];
+  /** What `ask` answers, in order (null once they run out); each question goes to `lines`. */
+  const answers: string[] = [];
   return {
     runner,
     devcontainer,
@@ -168,7 +170,12 @@ export function fakeDeps(
     proxySource: `${home}/proxy-src`,
     now: () => new Date('2026-12-04T10:00:00Z'),
     isTty: false,
+    ask: (q) => {
+      lines.push(q);
+      return Promise.resolve(answers.shift() ?? null);
+    },
     lines,
     errs,
+    answers,
   };
 }

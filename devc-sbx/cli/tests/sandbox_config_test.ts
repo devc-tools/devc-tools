@@ -4,6 +4,7 @@ import { planFolder } from '../folder.ts';
 import {
   agentNoteText,
   AGENTS_FEATURE,
+  bindWorkspace,
   buildDevcontainerConfig,
   dockerfileText,
   featuresFor,
@@ -11,6 +12,7 @@ import {
   gitconfigText,
   NODE_FEATURE,
   type SandboxSpec,
+  volumeWorkspace,
 } from '../sandbox_config.ts';
 import { makeRepo, withTemp } from './helpers.ts';
 
@@ -19,12 +21,13 @@ const PLACEHOLDER = 'devcsbx_' + 'A'.repeat(40);
 async function spec(f: string, raw: unknown = {}): Promise<SandboxSpec> {
   return {
     config: validateConfig(raw),
-    plan: await planFolder(f, { home: '/nonexistent-home' }),
+    workspace: bindWorkspace(
+      await planFolder(f, { home: '/nonexistent-home' }),
+    ),
     placeholder: PLACEHOLDER,
     network: 'devc-sbx-abc-int',
     containerName: 'devc-sbx-abc-sandbox',
     labels: { 'devc-sbx.folder': f, 'devc-sbx.profile': 'default' },
-    clonesVolume: 'devc-sbx-abc-clones',
     caCertPath: '/h/.cache/devc-sbx/abc/ca.crt',
     gitconfigPath: '/h/.cache/devc-sbx/abc/gitconfig',
     agentNotePath: '/h/.cache/devc-sbx/abc/agent-note.md',
@@ -36,10 +39,8 @@ Deno.test('the merged config: env, mounts, network; no secrets in the sandbox', 
     await makeRepo(`${f}/a`);
     const c = buildDevcontainerConfig(await spec(f));
     assertEquals(c.workspaceFolder, f);
-    assertEquals(
-      c.workspaceMount,
-      `type=bind,source=${f},target=${f},readonly`,
-    );
+    // Read-write although the folder is not a repo: agents add repos and worktrees at the top.
+    assertEquals(c.workspaceMount, `type=bind,source=${f},target=${f}`);
     assertEquals(c.build, { dockerfile: 'Dockerfile', context: '.' });
     assertEquals(c.containerEnv, {
       HTTPS_PROXY: 'http://devc-sbx-proxy:3128',
@@ -50,7 +51,6 @@ Deno.test('the merged config: env, mounts, network; no secrets in the sandbox', 
       no_proxy: 'localhost,127.0.0.1',
       GH_TOKEN: PLACEHOLDER,
       DEVC_SBX_TOKEN: PLACEHOLDER,
-      DEVC_SBX_CLONES: '/clones',
       NODE_EXTRA_CA_CERTS: '/etc/devc-sbx/ca.crt',
     });
     const env = c.containerEnv as Record<string, string>;
@@ -67,12 +67,7 @@ Deno.test('the merged config: env, mounts, network; no secrets in the sandbox', 
       mounts.includes(`type=bind,source=${f}/a,target=${f}/a`),
       true,
     );
-    assertEquals(
-      mounts.includes(
-        'type=volume,source=devc-sbx-abc-clones,target=/clones',
-      ),
-      true,
-    );
+    assertEquals(mounts.some((m) => m.includes('clones')), false);
     assertEquals(
       mounts.includes(
         'type=bind,source=/h/.cache/devc-sbx/abc/ca.crt,target=/etc/devc-sbx/ca.crt,readonly',
@@ -142,15 +137,43 @@ Deno.test('the Claude note is mounted only when claude is an agent', async () =>
   });
 });
 
-Deno.test('the Dockerfile trusts the CA at build time and opens the clones dir', () => {
-  const text = dockerfileText('ubuntu:24.04', '/clones');
+Deno.test('the Dockerfile trusts the CA at build time; volume mode opens the target', () => {
+  const text = dockerfileText('ubuntu:24.04');
   assertStringIncludes(text, 'FROM ubuntu:24.04\n');
   assertStringIncludes(
     text,
     'COPY ca.crt /usr/local/share/ca-certificates/devc-sbx-proxy.crt',
   );
   assertStringIncludes(text, 'update-ca-certificates');
-  assertStringIncludes(text, 'chmod 1777 /clones');
+  assertEquals(text.includes('mkdir'), false);
+  assertEquals(text.includes('1777'), false);
+  const vol = dockerfileText('ubuntu:24.04', '/workspaces');
+  assertStringIncludes(
+    vol,
+    'exit 1; fi \\\n && mkdir -p /workspaces && chmod 1777 /workspaces\n',
+  );
+});
+
+Deno.test('volume mode: the workspace volume at the target, no folder mounts', async () => {
+  await withTemp(async (f) => {
+    await makeRepo(`${f}/a`);
+    const c = buildDevcontainerConfig({
+      ...(await spec(f, { workspace: { mode: 'volume' } })),
+      workspace: volumeWorkspace(f, 'devc-sbx-abc-workspace', '/workspaces'),
+    });
+    assertEquals(
+      c.workspaceMount,
+      'type=volume,source=devc-sbx-abc-workspace,target=/workspaces',
+    );
+    assertEquals(c.workspaceFolder, '/workspaces');
+    const text = JSON.stringify(c);
+    // Nothing of the folder is mounted; it only names the sandbox.
+    for (const m of c.mounts as string[]) {
+      assertEquals(m.includes(f), false, m);
+    }
+    assertEquals(text.includes('clones'), false);
+    assertEquals(text.includes('DEVC_SBX_CLONES'), false);
+  });
 });
 
 async function gitConfigGet(file: string, ...args: string[]): Promise<string> {
@@ -207,10 +230,32 @@ Deno.test('the gitconfig parses: credential helper, SSH rewrites, identity', asy
 });
 
 Deno.test('the agent note says the API is refused and to clone with git', () => {
-  const note = agentNoteText('/clones');
-  assertStringIncludes(note, 'git clone https://github.com/<owner>/<repo>');
-  assertStringIncludes(note, '`gh repo clone`');
-  assertStringIncludes(note, 'GitHub API is refused');
+  for (const mode of ['bind', 'volume'] as const) {
+    const note = agentNoteText(mode, '/workspaces');
+    assertStringIncludes(note, 'git clone https://github.com/<owner>/<repo>');
+    assertStringIncludes(note, '`gh repo clone`');
+    assertStringIncludes(note, 'GitHub API is refused');
+    assertEquals(note.includes('DEVC_SBX_CLONES'), false);
+    assertEquals(note.includes('read-only, so new repos'), false);
+  }
+});
+
+Deno.test('the agent note per workspace mode', () => {
+  const bind = agentNoteText('bind', '/workspaces');
+  assertStringIncludes(
+    bind,
+    '- The workspace is /workspaces. Clone other repos, add worktrees and create new repos\n  anywhere in it, e.g. `git clone https://github.com/<owner>/<repo> /workspaces/<repo>`.',
+  );
+  assertStringIncludes(bind, "also in the user's folder on their machine");
+  assertStringIncludes(bind, '`.git/config` and `.git/hooks` are read-only');
+  const vol = agentNoteText('volume', '/srv/ws');
+  assertStringIncludes(
+    vol,
+    "- The workspace is /srv/ws, a Docker volume: nothing here is on the user's machine.",
+  );
+  assertStringIncludes(vol, '/srv/ws/<repo>');
+  assertStringIncludes(vol, 'Work leaves only by `git push`');
+  assertEquals(vol.includes('.git/hooks'), false);
 });
 
 Deno.test('layering: defaults, then the user file, then the sandbox layer', async () => {

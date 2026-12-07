@@ -4,7 +4,7 @@
 // `mergeConfigs`, as devc layers its own.
 
 import { type ConfigObject, mergeConfigs } from '@devc-tools/core/merge.ts';
-import { AGENTS, type SandboxConfig } from './config.ts';
+import { AGENTS, type SandboxConfig, type WorkspaceMode } from './config.ts';
 import type { FolderPlan } from './folder.ts';
 import { PROXY_ALIAS, PROXY_PORT, SANDBOX_CA_PATH } from './resources.ts';
 
@@ -20,14 +20,55 @@ const NEEDS_NODE = new Set(['pi']);
  */
 export const CLAUDE_NOTE_PATH = '/etc/claude-code/CLAUDE.md';
 
+/**
+ * The workspace mount for either mode: bind mode's folder mount and freezes (from its
+ * `FolderPlan`), or volume mode's volume at the target and no other mount.
+ */
+export interface WorkspaceSpec {
+  mode: WorkspaceMode;
+  /** The host folder: the sandbox's identity; mounted only in bind mode. */
+  folder: string;
+  /** devcontainer.json's `workspaceMount`. */
+  workspaceMount: string;
+  /** devcontainer.json's `workspaceFolder`: the workspace's path in the sandbox. */
+  workspaceFolder: string;
+  /** The folder's other mounts (repos, freezes); none in volume mode. */
+  mounts: string[];
+}
+
+/** Bind mode's workspace: the folder plan's mounts. */
+export function bindWorkspace(plan: FolderPlan): WorkspaceSpec {
+  return {
+    mode: 'bind',
+    folder: plan.folder,
+    workspaceMount: plan.workspaceMount,
+    workspaceFolder: plan.workspaceFolder,
+    mounts: plan.mounts,
+  };
+}
+
+/** Volume mode's workspace: `volume` at `target`; nothing of `folder` is mounted. */
+export function volumeWorkspace(
+  folder: string,
+  volume: string,
+  target: string,
+): WorkspaceSpec {
+  return {
+    mode: 'volume',
+    folder,
+    workspaceMount: `type=volume,source=${volume},target=${target}`,
+    workspaceFolder: target,
+    mounts: [],
+  };
+}
+
 export interface SandboxSpec {
   config: SandboxConfig;
-  plan: FolderPlan;
+  workspace: WorkspaceSpec;
   placeholder: string;
   network: string;
   containerName: string;
   labels: Record<string, string>;
-  clonesVolume: string;
   caCertPath: string;
   gitconfigPath: string;
   agentNotePath: string;
@@ -36,10 +77,7 @@ export interface SandboxSpec {
 }
 
 /** The sandbox's environment. The placeholder is the only token in it. */
-export function sandboxEnv(
-  placeholder: string,
-  clonesPath: string,
-): Record<string, string> {
+export function sandboxEnv(placeholder: string): Record<string, string> {
   const proxy = `http://${PROXY_ALIAS}:${PROXY_PORT}`;
   const noProxy = 'localhost,127.0.0.1';
   return {
@@ -51,7 +89,6 @@ export function sandboxEnv(
     no_proxy: noProxy,
     GH_TOKEN: placeholder,
     DEVC_SBX_TOKEN: placeholder,
-    DEVC_SBX_CLONES: clonesPath,
     NODE_EXTRA_CA_CERTS: SANDBOX_CA_PATH,
   };
 }
@@ -78,20 +115,20 @@ export function featuresFor(config: SandboxConfig): Record<string, unknown> {
 
 /**
  * The merged devcontainer config. Layers: devc-sbx's defaults (the build, Features), then the
- * user devcontainer file, then the sandbox layer (folder mounts, clones volume, CA, gitconfig,
+ * user devcontainer file, then the sandbox layer (the workspace and its mounts, CA, gitconfig,
  * the agent note, env, network, name and labels). A user mount on a Feature's target (the agents
  * Feature's `~/.claude` volume) replaces it; the sandbox layer's settings always win. Pure.
  */
 export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
-  const { config, plan } = spec;
+  const { config, workspace } = spec;
+  const folder = workspace.folder;
   const defaults: ConfigObject = {
-    name: `devc-sbx ${plan.folder.slice(plan.folder.lastIndexOf('/') + 1)}`,
+    name: `devc-sbx ${folder.slice(folder.lastIndexOf('/') + 1)}`,
     build: { dockerfile: 'Dockerfile', context: '.' },
     features: featuresFor(config),
   };
   const mounts = [
-    ...plan.mounts,
-    `type=volume,source=${spec.clonesVolume},target=${config.clones.path}`,
+    ...workspace.mounts,
     `type=bind,source=${spec.caCertPath},target=${SANDBOX_CA_PATH},readonly`,
     `type=bind,source=${spec.gitconfigPath},target=/etc/gitconfig,readonly`,
   ];
@@ -101,10 +138,10 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
     );
   }
   const sandbox: ConfigObject = {
-    workspaceMount: plan.workspaceMount,
-    workspaceFolder: plan.workspaceFolder,
+    workspaceMount: workspace.workspaceMount,
+    workspaceFolder: workspace.workspaceFolder,
     mounts,
-    containerEnv: sandboxEnv(spec.placeholder, config.clones.path),
+    containerEnv: sandboxEnv(spec.placeholder),
     runArgs: [
       `--network=${spec.network}`,
       `--name=${spec.containerName}`,
@@ -116,17 +153,23 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
 
 /**
  * The sandbox image: `image`, with the proxy's CA in the system trust store (so it is trusted
- * before any process in the container runs) and the clones mount point open to every user (a new
- * volume takes the mode of the directory it is first mounted on).
+ * before any process in the container runs). In volume mode, also the workspace target open to
+ * every user: a new volume takes the mode of the directory it is first mounted on, and without
+ * this it would be root-owned and the agent could not clone into it.
  */
-export function dockerfileText(image: string, clonesPath: string): string {
+export function dockerfileText(
+  image: string,
+  volumeTarget: string | null = null,
+): string {
+  const mkdir = volumeTarget === null
+    ? ''
+    : ` \\\n && mkdir -p ${volumeTarget} && chmod 1777 ${volumeTarget}`;
   return `# Written by devc-sbx up; rewritten on every up.
 FROM ${image}
 USER root
 COPY ca.crt /usr/local/share/ca-certificates/devc-sbx-proxy.crt
 RUN if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates; \\
-    else echo "devc-sbx: the image has no update-ca-certificates, so the proxy's CA cannot be trusted" >&2; exit 1; fi \\
- && mkdir -p ${clonesPath} && chmod 1777 ${clonesPath}
+    else echo "devc-sbx: the image has no update-ca-certificates, so the proxy's CA cannot be trusted" >&2; exit 1; fi${mkdir}
 `;
 }
 
@@ -163,22 +206,29 @@ export function gitconfigText(
   return lines.join('\n') + '\n';
 }
 
-/** The note the agents read. */
-export function agentNoteText(clonesPath: string): string {
+/** The note the agents read: `target` is the workspace's path in the sandbox. */
+export function agentNoteText(mode: WorkspaceMode, target: string): string {
+  const workspace = mode === 'bind'
+    ? `- The workspace is ${target}. Clone other repos, add worktrees and create new repos
+  anywhere in it, e.g. \`git clone https://github.com/<owner>/<repo> ${target}/<repo>\`. Files
+  you write here are also in the user's folder on their machine.`
+    : `- The workspace is ${target}, a Docker volume: nothing here is on the user's machine.
+  Clone repos into it, e.g. \`git clone https://github.com/<owner>/<repo> ${target}/<repo>\`.
+  Work leaves only by \`git push\`, so push what should be kept.`;
+  const frozen = mode === 'bind'
+    ? '\n- `.git/config` and `.git/hooks` are read-only on purpose.'
+    : '';
   return `# devc-sbx
 
 You are in a devc-sbx container.
 
-- Clone other repos into \`$DEVC_SBX_CLONES\` (${clonesPath}), e.g.
-  \`git clone https://github.com/<owner>/<repo> $DEVC_SBX_CLONES/<repo>\`. The top of the
-  sandbox folder is read-only, so new repos cannot go there.
+${workspace}
 - git fetch and push, and \`gh\`, go through a proxy that applies the user's rules. The token in
   this container is a placeholder; only the proxy holds the real one.
 - The GitHub API is refused for now, so \`gh\` commands that use it fail with a \`devc-sbx:\`
   message. That includes \`gh repo clone\` (it looks the repo up through the API first): use
   \`git clone https://github.com/<owner>/<repo>\` instead.
 - When the proxy refuses something, the message starts with \`devc-sbx:\`. Report the refusal
-  to the user; do not try to work around it.
-- \`.git/config\` and \`.git/hooks\` are read-only on purpose.
+  to the user; do not try to work around it.${frozen}
 `;
 }

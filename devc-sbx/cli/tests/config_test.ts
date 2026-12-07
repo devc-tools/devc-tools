@@ -31,12 +31,11 @@ function refuses(raw: unknown, key: string) {
 Deno.test('an empty config takes every default', () => {
   assertEquals(validateConfig({}), {
     agents: ['claude'],
-    clones: { path: '/clones', volume: 'per-sandbox' },
     egress: { mode: 'open', private: 'deny', allow: [], deny: [] },
     git: {},
     herdr: true,
     image: DEFAULT_IMAGE,
-    workspace: { target: '/workspaces' },
+    workspace: { mode: 'bind', target: '/workspaces' },
     unsafe: [],
     services: { github: { repos: {}, unlisted: 'refuse' } },
   });
@@ -51,7 +50,6 @@ Deno.test('the starter config lists the sandbox settings, unsafe last, then serv
     .map((m) => m[1]);
   assertEquals(keys, [
     'agents',
-    'clones',
     'egress',
     'git',
     'herdr',
@@ -95,12 +93,11 @@ Deno.test('a full config is kept as written', () => {
     `{
       // comments and trailing commas are fine
       "agents": ["claude", "pi"],
-      "clones": { "path": "/work/clones", "volume": "shared" },
       "egress": { "mode": "allowlist", "allow": ["Registry.npmjs.org", "*.pypi.org"] },
       "git": { "name": "A B", "email": "a@b.c" },
       "herdr": false,
       "image": "ubuntu:24.04",
-      "workspace": { "target": "host" },
+      "workspace": { "mode": "bind", "target": "host" },
       "services": {
         "github": {
           "repos": {
@@ -127,12 +124,11 @@ Deno.test('a full config is kept as written', () => {
     allow: ['registry.npmjs.org', '*.pypi.org'],
     deny: [],
   });
-  assertEquals(c.clones, { path: '/work/clones', volume: 'shared' });
   assertEquals(c.agents, ['claude', 'pi']);
   assertEquals(c.herdr, false);
   assertEquals(c.git, { name: 'A B', email: 'a@b.c' });
   assertEquals(c.image, 'ubuntu:24.04');
-  assertEquals(c.workspace, { target: 'host' });
+  assertEquals(c.workspace, { mode: 'bind', target: 'host' });
 });
 
 Deno.test('each config error names its key', () => {
@@ -188,10 +184,6 @@ Deno.test('each config error names its key', () => {
   );
   refuses({ egress: { mode: 'closed' } }, 'egress.mode');
   refuses({ egress: { allow: ['a b'] } }, 'egress.allow[0]');
-  refuses({ clones: { path: 'clones' } }, 'clones.path');
-  refuses({ clones: { path: '/' } }, 'clones.path');
-  refuses({ clones: { path: '/a/../b' } }, 'clones.path');
-  refuses({ clones: { path: '/a,b' } }, 'clones.path');
   refuses({ agents: ['claude', 'claude'] }, 'agents');
   refuses({ agents: ['gpt'] }, 'agents[0]');
   refuses({ herdr: 'yes' }, 'herdr');
@@ -200,20 +192,18 @@ Deno.test('each config error names its key', () => {
   refuses({ image: 'a b' }, 'image');
 });
 
-Deno.test('clones.volume: per-sandbox, shared and volume names; host paths refused', () => {
-  for (const v of ['per-sandbox', 'shared', 'my-clones', 'a.b_c']) {
-    assertEquals(validateConfig({ clones: { volume: v } }).clones.volume, v);
-  }
-  for (const v of ['/Users/me/clones', '~/clones', './clones', '../x']) {
+Deno.test('clones is refused with the removal message', () => {
+  for (const v of [{}, { path: '/clones' }, { volume: 'shared' }, 'x', null]) {
     const err = assertThrows(
-      () => validateConfig({ clones: { volume: v } }),
+      () => validateConfig({ clones: v }),
       SandboxError,
     );
     assertEquals(err.code, 2);
-    assertEquals(err.message.includes('host path'), true);
+    assertEquals(
+      err.message,
+      'config: clones: removed; agents clone into the workspace now (see the README); remove this key',
+    );
   }
-  refuses({ clones: { volume: '-bad' } }, 'clones.volume');
-  refuses({ clones: { volume: 'a b' } }, 'clones.volume');
 });
 
 Deno.test('a JSONC syntax error names the file and line', () => {
@@ -331,21 +321,22 @@ Deno.test('unsafe: the four values; others and duplicates name unsafe[i]; the wa
 
 Deno.test('workspace.target: /workspaces by default; "host" or a plain absolute path off the reserved roots', () => {
   assertEquals(validateConfig({ workspace: {} }).workspace, {
+    mode: 'bind',
     target: '/workspaces',
   });
   assertEquals(
     validateConfig({ workspace: { target: 'host' } }).workspace,
-    { target: 'host' },
+    { mode: 'bind', target: 'host' },
   );
   assertEquals(
     validateConfig({ workspace: { target: '/workspaces' } }).workspace,
-    { target: '/workspaces' },
+    { mode: 'bind', target: '/workspaces' },
   );
   assertEquals(
     validateConfig({ workspace: { target: '/srv/code/' } }).workspace,
-    { target: '/srv/code' },
+    { mode: 'bind', target: '/srv/code' },
   );
-  refuses({ workspace: { mode: 'bind' } }, 'workspace.mode');
+  refuses({ workspace: { name: 'x' } }, 'workspace.name');
   refuses({ workspace: 'host' }, 'workspace');
   const relative = assertThrows(
     () => validateConfig({ workspace: { target: 'workspaces' } }),
@@ -397,4 +388,49 @@ Deno.test('workspace.target: /workspaces by default; "host" or a plain absolute 
   assertEquals(reservedRootOf('/lib32/x'), '/lib*');
   assertEquals(reservedRootOf('/workspaces'), null);
   assertEquals(reservedRootOf('/srv/etc'), null);
+});
+
+Deno.test('workspace.mode: bind by default, or volume; "host" is for bind mode only', () => {
+  assertEquals(validateConfig({}).workspace.mode, 'bind');
+  assertEquals(
+    validateConfig({ workspace: { mode: 'bind' } }).workspace,
+    { mode: 'bind', target: '/workspaces' },
+  );
+  assertEquals(
+    validateConfig({ workspace: { mode: 'volume' } }).workspace,
+    { mode: 'volume', target: '/workspaces' },
+  );
+  assertEquals(
+    validateConfig({ workspace: { mode: 'volume', target: '/srv/ws' } })
+      .workspace,
+    { mode: 'volume', target: '/srv/ws' },
+  );
+  assertEquals(
+    validateConfig({ workspace: { mode: 'bind', target: 'host' } }).workspace,
+    { mode: 'bind', target: 'host' },
+  );
+  for (const bad of ['Bind', 'clone', '', 3, null]) {
+    const err = assertThrows(
+      () => validateConfig({ workspace: { mode: bad } }),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertEquals(
+      err.message,
+      'config: workspace.mode: must be "bind" or "volume"',
+    );
+  }
+  const host = assertThrows(
+    () => validateConfig({ workspace: { mode: 'volume', target: 'host' } }),
+    SandboxError,
+  );
+  assertEquals(host.code, 2);
+  assertEquals(
+    host.message,
+    'config: workspace.target: "host" is for bind mode only; a volume workspace is mounted at a path (default /workspaces)',
+  );
+  refuses(
+    { workspace: { mode: 'volume', target: '/etc/x' } },
+    'workspace.target',
+  );
 });

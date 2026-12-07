@@ -47,7 +47,7 @@ Deno.test('a folder that is a repo: mounted read-write, its git metadata frozen'
   });
 });
 
-Deno.test('a folder of repos and <repo>.worktrees: read-only top, each checkout writable', async () => {
+Deno.test('a folder of repos and <repo>.worktrees: a writable top, each checkout writable', async () => {
   await withTemp(async (f) => {
     await makeRepo(`${f}/a`);
     await makeRepo(`${f}/b`);
@@ -64,7 +64,8 @@ Deno.test('a folder of repos and <repo>.worktrees: read-only top, each checkout 
     await Deno.writeTextFile(`${f}/a/.git/config.worktree`, '');
     const plan = await planFolder(f, { home: HOME });
     assertEquals(plan.folderIsCheckout, false);
-    assertEquals(plan.workspaceMount, ro(f));
+    // Read-write (workspace-modes): agents add worktrees and repos beside the others.
+    assertEquals(plan.workspaceMount, rw(f));
     assertEquals(plan.checkouts.map((c) => [c.kind, c.path]), [
       ['primary', `${f}/a`],
       ['worktree', `${f}/a.worktrees/feat`],
@@ -109,7 +110,7 @@ Deno.test('a worktree folder whose primary is outside: the primary .git is mount
   });
 });
 
-Deno.test('a bare repo: read-only whole on the read-only top; frozen inside a repo', async () => {
+Deno.test('a bare repo is frozen wherever it is (the top is writable too)', async () => {
   await withTemp(async (f) => {
     await makeRepo(`${f}/src`);
     await git(f, 'clone', '-q', '--bare', `${f}/src`, `${f}/top.git`);
@@ -123,10 +124,16 @@ Deno.test('a bare repo: read-only whole on the read-only top; frozen inside a re
         `${f}/top.git`,
       ]],
     );
-    assertEquals(plan.frozenGitDirs, [`${f}/src/.git`, `${f}/src/inner.git`]);
+    assertEquals(plan.frozenGitDirs, [
+      `${f}/src/.git`,
+      `${f}/src/inner.git`,
+      `${f}/top.git`,
+    ]);
     assertEquals(plan.mounts.includes(rw(`${f}/src/inner.git`)), true);
     assertEquals(plan.mounts.includes(ro(`${f}/src/inner.git/config`)), true);
-    assertEquals(plan.mounts.some((m) => m.includes('top.git')), false);
+    assertEquals(plan.mounts.includes(rw(`${f}/top.git`)), true);
+    assertEquals(plan.mounts.includes(ro(`${f}/top.git/config`)), true);
+    assertEquals(plan.mounts.includes(ro(`${f}/top.git/hooks`)), true);
     // A missing hooks dir is created on the host before up (a bind source must exist).
     assertEquals(plan.hooksToCreate, [`${f}/src/inner.git/hooks`]);
   });
@@ -303,7 +310,7 @@ Deno.test('target: the folder is /workspaces; nested repos and worktrees map by 
       target: '/workspaces',
     });
     assertEquals(plan.workspaceFolder, '/workspaces');
-    assertEquals(plan.workspaceMount, map(f, '/workspaces', true));
+    assertEquals(plan.workspaceMount, map(f, '/workspaces'));
     const W = '/workspaces';
     const ax = 'aaa/.git/worktrees/x';
     const by = 'tools/bbb/.git/worktrees/y';
@@ -343,7 +350,7 @@ Deno.test('target: the folder is /workspaces; nested repos and worktrees map by 
     assertEquals(plan.mounts.length, host.mounts.length);
     assertEquals(
       layoutLine(plan),
-      'the folder is /workspaces in the sandbox',
+      `bind, the folder is /workspaces in the sandbox (agent-written files land in ${f})`,
     );
   });
 });
@@ -369,7 +376,7 @@ Deno.test('target: a repo folder is /workspaces itself; host mode is unchanged',
     assertEquals(host.workspaceFolder, f);
     assertEquals(
       layoutLine(host),
-      'host (the folder is at its own path)',
+      'bind, host (the folder is at its own path; agent-written files land in it)',
     );
   });
 });

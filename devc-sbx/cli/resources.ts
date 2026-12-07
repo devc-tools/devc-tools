@@ -2,8 +2,6 @@
 // `devc-` alone, and every container carries `devc-sbx.id`: devc's own commands, which find
 // their containers by `devcontainer.local_folder`, never see these.
 
-import type { SandboxConfig } from './config.ts';
-
 export const LABEL_ID = 'devc-sbx.id';
 export const LABEL_ROLE = 'devc-sbx.role';
 export const LABEL_FOLDER = 'devc-sbx.folder';
@@ -48,15 +46,9 @@ export function resourceNames(id: string): ResourceNames {
   };
 }
 
-/** The clones volume for `config.clones.volume`. */
-export function clonesVolumeName(
-  volume: SandboxConfig['clones']['volume'],
-  id: string,
-  profile: string,
-): string {
-  if (volume === 'per-sandbox') return `devc-sbx-${id}-clones`;
-  if (volume === 'shared') return `devc-sbx-${profile}-clones`;
-  return volume;
+/** Volume mode's workspace volume: one per sandbox, labelled {@link LABEL_ID}. */
+export function workspaceVolumeName(id: string): string {
+  return `devc-sbx-${id}-workspace`;
 }
 
 export type Role = 'proxy' | 'sandbox';

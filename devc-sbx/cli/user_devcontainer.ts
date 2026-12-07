@@ -118,19 +118,24 @@ export interface GuardContext {
 }
 
 /**
- * The owned targets of `plan` and the clones path (see the plan's Guards), by their paths in the
- * sandbox (the plan's layout).
+ * The owned targets of bind mode's `plan` (see the plan's Guards), by their paths in the sandbox
+ * (the plan's layout), or of volume mode's workspace at `volumeTarget` (a user mount on or under
+ * it is refused).
  */
 export function ownedTargetsFor(
   plan: FolderPlan | null,
-  clonesPath: string,
+  volumeTarget: string | null = null,
 ): Pick<GuardContext, 'ownedTargets' | 'ownedTrees'> {
-  const ownedTargets = new Set<string>([clonesPath]);
+  const ownedTargets = new Set<string>();
   const ownedTrees = new Set<string>([
     '/etc/devc-sbx',
     '/etc/gitconfig',
     '/etc/claude-code',
   ]);
+  if (volumeTarget !== null) {
+    ownedTargets.add(volumeTarget);
+    ownedTrees.add(volumeTarget);
+  }
   if (plan !== null) {
     const at = (p: string) => containerPathFor(plan.layout, p);
     ownedTargets.add(plan.workspaceFolder);
@@ -160,7 +165,8 @@ function ownedEnvKey(key: string): boolean {
 
 /** Top-level keys the sandbox layer owns, and why. */
 const OWNED_KEYS: Record<string, string> = {
-  workspaceMount: 'devc-sbx mounts the folder itself, with its git freezes',
+  workspaceMount:
+    'devc-sbx sets the workspace mount itself (the folder with its git freezes, or the workspace volume)',
   workspaceFolder: 'devc-sbx sets the folder itself',
   dockerComposeFile:
     'devc-sbx runs one container on its own network, not a Compose project',
@@ -999,7 +1005,9 @@ export const STARTER_USER_DEVCONTAINER =
 {
   // A Claude home shared by every sandbox (login, sessions). Create the folder first:
   //   mkdir -p ~/.config/devc-sbx/claude
-  // Keep it separate from devc's ~/.config/devc/.claude.
+  // Each sandbox can then plant hooks, settings and skills the others run, and read their
+  // sessions (see the README's "Claude home"). Keep it out of ~/.claude and devc's
+  // ~/.config/devc/.claude.
   // "mounts": [
   //   "type=bind,source=\${localEnv:HOME}/.config/devc-sbx/claude,target=/home/vscode/.claude"
   // ]

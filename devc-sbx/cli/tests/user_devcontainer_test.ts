@@ -51,7 +51,7 @@ async function setup(
     folder,
     containerFolder: plan.workspaceFolder,
     unsafe,
-    ...ownedTargetsFor(plan, '/clones'),
+    ...ownedTargetsFor(plan),
     cfg,
     cache,
   };
@@ -535,7 +535,6 @@ Deno.test('refused: mount targets the sandbox owns; a node_modules volume is fin
       const target of [
         f,
         `${f}/app`,
-        '/clones',
         `${f}/app/.git`,
         `${f}/app/.git/hooks/x`,
         `${f}/app/.git/config`,
@@ -884,10 +883,42 @@ Deno.test('a missing bind source is exit 2 naming it', async () => {
 });
 
 Deno.test("ownedTargetsFor: the sandbox layer's own trees are all under a reserved paths.target root", () => {
-  const { ownedTargets, ownedTrees } = ownedTargetsFor(null, '/clones');
+  const { ownedTargets, ownedTrees } = ownedTargetsFor(null);
   for (const p of ownedTrees) {
     assertEquals(reservedRootOf(p) !== null, true, p);
   }
-  // The clones path is checked against the target at up (assertClonesPath).
-  assertEquals(ownedTargets, ['/clones']);
+  assertEquals(ownedTargets, []);
+});
+
+Deno.test('volume mode: a mount on or under the workspace target is refused; a user volume elsewhere passes', async () => {
+  await withTemp(async (t) => {
+    const base = await setup(t);
+    const ctx: GuardContext = {
+      ...base,
+      containerFolder: '/workspaces',
+      ...ownedTargetsFor(null, '/workspaces'),
+    };
+    for (const target of ['/workspaces', '/workspaces/app/node_modules']) {
+      await refused(
+        { mounts: [`type=volume,source=v,target=${target}`] },
+        ctx,
+        `the target ${target}`,
+      );
+    }
+    await passes(
+      { mounts: ['type=volume,source=my-scratch,target=/scratch'] },
+      ctx,
+    );
+  });
+});
+
+Deno.test('bind mode: a type=volume user mount passes (an extra volume beside the folder)', async () => {
+  await withTemp(async (t) => {
+    const ctx = await setup(t);
+    await passes(
+      { mounts: ['type=volume,source=my-scratch,target=/scratch'] },
+      ctx,
+    );
+    await passes({ runArgs: ['-v', 'my-scratch:/scratch'] }, ctx);
+  });
 });

@@ -1,8 +1,9 @@
-// The git metadata audit: a snapshot of every repo's config, hooks and pointers under the folder,
-// taken at `up` before the sandbox starts and compared at `down` (or `devc-sbx audit`). It is
-// what catches a change the freezes did not stop — a `git init` or `git worktree add` inside a
-// writable repo, a commondir planted in a `.git`, a read-only mount that vanished. Built by
-// reading files only.
+// The git metadata audit: a snapshot of every repo's config, hooks, `info/` files and pointers
+// under the folder, and every checkout's `.gitmodules` and index gitlinks, taken at `up` before
+// the sandbox starts and compared at `down` (or `devc-sbx audit`, safe any time). It is what
+// catches a change the freezes did not stop — a `git init` or `git worktree add` in the folder, a
+// commondir planted in a `.git`, a submodule planted for host `git status` to walk into, a
+// read-only mount that vanished. Built by reading files only.
 
 import { resolvePosix } from '@devc-tools/core/posix.ts';
 import { isNotFound } from '@devc-tools/core/errors.ts';
@@ -10,6 +11,7 @@ import {
   isWithin,
   readGitdirPointer,
   readOrNull,
+  resolveGitFile,
   walkGit,
   worktreeNames,
 } from './folder.ts';
@@ -24,14 +26,37 @@ export interface AuditEntry {
   gitdirPointer: string | null;
   commondir: string | null;
   worktrees: Record<string, { gitdir: string; commondir: string }>;
+  /**
+   * `kind: 'gitdir'` only (snapshot version 2): every file under `<git dir>/info/`, keyed by its
+   * path relative to `info/`: its sha256, `link:<target>` for a symlink (never followed), or
+   * `other` for anything that is neither. Absent in a version 1 snapshot.
+   */
+  info?: Record<string, string>;
+}
+
+/** One non-bare checkout's submodule metadata (snapshot version 2). */
+export interface CheckoutEntry {
+  /** sha256 of `<checkout>/.gitmodules`, or null when there is none. */
+  gitmodules: string | null;
+  /**
+   * Sorted paths of the index's gitlinks (mode 160000), read from the index file; `["<unreadable>"]`
+   * when the index does not parse.
+   */
+  gitlinks: string[];
 }
 
 export interface AuditSnapshot {
-  version: 1;
+  version: 1 | 2;
   folder: string;
   taken: string;
   entries: AuditEntry[];
+  /** By checkout path. Absent in a version 1 snapshot. */
+  checkouts?: Record<string, CheckoutEntry>;
 }
+
+export const SNAPSHOT_VERSION = 2;
+/** The gitlinks value of an index that does not parse. */
+export const UNREADABLE_INDEX = '<unreadable>';
 
 async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -50,6 +75,10 @@ async function fileHash(path: string): Promise<string | null> {
     }
     if (info.isDirectory) {
       return await sha256(new TextEncoder().encode('directory'));
+    }
+    if (!info.isFile) {
+      // A FIFO or device: never read (a FIFO would block the audit).
+      return await sha256(new TextEncoder().encode('other'));
     }
     return await sha256(await Deno.readFile(path));
   } catch (err) {
@@ -73,6 +102,132 @@ async function hooksOf(gitDir: string): Promise<Record<string, string>> {
     if (h !== null) hooks[name] = h;
   }
   return hooks;
+}
+
+/** Every entry under `<gitDir>/info/`, recursively, links not followed (see `AuditEntry.info`). */
+async function infoOf(gitDir: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const walk = async (dir: string, rel: string) => {
+    const entries: Deno.DirEntry[] = [];
+    try {
+      for await (const e of Deno.readDir(dir)) entries.push(e);
+    } catch {
+      return;
+    }
+    for (const e of entries.sort((a, b) => a.name < b.name ? -1 : 1)) {
+      const p = `${dir}/${e.name}`;
+      const r = rel === '' ? e.name : `${rel}/${e.name}`;
+      if (e.isSymlink) {
+        try {
+          out[r] = `link:${await Deno.readLink(p)}`;
+        } catch {
+          out[r] = 'link:';
+        }
+      } else if (e.isDirectory) {
+        await walk(p, r);
+      } else {
+        const h = await fileHash(p);
+        if (h !== null) out[r] = e.isFile ? h : 'other';
+      }
+    }
+  };
+  await walk(`${gitDir}/info`, '');
+  return out;
+}
+
+/** The hash size of a repo's objects: 32 when its config says `objectformat = sha256`. */
+async function hashSize(commonDir: string): Promise<number> {
+  const config = await readOrNull(`${commonDir}/config`);
+  return config !== null && /^\s*objectformat\s*=\s*sha256\s*$/im.test(config)
+    ? 32
+    : 20;
+}
+
+/**
+ * The paths of the gitlinks (mode 160000) in a git index file, parsed from its bytes (versions
+ * 2-4), sorted; `[UNREADABLE_INDEX]` when it does not parse. Never throws.
+ */
+export function indexGitlinks(bytes: Uint8Array, hashLen = 20): string[] {
+  try {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const sig = new TextDecoder().decode(bytes.subarray(0, 4));
+    const version = view.getUint32(4);
+    if (sig !== 'DIRC' || version < 2 || version > 4) {
+      return [UNREADABLE_INDEX];
+    }
+    const count = view.getUint32(8);
+    const decoder = new TextDecoder();
+    const links: string[] = [];
+    let pos = 12;
+    let prev: Uint8Array = new Uint8Array(0);
+    for (let i = 0; i < count; i++) {
+      const start = pos;
+      const mode = view.getUint32(start + 24);
+      const flagsAt = start + 40 + hashLen;
+      const flags = view.getUint16(flagsAt);
+      let p = flagsAt + 2;
+      if (flags & 0x4000) {
+        if (version < 3) return [UNREADABLE_INDEX];
+        p += 2;
+      }
+      let name: Uint8Array;
+      if (version === 4) {
+        // Varint: bytes to drop from the end of the previous name, then the NUL-terminated rest.
+        let c = bytes[p++];
+        let strip = c & 0x7f;
+        while (c & 0x80) {
+          c = bytes[p++];
+          strip = ((strip + 1) << 7) | (c & 0x7f);
+        }
+        if (strip > prev.length) return [UNREADABLE_INDEX];
+        const end = bytes.indexOf(0, p);
+        if (end < 0) return [UNREADABLE_INDEX];
+        const rest = bytes.subarray(p, end);
+        name = new Uint8Array(prev.length - strip + rest.length);
+        name.set(prev.subarray(0, prev.length - strip));
+        name.set(rest, prev.length - strip);
+        pos = end + 1;
+      } else {
+        const end = bytes.indexOf(0, p);
+        if (end < 0) return [UNREADABLE_INDEX];
+        name = bytes.subarray(p, end);
+        // Padded with 1-8 NULs to a multiple of 8 from the entry's start.
+        pos = start + ((p - start + name.length + 8) & ~7);
+      }
+      if (pos > bytes.length) return [UNREADABLE_INDEX];
+      prev = name;
+      if ((mode & 0o170000) === 0o160000) links.push(decoder.decode(name));
+    }
+    return links.sort();
+  } catch {
+    return [UNREADABLE_INDEX];
+  }
+}
+
+/** A checkout's `.gitmodules` hash and its index's gitlinks. Files only; never throws. */
+async function checkoutEntry(
+  dir: string,
+  gitDir: string | null,
+): Promise<CheckoutEntry> {
+  const gitmodules = await fileHash(`${dir}/.gitmodules`).catch(() => null);
+  if (gitDir === null) return { gitmodules, gitlinks: [] };
+  const index = `${gitDir}/index`;
+  let bytes: Uint8Array;
+  try {
+    const info = await Deno.lstat(index);
+    if (!info.isFile) return { gitmodules, gitlinks: [UNREADABLE_INDEX] };
+    bytes = await Deno.readFile(index);
+  } catch (err) {
+    if (isNotFound(err)) return { gitmodules, gitlinks: [] };
+    return { gitmodules, gitlinks: [UNREADABLE_INDEX] };
+  }
+  const common = (await readOrNull(`${gitDir}/commondir`))?.split('\n')[0]
+    .trim();
+  const commonDir = common ? resolvePosix(gitDir, common) : gitDir;
+  return {
+    gitmodules,
+    gitlinks: indexGitlinks(bytes, await hashSize(commonDir)),
+  };
 }
 
 function trimmed(text: string | null): string | null {
@@ -99,6 +254,7 @@ async function gitDirEntry(path: string): Promise<AuditEntry> {
     gitdirPointer: null,
     commondir: trimmed(await readOrNull(`${path}/commondir`)),
     worktrees,
+    info: await infoOf(path),
   };
 }
 
@@ -152,7 +308,19 @@ export async function takeSnapshot(
 ): Promise<AuditSnapshot> {
   const entries = new Map<string, AuditEntry>();
   const gitDirs = new Set<string>();
+  const checkouts: Record<string, CheckoutEntry> = {};
   for (const f of await walkGit(folder)) {
+    if (f.kind === 'dotgit-dir') {
+      checkouts[f.dir] = await checkoutEntry(f.dir, `${f.dir}/.git`);
+    } else if (f.kind === 'dotgit-file') {
+      checkouts[f.dir] = await checkoutEntry(
+        f.dir,
+        await resolveGitFile(f.dir).catch(() => null),
+      );
+    } else if (f.kind === 'dotgit-link') {
+      // Not followed: the `.git` link itself is recorded below, and `up` refuses it.
+      checkouts[f.dir] = await checkoutEntry(f.dir, null);
+    }
     if (f.kind === 'dotgit-dir') gitDirs.add(`${f.dir}/.git`);
     else if (f.kind === 'bare') gitDirs.add(f.dir);
     else {
@@ -169,16 +337,21 @@ export async function takeSnapshot(
   }
   for (const g of gitDirs) entries.set(g, await gitDirEntry(g));
   return {
-    version: 1,
+    version: SNAPSHOT_VERSION,
     folder,
     taken: now.toISOString(),
     entries: [...entries.values()].sort((a, b) =>
       a.path < b.path ? -1 : a.path > b.path ? 1 : 0
     ),
+    checkouts,
   };
 }
 
-/** One line per difference between `before` and `after`. Empty when nothing changed. */
+/**
+ * One line per difference between `before` and `after`. Empty when nothing changed. A field
+ * `before` lacks (a version 1 snapshot) is not compared. A new or removed `.git` is one finding;
+ * its `info/` files, `.gitmodules` and gitlinks are not listed beside it.
+ */
 export function compareSnapshots(
   before: AuditSnapshot,
   after: AuditSnapshot,
@@ -220,6 +393,46 @@ export function compareSnapshots(
     ) {
       findings.push(`changed pointer: ${path}`);
     }
+    if (a.info !== undefined) {
+      const bi = b.info ?? {};
+      for (
+        const rel of [...new Set([...Object.keys(a.info), ...Object.keys(bi)])]
+          .sort()
+      ) {
+        if (!(rel in a.info)) findings.push(`new info/${rel}: ${path}`);
+        else if (!(rel in bi)) findings.push(`removed info/${rel}: ${path}`);
+        else if (a.info[rel] !== bi[rel]) {
+          findings.push(`changed info/${rel}: ${path}`);
+        }
+      }
+    }
+  }
+  if (before.checkouts !== undefined) {
+    const after_ = after.checkouts ?? {};
+    for (const dir of Object.keys(before.checkouts).sort()) {
+      const a = before.checkouts[dir];
+      const b = after_[dir];
+      if (b === undefined) continue; // the removed .git is the finding
+      if (a.gitmodules !== b.gitmodules) {
+        findings.push(
+          `${
+            a.gitmodules === null
+              ? 'new'
+              : b.gitmodules === null
+              ? 'removed'
+              : 'changed'
+          } .gitmodules: ${dir}`,
+        );
+      }
+      for (const l of b.gitlinks) {
+        if (!a.gitlinks.includes(l)) findings.push(`new gitlink ${l}: ${dir}`);
+      }
+      for (const l of a.gitlinks) {
+        if (!b.gitlinks.includes(l)) {
+          findings.push(`removed gitlink ${l}: ${dir}`);
+        }
+      }
+    }
   }
   return findings;
 }
@@ -241,7 +454,12 @@ export async function readSnapshot(
   }
   try {
     const snap = JSON.parse(text);
-    if (snap?.version !== 1 || !Array.isArray(snap.entries)) throw new Error();
+    if (
+      (snap?.version !== 1 && snap?.version !== 2) ||
+      !Array.isArray(snap.entries)
+    ) {
+      throw new Error();
+    }
     return snap as AuditSnapshot;
   } catch {
     throw new SandboxError(
