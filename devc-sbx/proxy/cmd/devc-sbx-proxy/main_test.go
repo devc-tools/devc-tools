@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/devc-tools/devc-tools/devc-sbx/proxy/internal/policy"
 )
 
 func TestBadPolicyExits2(t *testing.T) {
@@ -35,6 +37,39 @@ func TestReadCredential(t *testing.T) {
 	_, err := readCredential(filepath.Join(dir, "missing"))
 	if err == nil || strings.Contains(err.Error(), "ghs_") {
 		t.Errorf("missing file: %v", err)
+	}
+}
+
+func TestReadAnthropic(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "anthropic-credential")
+	pol := func(header, ph string) *policy.Policy {
+		t.Helper()
+		pp, err := policy.Parse([]byte(`{"version":2,"placeholder":"devcsbx_0123456789abcdefghijABCDEFGHIJ0123456789","github":{"repos":{}},` +
+			`"anthropic":{"placeholder":"` + ph + `","header":"` + header + `","hosts":["api.anthropic.com"]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pp
+	}
+	bearer := pol(policy.HeaderBearer, "sk-ant-oat01-devcsbx_0123456789abcdefghijABCDEFGHIJ0123456789")
+	key := pol(policy.HeaderAPIKey, "sk-ant-api03-devcsbx_0123456789abcdefghijABCDEFGHIJ0123456789")
+
+	// No block: nothing read, no file needed.
+	none, _ := policy.Parse([]byte(`{"version":1,"placeholder":"devcsbx_0123456789abcdefghijABCDEFGHIJ0123456789","github":{"repos":{}}}`))
+	if v, err := readAnthropic(none, p); v != "" || err != nil {
+		t.Errorf("no block: %q, %v", v, err)
+	}
+	if _, err := readAnthropic(bearer, p); err == nil {
+		t.Error("missing file accepted")
+	}
+	os.WriteFile(p, []byte("sk-ant-oat01-secret\n"), 0o600)
+	if v, err := readAnthropic(bearer, p); v != "sk-ant-oat01-secret" || err != nil {
+		t.Errorf("bearer: %q, %v", v, err)
+	}
+	// A setup token is never sent as an API key, nor the reverse.
+	if v, err := readAnthropic(key, p); v != "" || err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("token for an x-api-key policy: %q, %v", v, err)
 	}
 }
 

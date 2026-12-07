@@ -30,6 +30,21 @@ import (
 
 const realToken = "ghs_REALtokenREALtokenREALtoken0123"
 
+// The Claude credential's placeholders and real values, for both kinds.
+const (
+	testClaudePH    = "sk-ant-oat01-devcsbx_ClaudeClaudeClaudeClaudeClaudeClaude0123"
+	testClaudeKeyPH = "sk-ant-api03-devcsbx_KeyKeyKeyKeyKeyKeyKeyKeyKeyKeyKeyKey0123"
+	realClaude      = "sk-ant-oat01-REALclaudeREALclaudeREALclaude"
+	realClaude2     = "sk-ant-oat01-SECONDclaudeSECONDclaude"
+	realClaudeKey   = "sk-ant-api03-REALkeyREALkeyREALkey"
+)
+
+// mentionsClaude reports whether v carries any Claude placeholder.
+func mentionsClaude(v string) bool {
+	return strings.Contains(v, testClaudePH) || strings.Contains(v, testClaudeKeyPH) ||
+		mentionsPlaceholder(v, testClaudePH) || mentionsPlaceholder(v, testClaudeKeyPH)
+}
+
 // syncBuffer collects the proxy's log lines.
 type syncBuffer struct {
 	mu sync.Mutex
@@ -60,6 +75,8 @@ type fakeGitHub struct {
 
 	mu   sync.Mutex
 	seen []string // "<host> <path> <auth kind>"
+	// anthropic: requests to api.anthropic.com, "<path> authorization=<v> x-api-key=<v>".
+	anthropic []string
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -70,6 +87,16 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host, _, _ := net.SplitHostPort(r.Host)
 	if host == "" {
 		host = r.Host
+	}
+	if mentionsClaude(auth) || mentionsClaude(r.Header.Get("X-Api-Key")) {
+		f.t.Errorf("a Claude placeholder reached %s: %s", host, r.URL.Path)
+	}
+	if host == "api.anthropic.com" {
+		f.mu.Lock()
+		f.anthropic = append(f.anthropic, r.URL.Path+" authorization="+auth+" x-api-key="+r.Header.Get("X-Api-Key"))
+		f.mu.Unlock()
+		io.WriteString(w, `{"type":"message"}`)
+		return
 	}
 	kind := "none"
 	switch auth {
@@ -128,6 +155,7 @@ type harness struct {
 	proxyCA    string // PEM file the client trusts
 	policyPath string
 	logs       *syncBuffer
+	claude     string // the real Claude credential setPolicy passes
 	pool       *x509.CertPool
 	net        *fakeNet
 }
@@ -213,7 +241,7 @@ func newHarness(t *testing.T, policyJSON string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert, err := fakeCA.Mint("github.com", "api.github.com", "uploads.github.com", "127.0.0.1")
+	cert, err := fakeCA.Mint("github.com", "api.github.com", "uploads.github.com", "api.anthropic.com", "127.0.0.1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +312,7 @@ func (h *harness) writePolicy(s string) *policy.Policy {
 	return p
 }
 
-func (h *harness) setPolicy(s string) { h.srv.SetPolicy(h.writePolicy(s), realToken) }
+func (h *harness) setPolicy(s string) { h.srv.SetPolicy(h.writePolicy(s), realToken, h.claude) }
 
 // upstreamRepo makes a bare repo on the fake GitHub with one commit on main.
 func (h *harness) upstreamRepo(name string) {
@@ -497,7 +525,8 @@ func TestGitThroughProxy(t *testing.T) {
 func (h *harness) checkLogs() {
 	h.t.Helper()
 	logs := h.logs.String()
-	if strings.Contains(logs, realToken) || strings.Contains(logs, testPH) {
+	if strings.Contains(logs, realToken) || strings.Contains(logs, testPH) || mentionsClaude(logs) ||
+		strings.Contains(logs, "REALclaude") || strings.Contains(logs, "SECONDclaude") || strings.Contains(logs, "REALkey") {
 		h.t.Error("a credential appears in the log")
 	}
 	sc := bufio.NewScanner(strings.NewReader(logs))
@@ -912,4 +941,169 @@ func TestWorkflowsThroughProxy(t *testing.T) {
 		t.Errorf("left in tmp: %v", left)
 	}
 	h.checkLogs()
+}
+
+// anthropicPolicy is a version 2 policy with the Claude credential's block and an allowlist that
+// lists nothing: the credential's hosts are reachable anyway.
+func anthropicPolicy(ph, header string) string {
+	return fmt.Sprintf(`{"version":2,"placeholder":%q,"github":{"repos":{"o/r":{}}},`+
+		`"egress":{"mode":"allowlist","allow":[]},`+
+		`"anthropic":{"placeholder":%q,"header":%q,"hosts":["api.anthropic.com"]}}`, testPH, ph, header)
+}
+
+func TestAnthropicThroughProxy(t *testing.T) {
+	h := newHarness(t, policyJSON(`{"o/r":{}}`, "refuse", `{"mode":"allowlist","allow":[]}`))
+	h.upstreamRepo("o/r")
+	c := h.client()
+	do := func(u string, hdr map[string]string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, u, strings.NewReader(`{}`))
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	last := func() string {
+		h.gh.mu.Lock()
+		defer h.gh.mu.Unlock()
+		if len(h.gh.anthropic) == 0 {
+			return ""
+		}
+		return h.gh.anthropic[len(h.gh.anthropic)-1]
+	}
+	const msgs = "https://api.anthropic.com/v1/messages"
+
+	// Without the block, api.anthropic.com is an ordinary host: refused by the empty allowlist.
+	if st, conn := connect(t, h.proxyAddr, "api.anthropic.com:443"); !strings.HasPrefix(st, "403") {
+		t.Errorf("no anthropic block, allowlist: %s", st)
+		conn.Close()
+	} else {
+		conn.Close()
+	}
+
+	// With it (setup token kind): intercepted, and the allowlist admits it.
+	h.claude = realClaude
+	h.setPolicy(anthropicPolicy(testClaudePH, policy.HeaderBearer))
+	if code, _ := do(msgs, map[string]string{"Authorization": "Bearer " + testClaudePH}); code != 200 ||
+		last() != "/v1/messages authorization=Bearer "+realClaude+" x-api-key=" {
+		t.Errorf("bearer swap: %d %q", code, last())
+	}
+	// The agent's own credential, or none, passes untouched.
+	if code, _ := do(msgs, map[string]string{"Authorization": "Bearer sk-ant-oat01-own"}); code != 200 ||
+		last() != "/v1/messages authorization=Bearer sk-ant-oat01-own x-api-key=" {
+		t.Errorf("own credential: %d %q", code, last())
+	}
+	// The GitHub placeholder is stripped on Anthropic's host, never swapped.
+	if code, _ := do(msgs, map[string]string{"Authorization": "Bearer " + testPH, "X-Api-Key": testPH}); code != 200 ||
+		last() != "/v1/messages authorization= x-api-key=" {
+		t.Errorf("GitHub placeholder on Anthropic: %d %q", code, last())
+	}
+	// The Claude placeholder in any other form is refused, in Anthropic's error shape.
+	for name, hdr := range map[string]map[string]string{
+		"x-api-key in bearer mode": {"X-Api-Key": testClaudePH},
+		"token scheme":             {"Authorization": "token " + testClaudePH},
+		"basic":                    {"Authorization": basic("x:" + testClaudePH)},
+		"suffix":                   {"Authorization": "Bearer " + testClaudePH + "x"},
+	} {
+		code, body := do(msgs, hdr)
+		var e struct {
+			Type  string `json:"type"`
+			Error struct {
+				Type    string `json:"type"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(body), &e); code != 403 || err != nil || e.Type != "error" ||
+			e.Error.Type != "permission_error" || !strings.HasPrefix(e.Error.Message, "devc-sbx: the Claude placeholder") {
+			t.Errorf("%s: %d %q", name, code, body)
+		}
+	}
+	// Another port on the credential's host is refused.
+	if st, conn := connect(t, h.proxyAddr, "api.anthropic.com:8443"); !strings.HasPrefix(st, "403") {
+		t.Errorf("api.anthropic.com:8443: %s", st)
+		conn.Close()
+	} else {
+		conn.Close()
+	}
+
+	// Host first: the Claude placeholder on GitHub's hosts is stripped, never swapped.
+	h.gh.mu.Lock()
+	n := len(h.gh.seen)
+	h.gh.mu.Unlock()
+	for _, u := range []string{"https://github.com/settings", "https://github.com/o/r/info/refs?service=git-upload-pack"} {
+		req, _ := http.NewRequest(http.MethodGet, u, nil)
+		req.Header.Set("Authorization", "Bearer "+testClaudePH)
+		req.Header.Set("X-Api-Key", testClaudePH)
+		if resp, err := c.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}
+	h.gh.mu.Lock()
+	for _, s := range h.gh.seen[n:] {
+		if !strings.HasSuffix(s, " none") {
+			t.Errorf("Claude placeholder on GitHub: %s", s)
+		}
+	}
+	h.gh.mu.Unlock()
+
+	// Plain HTTP strips it too.
+	echo := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "auth="+r.Header.Get("Authorization")+" key="+r.Header.Get("X-Api-Key"))
+	})}
+	el, _ := net.Listen("tcp", "127.0.0.1:0")
+	go echo.Serve(el)
+	defer echo.Close()
+	_, eport, _ := net.SplitHostPort(el.Addr().String())
+	h.setPolicy(strings.Replace(anthropicPolicy(testClaudePH, policy.HeaderBearer), `"allow":[]`, `"allow":["echo.test"]`, 1))
+	h.net.name("echo.test", "93.184.216.34")
+	h.net.route("93.184.216.34:"+eport, el.Addr().String())
+	req, _ := http.NewRequest(http.MethodGet, "http://echo.test:"+eport+"/", nil)
+	req.Header.Set("Authorization", "Bearer "+testClaudePH)
+	req.Header.Set("X-Api-Key", testClaudePH)
+	if resp, err := c.Do(req); err != nil {
+		t.Error(err)
+	} else {
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(b) != "auth= key=" {
+			t.Errorf("plain HTTP: %q", b)
+		}
+	}
+
+	// Reload with a new credential: the next swap uses it.
+	h.claude = realClaude2
+	h.setPolicy(anthropicPolicy(testClaudePH, policy.HeaderBearer))
+	if code, _ := do(msgs, map[string]string{"Authorization": "Bearer " + testClaudePH}); code != 200 ||
+		last() != "/v1/messages authorization=Bearer "+realClaude2+" x-api-key=" {
+		t.Errorf("after reload: %d %q", code, last())
+	}
+	// No credential: refused, never forwarded with the placeholder.
+	h.claude = ""
+	h.setPolicy(anthropicPolicy(testClaudePH, policy.HeaderBearer))
+	if code, body := do(msgs, map[string]string{"Authorization": "Bearer " + testClaudePH}); code != 503 ||
+		!strings.Contains(body, "no Claude credential") {
+		t.Errorf("no credential: %d %q", code, body)
+	}
+
+	// The API-key kind: x-api-key swapped; the placeholder as a bearer is refused.
+	h.claude = realClaudeKey
+	h.setPolicy(anthropicPolicy(testClaudeKeyPH, policy.HeaderAPIKey))
+	if code, _ := do(msgs, map[string]string{"X-Api-Key": testClaudeKeyPH}); code != 200 ||
+		last() != "/v1/messages authorization= x-api-key="+realClaudeKey {
+		t.Errorf("x-api-key swap: %d %q", code, last())
+	}
+	if code, _ := do(msgs, map[string]string{"Authorization": "Bearer " + testClaudeKeyPH}); code != 403 {
+		t.Errorf("api key as bearer: %d", code)
+	}
+
+	h.checkLogs()
+	if !strings.Contains(h.logs.String(), `"op":"anthropic","verdict":"allow","reason":"credential injected"`) {
+		t.Error("no anthropic injection log line")
+	}
 }

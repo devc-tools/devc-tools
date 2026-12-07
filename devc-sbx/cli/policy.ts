@@ -107,6 +107,7 @@ export function policyProblems(policy: unknown): string[] {
     policySchema as Record<string, unknown>,
     policy,
   );
+  problems.push(...anthropicDenied(policy));
   const repos = (policy as { github?: { repos?: unknown } })?.github?.repos;
   if (typeof repos === 'object' && repos !== null) {
     const seen = new Map<string, string>();
@@ -121,6 +122,38 @@ export function policyProblems(policy: unknown): string[] {
     }
   }
   return problems;
+}
+
+/**
+ * Whether an `egress.deny` entry covers `host` on port 443: exactly, or by its `*.suffix`, on
+ * every port or 443.
+ */
+export function denyCovers(entry: string, host: string): boolean {
+  const m = /^(.*?)(?::([0-9]+))?$/.exec(entry);
+  if (m === null || entry.startsWith('[')) return false;
+  if (m[2] !== undefined && m[2] !== '443') return false;
+  const h = m[1];
+  return h === host || (h.startsWith('*.') && host.endsWith(h.slice(1)));
+}
+
+/** The Claude credential's hosts that `egress.deny` also names: a rule the schema cannot state. */
+function anthropicDenied(policy: unknown): string[] {
+  const p = policy as {
+    anthropic?: { hosts?: unknown };
+    egress?: { deny?: unknown };
+  };
+  const hosts = p?.anthropic?.hosts;
+  const deny = p?.egress?.deny;
+  if (!Array.isArray(hosts) || !Array.isArray(deny)) return [];
+  const out: string[] = [];
+  for (const h of hosts) {
+    for (const d of deny) {
+      if (typeof h === 'string' && typeof d === 'string' && denyCovers(d, h)) {
+        out.push(`$.anthropic.hosts: "${h}" is also in egress.deny ("${d}")`);
+      }
+    }
+  }
+  return out;
 }
 
 /** Throws (exit 2) when `policy` is not valid. */

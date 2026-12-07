@@ -31,6 +31,7 @@ var version = "dev"
 const (
 	defaultStateDir   = "/var/lib/devc-sbx"
 	defaultCredential = "/run/devc-sbx/github-token"
+	defaultAnthropic  = "/run/devc-sbx/anthropic-credential"
 	shutdownGrace     = 30 * time.Second
 	pollInterval      = 2 * time.Second
 	// How long --listen-net waits for an address in its subnets to appear.
@@ -77,11 +78,12 @@ func serve(args []string) int {
 	listen := fs.String("listen", ":3128", "listen address")
 	listenNet := fs.String("listen-net", "", "comma-separated subnets: listen only on this host's addresses in them, on --listen's port")
 	credPath := fs.String("credential-file", defaultCredential, "file holding the GitHub token")
+	anPath := fs.String("anthropic-credential-file", defaultAnthropic, "file holding the Claude credential (read when the policy has \"anthropic\")")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *policyPath == "" || fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>]")
+		fmt.Fprintln(os.Stderr, "usage: devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>] [--anthropic-credential-file <file>]")
 		return 2
 	}
 	subnets, err := parseSubnets(*listenNet)
@@ -96,18 +98,22 @@ func serve(args []string) int {
 		return 2
 	}
 	token, terr := readCredential(*credPath)
+	an, aerr := readAnthropic(pol, *anPath)
 	c, err := ca.LoadOrCreate(*stateDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "devc-sbx-proxy: CA:", err)
 		return 1
 	}
-	srv, err := proxy.New(proxy.Options{Policy: pol, Token: token, CA: c, StateDir: *stateDir})
+	srv, err := proxy.New(proxy.Options{Policy: pol, Token: token, Anthropic: an, CA: c, StateDir: *stateDir})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "devc-sbx-proxy:", err)
 		return 1
 	}
 	if terr != nil {
 		srv.LogEvent("credential", terr.Error())
+	}
+	if aerr != nil {
+		srv.LogEvent("credential", aerr.Error())
 	}
 
 	addrs := []string{*listen}
@@ -146,13 +152,17 @@ func serve(args []string) int {
 		if err != nil {
 			srv.LogEvent("reload", why+": "+err.Error())
 		}
-		srv.SetPolicy(p, tok)
+		an, err := readAnthropic(p, *anPath)
+		if err != nil {
+			srv.LogEvent("reload", why+": "+err.Error())
+		}
+		srv.SetPolicy(p, tok, an)
 		srv.LogEvent("reload", why+": policy loaded")
 	}
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	go watch(ctx, []string{*policyPath, *credPath}, func() { reload("file changed") })
+	go watch(ctx, []string{*policyPath, *credPath, *anPath}, func() { reload("file changed") })
 
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
@@ -260,6 +270,23 @@ func readCredential(path string) (string, error) {
 		return "", fmt.Errorf("the credential file %s is empty; injection is refused", path)
 	}
 	return tok, nil
+}
+
+// readAnthropic reads the Claude credential when the policy has an "anthropic" block (else
+// nothing, and no file is needed). A value without the prefix the block's header needs is refused
+// (injection is then refused), so a Console key is never sent as a bearer token or the reverse.
+func readAnthropic(p *policy.Policy, path string) (string, error) {
+	if p.Anthropic == nil {
+		return "", nil
+	}
+	v, err := readCredential(path)
+	if err != nil {
+		return "", err
+	}
+	if want := p.Anthropic.CredentialPrefix(); !strings.HasPrefix(v, want) {
+		return "", fmt.Errorf("the Claude credential in %s does not start %s, as anthropic.header %q needs; injection is refused", path, want, p.Anthropic.Header)
+	}
+	return v, nil
 }
 
 // watch calls changed when any of the files' size, mode or modification time changes.

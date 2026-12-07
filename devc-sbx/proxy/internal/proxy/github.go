@@ -50,6 +50,8 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	st := s.state()
+	// Host first: GitHub's hosts never get the Claude credential, so its placeholder goes.
+	stripAnthropicPlaceholder(r.Header, st.policy)
 
 	if host != hostGitHub {
 		// api.github.com and uploads.github.com open in a later plan (devc-sbx-gh-api).

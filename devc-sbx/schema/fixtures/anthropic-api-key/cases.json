@@ -1,0 +1,20 @@
+[
+  {
+    "name": "the API key's host",
+    "host": "api.anthropic.com",
+    "credential": "anthropic",
+    "egress": "allow"
+  },
+  {
+    "name": "uploads.github.com stays GitHub's",
+    "host": "uploads.github.com",
+    "credential": "github",
+    "egress": "allow"
+  },
+  {
+    "name": "open egress: any other host, no credential",
+    "host": "example.org",
+    "credential": "none",
+    "egress": "allow"
+  }
+]

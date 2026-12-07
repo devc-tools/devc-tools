@@ -29,12 +29,26 @@ const (
 	EgressAllowlist = "allowlist"
 )
 
+// The policy file versions the loader knows. Version 2 added "anthropic".
+const (
+	VersionMin = 1
+	VersionMax = 2
+)
+
+// Anthropic credential headers: where the placeholder, and the real credential, go.
+const (
+	HeaderBearer = "authorization-bearer" // Authorization: Bearer <token> (a claude setup-token)
+	HeaderAPIKey = "x-api-key"            // x-api-key: <key> (a Console API key)
+)
+
 // Policy is a loaded, validated and defaulted policy file.
 type Policy struct {
 	Version     int    `json:"version"`
 	Placeholder string `json:"placeholder"`
 	GitHub      GitHub `json:"github"`
 	Egress      Egress `json:"egress"`
+	// Anthropic is the Claude credential's block; nil when the proxy holds no Claude credential.
+	Anthropic *Anthropic `json:"anthropic"`
 
 	// repos keyed by lower-cased "owner/repo".
 	repos map[string]*Repo
@@ -73,6 +87,58 @@ type TagRule struct {
 	Delete bool   `json:"delete"`
 }
 
+// Anthropic is the "anthropic" object: the Claude credential's own placeholder, the header it
+// travels in, and the only hosts it is swapped on.
+type Anthropic struct {
+	Placeholder string   `json:"placeholder"`
+	Header      string   `json:"header"`
+	Hosts       []string `json:"hosts"`
+}
+
+// HasHost reports whether h (lower-case, no trailing dot) is one of the credential's hosts.
+func (a *Anthropic) HasHost(h string) bool {
+	if a == nil {
+		return false
+	}
+	for _, x := range a.Hosts {
+		if x == h {
+			return true
+		}
+	}
+	return false
+}
+
+// CredentialPrefix is the prefix the real credential, and the placeholder, carry for the header.
+func (a *Anthropic) CredentialPrefix() string {
+	if a.Header == HeaderAPIKey {
+		return "sk-ant-api03-"
+	}
+	return "sk-ant-oat01-"
+}
+
+// The credentials CredentialFor names.
+const (
+	CredentialGitHub    = "github"
+	CredentialAnthropic = "anthropic"
+	CredentialNone      = "none"
+)
+
+// CredentialFor is the host-first decision: the one credential that may be injected on host h
+// (lower-case, no trailing dot), whatever placeholder a request carries. GitHub's token only on
+// GitHub's intercepted hosts, the Claude credential only on its own hosts, nothing elsewhere.
+func (p *Policy) CredentialFor(h string) string {
+	switch {
+	case interceptedHosts[h]:
+		return CredentialGitHub
+	case p.IsAnthropicHost(h):
+		return CredentialAnthropic
+	}
+	return CredentialNone
+}
+
+// IsAnthropicHost reports whether the proxy swaps the Claude credential on host h.
+func (p *Policy) IsAnthropicHost(h string) bool { return p.Anthropic.HasHost(h) }
+
 // Egress is the "egress" object.
 type Egress struct {
 	Mode    string   `json:"mode"`
@@ -85,7 +151,12 @@ type Egress struct {
 
 var (
 	placeholderRe = regexp.MustCompile(`^devcsbx_[0-9A-Za-z]{40}$`)
-	repoKeyRe     = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
+	// anthropicPlaceholderRe: the real credential's prefix (Claude Code and pi branch on it), then
+	// devcsbx_ and 40 base62 characters.
+	anthropicPlaceholderRe = regexp.MustCompile(`^sk-ant-(?:oat01|api03)-devcsbx_[0-9A-Za-z]{40}$`)
+	// anthropicHostRe: the Claude credential only ever goes to Anthropic's own names.
+	anthropicHostRe = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*anthropic\.com$`)
+	repoKeyRe       = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
 )
 
 // Load reads and validates a policy file.
@@ -124,6 +195,20 @@ func Parse(b []byte) (*Policy, error) {
 		}
 		if _, ok := eg["mode"]; !ok {
 			return nil, errors.New(`policy: missing "egress.mode"`)
+		}
+	}
+	if a, ok := raw["anthropic"]; ok {
+		var an map[string]json.RawMessage
+		if err := json.Unmarshal(a, &an); err != nil {
+			return nil, fmt.Errorf("policy: anthropic: %w", err)
+		}
+		if an == nil {
+			return nil, errors.New("policy: anthropic: must be an object")
+		}
+		for _, k := range []string{"placeholder", "header", "hosts"} {
+			if _, ok := an[k]; !ok {
+				return nil, fmt.Errorf("policy: missing %q", "anthropic."+k)
+			}
 		}
 	}
 	if err := checkRules(gh["repos"]); err != nil {
@@ -170,8 +255,8 @@ func checkRules(repos json.RawMessage) error {
 }
 
 func (p *Policy) validate() error {
-	if p.Version != 1 {
-		return fmt.Errorf("version %d is not supported (want 1)", p.Version)
+	if p.Version < VersionMin || p.Version > VersionMax {
+		return fmt.Errorf("version %d is not supported (want %d to %d)", p.Version, VersionMin, VersionMax)
 	}
 	if !placeholderRe.MatchString(p.Placeholder) {
 		return errors.New("placeholder must be devcsbx_ followed by 40 letters and digits")
@@ -221,7 +306,52 @@ func (p *Policy) validate() error {
 		}
 		p.repos[key] = r
 	}
-	return p.validateEgress()
+	if err := p.validateEgress(); err != nil {
+		return err
+	}
+	return p.validateAnthropic()
+}
+
+// validateAnthropic checks the "anthropic" block: version 2, its own placeholder whose prefix
+// matches the header, and hosts that are Anthropic's, listed once, and not in egress.deny.
+func (p *Policy) validateAnthropic() error {
+	a := p.Anthropic
+	if a == nil {
+		return nil
+	}
+	if p.Version < 2 {
+		return errors.New(`"anthropic" needs version 2`)
+	}
+	if !anthropicPlaceholderRe.MatchString(a.Placeholder) {
+		return errors.New("anthropic.placeholder must be sk-ant-oat01- or sk-ant-api03-, then devcsbx_ and 40 letters and digits")
+	}
+	switch a.Header {
+	case HeaderBearer, HeaderAPIKey:
+	default:
+		return fmt.Errorf("anthropic.header %q: want %q or %q", a.Header, HeaderBearer, HeaderAPIKey)
+	}
+	if !strings.HasPrefix(a.Placeholder, a.CredentialPrefix()) {
+		return fmt.Errorf("anthropic.placeholder does not start %s, which header %q needs", a.CredentialPrefix(), a.Header)
+	}
+	if len(a.Hosts) == 0 {
+		return errors.New("anthropic.hosts is empty")
+	}
+	seen := map[string]bool{}
+	for _, h := range a.Hosts {
+		if !anthropicHostRe.MatchString(h) {
+			return fmt.Errorf("anthropic.hosts: %q is not an anthropic.com host name (lower case)", h)
+		}
+		if seen[h] {
+			return fmt.Errorf("anthropic.hosts: %q is listed twice", h)
+		}
+		seen[h] = true
+		for _, e := range p.Egress.deny {
+			if e.matches(h, 443) {
+				return fmt.Errorf("anthropic.hosts: %q is also in egress.deny (%q)", h, e.raw)
+			}
+		}
+	}
+	return nil
 }
 
 // checkPattern rejects an empty pattern and characters git refuses in a ref name.

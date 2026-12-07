@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strings"
+
+	"github.com/devc-tools/devc-tools/devc-sbx/proxy/internal/policy"
 )
 
 type authKind int
@@ -39,6 +41,9 @@ func carriesPlaceholder(v, ph string) bool {
 // mentionsPlaceholder is wider than carriesPlaceholder: the placeholder anywhere in the value,
 // raw or inside a Basic credential.
 func mentionsPlaceholder(v, ph string) bool {
+	if ph == "" {
+		return false
+	}
 	if strings.Contains(v, ph) {
 		return true
 	}
@@ -68,8 +73,13 @@ func authState(h http.Header, ph string) authKind {
 // stripPlaceholder removes every Authorization value that mentions the placeholder, so it is
 // never forwarded.
 func stripPlaceholder(h http.Header, ph string) {
-	vals := h.Values("Authorization")
-	if len(vals) == 0 {
+	stripFrom(h, "Authorization", ph)
+}
+
+// stripFrom removes every value of header name that mentions ph. An empty ph strips nothing.
+func stripFrom(h http.Header, name, ph string) {
+	vals := h.Values(name)
+	if len(vals) == 0 || ph == "" {
 		return
 	}
 	keep := vals[:0:0]
@@ -78,8 +88,23 @@ func stripPlaceholder(h http.Header, ph string) {
 			keep = append(keep, v)
 		}
 	}
-	h.Del("Authorization")
+	h.Del(name)
 	for _, v := range keep {
-		h.Add("Authorization", v)
+		h.Add(name, v)
+	}
+}
+
+// credentialHeaders are the headers a placeholder is looked for (and stripped from) when it is
+// not swapped: Authorization (GitHub's forms, Bearer) and x-api-key.
+var credentialHeaders = []string{"Authorization", "X-Api-Key"}
+
+// stripAnthropicPlaceholder removes the Claude placeholder from the credential headers, on a host
+// where it is never swapped. Nothing when the policy has no Claude credential.
+func stripAnthropicPlaceholder(h http.Header, p *policy.Policy) {
+	if p.Anthropic == nil {
+		return
+	}
+	for _, name := range credentialHeaders {
+		stripFrom(h, name, p.Anthropic.Placeholder)
 	}
 }

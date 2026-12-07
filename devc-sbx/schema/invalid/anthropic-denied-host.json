@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "placeholder": "devcsbx_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {
+      "o/r": {}
+    }
+  },
+  "egress": {
+    "mode": "allowlist",
+    "private": "deny",
+    "allow": [
+      "registry.npmjs.org"
+    ],
+    "deny": [
+      "api.anthropic.com"
+    ]
+  },
+  "anthropic": {
+    "placeholder": "sk-ant-oat01-devcsbx_Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4x",
+    "header": "authorization-bearer",
+    "hosts": [
+      "api.anthropic.com"
+    ]
+  }
+}

@@ -101,6 +101,10 @@ func TestFixtures(t *testing.T) {
 		t.Fatalf("no fixtures: %v", err)
 	}
 	for _, dir := range dirs {
+		if strings.HasPrefix(filepath.Base(dir), "anthropic") {
+			t.Run(filepath.Base(dir), func(t *testing.T) { runAnthropicFixture(t, dir) })
+			continue
+		}
 		if strings.HasPrefix(filepath.Base(dir), "egress") {
 			t.Run(filepath.Base(dir), func(t *testing.T) { runEgressFixture(t, dir) })
 			continue
@@ -192,6 +196,41 @@ func runEgressFixture(t *testing.T, dir string) {
 		}
 		if verdict != c.Want || !strings.HasPrefix(reason, c.ReasonPrefix) || (c.ReasonPrefix == "" && reason != "") {
 			t.Errorf("%s: got %s %q, want %s %q…", c.Name, verdict, reason, c.Want, c.ReasonPrefix)
+		}
+	}
+}
+
+// anthropicCase is a case of the fixtures/anthropic* directories: the credential the host-first
+// decision picks for host, and whether plain egress to it on port 443 is allowed.
+type anthropicCase struct {
+	Name       string `json:"name"`
+	Host       string `json:"host"`
+	Credential string `json:"credential"`
+	Egress     string `json:"egress"`
+}
+
+func runAnthropicFixture(t *testing.T, dir string) {
+	p, err := Load(filepath.Join(dir, "policy.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []anthropicCase
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if got := p.CredentialFor(c.Host); got != c.Credential {
+			t.Errorf("%s: credential %s, want %s", c.Name, got, c.Credential)
+		}
+		v := p.DecideEgress(c.Host, 443)
+		if got := map[bool]string{true: Allow, false: Refuse}[v.Allowed]; got != c.Egress {
+			t.Errorf("%s: egress %s (%s), want %s", c.Name, got, v.Reason, c.Egress)
 		}
 	}
 }
@@ -518,6 +557,7 @@ func TestSchemaMatchesStructs(t *testing.T) {
 		"policy":     {props(schema), tags(Policy{})},
 		"github":     {props(top["github"]), tags(GitHub{})},
 		"egress":     {props(top["egress"]), tags(Egress{})},
+		"anthropic":  {props(top["anthropic"]), tags(Anthropic{})},
 		"repo":       {props(defs["repo"]), tags(Repo{})},
 		"branchRule": {props(defs["branchRule"]), tags(Rule{})},
 		"tagRule":    {props(defs["tagRule"]), tags(TagRule{})},

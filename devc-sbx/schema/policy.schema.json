@@ -7,7 +7,10 @@
   "additionalProperties": false,
   "required": ["version", "placeholder", "github"],
   "properties": {
-    "version": { "const": 1 },
+    "version": {
+      "description": "1, or 2 (which added \"anthropic\"). The CLI writes 2; the proxy reads both.",
+      "enum": [1, 2]
+    },
     "placeholder": {
       "description": "The sandbox's placeholder token: devcsbx_ and 40 base62 characters.",
       "type": "string",
@@ -61,8 +64,47 @@
           }
         }
       }
+    },
+    "anthropic": {
+      "description": "The Claude credential (devc-sbx-claude-credential): its own placeholder, the header it travels in, and the only hosts it is swapped on. Absent: the proxy holds no Claude credential and intercepts no Anthropic host. Needs version 2.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["placeholder", "header", "hosts"],
+      "properties": {
+        "placeholder": {
+          "description": "The sandbox's Claude placeholder: the real credential's prefix, then devcsbx_ and 40 base62 characters. Never the GitHub placeholder.",
+          "type": "string",
+          "pattern": "^sk-ant-(?:oat01|api03)-devcsbx_[0-9A-Za-z]{40}$"
+        },
+        "header": {
+          "description": "authorization-bearer: \"Authorization: Bearer\" (a claude setup-token, sk-ant-oat01-). x-api-key: the x-api-key header (a Console API key, sk-ant-api03-).",
+          "enum": ["authorization-bearer", "x-api-key"]
+        },
+        "hosts": {
+          "description": "The hosts the placeholder is swapped on: exact, lower-case anthropic.com names, each once, none in egress.deny.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)*anthropic\\.com$"
+          }
+        }
+      },
+      "if": {
+        "properties": { "header": { "const": "x-api-key" } },
+        "required": ["header"]
+      },
+      "then": {
+        "properties": { "placeholder": { "pattern": "^sk-ant-api03-" } }
+      },
+      "else": {
+        "properties": { "placeholder": { "pattern": "^sk-ant-oat01-" } }
+      }
     }
   },
+  "if": { "required": ["anthropic"] },
+  "then": { "properties": { "version": { "const": 2 } } },
   "$defs": {
     "egressEntry": {
       "description": "host or host:port. host: a lower-case name, exact or *.suffix, an IPv4 address, or a bracketed IPv6 address. port: 1-65535, no leading zero; none means every port.",

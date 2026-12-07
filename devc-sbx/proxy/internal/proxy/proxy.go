@@ -1,6 +1,9 @@
 // Package proxy is devc-sbx's HTTP proxy: it intercepts GitHub's hosts, recognizes the
 // sandbox's placeholder token, applies the policy's per-repo rules, and swaps the placeholder
-// for the real credential on what they allow. Other hosts are tunnelled without interception.
+// for the real credential on what they allow. When the policy has a Claude credential it also
+// intercepts that credential's hosts (api.anthropic.com) and swaps the Claude placeholder there
+// only. The host decides first which credential may be injected; each placeholder is swapped only
+// on its own credential's hosts. Other hosts are tunnelled without interception.
 package proxy
 
 import (
@@ -35,17 +38,15 @@ const (
 	hostUploads = "uploads.github.com"
 )
 
-func isGitHubHost(h string) bool {
-	return h == hostGitHub || h == hostAPI || h == hostUploads
-}
-
 // Options configure a Server.
 type Options struct {
-	Policy   *policy.Policy
-	Token    string // the real GitHub token; may be empty (injection is then refused)
-	CA       *ca.CA
-	StateDir string
-	Log      io.Writer // decision lines; stderr when nil
+	Policy *policy.Policy
+	Token  string // the real GitHub token; may be empty (injection is then refused)
+	// Anthropic is the real Claude credential; may be empty (injection is then refused).
+	Anthropic string
+	CA        *ca.CA
+	StateDir  string
+	Log       io.Writer // decision lines; stderr when nil
 
 	// Test-only overrides; no flag sets them.
 
@@ -67,8 +68,9 @@ type Options struct {
 }
 
 type state struct {
-	policy *policy.Policy
-	token  string
+	policy    *policy.Policy
+	token     string
+	anthropic string
 }
 
 // Server is the proxy. It is an http.Handler for the listening server.
@@ -86,6 +88,7 @@ type Server struct {
 	plainTr   *http.Transport
 	plain     *httputil.ReverseProxy
 	ghProxies map[string]*httputil.ReverseProxy
+	anProxy   *httputil.ReverseProxy
 	clones    *clones
 	defaults  *defaultBranches
 
@@ -111,7 +114,7 @@ func New(o Options) (*Server, error) {
 	if s.logw == nil {
 		s.logw = os.Stderr
 	}
-	s.st.Store(&state{policy: o.Policy, token: o.Token})
+	s.st.Store(&state{policy: o.Policy, token: o.Token, anthropic: o.Anthropic})
 
 	dial := o.UpstreamDial
 	if dial == nil {
@@ -166,6 +169,18 @@ func New(o Options) (*Server, error) {
 			ErrorLog:      log.New(io.Discard, "", 0),
 		}
 	}
+	// The Claude credential's hosts: the handler puts the CONNECT host in the request's URL.
+	s.anProxy = &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme = "https"
+			pr.Out.URL.Host = pr.In.URL.Host
+			pr.Out.Host = pr.In.URL.Host
+		},
+		Transport:     s.upstream,
+		FlushInterval: -1,
+		ErrorHandler:  s.upstreamError,
+		ErrorLog:      log.New(io.Discard, "", 0),
+	}
 	base := o.GitRemoteBase
 	if base == "" {
 		base = "https://github.com"
@@ -185,10 +200,10 @@ func New(o Options) (*Server, error) {
 	return s, nil
 }
 
-// SetPolicy swaps in a reloaded policy and credential. Idle plain-HTTP connections are closed,
-// so none dialed under the old egress rules is reused.
-func (s *Server) SetPolicy(p *policy.Policy, token string) {
-	s.st.Store(&state{policy: p, token: token})
+// SetPolicy swaps in a reloaded policy and credentials (GitHub's token, the Claude credential).
+// Idle plain-HTTP connections are closed, so none dialed under the old egress rules is reused.
+func (s *Server) SetPolicy(p *policy.Policy, token, anthropic string) {
+	s.st.Store(&state{policy: p, token: token, anthropic: anthropic})
 	s.plainTr.CloseIdleConnections()
 }
 
@@ -219,13 +234,19 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	host = normHost(host)
-	if isGitHubHost(host) {
-		if port != "443" {
-			s.logLine(entry{Host: host, Op: "tunnel", Verdict: policy.Refuse, Reason: "port " + port})
-			refuse(w, http.StatusForbidden, host+" is reached on port 443 only")
+	// Host first: the host picks the one credential that may be injected there.
+	switch s.state().policy.CredentialFor(host) {
+	case policy.CredentialGitHub:
+		if s.refusePort(w, host, port) {
 			return
 		}
-		s.mitm(w, host)
+		s.mitm(w, host, &ghHandler{s: s, host: host})
+		return
+	case policy.CredentialAnthropic:
+		if s.refusePort(w, host, port) {
+			return
+		}
+		s.mitm(w, host, &anthropicHandler{s: s, host: host})
 		return
 	}
 	pn, err := strconv.Atoi(port)
@@ -240,6 +261,16 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.tunnel(w, r, net.JoinHostPort(host, port), host, v)
+}
+
+// refusePort refuses a CONNECT to an intercepted host on a port other than 443.
+func (s *Server) refusePort(w http.ResponseWriter, host, port string) bool {
+	if port == "443" {
+		return false
+	}
+	s.logLine(entry{Host: host, Op: "tunnel", Verdict: policy.Refuse, Reason: "port " + port})
+	refuse(w, http.StatusForbidden, host+" is reached on port 443 only")
+	return true
 }
 
 func (s *Server) tunnel(w http.ResponseWriter, r *http.Request, addr, host string, v policy.EgressVerdict) {
@@ -301,8 +332,8 @@ type bufConn struct {
 
 func (c *bufConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
-// mitm terminates TLS for one of GitHub's hosts and serves its requests with ghHandler.
-func (s *Server) mitm(w http.ResponseWriter, host string) {
+// mitm terminates TLS for an intercepted host and serves its requests with handler.
+func (s *Server) mitm(w http.ResponseWriter, host string, handler http.Handler) {
 	conn, brw, err := hijack(w)
 	if err != nil {
 		return
@@ -330,7 +361,7 @@ func (s *Server) mitm(w http.ResponseWriter, host string) {
 
 	l := newOneConnListener(tlsConn)
 	srv := &http.Server{
-		Handler:           &ghHandler{s: s, host: host},
+		Handler:           handler,
 		ReadHeaderTimeout: 60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          log.New(io.Discard, "", 0),
@@ -458,6 +489,7 @@ func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stripPlaceholder(r.Header, st.policy.Placeholder)
+	stripAnthropicPlaceholder(r.Header, st.policy)
 	s.plain.ServeHTTP(w, r.WithContext(withVerdict(r.Context(), v)))
 }
 

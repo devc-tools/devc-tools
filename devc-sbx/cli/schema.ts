@@ -28,7 +28,10 @@ const KNOWN = new Set([
   '$ref',
   'if',
   'then',
+  'else',
   'not',
+  'minItems',
+  'uniqueItems',
 ]);
 
 function typeOf(v: unknown): string {
@@ -125,6 +128,17 @@ export function validateSchema(root: Schema, value: unknown): string[] {
         check(schema.items as Schema, item, `${at}[${i}]`, out)
       );
     }
+    if (Array.isArray(v)) {
+      if (typeof schema.minItems === 'number' && v.length < schema.minItems) {
+        out.push(`${at}: fewer than ${schema.minItems} items`);
+      }
+      if (
+        schema.uniqueItems === true &&
+        new Set(v.map((x) => JSON.stringify(x))).size !== v.length
+      ) {
+        out.push(`${at}: lists an item twice`);
+      }
+    }
     if (schema.not !== undefined) {
       const sub: string[] = [];
       check(schema.not as Schema, v, at, sub);
@@ -137,6 +151,8 @@ export function validateSchema(root: Schema, value: unknown): string[] {
       check(schema.if as Schema, v, at, sub);
       if (sub.length === 0 && schema.then !== undefined) {
         check(schema.then as Schema, v, at, out);
+      } else if (sub.length > 0 && schema.else !== undefined) {
+        check(schema.else as Schema, v, at, out);
       }
     }
   };

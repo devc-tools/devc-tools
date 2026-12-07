@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "placeholder": "devcsbx_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {
+      "o/r": {}
+    }
+  },
+  "egress": {
+    "mode": "open",
+    "private": "deny",
+    "allow": [],
+    "deny": []
+  },
+  "anthropic": {
+    "placeholder": "sk-ant-api03-devcsbx_Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5x",
+    "header": "x-api-key",
+    "hosts": [
+      "api.anthropic.com"
+    ]
+  }
+}
