@@ -3,6 +3,12 @@
 
 import { EXIT, SandboxError } from './errors.ts';
 import { isMissingBinary, type Runner } from './runner.ts';
+import {
+  type CredentialHost,
+  type CredentialSource,
+  readCredential,
+} from './credential.ts';
+import { DEFAULT_GITHUB_CREDENTIAL } from './config.ts';
 import { LABEL_ID, LABEL_PROFILE, LABEL_ROLE, labelArgs } from './resources.ts';
 
 export interface ContainerRow {
@@ -251,6 +257,24 @@ export class Docker {
 }
 
 /** The host's GitHub token from `gh auth token`. Exit 3 when `gh` is missing or logged out. */
+/**
+ * The GitHub token from `services.github.credential`. The default (`gh auth token`) keeps its own
+ * messages (install `gh`, `gh auth login`); any other source gets {@link readCredential}'s.
+ */
+export function githubCredential(
+  source: CredentialSource,
+  host: CredentialHost,
+): Promise<string> {
+  const def = (DEFAULT_GITHUB_CREDENTIAL as { command: string[] }).command;
+  if (
+    'command' in source && source.command.length === def.length &&
+    source.command.every((a, i) => a === def[i])
+  ) {
+    return ghToken(host.runner);
+  }
+  return readCredential(source, 'services.github.credential', host);
+}
+
 export async function ghToken(runner: Runner): Promise<string> {
   let res;
   try {

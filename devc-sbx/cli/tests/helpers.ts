@@ -160,11 +160,18 @@ export function fakeDeps(
   home: string,
   runner: FakeRunner,
   devcontainer = new FakeDevcontainer(),
-): Deps & { lines: string[]; errs: string[]; answers: string[] } {
+): Deps & {
+  lines: string[];
+  errs: string[];
+  answers: string[];
+  envVars: Record<string, string>;
+} {
   const lines: string[] = [];
   const errs: string[] = [];
   /** What `ask` answers, in order (null once they run out); each question goes to `lines`. */
   const answers: string[] = [];
+  /** The terminal's environment variables `env` answers from. */
+  const envVars: Record<string, string> = {};
   return {
     runner,
     devcontainer,
@@ -180,8 +187,10 @@ export function fakeDeps(
       lines.push(q);
       return Promise.resolve(answers.shift() ?? null);
     },
+    env: (name) => envVars[name],
     lines,
     errs,
     answers,
+    envVars,
   };
 }

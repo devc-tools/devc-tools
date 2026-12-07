@@ -72,7 +72,7 @@ Deno.test('resolution fills every default and validates', () => {
         },
       },
     },
-    egress: { mode: 'allowlist', allow: ['example.com'] },
+    egress: { allow: ['example.com'] },
   });
   const placeholder = generatePlaceholder();
   const policy = resolvePolicy(config, placeholder);
@@ -155,26 +155,45 @@ Deno.test('the schema check catches what a hand-built policy gets wrong', () => 
 Deno.test('egress keys resolve, with defaults, and validate', () => {
   const placeholder = generatePlaceholder();
   const def = resolvePolicy(validateConfig({}), placeholder);
+  // allow: ["*"] (the default) is the proxy's open mode; private is always deny.
   assertEquals(def.egress, {
     mode: 'open',
     private: 'deny',
     allow: [],
     deny: [],
   });
+  assertEquals(policyProblems(def), []);
+  const open = resolvePolicy(
+    validateConfig({
+      egress: { allow: ['host.docker.internal:5432', '*', 'a.b'] },
+    }),
+    placeholder,
+  );
+  assertEquals(open.egress, {
+    mode: 'open',
+    private: 'deny',
+    allow: ['host.docker.internal:5432', 'a.b'],
+    deny: [],
+  });
   const full = resolvePolicy(
     validateConfig({
       egress: {
-        mode: 'allowlist',
-        private: 'allow',
         allow: ['host.docker.internal:5432', '[fd00::5]:80', '*.x.org:1'],
         deny: ['*.example.net', 'm.example.org:443'],
       },
     }),
     placeholder,
   );
-  assertEquals(full.egress.private, 'allow');
+  assertEquals(full.egress.mode, 'allowlist');
+  assertEquals(full.egress.private, 'deny');
   assertEquals(full.egress.deny, ['*.example.net', 'm.example.org:443']);
   assertEquals(policyProblems(full), []);
+  const none = resolvePolicy(
+    validateConfig({ egress: { allow: [] } }),
+    placeholder,
+  );
+  assertEquals(none.egress.mode, 'allowlist');
+  assertEquals(none.egress.allow, []);
   assertNotEquals(
     policyProblems({ ...def, egress: { ...def.egress, private: 'x' } }),
     [],
@@ -218,14 +237,14 @@ Deno.test('policySummary: local network, exceptions and the deny list', () => {
       '  always refused: *.example.net, m.example.org:443',
     ],
   );
-  assertEquals(
-    summary({ private: 'allow', allow: ['host.docker.internal:5432'] }).slice(
-      -1,
-    ),
-    ['  this machine and local network: allowed (egress.private is "allow")'],
-  );
-  assertEquals(summary({ allow: ['registry.npmjs.org'] }).slice(-1), [
+  assertEquals(summary({ allow: ['registry.npmjs.org'] }).slice(-2), [
+    '  other sites: only registry.npmjs.org',
     '  this machine and local network: refused',
+  ]);
+  assertEquals(summary({ allow: ['*', 'h.test:5432'] }).slice(-3), [
+    '  other sites: open',
+    '  this machine and local network: refused',
+    '  exceptions: h.test:5432',
   ]);
   for (const e of ['a.b:1', '10.0.0.5:80', '[::1]:80']) {
     assertEquals(isException(e), true, e);

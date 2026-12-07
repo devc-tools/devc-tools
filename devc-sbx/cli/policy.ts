@@ -1,9 +1,11 @@
 // The resolved policy (`policy.json`) the proxy reads: the config's `github` and `egress` with
-// every default filled, plus this sandbox's placeholder. Shape and rules:
+// every default filled, plus this sandbox's placeholder. The config's `egress` maps onto the
+// policy's: `"*"` in `allow` is mode `open` (else `allowlist`), and `private` is always `deny`
+// (an exact host:port in `allow` is the only private exception). Shape and rules:
 // `devc-sbx/schema/policy.schema.json`, shared with the proxy.
 
 import policySchema from '../schema/policy.schema.json' with { type: 'json' };
-import type { SandboxConfig } from './config.ts';
+import { EGRESS_ANY, type SandboxConfig } from './config.ts';
 import { validateSchema } from './schema.ts';
 import { SandboxError } from './errors.ts';
 
@@ -21,7 +23,8 @@ export interface PolicyTagRule {
 }
 
 export interface PolicyRepo {
-  read: boolean;
+  /** Always true: a listed repo can always be fetched (the config's `read` was removed). */
+  read: true;
   push: PolicyBranchRule[];
   tags: PolicyTagRule[];
   workflows: boolean;
@@ -36,7 +39,8 @@ export interface Policy {
   };
   egress: {
     mode: 'open' | 'allowlist';
-    private: 'deny' | 'allow';
+    /** Always `deny`: the CLI never writes the proxy's `allow`. */
+    private: 'deny';
     allow: string[];
     deny: string[];
   };
@@ -66,7 +70,7 @@ export function resolvePolicy(
   const repos: Record<string, PolicyRepo> = {};
   for (const [name, entry] of Object.entries(config.services.github.repos)) {
     repos[name] = {
-      read: entry.read ?? true,
+      read: true,
       push: (entry.push ?? []).map((r) => ({
         branch: r.branch,
         default: r.default ?? false,
@@ -86,9 +90,9 @@ export function resolvePolicy(
     placeholder,
     github: { repos, unlisted: config.services.github.unlisted },
     egress: {
-      mode: config.egress.mode,
-      private: config.egress.private,
-      allow: [...config.egress.allow],
+      mode: config.egress.allow.includes(EGRESS_ANY) ? 'open' : 'allowlist',
+      private: 'deny',
+      allow: config.egress.allow.filter((h) => h !== EGRESS_ANY),
       deny: [...config.egress.deny],
     },
   };
@@ -142,7 +146,7 @@ export function policySummary(policy: Policy): string[] {
   if (names.length === 0) lines.push('  repos: none listed');
   for (const name of names) {
     const r = policy.github.repos[name];
-    const parts = [r.read ? 'fetch' : 'no fetch'];
+    const parts = ['fetch'];
     parts.push(
       r.push.length === 0
         ? 'no pushes'
@@ -162,14 +166,8 @@ export function policySummary(policy: Policy): string[] {
       ? '  other sites: open'
       : `  other sites: only ${policy.egress.allow.join(', ') || '(none)'}`,
   );
-  lines.push(
-    policy.egress.private === 'deny'
-      ? '  this machine and local network: refused'
-      : '  this machine and local network: allowed (egress.private is "allow")',
-  );
-  const exceptions = policy.egress.private === 'deny'
-    ? policy.egress.allow.filter(isException)
-    : [];
+  lines.push('  this machine and local network: refused');
+  const exceptions = policy.egress.allow.filter(isException);
   if (exceptions.length > 0) {
     lines.push(`  exceptions: ${exceptions.join(', ')}`);
   }

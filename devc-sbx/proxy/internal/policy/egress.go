@@ -234,7 +234,7 @@ func (v EgressVerdict) CheckAddr(ip netip.Addr, attached []netip.Prefix) string 
 	if v.PrivateOK {
 		return ""
 	}
-	return what + "; add " + v.hint() + ` to egress.allow to open it, or set egress.private to "allow"` + v.nearNote()
+	return what + "; add " + v.hint() + ` to egress.allow to open it` + v.nearNote()
 }
 
 func article(word string) string {

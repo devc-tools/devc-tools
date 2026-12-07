@@ -728,14 +728,14 @@ func TestEgress(t *testing.T) {
 	opened("public.test:" + port)
 	refused("rebind-loop.test:"+port, "rebind-loop.test resolves to 127.0.0.1, a loopback address, which is never allowed")
 	hint := func(host string) string {
-		return `add "` + host + ":" + port + `" to egress.allow to open it, or set egress.private to "allow"`
+		return `add "` + host + ":" + port + `" to egress.allow to open it`
 	}
 	refused("db.test:"+port, "db.test resolves to 10.1.2.3, a private network address; "+hint("db.test"))
 	refused("docker-net.test:"+port, "docker-net.test resolves to 172.30.0.9, a Docker network address; "+hint("docker-net.test"))
 	refused("mixed.test:"+port, "mixed.test resolves to 10.1.2.3, a private network address; "+hint("mixed.test"))
 	refused("10.1.2.3:"+port, "10.1.2.3 is a private network address; "+hint("10.1.2.3"))
 	refused("127.0.0.1:"+port, "127.0.0.1 is a loopback address, which is never allowed")
-	refused("[::ffff:10.1.2.3]:"+port, "::ffff:10.1.2.3 is a private network address; add \"[::ffff:10.1.2.3]:"+port+`" to egress.allow to open it, or set egress.private to "allow"`)
+	refused("[::ffff:10.1.2.3]:"+port, "::ffff:10.1.2.3 is a private network address; add \"[::ffff:10.1.2.3]:"+port+`" to egress.allow to open it`)
 	refused("host.docker.internal:"+port, `host.docker.internal is the Docker host or this machine; add "host.docker.internal:`+port+`" to egress.allow to open it`)
 	refused("localhost:"+port, "localhost is this machine (a loopback name), which is never allowed")
 	// The rebinding-style refusal holds for plain HTTP too, with a 403 and the reason.
@@ -764,7 +764,7 @@ func TestEgress(t *testing.T) {
 	if port == "1" {
 		other = "2"
 	}
-	refused("db.test:"+other, `db.test resolves to 10.1.2.3, a private network address; add "db.test:`+other+`" to egress.allow to open it, or set egress.private to "allow"`)
+	refused("db.test:"+other, `db.test resolves to 10.1.2.3, a private network address; add "db.test:`+other+`" to egress.allow to open it`)
 	refused("rebind-loop.test:"+port, "rebind-loop.test resolves to 127.0.0.1, a loopback address, which is never allowed")
 	near := ` (only an exact "host:port" entry opens a private address)`
 	refused("near.test:"+port, "near.test resolves to 10.1.2.3, a private network address; "+hint("near.test")+near)

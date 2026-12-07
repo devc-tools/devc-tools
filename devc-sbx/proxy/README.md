@@ -9,6 +9,11 @@ on the requests the rules allow. No real credential ever enters the sandbox.
 `devc-sbx up` (the CLI, a separate plan) starts it and writes its policy; nothing else
 configures it.
 
+The policy keeps keys the user's config no longer has: the CLI writes `egress.mode` `"open"`
+when the config's `egress.allow` holds `"*"` (else `"allowlist"`, with `"*"` left out),
+`egress.private` always `"deny"`, and `read: true` for every listed repo. The proxy still reads
+`private: "allow"` and `read: false`; nothing writes them.
+
 ## Command line
 
 ```
@@ -70,7 +75,7 @@ order, for the request's host and port (the CONNECT port, or the URL's, default 
 
 Refusals are 403 with `devc-sbx: <reason>`; a refusal at step 4 names the address
 (`db.test resolves to 10.1.2.3, a private network address; add "db.test:5432" to egress.allow
-to open it, or set egress.private to "allow"`), and its log line has an `ip` field. A dial that
+to open it`), and its log line has an `ip` field. A dial that
 fails for any other reason is 502.
 
 On github.com, the placeholder is recognized in `Authorization: Basic` (as user or password),

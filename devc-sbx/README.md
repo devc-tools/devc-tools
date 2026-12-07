@@ -24,7 +24,9 @@ You do not need to know Docker or devcontainers to use it.
 - **Docker Desktop** (or Docker on Linux), installed and running:
   <https://www.docker.com/products/docker-desktop/>.
 - **The GitHub CLI**, logged in: install it from <https://cli.github.com>, then run
-  `gh auth login` once. devc-sbx reads your token from it each time a sandbox starts.
+  `gh auth login` once. devc-sbx reads your token from it each time a sandbox starts. (Or point
+  `services.github.credential` at an environment variable, a file or another command; see
+  [the GitHub credential](#the-github-credential).)
 - **Deno**, to run devc-sbx from this repo: <https://deno.com>.
 
 To run it as `devc-sbx`, add an alias from a checkout of this repo:
@@ -67,9 +69,7 @@ this order.
   // ---- Sandbox ----
   "agents": ["claude"], // any of "claude", "copilot", "pi", "opencode"
   "egress": {
-    "mode": "open", // "allowlist": only GitHub and "allow" hosts
-    "private": "deny", // never your machine or local network; "allow" opens them
-    "allow": [], // e.g. "registry.npmjs.org", "host.docker.internal:5432" (an exception)
+    "allow": ["*"], // "*": any public host; a list without "*" is an allowlist
     "deny": [] // always refused, e.g. "*.example.net", "metrics.example.org:443"
   },
   "git": { "name": "Your Name", "email": "you@example.com" }, // optional
@@ -80,6 +80,7 @@ this order.
   // ---- Services ----
   "services": {
     "github": {
+      "credential": { "command": ["gh", "auth", "token"] }, // the default; or "env" / "file"
       "repos": {
         "your-name/your-repo": {
           "push": [
@@ -89,7 +90,7 @@ this order.
           "tags": [{ "tag": "v*" }], // create tags; "force"/"delete" to move/remove
           "workflows": false // true: allow pushing new workflow and local action files
         },
-        "your-name/other-repo": {} // fetch only, no pushes
+        "your-name/other-repo": {} // listed: fetch with your token, no pushes
       },
       "unlisted": "refuse" // or "anonymous": public repos not listed can be cloned
     }
@@ -103,6 +104,11 @@ this order.
 nothing is moved for you. Without a `workspace` key the folder is now at `/workspaces` (it used to
 be at its own path): add `"workspace": { "target": "host" }` to keep that (see
 [the workspace](#where-the-folder-is-in-the-sandbox-workspacetarget)).
+
+**Removed `egress` and repo keys** (exit 2 until you delete them): `egress.mode` (`"allow": ["*"]`
+is open, a list without `"*"` an allowlist), `egress.private` (private addresses are reached only
+through an exact `host:port` in `"allow"`; opening the whole local network is no longer
+possible) and a repo's `"read"` (a listed repo can always be fetched).
 
 **`clones` is removed.** Agents now clone into the workspace itself (the folder's top level is
 writable in bind mode), so `up` refuses a `"clones"` key (exit 2): delete it. A sandbox's old
@@ -118,8 +124,10 @@ an ordinary mount in `devc.jsonc`: `"mounts": ["type=volume,source=my-scratch,ta
   (nearly all of them, `gh pr` and `gh issue` among them) fail with a `devc-sbx:` message. That
   includes `gh repo clone`, which looks the repo up through the API before cloning: until the API
   opens, clone with `git clone https://github.com/<owner>/<repo>`.
-- **`services.github`**: the GitHub repos the sandbox may use, with their rules, and what
-  happens to repos not listed (`"unlisted"`).
+- **`services.github`**: where your GitHub token comes from (`"credential"`, below), the GitHub
+  repos the sandbox may use, with their rules, and what happens to repos not listed
+  (`"unlisted"`). A listed repo can always be fetched with your token; with no other keys
+  (`{}`) it is fetch only.
 - **Push rules.** No rules means no pushes. `*` matches any characters, `/` included. A branch
   with no matching rule is refused. Your repo's default branch (usually `main`) is only matched by
   a rule naming it with `"default": true`, so `*` never lets the agent push to it. `"force": true`
@@ -132,11 +140,13 @@ an ordinary mount in `devc.jsonc`: `"mounts": ["type=volume,source=my-scratch,ta
   `"workflows": true` on a repo to allow such pushes.
 - **Refusals** reach the agent as git errors starting `devc-sbx:`, e.g.
   `! [remote rejected] main -> main (devc-sbx: main is the default branch of …)`.
-- **`egress`** is about every other website. `"open"` lets the sandbox reach them (never with your
-  GitHub token); `"allowlist"` allows only GitHub and the hosts in `"allow"`. Entries in
-  `"allow"` and `"deny"` are a host — `"example.com"`, `"*.example.com"`, `"10.0.0.5"`,
-  `"[fd00::5]"` — optionally with a port: `"example.com:8443"`. No port means every port.
-  - **Your machine and local network are refused** (`"private": "deny"`, the default): your Mac
+- **`egress`** is about every other website. `"allow": ["*"]` (the default) lets the sandbox
+  reach any public host (never with your GitHub token); a list without `"*"` is an allowlist:
+  only GitHub and the hosts listed. Entries in `"allow"` and `"deny"` are a host —
+  `"example.com"`, `"*.example.com"`, `"10.0.0.5"`, `"[fd00::5]"` — optionally with a port:
+  `"example.com:8443"`. No port means every port. `"*"` takes no port.
+  - **Your machine and local network are refused**, whatever `"allow"` says (`"*"` and `*.`
+    wildcards never match them): your Mac
     or PC through Docker (`host.docker.internal`), the Docker networks and other containers, your
     LAN (`10.x`, `172.16–31.x`, `192.168.x`, IPv6 local addresses), carrier-grade NAT and cloud
     metadata (`169.254.169.254`). The check is on the address actually connected to, so a name
@@ -144,18 +154,40 @@ an ordinary mount in `devc.jsonc`: `"mounts": ["type=volume,source=my-scratch,ta
     `devc-sbx: host.docker.internal is the Docker host or this machine; add
     "host.docker.internal:8000" to egress.allow to open it`.
   - **Exceptions:** an `"allow"` entry with an exact host **and** a port, such as
-    `"host.docker.internal:5432"`, opens that one host and port (in either mode). Entries with
-    `*.` or without a port never open a private address. `"private": "allow"` opens them all.
+    `"host.docker.internal:5432"`, opens that one host and port (with or without `"*"`). Entries
+    with `*.` or without a port never open a private address.
   - **Never reachable**, whatever the settings: loopback (`localhost`, `127.x`, `::1`: inside the
     proxy's container that is the proxy itself), `0.0.0.0`, multicast and broadcast.
-  - **`"deny"`** refuses its entries in any mode, before anything else. It cannot name
-    `github.com`, `api.github.com` or `uploads.github.com` (the repo rules govern those).
+  - **`"deny"`** refuses its entries whatever `"allow"` says, before anything else. It cannot
+    name `github.com`, `api.github.com` or `uploads.github.com` (the repo rules govern those), or
+    be `"*"`.
 - **`workspace`**: bind the folder (the default) or use a Docker volume, and where it is in the
   sandbox; see [the workspace](#the-workspace-bind-or-volume).
 - **`git`**: the name and email for commits made in the sandbox. Without it, your own git config's
   `user.name` and `user.email` are used.
 
 A mistake in the file stops `up` with a message naming the setting.
+
+### The GitHub credential
+
+`services.github.credential` says where `up` and `reload` read your GitHub token, on your
+machine. The file never holds the token itself. Exactly one of:
+
+- `{ "command": ["gh", "auth", "token"] }` — the default: a command run without a shell (no `~`
+  or `$VAR` expansion; write `["sh", "-c", "…"]` if you need one) whose output is the token. Any
+  program works: a second `gh` account (`["gh", "auth", "token", "--user", "work"]`), the macOS
+  keychain (`["security", "find-generic-password", "-s", "devc-sbx-github", "-w"]`), Linux's
+  `secret-tool lookup …`, a password manager's CLI. A non-zero exit or no output stops `up`; its
+  output is never printed.
+- `{ "env": "GH_SBX_TOKEN" }` — an environment variable of the terminal you run `devc-sbx` in.
+  Unset or empty stops `up`.
+- `{ "file": "~/.config/devc-sbx/github-token" }` — a file (`~` expands; otherwise an absolute
+  path). It must be readable and writable by you only: `up` refuses it otherwise and says to run
+  `chmod 600 <path>`. Missing or empty stops `up`.
+
+The value must be one word (surrounding whitespace and the final newline are trimmed). It goes
+only to the proxy (`secrets/github-token`); the sandbox gets the stand-in. `reload` reads it
+again, so a rotated token reaches a running sandbox without `down`/`up`.
 
 ## Your own devcontainer settings: `devc.jsonc`
 
@@ -291,13 +323,15 @@ devc-sbx up [folder] [--max-repos N]        start the sandbox (folder: here by d
 devc-sbx down [folder]                      stop and remove it (volumes kept)
 devc-sbx rm [folder] [--yes]                remove it for good: also its volumes and state (asks first)
 devc-sbx status [folder]                    what is running, the workspace, repos, rules
-devc-sbx reload [folder]                    apply changed repo rules and a new gh login
+devc-sbx reload [folder]                    apply changed repo rules, egress and a new token
 devc-sbx exec [folder] [-- command…]        a shell (or a command) in the sandbox
 devc-sbx version
 ```
 
 Exit codes: 0 ok; 1 something failed (or `rm` declined); 2 bad arguments, config, or a folder
-that cannot be protected; 3 Docker or `gh` missing, not running, or not logged in.
+that cannot be protected, or a credential file others can read; 3 Docker or `gh` missing, not
+running, or not logged in, or the GitHub credential not found (unset variable, missing file,
+failing command).
 
 `reload` applies `services.github` and `egress` changes to a running sandbox. Changes to agents,
 git identity, Herdr, image, `workspace` or `devc.jsonc` need `down` and `up`.

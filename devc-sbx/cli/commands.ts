@@ -90,7 +90,7 @@ import {
 import {
   type ContainerRow,
   Docker,
-  ghToken,
+  githubCredential,
   hostGitIdentity,
 } from './docker.ts';
 import { realRunner, type Runner } from './runner.ts';
@@ -117,6 +117,8 @@ export interface Deps {
   isTty: boolean;
   /** Prints `question` and reads one line from the terminal; null at end of input. */
   ask(question: string): Promise<string | null>;
+  /** An environment variable of this terminal (a credential's `env` source). */
+  env(name: string): string | undefined;
 }
 
 export function defaultDeps(): Deps {
@@ -134,6 +136,7 @@ export function defaultDeps(): Deps {
     proxySource: fromFileUrl(new URL('../proxy', import.meta.url)),
     isTty: Deno.stdin.isTerminal() && Deno.stdout.isTerminal(),
     ask: (q) => Promise.resolve(prompt(q.trimEnd())),
+    env: (name) => Deno.env.get(name),
   };
 }
 
@@ -311,7 +314,7 @@ export async function up(
 
   const docker = new Docker(deps.runner);
   await docker.assertRunning();
-  const token = await ghToken(deps.runner);
+  const token = await githubCredential(config.services.github.credential, deps);
 
   const names = resourceNames(id);
   const paths = statePaths(deps.home, id);
@@ -789,7 +792,7 @@ export async function reload(
   }
   const policy = resolvePolicy(config, old.placeholder);
   assertValidPolicy(policy);
-  const token = await ghToken(deps.runner);
+  const token = await githubCredential(config.services.github.credential, deps);
   await writeInPlace(paths.policy, policyText(policy), 0o644);
   await writeCredential(paths, token);
   await docker.signal(proxy.id, 'HUP');

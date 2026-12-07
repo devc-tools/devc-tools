@@ -5,6 +5,7 @@ import { parse, type ParseError, printParseErrorCode } from 'jsonc-parser';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import { configPathForProfile, DEFAULT_PROFILE } from './paths.ts';
 import { usageError } from './errors.ts';
+import { type CredentialSource, parseCredentialSource } from './credential.ts';
 
 export interface BranchRule {
   branch: string;
@@ -20,7 +21,6 @@ export interface TagRule {
 }
 
 export interface RepoEntry {
-  read?: boolean;
   push?: BranchRule[];
   tags?: TagRule[];
   /** Allow pushes that bring new versions of `.github/workflows` or `.github/actions` files. */
@@ -28,8 +28,8 @@ export interface RepoEntry {
 }
 
 export type Unlisted = 'refuse' | 'anonymous';
-export type EgressMode = 'open' | 'allowlist';
-export type EgressPrivate = 'deny' | 'allow';
+/** In `egress.allow`, any public host (an open sandbox); a list without it is an allowlist. */
+export const EGRESS_ANY = '*';
 /**
  * Container paths `workspace.target` must not equal or sit under: the image's system trees (a bind
  * there would shadow or break the container), the remote user's home (`/home/vscode`, by refusing
@@ -83,8 +83,15 @@ export const HOST_TARGET = 'host';
 /** `workspace.target`'s default: where devc mounts projects. */
 export const DEFAULT_TARGET = '/workspaces';
 
+/** `services.github.credential`'s default: the host's `gh` login. */
+export const DEFAULT_GITHUB_CREDENTIAL: CredentialSource = {
+  command: ['gh', 'auth', 'token'],
+};
+
 /** The GitHub service block (`services.github`). */
 export interface GitHubService {
+  /** Where `up` and `reload` read the GitHub token (default {@link DEFAULT_GITHUB_CREDENTIAL}). */
+  credential: CredentialSource;
   repos: Record<string, RepoEntry>;
   unlisted: Unlisted;
 }
@@ -95,9 +102,12 @@ export interface GitHubService {
  */
 export interface SandboxConfig {
   agents: string[];
+  /**
+   * What the sandbox may reach besides the services. `allow` holds {@link EGRESS_ANY} for any
+   * public host (the default); without it, it is an allowlist. Private addresses are reached only
+   * through an exact `host:port` in `allow`; `deny` wins.
+   */
   egress: {
-    mode: EgressMode;
-    private: EgressPrivate;
     allow: string[];
     deny: string[];
   };
@@ -150,6 +160,12 @@ function egressEntry(v: unknown, key: string): string {
   const s = raw.toLowerCase();
   const m = EGRESS_ENTRY_RE.exec(s);
   if (m === null) {
+    if (s.startsWith('*:')) {
+      fail(
+        key,
+        `"${raw}": "*" takes no port; it means any public host, every port`,
+      );
+    }
     const why = /^\[?[0-9a-f]*:[0-9a-f]*:/.test(s) && !s.startsWith('[')
       ? 'an IPv6 address is written in brackets, e.g. "[fd00::5]:8080"'
       : 'must be a host name (exact or *.suffix), an IPv4 address or a bracketed IPv6 address, optionally with :port (1-65535)';
@@ -220,10 +236,14 @@ function pattern(v: unknown, key: string): string {
 
 function readRepo(v: unknown, key: string): RepoEntry {
   const o = obj(v, key);
-  onlyKeys(o, ['read', 'push', 'tags', 'workflows'], key);
+  if ('read' in o) {
+    fail(
+      `${key}.read`,
+      'removed; a listed repo can always be fetched; remove this key',
+    );
+  }
+  onlyKeys(o, ['push', 'tags', 'workflows'], key);
   const entry: RepoEntry = {};
-  const read = bool(o.read, `${key}.read`);
-  if (read !== undefined) entry.read = read;
   const workflows = bool(o.workflows, `${key}.workflows`);
   if (workflows !== undefined) entry.workflows = workflows;
   if (o.push !== undefined) {
@@ -300,10 +320,16 @@ function identity(v: unknown, key: string): string | undefined {
   return s;
 }
 
-/** The GitHub service block: repos and their rules, and what happens to unlisted repos. */
+/**
+ * The GitHub service block: where the credential comes from, repos and their rules, and what
+ * happens to unlisted repos.
+ */
 function readGitHub(v: unknown, where: string): GitHubService {
   const github = obj(v, where);
-  onlyKeys(github, ['repos', 'unlisted'], where);
+  onlyKeys(github, ['credential', 'repos', 'unlisted'], where);
+  const credential = github.credential === undefined
+    ? DEFAULT_GITHUB_CREDENTIAL
+    : parseCredentialSource(github.credential, `${where}.credential`);
   const reposRaw = obj(github.repos, `${where}.repos`);
   const repos: Record<string, RepoEntry> = {};
   const seen = new Map<string, string>();
@@ -324,7 +350,7 @@ function readGitHub(v: unknown, where: string): GitHubService {
   if (unlisted !== 'refuse' && unlisted !== 'anonymous') {
     fail(`${where}.unlisted`, 'must be "refuse" or "anonymous"');
   }
-  return { repos, unlisted };
+  return { credential, repos, unlisted };
 }
 
 /**
@@ -340,6 +366,14 @@ const MOVED_KEYS: Record<string, string> = {
     'renamed; "paths": { "target": … } is now "workspace": { "target": … } (default "/workspaces"; "host" for the folder at its own path)',
   unsafe:
     'removed; the refusals it lifted are permanent now (see the README); remove this key',
+};
+
+/** `egress` keys of earlier layouts, refused with what replaced them. */
+const REMOVED_EGRESS_KEYS: Record<string, string> = {
+  mode:
+    'removed; "allow": ["*"] is open, a list without "*" an allowlist; remove this key',
+  private:
+    'removed; private addresses are reached only through an exact host:port in "allow" (e.g. "host.docker.internal:5432"); remove this key',
 };
 
 /**
@@ -379,20 +413,26 @@ export function validateConfig(raw: unknown): SandboxConfig {
   }
 
   const egressRaw = obj(raw.egress, 'egress');
-  onlyKeys(egressRaw, ['mode', 'private', 'allow', 'deny'], 'egress');
-  const mode = egressRaw.mode ?? 'open';
-  if (mode !== 'open' && mode !== 'allowlist') {
-    fail('egress.mode', 'must be "open" or "allowlist"');
+  for (const [k, why] of Object.entries(REMOVED_EGRESS_KEYS)) {
+    if (k in egressRaw) fail(`egress.${k}`, why);
   }
-  const priv = egressRaw.private ?? 'deny';
-  if (priv !== 'deny' && priv !== 'allow') {
-    fail('egress.private', 'must be "deny" or "allow"');
+  onlyKeys(egressRaw, ['allow', 'deny'], 'egress');
+  const allow = egressRaw.allow === undefined
+    ? [EGRESS_ANY]
+    : arr(egressRaw.allow, 'egress.allow').map((h, i) =>
+      h === EGRESS_ANY ? h : egressEntry(h, `egress.allow[${i}]`)
+    );
+  if (allow.filter((h) => h === EGRESS_ANY).length > 1) {
+    fail('egress.allow', `lists "${EGRESS_ANY}" twice`);
   }
-  const allow = arr(egressRaw.allow, 'egress.allow').map((h, i) =>
-    egressEntry(h, `egress.allow[${i}]`)
-  );
   const deny = arr(egressRaw.deny, 'egress.deny').map((h, i) => {
     const k = `egress.deny[${i}]`;
+    if (h === EGRESS_ANY) {
+      fail(
+        k,
+        `"${EGRESS_ANY}" cannot be denied; to refuse every other host, list only the hosts to reach in "allow" (without "${EGRESS_ANY}")`,
+      );
+    }
     const entry = egressEntry(h, k);
     const host = entry.startsWith('[') ? '' : entry.split(':')[0];
     if (INTERCEPTED_HOSTS.includes(host)) {
@@ -441,7 +481,7 @@ export function validateConfig(raw: unknown): SandboxConfig {
 
   return {
     agents,
-    egress: { mode, private: priv, allow, deny },
+    egress: { allow, deny },
     git,
     herdr,
     image,
@@ -490,26 +530,25 @@ export async function loadConfig(
 /** The commented starter `devc-sbx init` writes. It validates as is and equals the defaults. */
 export const STARTER_CONFIG =
   `// devc-sbx config: the only file devc-sbx reads. Every sandbox uses it.
-// Nothing inside the folder you sandbox is read as configuration.
+// Nothing inside the folder you sandbox is read as configuration. No secrets here: a service's
+// "credential" says where the credential comes from, never the credential itself.
 {
   // ---- Sandbox ---------------------------------------------------------------------------
   // What every sandbox installs, what it can reach and where your folder is in it.
 
   // Agent CLIs to install: any of "claude", "copilot", "pi", "opencode".
   "agents": ["claude"],
+  // What the sandbox may reach besides the services (GitHub is always reachable, under the
+  // repo rules below).
   "egress": {
-    // "open": the sandbox can reach any other site (not through your GitHub credential).
-    // "allowlist": only GitHub and the hosts in "allow".
-    "mode": "open",
-    // "deny": never this machine, the Docker host or your local network (host.docker.internal,
-    // 10.x, 172.16-31.x, 192.168.x, link-local and cloud metadata, the Docker networks), even
-    // through a name that resolves there. "allow" opens them all. Loopback is never reachable.
-    "private": "deny",
     // Entries are host or host:port: "registry.npmjs.org", "*.pypi.org", "[fd00::5]:8080".
-    // In "allowlist" mode, the hosts the sandbox may reach. An entry with an exact host and a
-    // port, such as "host.docker.internal:5432", also opens that one private address and port.
-    "allow": [],
-    // Hosts always refused, in any mode, e.g. ["*.example.net", "metrics.example.org:443"].
+    // "*" is any public host; a list without "*" is an allowlist.
+    // This machine and your local network (host.docker.internal, 10.x, 172.16-31.x,
+    // 192.168.x, link-local, cloud metadata, the Docker networks) are never matched by "*" or
+    // a *. wildcard: only an exact host and port opens one, e.g. "host.docker.internal:5432".
+    // Loopback is never reachable.
+    "allow": ["*"],
+    // Hosts always refused, whatever "allow" says, e.g. ["*.example.net", "m.example.org:443"].
     "deny": []
   },
   // Commit name and email in the sandbox. Default: your own git config's user.name/email.
@@ -535,8 +574,12 @@ export const STARTER_CONFIG =
   // The services whose credentials the proxy holds. The sandbox only ever gets a stand-in.
   "services": {
     "github": {
-      // The GitHub repos the sandbox may fetch from, and push to under the rules you list.
-      // A repo not listed here is refused (see "unlisted").
+      // Where "up" and "reload" read your GitHub token, on this machine. Exactly one of:
+      // { "command": [...] } (run without a shell; it prints the token), { "env": "NAME" } (a
+      // variable of the terminal you run devc-sbx in) or { "file": "~/path" } (chmod 600).
+      // "credential": { "command": ["gh", "auth", "token"] },
+      // The GitHub repos the sandbox may use. A listed repo can be fetched with your token;
+      // a repo not listed here is refused (see "unlisted").
       "repos": {
         // "your-name/your-repo": {
         //   // Push rules. No rules: fetch only, no pushes.

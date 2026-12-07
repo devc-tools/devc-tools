@@ -62,10 +62,13 @@ Deno.test({
         JSON.stringify({
           agents: [],
           herdr: false,
+          // The contract's egress and credential keys, written out at their defaults.
+          egress: { allow: ['*'], deny: [] },
           // Host layout: this test's worktree has git's default absolute links.
           workspace: { target: 'host' },
           services: {
             github: {
+              credential: { command: ['gh', 'auth', 'token'] },
               repos: {
                 [repo]: {
                   push: [{ branch: 'devc-sbx-e2e-*', delete: true }],

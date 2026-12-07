@@ -520,6 +520,70 @@ Deno.test('reload keeps the placeholder, takes the new rules, and SIGHUPs the pr
   });
 });
 
+Deno.test('up and reload read services.github.credential from an env variable', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(
+      t,
+      JSON.stringify({
+        workspace: { target: 'host' },
+        services: {
+          github: { credential: { env: 'GH_SBX_TOKEN' }, repos: { 'o/r': {} } },
+        },
+      }),
+    );
+    const paths = statePaths(home, await sandboxId(folder));
+
+    // Unset: exit 3 naming the key and the variable, before anything starts.
+    const unset = healthyRunner();
+    const err = await assertRejects(
+      () => up(fakeDeps(home, unset), folder),
+      SandboxError,
+    );
+    assertEquals(err.code, 3);
+    assertStringIncludes(
+      err.message,
+      'services.github.credential: the environment variable GH_SBX_TOKEN is not set',
+    );
+    assertEquals(unset.find('gh').length, 0);
+    assertEquals(unset.find('docker', 'run').length, 0);
+
+    const runner = healthyRunner();
+    const deps = fakeDeps(home, runner);
+    deps.envVars.GH_SBX_TOKEN = 'ghp_FROMENV\n';
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(runner.find('gh').length, 0);
+    assertEquals(await Deno.readTextFile(paths.token), 'ghp_FROMENV\n');
+
+    // reload reads it again.
+    const again = healthyRunner().on(starts('docker', 'ps'), {
+      stdout: 'p1\tn\tproxy\trunning\tdefault\n',
+    });
+    const reloadDeps = fakeDeps(home, again);
+    reloadDeps.envVars.GH_SBX_TOKEN = 'ghp_ROTATED';
+    assertEquals(await reload(reloadDeps, folder), 0);
+    assertEquals(await Deno.readTextFile(paths.token), 'ghp_ROTATED\n');
+    for (const l of [...deps.lines, ...deps.errs, ...reloadDeps.lines]) {
+      assertEquals(l.includes('ghp_'), false, l);
+    }
+  });
+});
+
+Deno.test('reload re-runs gh auth token by default', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const paths = statePaths(home, await sandboxId(folder));
+    const runner = new FakeRunner()
+      .on(starts('gh', 'auth', 'token'), { stdout: 'ghp_NEW\n' })
+      .on(starts('docker', 'ps'), {
+        stdout: 'p1\tn\tproxy\trunning\tdefault\n',
+      });
+    assertEquals(await reload(fakeDeps(home, runner), folder), 0);
+    assertEquals(runner.find('gh', 'auth', 'token').length, 1);
+    assertEquals(await Deno.readTextFile(paths.token), 'ghp_NEW\n');
+  });
+});
+
 Deno.test('reload with no running proxy is an error', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);

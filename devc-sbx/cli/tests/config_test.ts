@@ -30,12 +30,18 @@ function refuses(raw: unknown, key: string) {
 Deno.test('an empty config takes every default', () => {
   assertEquals(validateConfig({}), {
     agents: ['claude'],
-    egress: { mode: 'open', private: 'deny', allow: [], deny: [] },
+    egress: { allow: ['*'], deny: [] },
     git: {},
     herdr: true,
     image: DEFAULT_IMAGE,
     workspace: { mode: 'bind', target: '/workspaces' },
-    services: { github: { repos: {}, unlisted: 'refuse' } },
+    services: {
+      github: {
+        credential: { command: ['gh', 'auth', 'token'] },
+        repos: {},
+        unlisted: 'refuse',
+      },
+    },
   });
 });
 
@@ -90,17 +96,18 @@ Deno.test('a full config is kept as written', () => {
     `{
       // comments and trailing commas are fine
       "agents": ["claude", "pi"],
-      "egress": { "mode": "allowlist", "allow": ["Registry.npmjs.org", "*.pypi.org"] },
+      "egress": { "allow": ["Registry.npmjs.org", "*.pypi.org"] },
       "git": { "name": "A B", "email": "a@b.c" },
       "herdr": false,
       "image": "ubuntu:24.04",
       "workspace": { "mode": "bind", "target": "host" },
       "services": {
         "github": {
+          "credential": { "env": "GH_SBX_TOKEN" },
           "repos": {
             "o/r": { "push": [{ "branch": "*", "force": true }, { "branch": "main", "default": true }],
                      "tags": [{ "tag": "v*", "delete": true }], "workflows": true },
-            "o/other": { "read": false },
+            "o/other": {},
           },
           "unlisted": "anonymous",
         },
@@ -113,11 +120,10 @@ Deno.test('a full config is kept as written', () => {
     { branch: 'main', default: true },
   ]);
   assertEquals(c.services.github.repos['o/r'].workflows, true);
-  assertEquals(c.services.github.repos['o/other'], { read: false });
+  assertEquals(c.services.github.repos['o/other'], {});
+  assertEquals(c.services.github.credential, { env: 'GH_SBX_TOKEN' });
   assertEquals(c.services.github.unlisted, 'anonymous');
   assertEquals(c.egress, {
-    mode: 'allowlist',
-    private: 'deny',
     allow: ['registry.npmjs.org', '*.pypi.org'],
     deny: [],
   });
@@ -179,7 +185,6 @@ Deno.test('each config error names its key', () => {
     { services: { github: { unlisted: 'allow' } } },
     'services.github.unlisted',
   );
-  refuses({ egress: { mode: 'closed' } }, 'egress.mode');
   refuses({ egress: { allow: ['a b'] } }, 'egress.allow[0]');
   refuses({ agents: ['claude', 'claude'] }, 'agents');
   refuses({ agents: ['gpt'] }, 'agents[0]');
@@ -238,12 +243,11 @@ Deno.test('only the default profile resolves to a config path', () => {
   assertThrows(() => configPathForProfile('work', '/h'), SandboxError);
 });
 
-Deno.test('egress: private, deny and host:port entries', () => {
+Deno.test('egress: "*", deny and host:port entries', () => {
   const c = validateConfig({
     egress: {
-      mode: 'open',
-      private: 'allow',
       allow: [
+        '*',
         'Host.Docker.Internal:5432',
         '*.example.com:8443',
         '10.0.0.5:8080',
@@ -260,9 +264,8 @@ Deno.test('egress: private, deny and host:port entries', () => {
     },
   });
   assertEquals(c.egress, {
-    mode: 'open',
-    private: 'allow',
     allow: [
+      '*',
       'host.docker.internal:5432',
       '*.example.com:8443',
       '10.0.0.5:8080',
@@ -277,12 +280,20 @@ Deno.test('egress: private, deny and host:port entries', () => {
       'gist.github.com',
     ],
   });
-  refuses({ egress: { private: 'sometimes' } }, 'egress.private');
-  refuses({ egress: { private: true } }, 'egress.private');
+  assertEquals(validateConfig({ egress: { allow: [] } }).egress.allow, []);
+  refuses({ egress: { allow: ['*', '*'] } }, 'egress.allow');
+  refuses({ egress: { deny: ['*'] } }, 'egress.deny[0]');
   refuses({ egress: { allow: ['a.com', 'a.com:0'] } }, 'egress.allow[1]');
   refuses({ egress: { allow: ['a.com:65536'] } }, 'egress.allow[0]');
   refuses({ egress: { allow: ['a.com:080'] } }, 'egress.allow[0]');
   refuses({ egress: { allow: ['*:443'] } }, 'egress.allow[0]');
+  assertStringIncludes(
+    (assertThrows(() =>
+      validateConfig({ egress: { allow: ['*:443'] } })
+    ) as Error)
+      .message,
+    'takes no port',
+  );
   refuses({ egress: { allow: ['10.0.0.0/8'] } }, 'egress.allow[0]');
   refuses({ egress: { allow: ['[fd00::zz]'] } }, 'egress.allow[0]');
   refuses({ egress: { allow: ['[1.2.3.4]'] } }, 'egress.allow[0]');
@@ -425,5 +436,75 @@ Deno.test('workspace.mode: bind by default, or volume; "host" is for bind mode o
   refuses(
     { workspace: { mode: 'volume', target: '/etc/x' } },
     'workspace.target',
+  );
+});
+
+Deno.test("egress.mode, egress.private and a repo's read are refused with the contract's messages", () => {
+  const msg = (raw: unknown) => {
+    const err = assertThrows(() => validateConfig(raw), SandboxError);
+    assertEquals(err.code, 2);
+    return err.message;
+  };
+  for (const mode of ['open', 'allowlist']) {
+    assertEquals(
+      msg({ egress: { mode } }),
+      'config: egress.mode: removed; "allow": ["*"] is open, a list without "*" an allowlist; remove this key',
+    );
+  }
+  for (const priv of ['deny', 'allow']) {
+    assertStringIncludes(
+      msg({ egress: { private: priv } }),
+      'config: egress.private: removed; private addresses are reached only through an exact host:port in "allow"',
+    );
+  }
+  for (const read of [true, false]) {
+    assertEquals(
+      msg({ services: { github: { repos: { 'o/r': { read } } } } }),
+      'config: services.github.repos["o/r"].read: removed; a listed repo can always be fetched; remove this key',
+    );
+  }
+});
+
+Deno.test('services.github.credential: one of env, file or command', () => {
+  const cred = (credential: unknown) =>
+    validateConfig({ services: { github: { credential } } }).services.github
+      .credential;
+  assertEquals(cred({ env: 'GH_SBX_TOKEN' }), { env: 'GH_SBX_TOKEN' });
+  assertEquals(cred({ file: '~/.config/devc-sbx/gh-token' }), {
+    file: '~/.config/devc-sbx/gh-token',
+  });
+  assertEquals(cred({ file: '/etc/t' }), { file: '/etc/t' });
+  assertEquals(cred({ command: ['gh', 'auth', 'token', '--user', 'work'] }), {
+    command: ['gh', 'auth', 'token', '--user', 'work'],
+  });
+  const k = 'services.github.credential';
+  refuses({ services: { github: { credential: 'gh auth token' } } }, k);
+  refuses({ services: { github: { credential: {} } } }, k);
+  refuses(
+    { services: { github: { credential: { env: 'A', file: '/x' } } } },
+    k,
+  );
+  refuses(
+    { services: { github: { credential: { token: 'ghp_x' } } } },
+    `${k}.token`,
+  );
+  refuses({ services: { github: { credential: { env: 'A-B' } } } }, `${k}.env`);
+  refuses({ services: { github: { credential: { env: '' } } } }, `${k}.env`);
+  refuses(
+    { services: { github: { credential: { file: 'rel/t' } } } },
+    `${k}.file`,
+  );
+  refuses({ services: { github: { credential: { file: '' } } } }, `${k}.file`);
+  refuses(
+    { services: { github: { credential: { command: [] } } } },
+    `${k}.command`,
+  );
+  refuses(
+    { services: { github: { credential: { command: 'gh auth token' } } } },
+    `${k}.command`,
+  );
+  refuses(
+    { services: { github: { credential: { command: ['gh', ''] } } } },
+    `${k}.command`,
   );
 });
