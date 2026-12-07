@@ -15,6 +15,13 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
+- [devc-sbx-herdr-core](devc-sbx-herdr-core.md) — `herdr: true` makes the sandbox a herdr-core
+  machine instead of installing the Herdr TUI: nothing in the image; `up` prints
+  `hc machine add --name <name> --install --via '<devc-sbx> exec <folder> -- sh -c'` (the user's
+  `hc` copies itself in, no SSH) and `hc machine update <name>` for after a rebuild; a labelled
+  `devc-sbx-<id>-herdr-core` volume on `/home/vscode/.local/state/herdr-core` keeps the core's
+  state and the Herdr app's layout across rebuilds.
+
 - [devc-sbx-jira](devc-sbx-jira.md) — **not ready (capture pass first).** `services.jira`
   (`credential`, `site`, `email`, `write`): Atlassian's official `acli` installed in the sandbox
   and logged in with a placeholder API token; the proxy MITMs the Jira site, swaps the placeholder
@@ -3056,3 +3063,4 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc web tile session restore — tiles resume their agent session after a container rebuild                          | [devc-web-tile-session-restore](archived/devc-web-tile-session-restore.md)         | complete    |
 | devc-desktop tile windows — tiles moved or dragged into windows of their own, one sidebar for all                   | [devc-desktop-tile-windows](archived/devc-desktop-tile-windows.md)                 | complete    |
 | devc-desktop in-page host tiles — host terminals drawn in devc web's page, no overlay views                         | [devc-desktop-inpage-host-tiles](devc-desktop-inpage-host-tiles.md)                |             |
+| devc-sbx on herdr-core — sandboxes as Herdr machines over `devc-sbx exec`, state on a volume                        | [devc-sbx-herdr-core](devc-sbx-herdr-core.md)                                      |             |
