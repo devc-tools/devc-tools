@@ -24,6 +24,8 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)       | `gh` / REST / GraphQL rules on api.github.com                                          |
 | —     | [devc-sbx-user-devcontainer](../devc-sbx-user-devcontainer.md) | A user devcontainer layer in `~/.config/devc-sbx/`, guarded             |
 | —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md) | `paths.target`: host paths, or the folder at a target (`/workspaces`)    |
+| —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md) | Workspace `bind` (top level writable) or `volume`; audit adds exclude, `.gitmodules`, gitlinks |
+| —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy; placeholder in the sandbox (capture pass first) |
 | later | (not written)                                  | GitHub App tokens, Jira, release publishing of the image                               |
 
 ## Threat model
@@ -33,6 +35,8 @@ craft any HTTP request.
 
 1. **No real credential enters the sandbox** — not in env, files, mounts, or `docker inspect` of the
    sandbox container. Only the proxy container holds one.
+   *(Exception until devc-sbx-claude-credential: Claude Code's own login, in `~/.claude` in the
+   sandbox.)*
 2. **The proxy injects the credential only on requests its rules allow**, and only toward GitHub
    hosts. A placeholder sent anywhere else is just a string.
 3. **The host never runs git on a `.git` the sandbox can write.** `.git/config`, hooks and worktree
@@ -40,6 +44,10 @@ craft any HTTP request.
    scripts), changes to them never show in history, `git diff` or `git status`. The mounted folder
    is where this costs effort (freezes plus an audit); clones live in a volume, off the host disk.
    Workspace files are out of scope: a change there is visible in `git diff`.
+   *(Pending rewrite in devc-sbx-workspace-modes: in bind mode the folder's contents, git
+   metadata included, are agent-writable; the host should not run git or project code there
+   without checking; freezes protect what existed at `up`, the audit reports the rest; volume
+   mode keeps agent-written files off the host.)*
 4. **Nothing the sandbox can write is read as configuration on the host.** Rules and settings live
    only in `~/.config/devc-sbx/`. The mounted folder's `.devcontainer/` is never read: its
    `initializeCommand` runs on the host and its `mounts`/`runArgs` could undo the sandbox. No user
@@ -112,6 +120,16 @@ host
   not overlapping `clones.path`. Only where things appear in the sandbox changes: the freezes,
   the guards (on the mapped targets, and `${containerWorkspaceFolder}` as the CLI substitutes
   it), the audit and the clones volume are the same.
+- **Two workspace modes, planned** (devc-sbx-workspace-modes, decided 2026-12-06): **bind**
+  (today's folder mount) and **volume** (the workspace in a Docker volume at the target, filled
+  by cloning through the proxy; work leaves only by push). In bind mode the user accepts that
+  agent-written files land in the host folder, and its top level becomes writable so agents can
+  add worktrees and repos: the read-only top level protected little (a repo can already gain a
+  nested repo or worktree; ignored files, `.git/info/exclude` and files outside repos never show
+  in `git status`). Bind still keeps credentials in the proxy, push rules, nothing outside the
+  folder reachable and the host's root filesystem untouched; the freezes protect what existed at
+  `up` and the audit is a record and early warning, not a guarantee. Volume mode is the secure
+  choice. Which is the default is the user's open question.
 
 ## User config — `~/.config/devc-sbx/config.jsonc`
 
@@ -166,6 +184,8 @@ shared across sandboxes is the user's bind mount on `~/.claude`; devc-sbx's agen
 ## Later (not planned yet)
 
 - GitHub App installation tokens minted by the proxy, scoped to configured repos.
+- The Anthropic (Claude) credential: planned in
+  [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) under the rule below.
 - Jira: a second host family behind the same per-host rule interface. The rule for it and any
   later credential: **each credential gets its own placeholder**, and a placeholder is swapped
   only on its own credential's hosts. The proxy decides by **destination host first**: the host

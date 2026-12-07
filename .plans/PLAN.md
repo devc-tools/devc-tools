@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc-sbx): write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition). Open for the user: devc-sbx-workspace-paths host checks (`paths.target: "/workspaces"` on a folder of repos); a manual `up` + `down` audit on a real folder; podman/unsafe host checks; devc-sbx-gh-api operation groups.
+Next (devc-sbx): implement devc-sbx-workspace-modes (after the user's decisions on its open questions), then write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition). Open for the user/an agent: the devc-sbx-claude-credential capture pass. Open for the user: devc-sbx-workspace-paths host checks (`paths.target: "/workspaces"` on a folder of repos); a manual `up` + `down` audit on a real folder; podman/unsafe host checks; devc-sbx-gh-api operation groups.
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -14,6 +14,20 @@ Next (devc-sbx): write devc-web-sandboxes (devc web on sbx; shared ~/.config/dev
 ## Status
 
 ### Pending
+
+- [devc-sbx-workspace-modes](devc-sbx-workspace-modes.md) — **next (devc-sbx); open questions
+  for the user first.** Two workspace modes: **bind** (today's folder mount; its top level
+  becomes writable so agents can add worktrees and repos; freezes and the audit protect what
+  existed at `up` and report the rest) and **volume** (the workspace in a Docker volume at the
+  target, filled by cloning through the proxy; nothing agent-written on the host). Audit adds
+  `.git/info/exclude`, `.gitmodules` and index gitlinks; threat model item 3 rewritten. Before
+  devc-web-sandboxes.
+
+- [devc-sbx-claude-credential](devc-sbx-claude-credential.md) — **not ready (capture pass
+  first).** No real Claude credential in the sandbox: `up` reads it on the host (source open),
+  the sandbox gets a placeholder in `CLAUDE_CODE_OAUTH_TOKEN` (setup token) or
+  `ANTHROPIC_API_KEY`, and the proxy MITMs the Anthropic hosts and swaps it there only (own
+  placeholder, host first). A shared Claude home then carries only preferences and history.
 
 - [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
