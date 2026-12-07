@@ -165,12 +165,8 @@ Exit 2, naming the key:
 | `unsafe` | removed; its refusals are permanent |
 | `egress.mode` | removed; `allow: ["*"]` is open, a list without `"*"` an allowlist |
 | `egress.private` | removed; private addresses only through an exact `host:port` in `allow` |
+| `services.github.repos.<repo>.read` | removed; a listed repo can always be fetched |
 | any unknown key | unknown key |
-
-## Open questions
-
-- `services.github.repos.<repo>.read` exists today (default `true`; `false` refuses fetches of a
-  listed repo). No concrete use case is known: keep, or cut and refuse?
 
 ## Gaps (today's code vs this contract)
 
@@ -178,9 +174,10 @@ Exit 2, naming the key:
   `private: "allow"` (open the whole local network) is dropped by this contract.
 - `credential` is not built: GitHub always uses `gh auth token`; Claude has no credential support
   (devc-sbx-claude-credential, not ready until its capture pass).
+- `services.github.repos.<repo>.read` still exists (cut 2026-12-07: no use case).
 - `services.claude` is refused today (only `github` is accepted under `services`).
 - The starter config (`devc-sbx init`) shows today's keys.
 
-A plan closing the egress and GitHub-credential gaps (devc-sbx-config-contract) can go ahead of the
+A plan closing the egress, `read` and GitHub-credential gaps (devc-sbx-config-contract) can go ahead of the
 Claude capture pass; devc-sbx-claude-credential adopts `credential` and drops its
 `auth`/`credentialCommand` draft.
