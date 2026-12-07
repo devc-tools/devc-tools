@@ -24,8 +24,8 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)       | `gh` / REST / GraphQL rules on api.github.com                                          |
 | —     | [devc-sbx-user-devcontainer](../devc-sbx-user-devcontainer.md) | A user devcontainer layer in `~/.config/devc-sbx/`, guarded             |
 | —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md) | `paths.target`: host paths, or the folder at a target (`/workspaces`)    |
-| —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md) | Workspace `bind` (top level writable) or `volume`; audit adds exclude, `.gitmodules`, gitlinks |
-| —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy; placeholder in the sandbox (capture pass first) |
+| —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md) | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks |
+| —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host by `credentialCommand`; placeholder in the sandbox (capture pass first) |
 | later | (not written)                                  | GitHub App tokens, Jira, release publishing of the image                               |
 
 ## Threat model
@@ -47,7 +47,8 @@ craft any HTTP request.
    *(Pending rewrite in devc-sbx-workspace-modes: in bind mode the folder's contents, git
    metadata included, are agent-writable; the host should not run git or project code there
    without checking; freezes protect what existed at `up`, the audit reports the rest; volume
-   mode keeps agent-written files off the host.)*
+   mode keeps agent-written files off the host. The clones volume goes: agents clone into the
+   workspace in both modes.)*
 4. **Nothing the sandbox can write is read as configuration on the host.** Rules and settings live
    only in `~/.config/devc-sbx/`. The mounted folder's `.devcontainer/` is never read: its
    `initializeCommand` runs on the host and its `mounts`/`runArgs` could undo the sandbox. No user
@@ -57,6 +58,10 @@ craft any HTTP request.
    push under check.
 
 ## Shape
+
+Pending devc-sbx-workspace-modes: the `/clones` volume below is removed (agents clone into the
+workspace target, a bind mount or a per-sandbox volume); the plan lists the edits to this
+section, the Decisions and the config example, made when it is implemented.
 
 ```
 host
@@ -92,6 +97,8 @@ host
   git metadata audit runs at `down`.
 - **Clones go in a Docker volume** (location and sharing configurable; never a host folder), into
   which anyone in the sandbox may clone any allowed repo through the proxy. No clone list.
+  *(Replaced by devc-sbx-workspace-modes: the clones volume and the `clones` key are removed;
+  agents clone into the workspace target in both modes.)*
 - **Unlisted repos are refused** by default; `"unlisted": "anonymous"` lets public repos through
   without a credential.
 - **Push rules per repo.** No rules → no pushes. `*` matches every branch but the default; the
@@ -121,15 +128,20 @@ host
   the guards (on the mapped targets, and `${containerWorkspaceFolder}` as the CLI substitutes
   it), the audit and the clones volume are the same.
 - **Two workspace modes, planned** (devc-sbx-workspace-modes, decided 2026-12-06): **bind**
-  (today's folder mount) and **volume** (the workspace in a Docker volume at the target, filled
-  by cloning through the proxy; work leaves only by push). In bind mode the user accepts that
+  (the default; today's folder mount) and **volume** (opt-in; a per-sandbox Docker volume
+  `devc-sbx-<id>-workspace` at the target, filled by cloning through the proxy; work leaves only
+  by push), chosen with `workspace: { "mode": … }`. In bind mode the user accepts that
   agent-written files land in the host folder, and its top level becomes writable so agents can
-  add worktrees and repos: the read-only top level protected little (a repo can already gain a
-  nested repo or worktree; ignored files, `.git/info/exclude` and files outside repos never show
+  add worktrees, repos and clones: the read-only top level protected little (a repo can already
+  gain a nested repo or worktree; ignored files, `.git/info/` and files outside repos never show
   in `git status`). Bind still keeps credentials in the proxy, push rules, nothing outside the
   folder reachable and the host's root filesystem untouched; the freezes protect what existed at
   `up` and the audit is a record and early warning, not a guarantee. Volume mode is the secure
-  choice. Which is the default is the user's open question.
+  choice; the sandbox is still identified by the folder `up` runs in, which it never mounts or
+  reads. The clones volume is removed (an extra volume is an ordinary `devc.jsonc` mount);
+  `devc-sbx rm` removes a sandbox's volumes and state after a confirmation naming unpushed
+  branches. Claude homes get no special handling: any, none or a shared one, as the user's own
+  mounts.
 
 ## User config — `~/.config/devc-sbx/config.jsonc`
 
@@ -155,7 +167,7 @@ host
     "allow": ["host.docker.internal:5432"], // host[:port]; exact host + port = private exception
     "deny": ["*.example.net"] // always refused, any mode
   },
-  "clones": { "path": "/clones", "volume": "per-sandbox" },
+  "clones": { "path": "/clones", "volume": "per-sandbox" }, // removed by workspace-modes: "workspace": { "mode": "bind" }
   "agents": ["claude"],
   "herdr": true,
   "paths": { "target": "/workspaces" } // optional; unset: host paths
@@ -178,14 +190,16 @@ its env keys, the image/build/workspace keys, the container name and `devc-sbx.*
 on targets the sandbox layer owns. They run on the file and again on the devcontainer CLI's merged
 configuration (Features and the image). Risky settings (`--pid=host` and other host namespaces,
 `--volumes-from`, host devices, mounts of a git repo) pass with a warning every run. A Claude home
-shared across sandboxes is the user's bind mount on `~/.claude`; devc-sbx's agent note is at
-`/etc/claude-code/CLAUDE.md`.
+shared across sandboxes (or one per sandbox) is the user's own mount on `~/.claude`, with no
+special handling (devc-sbx-workspace-modes; the README gives the trade-offs); devc-sbx's agent
+note is at `/etc/claude-code/CLAUDE.md`.
 
 ## Later (not planned yet)
 
 - GitHub App installation tokens minted by the proxy, scoped to configured repos.
 - The Anthropic (Claude) credential: planned in
-  [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) under the rule below.
+  [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) under the rule below (read on
+  the host by a configured `credentialCommand`, as `gh auth token` is for GitHub).
 - Jira: a second host family behind the same per-host rule interface. The rule for it and any
   later credential: **each credential gets its own placeholder**, and a placeholder is swapped
   only on its own credential's hosts. The proxy decides by **destination host first**: the host
@@ -205,5 +219,6 @@ shared across sandboxes is the user's bind mount on `~/.claude`; devc-sbx's agen
   may `"extends"` one other (a repo entry replaces the inherited entry whole; `null` removes it;
   other keys replace key by key; no cycles). One sandbox per folder; it records its profile, and
   `up -p` with a different one on a running folder is an error. `"volume": "shared"` is per
-  profile. Profiles stay host-side; the sandbox cannot see or pick them.
+  profile (after devc-sbx-workspace-modes: shared or named workspace volumes come with
+  profiles). Profiles stay host-side; the sandbox cannot see or pick them.
 - A proxy-served fetch source to make clones faster.

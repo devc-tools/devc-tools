@@ -16,20 +16,25 @@ repo (**unverified**: the capture step below checks it).
 This plan makes that explicit with two workspace modes, both supporting agents doing all their
 work in the sandbox and pushing through the proxy:
 
-- **bind** (today's folder mount, the default unless the user decides otherwise): convenient;
-  the user accepts that agent-written files land in the host folder. The top level of a
-  non-repo folder becomes **writable**. Existing repos' freezes and the audit stay, framed as
-  protection of what existed at `up` plus a record and early warning, not a guarantee.
-- **volume**: the workspace is a Docker volume at the workspace target (e.g. `/workspaces`),
-  filled by cloning through the proxy. Nothing agent-written lands on the host disk; work leaves
-  only by push (or an explicit `docker cp`). Most secure, at a convenience cost: no host editor;
-  use the sandbox (or devc web on sbx, later).
+- **bind** (the default; today's folder mount): convenient; the user accepts that agent-written
+  files land in the host folder. The top level of a non-repo folder becomes **writable**.
+  Existing repos' freezes and the audit stay, framed as protection of what existed at `up` plus
+  a record and early warning, not a guarantee.
+- **volume** (opt-in): the workspace is a Docker volume at the workspace target, filled by
+  cloning through the proxy. Nothing agent-written lands on the host disk; work leaves only by
+  push (or an explicit `docker cp`). Most secure, at a convenience cost: no host editor; use the
+  sandbox (or devc web on sbx, later).
+
+In both modes agents clone into the workspace target itself, so the **clones volume** (`/clones`,
+`DEVC_SBX_CLONES`, the `clones` config key) **is removed**.
 
 Design: `.plans/design/devc-sbx.md`. After devc-sbx-workspace-paths (implemented); **before
 devc-web-sandboxes**, which depends on how the workspace is mounted.
 
-**Status: draft, not ready.** Open questions for the user are listed under "Open questions";
-the touchpoints and contracts below are filled from the code as of 2026-12-06.
+**Status: ready.** All open questions were answered by the user on 2026-12-06 (below). The
+touchpoints and contracts are filled from the code as of 2026-12-06. Step 1 (the devcontainer
+CLI check) can still stop volume mode; bind mode, the audit and the clones removal do not depend
+on it.
 
 ## Decided with the user (2026-12-06)
 
@@ -42,22 +47,46 @@ the touchpoints and contracts below are filled from the code as of 2026-12-06.
      freezes and the audit stay, framed as protection of what existed at `up` plus a record and
      early warning, not a guarantee.
    - **volume**: the workspace lives in a Docker volume at the workspace target, filled by
-     cloning through the proxy (as the clones volume is today). Nothing agent-written lands on
-     host disk. `down` never deletes the volume. `status` shows unpushed work if feasible. A
-     Claude home in a volume pairs with it; a bind-mounted shared Claude home is acceptable as
-     storage only if nothing on the host reads it as config.
-   - The config shape is this plan's to propose; the default mode is a question for the user
-     (bind stays the default until they answer).
-2. **Threat model item 3** in `.plans/design/devc-sbx.md` is rewritten by this plan (text under
-   Contracts → "Design doc").
-3. **Audit additions**: hash `.git/info/exclude`; report new or changed `.gitmodules` and
-   gitlinks (committed submodule entries) as findings; document that `devc-sbx audit` is safe to
-   run mid-session (it reads files only and needs no Docker — confirmed in `commands.ts`:
-   `audit` → `runAudit`, which reads and writes the snapshot and calls `takeSnapshot`; no
-   `Docker` is constructed).
-4. **README**: the two modes side by side with what each protects and does not; a short "Using
-   the folder from your Mac" section.
-5. **Ordering**: this plan before devc-web-sandboxes.
+     cloning through the proxy. Nothing agent-written lands on host disk. `down` never deletes
+     the volume.
+2. **Default mode: bind.** Volume is the opt-in.
+3. **Config shape**: a separate top-level `workspace: { mode: "bind" | "volume" }` key, not under
+   `paths`; `paths.target` stays the setting for where things mount.
+4. **The clones volume is removed as a feature.** It was only a named volume at `/clones` plus
+   `DEVC_SBX_CLONES`, an agent-note line, the 1777 `mkdir` in the Dockerfile and an overlap
+   check. Now the workspace target (`paths.target`, or the folder's own path in host layout) is
+   a bind mount (bind mode) or a volume (volume mode), and agents clone into it in both modes
+   (bind mode's top level is writable now). The `clones` config key is refused with a message
+   saying to remove it (exit 2). A user who wants an extra volume in bind mode adds an ordinary
+   mount in `~/.config/devc-sbx/devc.jsonc`; the guards already allow volume mounts (verified in
+   `user_devcontainer.ts`, `guardMounts`: a `type=volume` source, or a `-v name:/target` whose
+   name is not path-like, is not treated as a host path, so only the target checks apply).
+5. **Volume naming**: one volume per sandbox (`devc-sbx-<id>-workspace`). Shared or named
+   volumes come later, with profiles.
+6. **Sandbox identity in volume mode**: the folder `up` runs in (cwd, or the folder argument), as
+   today. The sandbox id comes from its path; the volume is named from the id. The folder is
+   never mounted or read; it is passed only as the devcontainer CLI's `--workspace-folder`
+   (`commands.ts` passes it with `--config` and the `--id-label`s), and `workspaceMount` is the
+   volume. No `--name` option.
+7. **Filling the volume**: by hand at first (clone inside the sandbox). A configured clone list
+   comes later.
+8. **`status` on a stopped volume sandbox** says "start it to see unpushed work"; no throwaway
+   container.
+9. **Removing a workspace volume**: a new `devc-sbx rm` with a confirmation that names unpushed
+   branches when the sandbox can report them (Contracts → `devc-sbx rm`).
+10. **Audit additions**: hash every file under `.git/info/` (not only `exclude`); report new or
+    changed `.gitmodules` and gitlinks (committed submodule entries) as findings; document that
+    `devc-sbx audit` is safe to run mid-session (it reads files only and needs no Docker —
+    confirmed in `commands.ts`: `audit` → `runAudit`, which reads and writes the snapshot and
+    calls `takeSnapshot`; no `Docker` is constructed).
+11. **Claude home: no special handling.** Users may bind-mount one folder shared by all
+    sandboxes, one per sandbox, or none, as ordinary mounts in their `devc.jsonc`; nothing on
+    the host runs it. The README documents the trade-offs (Contracts → README).
+12. **Threat model item 3** in `.plans/design/devc-sbx.md` is rewritten by this plan (text under
+    Contracts → "Design doc").
+13. **README**: the two modes side by side with what each protects and does not; a short "Using
+    the folder from your Mac" section.
+14. **Ordering**: this plan before devc-web-sandboxes.
 
 ## Checklist
 
@@ -67,19 +96,29 @@ the touchpoints and contracts below are filled from the code as of 2026-12-06.
       directory holds a planted `.git` (with and without `submodule.<name>.url` in
       `.git/config`; with and without `status.submoduleSummary`/`diff.submodule`)? Does a
       planted submodule's `.git/config` (`core.fsmonitor`, `core.hooksPath`) take effect then?
-- [ ] The user's answers to "Open questions" recorded here; the plan marked ready
-- [ ] Config: the `workspace` key (Contracts), validated, defaulted; starter config comment
-- [ ] bind: a non-repo folder's top level mounted read-write; the agent note and README updated
-- [ ] Audit: `.git/info/exclude` hash, `.gitmodules` hash per checkout, gitlinks from each
+- [ ] Step 1 (check, recorded under Implementation notes): the devcontainer CLI accepts
+      `workspaceMount: "type=volume,source=<v>,target=<t>"` with `workspaceFolder: <t>` and
+      `--workspace-folder <host folder>`, and does not also bind the host folder (inspect the
+      started container's mounts). If it does not, **stop volume mode** and record what it needs
+      (a primary bind mount, another key); bind mode and the rest go ahead.
+- [ ] Config: the `workspace` key (Contracts), validated, defaulted; `clones` refused; starter
+      config updated
+- [ ] Clones removed: the volume mount, `DEVC_SBX_CLONES`, `assertClonesPath`,
+      `clonesVolumeName`, the `clones:` summary and status lines, the Dockerfile `mkdir` (volume
+      mode's target `mkdir` replaces it), `ownedTargetsFor`'s `clonesPath` parameter
+- [ ] bind: a non-repo folder's top level mounted read-write; the agent note updated
+- [ ] Audit: every `info/` file hashed, `.gitmodules` hash per checkout, gitlinks from each
       index; snapshot version 2 (v1 still read)
-- [ ] volume: the workspace volume at the target; no folder walk, freezes or audit; the clones
-      decision (Open questions) applied
-- [ ] volume: `status` lines (volume, repos, unpushed work as decided)
-- [ ] volume: `down` keeps the volume; how it is removed (as decided)
-- [ ] Guards: `ownedTargetsFor` covers the workspace volume's target in volume mode
-- [ ] Design doc: threat model item 3 rewritten; the Decisions bullet updated from "planned" to
-      the built shape; Sub-plans row
-- [ ] README: modes side by side; "Using the folder from your Mac"; "The audit" (mid-session)
+- [ ] volume: the workspace volume as `workspaceMount` at the target; no folder walk, freezes,
+      hooks dirs or audit
+- [ ] volume: `status` lines (volume, repos, unpushed work when running; "start it" when not)
+- [ ] `devc-sbx rm` (Contracts); `down` keeps volumes
+- [ ] Guards: `ownedTargetsFor` covers the workspace target in volume mode
+- [ ] Design doc: threat model item 3 rewritten; clones removed from the Shape diagram, the
+      Decisions and the config example; the workspace-modes Decisions bullet updated from
+      "planned" to the built shape; Sub-plans rows
+- [ ] README: modes side by side; "Using the folder from your Mac"; "The audit" (mid-session);
+      clones removed; the Claude home section rewritten; `rm` in Commands
 - [ ] Tests (unit with the fake runner; e2e gated on `DEVC_SBX_E2E=1` gets a volume-mode run)
 
 ## Existing touchpoints
@@ -93,7 +132,7 @@ the touchpoints and contracts below are filled from the code as of 2026-12-06.
   - `FolderPlan.folderIsCheckout` — today only decides the top level's `ro`; after this plan it
     no longer changes the mount mode (keep it for the summaries or drop it; record which).
   - `PathLayout`, `containerPathFor`, `layoutLine` — the target mapping; volume mode uses the
-    target with no host paths at all.
+    target (or the folder's own path in host layout) with no host paths mounted.
 - `devc-sbx/cli/audit.ts`:
   - `AuditEntry` (`config`, `configWorktree`, `hooks`, `gitdirPointer`, `commondir`,
     `worktrees`), `AuditSnapshot` (`version: 1`), `gitDirEntry`, `gitFileEntry`,
@@ -103,63 +142,83 @@ the touchpoints and contracts below are filled from the code as of 2026-12-06.
 - `devc-sbx/cli/commands.ts`:
   - `planWithConfig` — the one place `planFolder` gets the config; volume mode branches here or
     beside it.
+  - `assertClonesPath(clonesPath, plan)` — removed with the clones volume.
   - `up` — `assertClonesPath(config.clones.path, plan)`, the guard context
     (`ownedTargetsFor(plan, config.clones.path)`), `clonesVolumeName(...)` and
-    `docker.ensureVolume(clonesVolume, per-sandbox ? { [LABEL_ID]: id } : {})`,
-    `auditAtUp(deps, folder, paths)`, `createHooksDirs`, the summary after "devc-sbx is up for"
-    (`… (git metadata frozen), clones: <path> (volume <name>)`).
+    `docker.ensureVolume(clonesVolume, per-sandbox ? { [LABEL_ID]: id } : {})` (becomes the
+    workspace volume in volume mode, always labelled), `dockerfileText(config.image,
+    config.clones.path)`, `read-configuration --workspace-folder <folder> --config … --id-label
+    …` (the folder stays the `--workspace-folder` in both modes), `auditAtUp(deps, folder,
+    paths)`, `createHooksDirs`, `agentNoteText(config.clones.path)`, the summary after
+    "devc-sbx is up for" (`… (git metadata frozen), clones: <path> (volume <name>)`).
   - `down` — removes containers and the network, never volumes (message `(volumes kept)`), then
     `runAudit(..., { atDown: true })`.
   - `runAudit` / `audit` — files only; `audit --accept` rewrites the snapshot. Mid-session
     safe today; the README does not say so.
   - `status` — `repos:`, `paths:`, `clones:` (with `docker.volumeExists`), `git audit:` lines.
+  - `reload` — its closing line names `clones` among the settings that take `down` and `up`;
+    `workspace` replaces it.
   - `sandboxConnection`, `exec` — how a command runs in the sandbox (volume mode's unpushed-work
-    check, if run in the sandbox, goes through these).
+    check for `status` and `rm` goes through these).
+- `devc-sbx/cli/main.ts` — the usage text (`status … repos, clones, policy, audit`); `rm` added.
 - `devc-sbx/cli/sandbox_config.ts`:
-  - `buildDevcontainerConfig` — `workspaceMount: plan.workspaceMount`,
-    `workspaceFolder: plan.workspaceFolder`, the clones volume mount
-    `type=volume,source=<clonesVolume>,target=<clones.path>`.
-  - `sandboxEnv(placeholder, clonesPath)` — `DEVC_SBX_CLONES`.
-  - `agentNoteText(clonesPath)` — says "The top of the sandbox folder is read-only, so new repos
-    cannot go there"; changes per mode.
-  - `dockerfileText(image, clonesPath)` — `mkdir -p <clones> && chmod 1777`; a volume-mode
-    target needs the same (a new volume takes the mode of its first mount point).
-- `devc-sbx/cli/config.ts` — `SandboxConfig` (`clones: { path; volume }`, `paths: { target? }`),
-  `validateConfig` (top-level `onlyKeys`), `VOLUME_NAME_RE`, `looksLikeHostPath`,
-  `mountTarget`, `RESERVED_TARGET_ROOTS`, `STARTER_CONFIG`.
-- `devc-sbx/cli/resources.ts` — `clonesVolumeName(volume, id, profile)`
-  (`devc-sbx-<id>-clones`, `devc-sbx-<profile>-clones`, or the name); `LABEL_ID`.
+  - `SandboxSpec` (`clonesVolume`, `plan`), `buildDevcontainerConfig` —
+    `workspaceMount: plan.workspaceMount`, `workspaceFolder: plan.workspaceFolder`,
+    `...plan.mounts`, the clones volume mount
+    `type=volume,source=<clonesVolume>,target=<clones.path>` (removed). Volume mode has no
+    `FolderPlan`; the spec carries the workspace mount and folder for either mode (shape is the
+    implementer's choice).
+  - `sandboxEnv(placeholder, clonesPath)` — `DEVC_SBX_CLONES` removed (and the parameter).
+  - `agentNoteText(clonesPath)` — text per mode (Contracts → Agent note).
+  - `dockerfileText(image, clonesPath)` — `mkdir -p <clones> && chmod 1777` removed; volume mode
+    adds the same for the workspace target (a new volume takes the mode of its first mount
+    point; without it the volume is root-owned and the agent cannot clone into it).
+- `devc-sbx/cli/config.ts` — `SandboxConfig` (`clones: { path; volume }` removed;
+  `workspace: { mode }` added; `paths: { target? }`), `validateConfig` (top-level `onlyKeys`,
+  the `clones` block), `VOLUME_NAME_RE` (still used elsewhere or dropped if not), `mountTarget`,
+  `RESERVED_TARGET_ROOTS`, `STARTER_CONFIG` (the `clones` line and its comment).
+- `devc-sbx/cli/resources.ts` — `clonesVolumeName(volume, id, profile)` removed;
+  `workspaceVolumeName(id)` → `devc-sbx-<id>-workspace`; `LABEL_ID`.
 - `devc-sbx/cli/user_devcontainer.ts` — `ownedTargetsFor(plan, clonesPath)` (the folder,
-  checkouts, `.git`s, frozen git dirs, mount targets, the clones path); `GuardContext`.
-- `features/agents/devcontainer-feature.json` — declares the per-devcontainer `~/.claude`
-  volume `devc-${devcontainerId}-claude-code-config` (the "Claude home in a volume" volume mode
-  pairs with; the user's shared bind mount replaces it).
-- Tests: `tests/folder_test.ts`, `tests/audit_test.ts`, `tests/commands_test.ts`, `tests/config_test.ts`,
-  `tests/sandbox_config_test.ts`, `tests/user_devcontainer_test.ts`, `tests/e2e_test.ts`.
-- Docs: `devc-sbx/README.md` (intro bullets, "The config file", "The folder", "paths", "The
-  audit", "A Claude home shared by every sandbox", "What is where"), `.plans/design/devc-sbx.md`.
+  checkouts, `.git`s, frozen git dirs, mount targets, the clones path) loses `clonesPath`;
+  `guardMounts` (volume sources skip the host-path checks; confirmed); `GuardContext`;
+  the `README` example comment for a shared Claude home (line ~1004).
+- Tests: `tests/folder_test.ts`, `tests/audit_test.ts`, `tests/commands_test.ts`,
+  `tests/config_test.ts`, `tests/sandbox_config_test.ts`, `tests/resources_test.ts`,
+  `tests/user_devcontainer_test.ts`, `tests/e2e_test.ts` (all but folder/audit mention clones
+  today).
+- Docs: `devc-sbx/README.md` (intro bullets, "The config file" with its `clones` bullet, "A
+  Claude home shared by every sandbox", "What is refused" (the clones path row), "Commands",
+  "The folder", "paths", "The audit", "What is where"), `.plans/design/devc-sbx.md`.
 
 ## Contracts
 
-### Config (draft; the user confirms the shape and the default)
+### Config
 
 ```jsonc
 "workspace": {
-  "mode": "bind",          // "bind" (default) | "volume"
-  "volume": "per-sandbox"  // volume mode only: "per-sandbox" | a Docker volume name
+  "mode": "bind" // "bind" (default) | "volume"
 }
 ```
 
-- `workspace` optional; unknown keys refused (`config: workspace.<key>: unknown key`).
-- `workspace.mode`: `"bind"` or `"volume"`; anything else `config: workspace.mode: …`, exit 2.
-- `workspace.volume`: only with `"volume"` (set with `"bind"` is an error naming both keys);
-  `"per-sandbox"` → `devc-sbx-<id>-workspace` labelled `devc-sbx.id=<id>`; any other value must
-  match `VOLUME_NAME_RE` and not look like a host path (`looksLikeHostPath`), as
-  `clones.volume`. A shared workspace volume (`"shared"`) is not offered: two sandboxes writing
-  one checkout at once is not a mode worth supporting (open: the user may want it).
-- Volume mode needs a container path for the workspace: `paths.target` when set, else
-  `/workspaces` (validated as `paths.target` is). Bind mode without `paths.target` is today's
-  host layout.
+- `workspace` optional; absent means `{ "mode": "bind" }`. Unknown keys refused
+  (`config: workspace.<key>: unknown key`, exit 2). Later keys (a shared or named volume, a
+  clone list) come with profiles; none now.
+- `workspace.mode`: `"bind"` or `"volume"`; anything else
+  `config: workspace.mode: must be "bind" or "volume"`, exit 2.
+- `clones` (any value): `config: clones: removed; agents clone into the workspace now (see the README); remove this key`,
+  exit 2.
+- The workspace target is `paths.target` when set, else the folder's own path (host layout),
+  in both modes. `paths.target` keeps its validation.
+
+### Workspace volume
+
+- Name `devc-sbx-<id>-workspace` (`workspaceVolumeName(id)`), created by `up` with
+  `docker.ensureVolume(name, { [LABEL_ID]: id })`. One per sandbox.
+- Existing `devc-sbx-<id>-clones` volumes from before this plan are left alone; `rm` removes
+  them with the sandbox (they carry `devc-sbx.id`), and the README says how to copy anything out
+  first. A shared clones volume (`devc-sbx-<profile>-clones`, no id label) is not removed; the
+  README names it.
 
 ### bind mode
 
@@ -169,18 +228,46 @@ the touchpoints and contracts below are filled from the code as of 2026-12-06.
 - New repos and worktrees made in the sandbox are **not** frozen until the next `up` (they did
   not exist when the mounts were planned); the audit reports each (`new .git:` /
   `changed pointer:`).
-- Agent note: replaces "The top of the sandbox folder is read-only…" with: new repos and
-  worktrees may go anywhere in the folder; `$DEVC_SBX_CLONES` remains for scratch clones (or
-  goes, per the clones decision).
 
-### Audit (both: bind mode and `devc-sbx audit` in general)
+### volume mode
+
+- `workspaceMount: "type=volume,source=devc-sbx-<id>-workspace,target=<target>"`,
+  `workspaceFolder: <target>`. The host folder is `--workspace-folder` to the devcontainer CLI
+  (as today) and identifies the sandbox (`sandboxId(folder)`, state dir, labels); it is never
+  mounted or read. No folder walk (`planFolder` is not called), no freezes, no hooks dirs, no
+  audit snapshot (`auditAtUp` skipped; `down` prints `git audit: none (volume workspace)`;
+  `devc-sbx audit` says the same and exits 0). Nothing in the volume is ever read on the host.
+- Step 1 decides whether this works as written; if the CLI needs a primary bind mount, volume
+  mode stops there (recorded) until the user decides.
+- Dockerfile: `mkdir -p <target> && chmod 1777 <target>` (volume mode only).
+- Filling: the agent or user clones through the proxy from inside
+  (`git clone https://github.com/<owner>/<repo> <target>/<repo>`). No clone list yet.
+- `down` never removes volumes; `devc-sbx rm` does.
+
+### Agent note (`agentNoteText`, per mode)
+
+Replaces the clones bullet ("Clone other repos into `$DEVC_SBX_CLONES` … The top of the sandbox
+folder is read-only, so new repos cannot go there.") with:
+
+- bind: `- The workspace is <target>. Clone other repos, add worktrees and create new repos
+  anywhere in it, e.g. \`git clone https://github.com/<owner>/<repo> <target>/<repo>\`. Files
+  you write here are also in the user's folder on their machine.`
+- volume: `- The workspace is <target>, a Docker volume: nothing here is on the user's machine.
+  Clone repos into it, e.g. \`git clone https://github.com/<owner>/<repo> <target>/<repo>\`.
+  Work leaves only by \`git push\`, so push what should be kept.`
+
+The `.git/config`/`.git/hooks` bullet stays for bind mode only (volume mode freezes nothing).
+The other bullets are unchanged.
+
+### Audit (bind mode and `devc-sbx audit` in general)
 
 - `AuditSnapshot.version: 2`. `readSnapshot` accepts 1 and 2; a v1 snapshot has no values for
   the new fields, and `compareSnapshots` reports nothing for a field missing in `before` (the
   next `up` or `audit --accept` writes v2).
-- `AuditEntry` gains, for `kind: 'gitdir'`: `infoExclude: string | null` (sha256 of
-  `info/exclude`, as `fileHash`). Finding: `changed info/exclude: <git dir>` (new, removed and
-  changed all read "changed").
+- `AuditEntry` gains, for `kind: 'gitdir'`: `info: Record<string, string>` — every regular file
+  under `<git dir>/info/` (recursively; symlinks recorded as `link:<target>`, never followed),
+  keyed by its path relative to `info/`, valued by sha256 (as `fileHash`). Findings:
+  `new info/<rel>: <git dir>`, `changed info/<rel>: <git dir>`, `removed info/<rel>: <git dir>`.
 - Per non-bare checkout (each `primary`, `worktree`, `linked` found by `walkGit`), a
   `CheckoutEntry` keyed by the checkout path:
   - `gitmodules: string | null` — sha256 of `<checkout>/.gitmodules`;
@@ -199,59 +286,77 @@ the touchpoints and contracts below are filled from the code as of 2026-12-06.
   down or Docker running; run it any time, and always before host git in the folder.
   `audit --accept` mid-session accepts what is there now; later changes are still reported.
 
-### volume mode
+### Unpushed work (volume mode; `status` and `rm`)
 
-- Mounts: `type=volume,source=<workspace volume>,target=<target>`; no `workspaceMount` bind of
-  the host folder, no folder walk (`planFolder` is not called), no freezes, no hooks dirs, no
-  audit snapshot (`auditAtUp` skipped; `down` prints `git audit: none (volume workspace)`;
-  `devc-sbx audit` says the same and exits 0). Nothing in the volume is ever read on the host.
-- `workspaceFolder` is the target. The host folder `up` is given still identifies the sandbox
-  (`sandboxId(folder)`, state dir, labels) but is never mounted or read (open: whether it must
-  exist, or `up --name` replaces it).
-- Filling the volume: the agent or user clones through the proxy from inside
-  (`git clone https://github.com/<owner>/<repo> <target>/<repo>`). Optional (open):
-  `workspace.clone: ["owner/repo", …]` cloned at first `up` into `<target>/<repo>` by
-  `devc-sbx exec` running `git clone` in the sandbox (through the proxy; never on the host).
-- `down` never removes the workspace volume (as the clones volume today). Removal: open
-  (documented `docker volume rm devc-sbx-<id>-workspace`, or a `devc-sbx rm` that first lists
-  unpushed work).
-- `status`, volume mode: `workspace: volume <name> at <target>` (`(not created yet)` when
-  absent); when the sandbox is running, per repo under the target (depth as `walkGit`, run in
-  the sandbox): `<repo>: <n> unpushed commit(s) on <branch>…, <m> uncommitted file(s)`. When it
-  is not running: open (say "start the sandbox to see unpushed work", or run a throwaway
-  container on the image with the volume and `--network=none`; git config and hooks in the
-  volume are agent-written, so whatever runs there is treated as untrusted and must not see the
-  host or the network).
-- Claude home: the agents Feature's per-sandbox `~/.claude` volume pairs with volume mode. A
-  user's shared bind mount on `~/.claude` stays allowed; README says it is safe only as storage
-  that nothing on the host reads as configuration (not `~/.config/devc/.claude`, not the host's
-  own `~/.claude`).
+- Run in the sandbox through `sandboxConnection`/`exec` (never on the host; the repos' git
+  config and hooks are agent-written): for each git repo under the target (depth as `walkGit`),
+  the branches with no upstream or ahead of it (`git for-each-ref refs/heads` with
+  `%(upstream)`/`%(upstream:track)`), and the count of uncommitted files
+  (`git status --porcelain`). The command and its output format are the implementer's; the
+  host treats the output as untrusted text: control characters stripped, line count capped.
+- Line per repo: `<repo>: <n> unpushed commit(s) on <branch>[, …]; <m> uncommitted file(s)`
+  (`no upstream` for a branch never pushed); repos with nothing to report are omitted.
+- Sandbox not running: `start it (devc-sbx up) to see unpushed work`.
+
+### `devc-sbx rm [folder] [--yes]`
+
+- Removes the sandbox for the folder: what `down` removes (containers, network), then the
+  volumes labelled `devc-sbx.id=<id>` (the workspace volume, a leftover clones volume), then
+  the state dir `~/.cache/devc-sbx/<id>/` (policy, secrets, snapshot, generated config). Never
+  touches the host folder, the proxy's shared `devc-sbx-proxy-cache`, or unlabelled volumes.
+- Before removing, prints what goes: each volume by name, the state dir, and for bind mode
+  `the folder <folder> is not touched`. For the workspace volume:
+  - sandbox running: the unpushed-work lines (above), or `no unpushed work found`;
+  - sandbox not running: `the sandbox is not running, so unpushed work cannot be listed; run devc-sbx up to see it first`.
+- Bind mode: runs the `down` audit (findings printed) before removing the snapshot.
+- Confirmation: `Remove these? [y/N] ` on a TTY; only `y`/`yes` proceeds. `--yes` skips it.
+  Not a TTY and no `--yes`: `devc-sbx: rm needs --yes when not run from a terminal`, exit 2.
+- Exit: 0 removed (or nothing to remove: `devc-sbx: no sandbox for <folder>`); 1 declined
+  (`devc-sbx: nothing removed`); 2 usage.
 
 ### Guards
 
 - Volume mode: `ownedTargetsFor` gets the target (as the folder's container path today) so a
-  user mount on or under it is refused, and the workspace volume's name joins the refused mount
-  sources (a user `type=volume,source=devc-sbx-<id>-workspace` elsewhere would expose it twice;
-  harmless but confusing — record whether refused or warned).
-- Bind mode: unchanged.
+  user mount on or under it is refused. A user mount whose source is the workspace volume's name
+  elsewhere is allowed (it exposes the same volume twice; harmless).
+- Bind mode: unchanged, minus the clones path.
+- Extra volumes in bind mode are ordinary `devc.jsonc` mounts; no new guard.
 
 ### Summary lines
 
 - `up`: `  workspace: bind (agent-written files land in <folder>)` or
   `  workspace: volume <name> at <target> (nothing written to this machine)`, before the
-  `paths:` line (which bind mode keeps and volume mode drops).
-- `status`: `workspace: …` the same; bind mode keeps `repos:`/`paths:`/`git audit:`.
+  `paths:` line (which bind mode keeps and volume mode drops). The `, clones: …` suffix goes.
+- `status`: `workspace: …` the same; bind mode keeps `repos:`/`paths:`/`git audit:`; volume mode
+  shows `(not created yet)` when the volume is absent, then the unpushed-work lines or the
+  "start it" line. The `clones:` line goes.
+- `reload`: `Changes to agents, herdr, git, image, workspace, unsafe or the user devcontainer take "down" and "up".`
 
-### Design doc (`.plans/design/devc-sbx.md`), threat model item 3, replacement text
+### Design doc (`.plans/design/devc-sbx.md`)
 
-> 3. **The host should not run anything from a bind-mounted folder without checking it.** In
->    bind mode the folder's contents, git metadata included, are writable by the agent: new
->    repos, worktrees, `.gitmodules`, ignored files, `.git/info/exclude`. The host should not run
->    git there (including prompt and editor git integrations) or project code from there without
->    checking first. The freezes protect the git metadata that existed at `up`; the audit (files
->    only, safe any time, including mid-session) reports everything new or changed in git
->    metadata. Volume mode keeps agent-written files off the host entirely. Clones live in a
->    volume, off the host disk.
+At implementation (until then it carries a note that this plan replaces the clones volume):
+
+- Threat model item 3, replacement text:
+
+  > 3. **The host should not run anything from a bind-mounted folder without checking it.** In
+  >    bind mode the folder's contents, git metadata included, are writable by the agent: new
+  >    repos, worktrees, `.gitmodules`, ignored files, `.git/info/`. The host should not run
+  >    git there (including prompt and editor git integrations) or project code from there
+  >    without checking first. The freezes protect the git metadata that existed at `up`; the
+  >    audit (files only, safe any time, including mid-session) reports everything new or
+  >    changed in git metadata. Volume mode keeps agent-written files off the host entirely.
+
+- Shape: the `/clones` line removed; the folder line reads per mode (bind: the folder, top
+  level rw, existing git metadata frozen; volume: `devc-sbx-<id>-workspace` at the target).
+- Decisions: "Clones go in a Docker volume" removed; "One global config" drops "the clones
+  volume"; "A sandbox is a folder, … always mounted" reworded (volume mode identifies by the
+  folder, mounts nothing of it); the workspace-paths bullet drops "not overlapping
+  `clones.path`" and "the clones volume"; "The proxy keeps its own check clones … never from
+  … the sandbox's clones" reworded to "the sandbox's workspace"; the workspace-modes bullet
+  rewritten to the built shape. Later → profiles: `"volume": "shared"` becomes shared/named
+  workspace volumes.
+- Config example: `"clones"` line replaced by `"workspace": { "mode": "bind" }`.
+- Sub-plans: the devc-sbx-cli row's "clones volume" noted as removed by workspace-modes.
 
 ### README
 
@@ -264,55 +369,62 @@ the touchpoints and contracts below are filled from the code as of 2026-12-06.
   for it (VS Code `git.enabled: false` in a workspace setting kept outside the folder, or open
   it in a profile without git), run `devc-sbx audit` before host git in it, do not run project
   code (`npm test`, `make`, `.envrc`) from it on the host.
+- Clones: the `clones` config bullet removed; a short note for upgraders (the key is refused;
+  old `devc-sbx-<id>-clones` volumes: copy out with `docker run --rm -v <vol>:/v …` or
+  `devc-sbx rm`); an extra volume in bind mode as a `devc.jsonc` mount example
+  (`"type=volume,source=my-scratch,target=/scratch"`).
+- "A Claude home shared by every sandbox" becomes "Claude home": three choices as ordinary
+  `devc.jsonc` mounts — none (each sandbox keeps its own in the agents Feature's volume), one
+  host folder per sandbox, or one shared by all. Trade-offs: a shared home lets each sandbox
+  plant hooks, settings, skills and `CLAUDE.md` that the others run, and read the others'
+  session history; keep any Claude home out of host config paths (`~/.claude`, devc's
+  `~/.config/devc/.claude`) unless that risk is accepted. Nothing on the host runs it.
+- "What is refused": the clones path row entry removed; the workspace target in volume mode
+  added.
+- Commands: `devc-sbx rm [folder] [--yes]`.
 - Intro bullets: "It cannot plant code your own git would run" reworded per mode.
 
 ## Concept boundaries
 
-- **workspace volume** vs **clones volume** (`clones.volume`, `/clones`) vs the proxy's
-  **check clones** (`devc-sbx-proxy-cache`): three different volumes. If volume mode subsumes the
-  clones volume, the name `clones` must not be reused for the workspace.
+- **workspace volume** (`devc-sbx-<id>-workspace`) vs the removed **clones volume**
+  (`devc-sbx-<id>-clones`, `/clones`) vs the proxy's **check clones** (`devc-sbx-proxy-cache`,
+  untouched). Do not reuse the name `clones` for the workspace.
 - `workspace.mode` vs the superseded `paths.mode` (devc-sbx-workspace-paths, refused as an
   unknown key): do not reintroduce `paths.mode`.
 - devcontainer.json's `workspaceMount`/`workspaceFolder` (owned keys refused in the user file)
   are the CLI-level settings; `workspace` is devc-sbx's config key.
+- The devcontainer CLI's `--workspace-folder` (the host folder; identity only in volume mode)
+  vs `workspaceFolder` (the container path, the target).
+- `devc-sbx rm` vs `down`: `down` never removes volumes or state; `rm` does, after confirming.
 - devc's own "workspace mirror" (`/workspaces/<rel>`) is unrelated to the workspace volume.
 
 ## Open questions (for the user)
 
-1. **Default mode**: bind (convenient, today's behavior) or volume (most secure)? The plan keeps
-   bind until answered.
-2. **Config shape**: `workspace: { mode, volume }` as above, or a key under `paths`
-   (`paths.source: "bind" | "volume"`)?
-3. **Clones volume in volume mode**: subsume it (one volume at the target; `clones` ignored or
-   refused in volume mode; `DEVC_SBX_CLONES` points at the target) or keep it beside the
-   workspace volume? Proposed: subsume. In bind mode, keep `/clones` (scratch clones that should
-   not land on the host) or drop it now that the top level is writable? Proposed: keep.
-4. **Volume naming**: per sandbox only, or also a named/shared one (`"shared"`)?
-5. **Sandbox identity in volume mode**: still the cwd/folder argument (never read), or a
-   `--name`?
-6. **Filling the volume**: only by hand from inside, or also `workspace.clone` at first `up`?
-7. **Unpushed work in `status` when stopped**: "start it to see", or a throwaway
-   `--network=none` container?
-8. **Removing a workspace volume**: document `docker volume rm`, or add `devc-sbx rm` that lists
-   unpushed work first?
-9. **Audit scope**: also hash `.git/info/attributes` (and the rest of `info/`)? Proposed: all of
-   `info/` except `info/refs`/`info/packs` (generated).
+None.
 
 ## Tests
 
 - folder: bind mode on a non-repo folder gives a read-write `workspaceMount`; the freezes are
   unchanged byte for byte otherwise.
-- audit: `info/exclude` change; `.gitmodules` new/changed/removed; index fixtures (v2, v3 with
-  extended flags, v4 with path compression) with and without `160000` entries; an unparsable
-  index; a v1 snapshot compared with a v2 one reports nothing for the new fields.
-- config: `workspace` validation; `workspace.volume` with `bind` refused.
+- audit: `info/exclude` and another `info/` file new/changed/removed; `.gitmodules`
+  new/changed/removed; index fixtures (v2, v3 with extended flags, v4 with path compression)
+  with and without `160000` entries; an unparsable index; a v1 snapshot compared with a v2 one
+  reports nothing for the new fields.
+- config: `workspace` validation and default; `clones` refused with the removal message.
 - commands (fake runner): volume mode never calls `planFolder`/`takeSnapshot`, creates the
-  volume with the label, `down` removes no volume, `audit` exits 0 with the volume message;
-  `status` lines.
-- sandbox_config: volume mode's mounts and `workspaceFolder`; the agent note per mode.
+  labelled workspace volume, passes the folder as `--workspace-folder`; `down` removes no
+  volume; `audit` exits 0 with the volume message; `status` lines (running, stopped, volume
+  absent); `rm` with `--yes`, declined, non-TTY without `--yes`, nothing to remove; only
+  `devc-sbx.id`-labelled volumes removed; untrusted output sanitized.
+- sandbox_config: volume mode's `workspaceMount`/`workspaceFolder`; no clones mount or
+  `DEVC_SBX_CLONES` in either mode; the agent note per mode; the Dockerfile `mkdir` only in
+  volume mode.
+- user_devcontainer: a `type=volume` user mount passes in bind mode; a mount on the volume-mode
+  target is refused.
 - e2e (`DEVC_SBX_E2E=1`): bind mode — `git worktree add ../app.worktrees/feat` at the top level
   and a `git init` beside the repos succeed; `down` reports both. Volume mode — clone, commit,
-  push from `/workspaces/<repo>`; nothing created under the host folder; `down` keeps the volume.
+  push from `<target>/<repo>`; nothing created under the host folder; `down` keeps the volume;
+  `rm --yes` removes it.
 
 ## Validation
 
@@ -320,8 +432,10 @@ the touchpoints and contracts below are filled from the code as of 2026-12-06.
 
 ## Host checks (the user)
 
-- bind with `paths.target: "/workspaces"` on `~/code-sbx`: `git worktree add` at the top level
-  and a new repo; `devc-sbx audit` mid-session lists them; a `.gitmodules` + gitlink commit is
-  reported.
+- bind with `paths.target: "/workspaces"` on `~/code-sbx`: `git worktree add` at the top level,
+  a new repo and a clone at the top level; `devc-sbx audit` mid-session lists them; a
+  `.gitmodules` + gitlink commit is reported.
 - volume: `up`, clone, work, push, `down`, `up` again: the work is still there; `status` shows
-  unpushed work as decided.
+  unpushed work when running and "start it" when not; `rm` names the unpushed branches and
+  removes the volume after `y`.
+- an old config with `clones` is refused with the removal message.
