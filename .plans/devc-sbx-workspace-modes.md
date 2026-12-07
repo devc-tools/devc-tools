@@ -600,3 +600,31 @@ web's code.
   "read-only on purpose in the repos that were here when the sandbox started; a repo you clone or
   create here is not". The design doc never stated the manual step.
 - Tests: `FakeRunner` answers `git --version` with 2.50.1 by default (`HOST_GIT`).
+
+### Follow-up (2026-12-07): `unsafe` and the git audit removed
+
+Decided with the user, to simplify: features without a concrete use case go.
+
+- **`unsafe` removed.** The four refusals it lifted (`--network`/`--net`; `--privileged`/
+  `"privileged": true`; `SYS_ADMIN`/`ALL` capabilities; Docker/Podman socket and `/`, `/var`,
+  `/var/run`, `/run` mounts) are permanent, with their messages minus the "add … to unsafe"
+  hint; the every-run warning in `up`/`status` and `Refusals`' lift plumbing go. An `unsafe` key
+  is refused through `MOVED_KEYS`, exit 2: `config: unsafe: removed; the refusals it lifted are
+  permanent now (see the README); remove this key`. Why: no concrete use case, each value
+  defeated the sandbox's purpose; podman-as-docker covers nested containers and `egress.allow`
+  with `host.docker.internal:<port>` covers host services.
+- **The git audit removed**: `devc-sbx audit` (and `--accept`), `down --accept-audit`, the
+  snapshot at `up` (`git-audit.json` in the state dir is no longer written; `rm` deletes a
+  leftover one with the dir), the reports at `up`/`down`/`rm`/`status`, exit code 4, volume
+  mode's `git audit: none` line and leftover-snapshot handling, `audit.ts` and its tests,
+  `Deps.now`. `audit` is now an unknown command (usage error, exit 2). Why: a report at `down`
+  comes after the user would already have used git on the host, and an explicit check nobody
+  runs at the right time gives false confidence; volume mode is the answer for users who want
+  nothing landing on the host. The freezes stay (read-only config, hooks and link files of the
+  repos present at `up`, bare repos included); the README's bind-mode section says what they
+  protect and what lands on the host.
+- **Relative worktrees** still run at the same point (after the folder plan, before any
+  container starts), now without the snapshot wrapper: `auditAtUp`, `absorbOwnChanges` and the
+  outcome's `changed` list are gone. The "Ordering" note above is history.
+- The e2e tests drop their audit steps (the bind-mode run checks the agent-made repos are on the
+  host instead). Deno tests: 140 → 123 passed (3 e2e ignored).

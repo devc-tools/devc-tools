@@ -20,12 +20,12 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | Order | Plan                                           | What                                                                                   |
 | ----- | ---------------------------------------------- | -------------------------------------------------------------------------------------- |
 | 1     | [devc-sbx-proxy-git](../devc-sbx-proxy-git.md) | Go proxy: MITM, placeholder auth, git push/fetch rules                                 |
-| 2     | [devc-sbx-cli](../devc-sbx-cli.md)             | Deno CLI: sidecar, network, CA, folder mount with git freezes and audit, clones volume (removed by workspace-modes) |
+| 2     | [devc-sbx-cli](../devc-sbx-cli.md)             | Deno CLI: sidecar, network, CA, folder mount with git freezes and audit (audit removed 2026-12-07), clones volume (removed by workspace-modes) |
 | 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)       | `gh` / REST / GraphQL rules on api.github.com                                          |
 | —     | [devc-sbx-user-devcontainer](../devc-sbx-user-devcontainer.md) | A user devcontainer layer in `~/.config/devc-sbx/`, guarded             |
 | —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md) | `paths.target`: host paths, or the folder at a target (`/workspaces`)    |
 | —     | [devc-sbx-config-layout](../devc-sbx-config-layout.md) | Config layout: sandbox settings, then `services` (`services.github`); `workspace.target` (default `/workspaces`, or `"host"`) replaces `paths`; old keys refused |
-| —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md) | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks |
+| —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md) | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks (audit removed 2026-12-07) |
 | —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host by `credentialCommand`; placeholder in the sandbox (capture pass first) |
 | later | (not written)                                  | GitHub App tokens, Jira, release publishing of the image                               |
 
@@ -44,9 +44,11 @@ craft any HTTP request.
    bind mode the folder's contents, git metadata included, are writable by the agent: new
    repos, worktrees, `.gitmodules`, ignored files, `.git/info/`. The host should not run
    git there (including prompt and editor git integrations) or project code from there
-   without checking first. The freezes protect the git metadata that existed at `up`; the
-   audit (files only, safe any time, including mid-session) reports everything new or
-   changed in git metadata. Volume mode keeps agent-written files off the host entirely.
+   without checking first. The freezes keep the git config, hooks and link files of the repos
+   that existed at `up` read-only in the sandbox; everything else the agent creates or writes
+   in the folder lands on the host, a trade-off bind mode accepts. Nothing checks it for the
+   user (the git audit was removed; see Decisions). Volume mode keeps agent-written files off
+   the host entirely.
 4. **Nothing the sandbox can write is read as configuration on the host.** Rules and settings live
    only in `~/.config/devc-sbx/`. The mounted folder's `.devcontainer/` is never read: its
    `initializeCommand` runs on the host and its `mounts`/`runArgs` could undo the sandbox. No user
@@ -68,7 +70,7 @@ host
  │    ├─ sandbox container   HTTPS_PROXY → proxy:3128, GH_TOKEN=<placeholder>, trusts proxy CA
  │    │    └─ /workspaces           workspace.target; per workspace.mode:
  │    │                             bind: the folder ("host": at its own path), top level rw,
- │    │                               git metadata that existed at up frozen; audit at down
+ │    │                               git metadata that existed at up frozen
  │    │                             volume: devc-sbx-<id>-workspace; nothing of the folder
  │    └─ proxy container     also on the default bridge network → internet
  │         ├─ github.com / api.github.com / uploads.github.com → MITM, rules, inject
@@ -90,8 +92,7 @@ host
   later; nothing per-sandbox can widen access.)
 - **A sandbox is a folder**, cwd by default: its path is the sandbox's identity (id, state dir,
   labels). In bind mode it is mounted; it may be a repo, or hold many repos and their
-  `<repo>.worktrees/` counterparts, every repo in it gets frozen git metadata, and a git metadata
-  audit runs at `down`. In volume mode nothing of it is mounted or read.
+  `<repo>.worktrees/` counterparts, and every repo in it gets frozen git metadata. In volume mode nothing of it is mounted or read.
 - **Unlisted repos are refused** by default; `"unlisted": "anonymous"` lets public repos through
   without a credential.
 - **Push rules per repo.** No rules → no pushes. `*` matches every branch but the default; the
@@ -119,10 +120,10 @@ host
   target is a plain absolute path, not `/` and not on the container's or the sandbox layer's own
   trees (/bin /boot /dev /etc /home /lib* /opt /proc /root /run /sbin /sys /tmp /usr /var). Only
   where things appear in the sandbox changes: the freezes, the guards (on the mapped targets, and
-  `${containerWorkspaceFolder}` as the CLI substitutes it) and the audit are the same.
+  `${containerWorkspaceFolder}` as the CLI substitutes it) are the same.
 - **Config layout** (devc-sbx-config-layout, decided 2026-12-06): the sandbox settings first,
-  alphabetical (`agents`, `egress`, `git`, `herdr`, `image`, `workspace`) with
-  `unsafe` last on purpose (each entry weakens the sandbox), then `services`, one block per
+  alphabetical (`agents`, `egress`, `git`, `herdr`, `image`, `workspace`), then `services`, one
+  block per
   credential-holding service (`github` first, then the rest alphabetically: `claude` from
   devc-sbx-claude-credential, `jira` later). Keys inside a block go in the order a user sets
   them, not alphabetically. Services are never flattened into the top level. `paths` folded into
@@ -138,17 +139,29 @@ host
   `.git/info/` and files outside repos never show in `git status`; a planted submodule makes
   host `git status` run its config, checked in the plan's step 0). Bind still keeps credentials
   in the proxy, push rules, nothing outside the folder reachable and the host's root filesystem
-  untouched; every repo, worktree and git dir found at `up` (bare repos included) is frozen, and
-  the audit (`.git/info/` files, `.gitmodules` and index gitlinks too; files only, safe
-  mid-session) is a record and early warning, not a guarantee. **volume** mounts a per-sandbox
-  Docker volume `devc-sbx-<id>-workspace` (labelled `devc-sbx.id`) as the `workspaceMount` at the
-  target (`"host"` refused), filled by cloning through the proxy; the folder still names the
-  sandbox (the devcontainer CLI's `--workspace-folder`) but is never mounted or read; no walk,
-  freezes or audit; work leaves only by push. `down` keeps volumes; `devc-sbx rm` removes the
+  untouched; every repo, worktree and git dir found at `up` (bare repos included) is frozen.
+  **volume** mounts a per-sandbox Docker volume `devc-sbx-<id>-workspace` (labelled
+  `devc-sbx.id`) as the `workspaceMount` at the target (`"host"` refused), filled by cloning through the proxy; the folder still names the
+  sandbox (the devcontainer CLI's `--workspace-folder`) but is never mounted or read; no walk
+  or freezes; work leaves only by push. `down` keeps volumes; `devc-sbx rm` removes the
   sandbox's labelled volumes and state after listing unpushed work (read in the sandbox, never
   on the host) and confirming. The clones volume and `clones` key are removed (an extra volume
   is an ordinary `devc.jsonc` mount). Claude homes get no special handling: any, none or a
   shared one, as the user's own mounts.
+- **No git audit, no `unsafe`** (decided 2026-12-07, to simplify: features without a concrete
+  use case go). The git audit (a snapshot at `up` of every repo's git config, hooks, links,
+  `.git/info/`, `.gitmodules` and gitlinks; `devc-sbx audit`, reports at `up`/`down`/`rm`/
+  `status`, exit 4) is removed: a report at `down` comes after the user would already have used
+  git on the host, and an explicit check nobody runs at the right time gives false confidence.
+  What protects bind mode is the freezes (the read-only config, hooks and link files of the
+  repos present at `up`, bare repos included) and the credential staying in the proxy; anything
+  the agent creates or writes in the folder lands on the host, which bind mode accepts and the
+  README says plainly. Volume mode is the answer for users who want nothing landing on the host.
+  `unsafe` (which lifted the network, privileged, SYS_ADMIN and Docker-socket refusals) is
+  removed: no concrete use case, each value defeated the sandbox's purpose; podman-as-docker
+  covers nested containers and `egress.allow` with `host.docker.internal:<port>` covers host
+  services. Those refusals are permanent; an `unsafe` key is refused (exit 2) like the other
+  removed keys.
 
 ## User config — `~/.config/devc-sbx/config.jsonc`
 
@@ -164,7 +177,6 @@ host
   },
   "herdr": true,
   "workspace": { "mode": "bind", "target": "/workspaces" }, // defaults; "volume"; "host" (bind)
-  "unsafe": [], // last on purpose: each entry weakens the sandbox
 
   // ---- Services ----
   "services": {
@@ -187,9 +199,7 @@ host
 ```
 
 Plan 3 adds `"api"` per repo (under `services.github.repos`). The resolved form the proxy reads is in devc-sbx-proxy-git; the
-rest is in devc-sbx-cli. `"unsafe": ["network" | "privileged" | "sys-admin" | "docker-socket"]`
-lifts one refusal of the user devcontainer each (never in the policy file); `up` and `status` warn
-every run while it is set.
+rest is in devc-sbx-cli.
 
 ## User devcontainer — `~/.config/devc-sbx/devc.jsonc`
 
@@ -197,9 +207,9 @@ One user-written devcontainer.json-style file (also `devc.json`, `devcontainer.j
 `devcontainer.json`; more than one is an error), merged between devc-sbx's defaults and the
 sandbox layer (devc-sbx-user-devcontainer). devcontainer.json keys only; devc's own settings are
 refused. Guards refuse what would undo the sandbox — network, privileged, SYS_ADMIN, the Docker
-socket (each liftable by `unsafe`), and never liftable: mounts of devc-sbx's own config and state,
+socket, mounts of devc-sbx's own config and state,
 its env keys, the image/build/workspace keys, the container name and `devc-sbx.*` labels, mounts
-on targets the sandbox layer owns. They run on the file and again on the devcontainer CLI's merged
+on targets the sandbox layer owns; none can be lifted. They run on the file and again on the devcontainer CLI's merged
 configuration (Features and the image). Risky settings (`--pid=host` and other host namespaces,
 `--volumes-from`, host devices, mounts of a git repo) pass with a warning every run. A Claude home
 shared across sandboxes (or one per sandbox) is the user's own mount on `~/.claude`, with no
