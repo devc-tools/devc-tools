@@ -10,15 +10,23 @@
 // relative `gitdir:` resolves on both sides when the two folders sit side by side in both.
 //
 // Git protection freezes `.git/config` in a container, so the branch's upstream is written by the
-// host, in place: see {@link writeUpstream}. Open PRs (of the PR remote: `git_repo.ts`'s
-// `parsePrRemote`) and `origin`'s branches are read on the host (`gh pr list`, `git ls-remote`),
-// with no repo. A PR's branch tracks its head as `gh pr checkout` sets it up: see
+// host, in place: see {@link writeUpstream} (devc-core's `git_config_in_place.ts`, shared with
+// devc-sbx). Open PRs (of the PR remote: `git_repo.ts`'s `parsePrRemote`) and `origin`'s
+// branches are read on the host (`gh pr list`, `git ls-remote`), with no repo. A PR's branch tracks its head as `gh pr checkout` sets it up: see
 // `.plans/devc-web-pr-review-worktrees.md`. A worktree is never added to `projects.json`, no
 // container is started or removed, and Delete never deletes the branch.
 
 import { basename, dirname, join } from 'jsr:@std/path';
 import { gitHubRepoOf } from '@devc-tools/core/bridge.ts';
 import type { ContainerMount } from '@devc-tools/core/container.ts';
+import {
+  configValue,
+  enableRelativeWorktrees,
+  gitVersionAtLeastMin,
+  MIN_GIT,
+  parseGitVersion,
+  writeConfigInPlace,
+} from '@devc-tools/core/git_config_in_place.ts';
 import { hostToContainerPath } from '@devc-tools/core/mount_paths.ts';
 import type { Environment } from './environment.ts';
 import { validBranch, validRemote } from './git_fetch.ts';
@@ -41,9 +49,6 @@ import {
   run,
   runCapped,
 } from './git_status.ts';
-
-/** The oldest git with `git worktree add --relative-paths`. */
-export const MIN_GIT: readonly [number, number] = [2, 48];
 
 /** At most this many of `origin`'s branches are listed. */
 export const MAX_REMOTE_BRANCHES = 5000;
@@ -119,12 +124,6 @@ const fail = (problem: string): Problem => ({ ok: false, problem });
 /** The first non-empty line of `text`, trimmed, or `''`. */
 function firstLine(text: string): string {
   return text.split('\n').map((l) => l.trim()).find((l) => l) ?? '';
-}
-
-/** `[major, minor]` out of `git version` output, or null. */
-export function parseGitVersion(out: string): [number, number] | null {
-  const m = /^git version (\d+)\.(\d+)/.exec(out.trim());
-  return m ? [Number(m[1]), Number(m[2])] : null;
 }
 
 /** Whether `name` may be a folder under `<repo>.worktrees`. */
@@ -318,8 +317,7 @@ async function gitVersionProblem(
   const out = await envGit(env, path, ['version']);
   const v = 'out' in out ? parseGitVersion(out.out) : null;
   if (
-    v === null || v[0] < MIN_GIT[0] ||
-    (v[0] === MIN_GIT[0] && v[1] < MIN_GIT[1])
+    v === null || !gitVersionAtLeastMin(v)
   ) {
     return fail(
       `needs git ${MIN_GIT.join('.')} or newer here (found ${
@@ -590,84 +588,9 @@ export function worktreeAddArgv(a: {
   ];
 }
 
-/** Runs `git config --file <file> …` on the host with no repo and no other config. */
-async function configFile(file: string, args: string[]) {
-  return await new Deno.Command('git', {
-    args: ['config', '--file', file, ...args],
-    cwd: '/',
-    env: {
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_GLOBAL: '/dev/null',
-      GIT_CEILING_DIRECTORIES: '/',
-    },
-    stdin: 'null',
-    stdout: 'piped',
-    stderr: 'piped',
-    signal: AbortSignal.timeout(5000),
-  }).output();
-}
-
 /** Whether `commonDir`'s config already gives `branch` a `merge`. */
 async function hasMerge(commonDir: string, branch: string): Promise<boolean> {
-  try {
-    const out = await configFile(join(commonDir, 'config'), [
-      '--no-includes',
-      '--get',
-      `branch.${branch}.merge`,
-    ]);
-    return out.success;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Sets each `[key, value]` in `<commonDir>/config`, **in place**. A container's read-only bind
- * mount of that file follows its inode, and git's own lock + rename would replace it, leaving the
- * container's mount on the old file. So: take git's own `config.lock` (exclusive; given up when it
- * exists), let `git config --file` edit a copy, then write the copy's bytes over the original
- * without a rename. `null` once written, else why not. Never throws.
- */
-export async function writeConfigInPlace(
-  commonDir: string,
-  entries: [string, string][],
-): Promise<string | null> {
-  const config = join(commonDir, 'config');
-  const lock = `${config}.lock`;
-  let held: Deno.FsFile;
-  try {
-    held = await Deno.open(lock, { createNew: true, write: true });
-  } catch (e) {
-    return e instanceof Deno.errors.AlreadyExists
-      ? 'the repo config is locked'
-      : `could not lock the repo config: ${
-        e instanceof Error ? e.message : String(e)
-      }`;
-  }
-  let tmp: string | null = null;
-  try {
-    tmp = await Deno.makeTempFile({ prefix: 'devc-worktree-config-' });
-    await Deno.writeFile(tmp, await Deno.readFile(config));
-    for (const [k, v] of entries) {
-      const out = await configFile(tmp, [k, v]);
-      if (!out.success) {
-        return `git config: ${
-          firstLine(new TextDecoder().decode(out.stderr)) || 'failed'
-        }`;
-      }
-    }
-    // Truncate and write: the same inode, so a read-only bind mount of it stays on it.
-    await Deno.writeFile(config, await Deno.readFile(tmp));
-    return null;
-  } catch (e) {
-    return `could not write the repo config: ${
-      e instanceof Error ? e.message : String(e)
-    }`;
-  } finally {
-    held.close();
-    await Deno.remove(lock).catch(() => {});
-    if (tmp !== null) await Deno.remove(tmp).catch(() => {});
-  }
+  return await configValue(commonDir, `branch.${branch}.merge`) !== null;
 }
 
 /**
@@ -683,43 +606,6 @@ export function writeUpstream(
   return writeConfigInPlace(commonDir, [
     [`branch.${branch}.remote`, remote],
     [`branch.${branch}.merge`, `refs/heads/${remoteBranch}`],
-  ]);
-}
-
-/** A key's value in `commonDir`'s config, read as a file (no includes); null when unset. */
-async function configValue(
-  commonDir: string,
-  key: string,
-): Promise<string | null> {
-  try {
-    const out = await configFile(join(commonDir, 'config'), [
-      '--no-includes',
-      '--get',
-      key,
-    ]);
-    return out.success ? new TextDecoder().decode(out.stdout).trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Turns on what `git worktree add --relative-paths` needs in the repo config before it runs:
- * `core.repositoryformatversion = 1` and `extensions.relativeWorktrees = true`. Git writes them
- * itself on the first relative add, by lock + rename, which a protected container's read-only
- * `.git/config` refuses; once they are set it leaves the config alone. Written by the host, in
- * place ({@link writeConfigInPlace}), and only when missing. A git older than 2.48 refuses a repo
- * with that extension. `null` when set, else why not. Never throws.
- */
-export async function enableRelativeWorktrees(
-  commonDir: string,
-): Promise<string | null> {
-  const version = await configValue(commonDir, 'core.repositoryformatversion');
-  const ext = await configValue(commonDir, 'extensions.relativeWorktrees');
-  if (version === '1' && ext === 'true') return null;
-  return await writeConfigInPlace(commonDir, [
-    ['core.repositoryformatversion', '1'],
-    ['extensions.relativeWorktrees', 'true'],
   ]);
 }
 

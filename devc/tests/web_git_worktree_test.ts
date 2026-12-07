@@ -10,7 +10,6 @@ import {
   folderNameFor,
   forceRefusal,
   headRepoUrl,
-  parseGitVersion,
   parsePrList,
   removeWorktree,
   validWorktreeName,
@@ -113,9 +112,6 @@ async function withRepo(
 }
 
 Deno.test('parsers and names', () => {
-  assertEquals(parseGitVersion('git version 2.52.0\n'), [2, 52]);
-  assertEquals(parseGitVersion('git version 2.39.5 (Apple Git-154)'), [2, 39]);
-  assertEquals(parseGitVersion('nope'), null);
   assertEquals(validWorktreeName('feature-a'), true);
   assertEquals(validWorktreeName('.hidden'), false);
   assertEquals(validWorktreeName('-x'), false);
