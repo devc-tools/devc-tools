@@ -15,6 +15,12 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
+- [devc-sbx-herdr-auto-update](devc-sbx-herdr-auto-update.md) — **not ready (capture first).**
+  `up` runs `hc machine update <name>` itself when the sandbox is already added to the user's
+  `hc` (found with `hc machine ls --json`), prints only the `add` line when it is not, and both
+  lines when `hc` cannot be asked. Step 0: the user runs `hc machine ls --json` (and an update
+  right after `up`) on the Mac to settle the JSON fields and exit codes.
+
 - [devc-sbx-jira](devc-sbx-jira.md) — **not ready (capture pass first).** `services.jira`
   (`credential`, `site`, `email`, `write`): Atlassian's official `acli` installed in the sandbox
   and logged in with a placeholder API token; the proxy MITMs the Jira site, swaps the placeholder
@@ -3112,3 +3118,4 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc-desktop in-page host tiles — host terminals drawn in devc web's page, no overlay views                         | [devc-desktop-inpage-host-tiles](devc-desktop-inpage-host-tiles.md)                |             |
 | devc-sbx on herdr-core — sandboxes as Herdr machines over `devc-sbx exec`, state on a volume                        | [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md)                             | complete    |
 | devc-sbx login env — the sandbox environment for herdr-core terminals via /etc/profile.d                            | [devc-sbx-login-env](archived/devc-sbx-login-env.md)                               | complete    |
+| devc-sbx Herdr auto-update — `up` runs `hc machine update` for an added sandbox                                     | [devc-sbx-herdr-auto-update](devc-sbx-herdr-auto-update.md)                        |             |
