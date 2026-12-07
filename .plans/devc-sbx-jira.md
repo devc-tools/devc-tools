@@ -6,8 +6,8 @@ for now (deprecation notice below).
 
 The sandbox gets Atlassian's official CLI, `acli` (developer.atlassian.com/cloud/acli), logged in
 to the user's Jira Cloud site with a **placeholder** API token. The real token is read on the host
-and held only by the proxy, which MITMs the site's hosts and swaps the placeholder there, and
-nowhere else. With `"write": false` (the default) only reads pass. Same pattern as
+and held only by the proxy, which MITMs `api.atlassian.com` and swaps the placeholder there, on the
+site's Jira paths only. With `"write": false` (the default) only reads pass. Same pattern as
 [devc-sbx-claude-credential](devc-sbx-claude-credential.md); design:
 [design/devc-sbx.md](design/devc-sbx.md) ("Later": each credential has its own placeholder, decided
 host-first); config: [design/devc-sbx-config.md](design/devc-sbx-config.md) § `services.jira`.
@@ -90,8 +90,7 @@ on `api.atlassian.com`) carries over.
   `true` lets everything the token can do. Per-project rules are not in this plan.
 - **Installed when configured.** Setting `services.jira` installs acli in the sandbox and logs it
   in with the placeholder; no new top-level key, nothing in `agents`.
-- **Capture pass later**: this plan is written now and stays not ready until step 0 is run with a
-  real site and token. (Run 2026-12-07.)
+- **Capture pass first** (run 2026-12-07).
 
 ## Checklist
 
@@ -102,8 +101,9 @@ on `api.atlassian.com`) carries over.
 - [ ] CLI: read `services.jira.credential` with `readCredential` at `up` and `reload`;
       `secrets/jira-token`; `--jira-credential-file` for the proxy; placeholder kept across
       `reload` (like Claude's)
-- [ ] Sandbox: acli installed when `services.jira` is set; the placeholder login run in the
-      sandbox at `up` (and at `reload` when `site` or `email` changed)
+- [ ] Sandbox: acli installed when `services.jira` is set (refused on an image without
+      `apt-get`); the placeholder login run in the sandbox at `up` (and at `reload` when `site` or
+      `email` changed); `reload` refuses adding or removing `services.jira`
 - [ ] Policy: the `jira` block (schema version 3; Contracts); fixtures
 - [ ] Proxy: MITM the Jira hosts; the Basic-auth swap; the read-only check; strip the Jira
       placeholder on every other MITM host and the others' on the Jira hosts; log lines
@@ -125,8 +125,9 @@ on `api.atlassian.com`) carries over.
 - [ ] `cd devc-sbx/proxy && go test ./...` passes, with tests that: swap
       `Basic base64(<email>:<placeholder>)` to the real token on `api.atlassian.com` under
       `/ex/jira/<cloudId>/` and `/cli/<cloudId>/api/v1/jira/`; refuse (403, Jira's error body) the
-      placeholder under another cloud id, on `/wiki/…` or `/acli/…`, with another user part, or in
-      a query or body; pass a request with no credential untouched; with `write: false` pass GET,
+      placeholder under another cloud id, on `/wiki/…` or `/acli/…`, with another user part, in
+      another header or in the query; refuse a Jira-prefix path with a `..` or `.` segment, an
+      empty segment or an encoded `/` (`%2F`, `%2f`); pass a request with no credential untouched; with `write: false` pass GET,
       HEAD, OPTIONS and the three search POSTs and refuse `POST …/rest/api/3/issue` and
       `PUT`/`DELETE` with the exact `errorMessages` text; strip the Jira placeholder on GitHub and
       Anthropic hosts and theirs on `api.atlassian.com`; log op `jira` with no token or Basic
@@ -138,26 +139,35 @@ on `api.atlassian.com`) carries over.
       site, never echoing the token; write `secrets/jira-token` 0600; resolve the cloud id from a
       stubbed `tenant_info` and fail (exit 1, naming `services.jira.site`) on non-200 or a bad
       id; write a version-3 policy whose `jira` block matches the schema; keep the placeholder
-      across `reload`; print the summary line (read-only and writes-allowed forms, none when
-      unset).
-- [ ] The schema validates every new fixture under `devc-sbx/schema/fixtures/jira/` and refuses
-      every new `devc-sbx/schema/invalid/jira-*.json` (missing email, bad host, host shared with
-      GitHub or Anthropic, version below 3, bad cloud id), in both the Deno and Go schema tests.
+      across `reload`; refuse (exit 2) a `reload` that adds or removes `services.jira`; run the
+      login again at `reload` only when `site` or `email` changed; add the acli install to the
+      sandbox Dockerfile only when `services.jira` is set; print the summary line (read-only and
+      writes-allowed forms, none when unset).
+- [ ] The schema validates every new fixture under `devc-sbx/schema/fixtures/jira/` (one with
+      `jira` only, one with `jira` and `anthropic`) and refuses every new
+      `devc-sbx/schema/invalid/jira-*.json` (missing email, `hosts` other than
+      `["api.atlassian.com"]`, bad site, version below 3, bad cloud id, placeholder equal to the
+      GitHub one, unknown key), in both the Deno and Go schema tests; existing version 1 and 2
+      fixtures still pass.
 - [ ] Gated e2e (`DEVC_SBX_E2E=1`, `DEVC_SBX_E2E_JIRA_TOKEN_FILE`, `DEVC_SBX_E2E_JIRA_SITE`,
-      `DEVC_SBX_E2E_JIRA_EMAIL`): in a sandbox `acli jira auth status` succeeds,
-      `acli jira workitem search --jql 'order by created DESC' --limit 1 --json` succeeds,
-      `acli jira workitem create` fails, the real token appears nowhere in the sandbox
-      (`grep -r` over `~` and `env`), and `~/.config/acli/jira_config.yaml` holds the
-      placeholder. Host check (the user runs it; not runnable in the dev container).
+      `DEVC_SBX_E2E_JIRA_EMAIL`, `DEVC_SBX_E2E_JIRA_PROJECT`; skipped unless all are set), with
+      `write` unset: in the sandbox `acli jira auth status` exits 0;
+      `acli jira workitem search --jql 'order by created DESC' --limit 1 --json` exits 0;
+      `acli jira workitem create --project <PROJECT> --type Task --summary devc-sbx-e2e` exits
+      non-zero and the proxy log has an op `jira` refusal for `POST`; the real token is found
+      neither by `grep -rF` over `/home/vscode` nor in `env`; `~/.config/acli/jira_config.yaml`
+      contains the placeholder. Host check (the user runs it; not runnable in the dev container).
 - [ ] `deno fmt` on the touched markdown.
 
 ## Relevant Files
 
 - `devc-sbx/cli/config.ts`, `devc-sbx/cli/jira.ts` (new), `devc-sbx/cli/policy.ts`,
-  `devc-sbx/cli/commands.ts`, `devc-sbx/cli/sandbox_config.ts`, `devc-sbx/cli/schema.ts`
+  `devc-sbx/cli/commands.ts`, `devc-sbx/cli/sandbox_config.ts`, `devc-sbx/cli/schema.ts`,
+  `devc-sbx/cli/paths.ts` (`jiraCredential`), `devc-sbx/cli/main.ts` (the `fetch` dep)
 - `devc-sbx/cli/tests/config_test.ts`, `devc-sbx/cli/tests/jira_test.ts` (new),
   `devc-sbx/cli/tests/policy_test.ts`, `devc-sbx/cli/tests/commands_test.ts`,
-  `devc-sbx/cli/tests/sandbox_config_test.ts`, `devc-sbx/cli/tests/e2e_test.ts`
+  `devc-sbx/cli/tests/sandbox_config_test.ts`, `devc-sbx/cli/tests/e2e_test.ts`,
+  `devc-sbx/cli/tests/helpers.ts` (a stub `fetch`)
 - `devc-sbx/schema/policy.schema.json`, `devc-sbx/schema/fixtures/jira/` (new),
   `devc-sbx/schema/invalid/jira-*.json` (new)
 - `devc-sbx/proxy/internal/policy/policy.go` (and its test), `devc-sbx/proxy/internal/proxy/jira.go`
@@ -237,9 +247,15 @@ MITM'd for the pass. Record the acli version. Answer:
 ### Cloud id
 
 The CLI resolves the site's cloud id on the host at `up` and `reload`:
-`GET https://<site>/_edge/tenant_info`, no auth, JSON `{"cloudId": "<uuid>"}`; the value must
-match `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`. Failure (network,
-non-200, no `cloudId`): error naming `services.jira.site`, exit 1, nothing started.
+`GET https://<site>/_edge/tenant_info`, no auth, 10 s timeout. The response is a JSON object with
+a string `cloudId` (the capture saw 200 but did not record the body; `{"cloudId": "<uuid>"}` is
+Atlassian's shape; ignore other keys). The value, lower-cased, must match
+`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`. Failure (network, timeout,
+non-200, not JSON, no or bad `cloudId`): error naming `services.jira.site` and the site, exit 1,
+nothing started (at `reload`, nothing changed).
+
+Gotcha: `Deps` has no HTTP today. Add `fetch: typeof globalThis.fetch` to `Deps` (`main.ts`
+passes `globalThis.fetch`; tests stub it in `tests/helpers.ts`); never call `fetch` directly.
 
 ### Credential files and proxy flags
 
@@ -250,7 +266,13 @@ non-200, no `cloudId`): error naming `services.jira.site`, exit 1, nothing start
 
 ### Policy file (`devc-sbx/schema/policy.schema.json`)
 
-`version` 3 when `jira` is present (2 with `anthropic` only, else 1; the proxy reads all three):
+`version` 3 when `jira` is present (with or without `anthropic`), else 2 with `anthropic`, else 1;
+the proxy reads all three (`VersionMax` 3 in `policy.go`).
+
+Gotcha: the schema's top-level `"if": {"required": ["anthropic"]}, "then": {version: const 2}`
+would refuse `jira` + `anthropic` at version 3. Change that `then` to `"enum": [2, 3]` and add:
+`jira` present → `version` const 3; `version` 3 → `jira` required. `version.enum` becomes
+`[1, 2, 3]`, its description updated. Mirror the same rules in `policy.go`'s validation.
 
 ```json
 "jira": {
@@ -263,14 +285,19 @@ non-200, no `cloudId`): error naming `services.jira.site`, exit 1, nothing start
 }
 ```
 
+- `placeholder`: `^DEVCSBX_[0-9A-Za-z]{40}$`, never equal to the top-level `placeholder` or
+  `anthropic.placeholder`.
+- `email`: non-empty, no `:` and no whitespace (it is the Basic user part).
+- `site`: `^[a-z0-9][a-z0-9-]*\.atlassian\.net$`.
+- `cloudId`: the lower-case UUID pattern above.
 - `hosts`: exactly `["api.atlassian.com"]` (the only host the token goes to); not in
   `egress.deny`; disjoint from GitHub's and `anthropic.hosts`.
+- `write`: boolean, required in the policy (the CLI writes the resolved value).
+- `additionalProperties: false`.
 - `site`: admitted by an allowlist (login's `/_edge/tenant_info`) but not MITM'd for the swap.
 - The Jira paths are `/ex/jira/<cloudId>/` and `/cli/<cloudId>/api/v1/jira/`; the reads allowlist
   is matched on the path after them.
-- New invalid examples under `devc-sbx/schema/invalid/` (missing email, bad host, host shared
-  with GitHub/Anthropic, version below 3) and a fixture under `devc-sbx/schema/fixtures/` with
-  read-only cases.
+- Invalid examples and fixtures: as listed under Validation.
 
 ### Proxy behaviour
 
@@ -279,9 +306,22 @@ non-200, no `cloudId`): error naming `services.jira.site`, exit 1, nothing start
   `/cli/<cloudId>/api/v1/jira/`, the policy's cloud id): the request's `Authorization: Basic`
   decoding to `<email>:<placeholder>` with the policy's email → replaced by
   `<email>:<real token>`, re-encoded. The placeholder with another user part, on any other
-  `api.atlassian.com` path (Confluence, another cloud id, `/acli/…`), or anywhere else in the
-  request: refused 403 (Jira's error body). No credential: passed untouched (the update check
-  and anonymous requests are Atlassian's business).
+  `api.atlassian.com` path (Confluence, another cloud id, `/acli/…`), in any other header, or in
+  the query: refused 403 (Jira's error body). Bodies are not scanned (as for GitHub and
+  Anthropic). No credential: passed untouched (the update check and anonymous requests are
+  Atlassian's business).
+- Basic parsing: scheme compared case-insensitively; the rest decoded with `base64.StdEncoding`
+  (falling back to `RawStdEncoding`), split at the **first** `:`; the user part compared exactly
+  with the policy's `email`. A value that does not decode is not the placeholder (passed or
+  stripped as any other header). Re-encode with `StdEncoding`.
+- Path matching: on `r.URL.Path` (decoded). A request to `api.atlassian.com` whose
+  `r.URL.EscapedPath()` contains `%2F` or `%2f`, or whose path has a `.` or `..` segment or an
+  empty segment (`//`), is refused 403 before any other check when it carries the placeholder.
+  Prefixes compare case-sensitively; the cloud id in the path must equal the policy's exactly.
+  The query is ignored for the reads allowlist.
+- No real token (the `--jira-credential-file` empty or missing): a Jira-prefix request carrying
+  the placeholder is refused 503 `{"errorMessages": ["devc-sbx: the proxy has no Jira credential
+  (see the proxy's log)"]}`, as `anthropic.go` does for Claude.
 - `write: false`, on the Jira prefixes: GET, HEAD and OPTIONS pass, and POST to exactly these
   paths: `/ex/jira/<cloudId>/rest/api/3/jql/parse`,
   `/cli/<cloudId>/api/v1/jira/issue/search/jql`,
@@ -296,14 +336,30 @@ non-200, no `cloudId`): error naming `services.jira.site`, exit 1, nothing start
 
 ### Sandbox
 
-- acli on `PATH` for `vscode` when `services.jira` is set: Atlassian's apt repository in the
-  sandbox Dockerfile (`dockerfileText` in `devc-sbx/cli/sandbox_config.ts`), as in
-  `devc-sbx/capture/jira/Dockerfile`.
+- acli on `PATH` for `vscode` when `services.jira` is set: `dockerfileText` (in
+  `devc-sbx/cli/sandbox_config.ts`) gains an option that appends one `RUN` (as root, after the CA
+  step) doing what `devc-sbx/capture/jira/Dockerfile` does: exit 1 with
+  `devc-sbx: services.jira installs acli with apt-get; the image has none (use a Debian or Ubuntu image)`
+  when `apt-get` is missing; else `apt-get update`, install `ca-certificates curl gnupg`, add the
+  key to `/etc/apt/keyrings/acli-archive-keyring.gpg` and the source
+  `deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/acli-archive-keyring.gpg] https://acli.atlassian.com/linux/deb stable main`,
+  install `acli`, remove `/var/lib/apt/lists/*`. Unset: the Dockerfile is byte-identical to
+  today's. The default image (`mcr.microsoft.com/devcontainers/base:ubuntu`) works; a user image
+  may not.
 - The login is stored in the sandbox's `~/.config/acli/jira_config.yaml` (the placeholder only).
-- After the containers start, `up` runs, through devc-core's exec path, the login with the
-  placeholder on stdin: `acli jira auth login --site <site> --email <email> --token`. Failure is an
-  error naming `services.jira` (with acli's message; the placeholder never printed). `reload` runs
-  it again when `site` or `email` changed; the placeholder itself never changes on `reload`.
+- After the containers start and the proxy has the policy, `up` runs the login as `vscode`:
+  `sh -c 'printf %s "$1" | acli jira auth login --site "$2" --email "$3" --token' sh <placeholder> <site> <email>`
+  through `execCaptured` (`devc-sbx/cli/commands.ts`), which already runs as the remote user
+  (`vscode`, devc-core's `dockerExecArgv` passes `-u remoteUser`). `execCaptured` has no stdin, hence
+  `printf`; the placeholder is not a secret (the sandbox holds it), so argv is fine. Non-zero
+  exit: error `services.jira: acli login failed: <acli's last non-empty output line, ANSI escapes
+  stripped>`, exit 1, the sandbox left running.
+- `reload`: adding or removing `services.jira` is refused (exit 2):
+  `services.jira: the sandbox was started without it; run "devc-sbx build" to change it` (or
+  `with it`), as the Claude kind change is refused today (the image differs). A changed `site`
+  resolves a new cloud id and, after the proxy's SIGHUP, runs the login again; so does a changed
+  `email`. A changed `write` or credential only rewrites the policy or `secrets/jira-token`. The
+  Jira placeholder is read from the old policy and never changes on `reload`.
 - No env keys are owned (acli reads none). The user devcontainer guards are unchanged.
 
 ### Summary line (`up`, `status`, `reload`)
