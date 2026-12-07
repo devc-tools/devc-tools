@@ -19,7 +19,10 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
   (`credential`, `site`, `email`, `write`): Atlassian's official `acli` installed in the sandbox
   and logged in with a placeholder API token; the proxy MITMs the Jira site, swaps the placeholder
   inside `Authorization: Basic` there only, and with `write: false` (the default) lets only reads
-  through. Step 0 settles the hosts, the header, the placeholder shape and the reads that POST.
+  through. Step 0 settles the hosts, the header, the placeholder shape and the reads that POST:
+  the user runs `devc-sbx/capture/jira/capture.sh` on the host (written and committed; acli not
+  yet run) and shares `summary.md`. Open with the user first: Atlassian plans to deprecate acli
+  for the Teamwork Graph CLI (see the plan's deprecation notice); keep acli or switch.
 
 - [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
