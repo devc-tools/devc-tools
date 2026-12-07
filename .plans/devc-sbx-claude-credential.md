@@ -57,6 +57,13 @@ user's own mounts, with no special handling; this plan follows that).
   history; `/login` is not needed in sandboxes. The agent can still use Claude through the proxy,
   but cannot take the token.
 - **Policy**: the policy file schema gains the credential's hosts.
+- **`credentialCommand` for GitHub too** (2026-12-06): `services.github.credentialCommand`,
+  default `["gh", "auth", "token"]` (today's behavior, so an absent key changes nothing). Every
+  service gets its credential the same way, and other sources work for GitHub: an env var
+  (`["printenv", "GH_SBX_TOKEN"]`), a password manager, a second `gh` account
+  (`["gh", "auth", "token", "--user", "work"]`). One shared runner and validation for both
+  services. **No separate env-var option** (`credentialEnv`): `["printenv", "<NAME>"]` covers
+  it; the command sees the environment of the terminal `up`/`reload` runs in.
 
 ## Checklist
 
@@ -64,6 +71,10 @@ user's own mounts, with no special handling; this plan follows that).
 - [ ] The user's answer to the open question (the `claude-token` helper) recorded
 - [ ] Config: `services.claude` (Contracts), validated; starter config comment in the Services
       section after `github`
+- [ ] Config + CLI: `services.github.credentialCommand` (default `["gh", "auth", "token"]`),
+      validated as `services.claude`'s; `ghToken` becomes the shared credential-command runner
+      (GitHub's error texts keep naming `gh` when the default is used); starter config shows
+      it commented in `services.github`
 - [ ] CLI: run `credentialCommand` at `up` and `reload`; `secrets/anthropic-credential` beside
       `github-token`; the placeholder in the sandbox env (every env name for the configured
       agents); `--anthropic-credential-file` for the proxy; the not-configured note
@@ -171,7 +182,11 @@ Record:
 
 ```jsonc
 "services": {
-  "github": { … },
+  "github": {
+    // "credentialCommand": ["gh", "auth", "token"], // default
+    "repos": { … },
+    "unlisted": "refuse"
+  },
   "claude": {
     "auth": "oauth-token", // "oauth-token" (from `claude setup-token`) | "api-key"
     "credentialCommand": ["security", "find-generic-password", "-s", "devc-sbx-claude", "-w"]
@@ -191,6 +206,9 @@ Record:
   up on the host's `PATH`; no shell, no variable or `~` expansion (write `["sh", "-c", "…"]` to
   get a shell). Not run at config validation.
 - Refused unless `agents` includes at least one of `"claude"`, `"pi"`, `"opencode"`.
+- `services.github.credentialCommand`: optional, same shape and rules, default
+  `["gh", "auth", "token"]`; first key in the `github` block (a user sets it before rules).
+  Errors `config: services.github.credentialCommand: …`.
 
 ### Running the command (`up`, `reload`)
 
@@ -298,6 +316,9 @@ Record:
   host never sees a swap); both header forms; allowlist admits the Anthropic hosts; reload swaps
   the credential. Fixtures in `devc-sbx/schema/fixtures/anthropic/`; invalid policies (a GitHub
   host in `hosts`, a host in `egress.deny`).
+- CLI: `services.github.credentialCommand` absent runs `gh auth token` exactly as today (same
+  errors); set, it runs the given argv (e.g. `printenv`) through the fake runner, with the same
+  failure cases; `reload` re-runs it.
 - CLI: config validation (`credentialCommand` shape, unknown `token`/`file` keys, `claude`
   without a Claude-using agent); the command run through the fake runner (missing binary,
   non-zero exit, empty or multi-token output, stdout never printed); env per `auth` and per
@@ -318,3 +339,6 @@ Record:
   `~/.claude` hold no real token; `/status` works (or its failure is understood from step 0);
   `curl` with the placeholder to another host carries only the placeholder.
 - `reload` after replacing the keychain item: the proxy uses the new token.
+- GitHub: `"credentialCommand": ["printenv", "GH_SBX_TOKEN"]` with the variable set to a token
+  (e.g. from `gh auth token`): `up`, push works; unset in the terminal: `up` fails naming the
+  command.

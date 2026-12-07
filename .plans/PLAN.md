@@ -20,8 +20,9 @@ Next (devc-sbx): write devc-web-sandboxes (devc web on sbx; shared ~/.config/dev
   `services.claude.credentialCommand` on the host (e.g. a keychain read of a `claude setup-token`
   token), as `gh auth token` for GitHub; the sandbox (Claude Code, pi, opencode) gets a
   placeholder in `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, and the proxy MITMs the
-  Anthropic hosts and swaps it there only (own placeholder, host first). Open for the user: a
-  `devc-sbx claude-token` helper.
+  Anthropic hosts and swaps it there only (own placeholder, host first). GitHub gets the same
+  `services.github.credentialCommand` (default `["gh", "auth", "token"]`; e.g. `printenv` for an
+  env var). Open for the user: a `devc-sbx claude-token` helper.
 
 - [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
