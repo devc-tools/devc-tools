@@ -264,7 +264,8 @@ function gitValue(value: string): string {
 
 /**
  * The sandbox's `/etc/gitconfig`: the placeholder as github.com's credential, SSH remotes
- * rewritten to HTTPS (SSH cannot go through the proxy), and the commit identity.
+ * rewritten to HTTPS (SSH cannot go through the proxy), every directory safe, and the commit
+ * identity.
  */
 export function gitconfigText(
   identity: { name?: string; email?: string },
@@ -278,6 +279,11 @@ export function gitconfigText(
     '[url "https://github.com/"]',
     '\tinsteadOf = git@github.com:',
     '\tinsteadOf = ssh://git@github.com/',
+    // Docker Desktop shows bind-mounted files as the host user's, not the remote user's, and git
+    // refuses such repos ("dubious ownership"). Everything in the sandbox is the agent's anyway;
+    // the host's protection is the read-only .git/config and .git/hooks, not this check.
+    '[safe]',
+    '\tdirectory = *',
   ];
   if (relativeWorktrees) {
     // Relative worktree links: they work at any mount point, on the host and in the sandbox.

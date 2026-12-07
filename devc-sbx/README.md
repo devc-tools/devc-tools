@@ -122,6 +122,10 @@ writable in bind mode), so `up` refuses a `"clones"` key (exit 2): delete it. A 
 (`docker volume rm devc-sbx-default-clones`). Want an extra volume in bind mode anyway? Add it as
 an ordinary mount in `devc.jsonc`: `"mounts": ["type=volume,source=my-scratch,target=/scratch"]`.
 
+- **git in the sandbox** trusts every repo (`safe.directory = *` in its `/etc/gitconfig`): on
+  Docker Desktop your mounted repos show your Mac user as owner, which git would otherwise refuse
+  as "dubious ownership". It protects nothing here: everything in the sandbox is the agent's, and
+  your machine is protected by the read-only `.git/config` and `.git/hooks`.
 - **Always installed:** git and the GitHub CLI (`gh`). `gh` is given the stand-in token, so its
   calls go through the proxy too. The GitHub API is refused for now, so `gh` commands that use it
   (nearly all of them, `gh pr` and `gh issue` among them) fail with a `devc-sbx:` message. That

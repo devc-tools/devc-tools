@@ -191,7 +191,7 @@ async function gitConfigGet(file: string, ...args: string[]): Promise<string> {
   return new TextDecoder().decode(out.stdout).replace(/\n$/, '');
 }
 
-Deno.test('the gitconfig parses: credential helper, SSH rewrites, identity', async () => {
+Deno.test('the gitconfig parses: credential helper, SSH rewrites, safe.directory, identity', async () => {
   await withTemp(async (t) => {
     const file = `${t}/gitconfig`;
     await Deno.writeTextFile(
@@ -211,6 +211,11 @@ Deno.test('the gitconfig parses: credential helper, SSH rewrites, identity', asy
     assertEquals(
       await gitConfigGet(file, '--get', 'worktree.useRelativePaths'),
       'true',
+    );
+    // Bind mounts on Docker Desktop show the host user as owner: no "dubious ownership".
+    assertEquals(
+      await gitConfigGet(file, '--get-all', 'safe.directory'),
+      '*',
     );
     const helpers = (await gitConfigGet(
       file,

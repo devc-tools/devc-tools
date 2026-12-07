@@ -248,6 +248,14 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 
 ### Completed
 
+- devc-sbx `safe.directory` (2026-12-07, no plan doc): the user's `git push` in a bind-mode sandbox
+  on Docker Desktop failed with "detected dubious ownership" (the mount shows the host user's uid;
+  devc sets `safe.directory` through the git-container-config Feature, devc-sbx had nothing).
+  `gitconfigText` now writes `[safe] directory = *` into the sandbox's `/etc/gitconfig`.
+  Reproduced in the dev container (a repo chowned to 501:20, global and system config off: refused
+  without it, works with the generated file); unit test; 152 passed. README bullet. **Not run
+  (host):** `git push` from the sandbox after `down`/`up`.
+
 - devc-sbx placeholders upper case (2026-12-07, no plan doc): new stand-ins are `DEVCSBX_` + 40
   base62 (`sk-ant-oat01-DEVCSBX_…` for Claude), so they are told from real tokens at a glance. The
   CLI (`PLACEHOLDER_RE`, `CLAUDE_PLACEHOLDER_RE`), the proxy (`placeholderRe`,
