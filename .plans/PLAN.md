@@ -254,8 +254,8 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   `CLAUDE_CONFIG_DIR`) was missing there. `up` now writes devc-sbx's own variables as `export`
   lines to a state file bind-mounted read-only at `/etc/profile.d/devc-sbx-env.sh`, and the
   Dockerfile hooks it into zsh's `zshenv` when zsh is installed. `deno task check` and `deno task
-  test` (152 passed). **Not run (host):** `hc run --on <name> env` shows the proxy variables and
-  placeholders; Claude Code in a Herdr-app terminal starts configured and reaches the API; the
+  test` (152 passed). Host: `hc run --on <name> env` showed all the variables (the user, 2026-12-07).
+  **Not run (host):** Claude Code in a Herdr-app terminal starts configured and reaches the API; the
   same with a zsh `$SHELL`. Which shell herdr-core's login-env loader runs is unconfirmed (not in
   `unix.rs`); the host checks settle it.
 

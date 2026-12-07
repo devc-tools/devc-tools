@@ -48,7 +48,7 @@ was missing there. `devc-sbx exec` is unaffected (`docker exec` carries `contain
 ## Validation
 
 - [x] `cd devc-sbx/cli && deno task check && deno task test` passes (152 passed).
-- [ ] Host: `hc run --on <name> env | grep -E 'HTTPS_PROXY|GH_TOKEN|NODE_EXTRA_CA_CERTS|CLAUDE_CONFIG_DIR'`
+- [x] Host (2026-12-07, by the user): `hc run --on <name> env | grep -E 'HTTPS_PROXY|GH_TOKEN|NODE_EXTRA_CA_CERTS|CLAUDE_CONFIG_DIR'`
       shows the sandbox values (the placeholders, not a real token).
 - [ ] Host: Claude Code in a Herdr-app terminal in the sandbox starts without first-run setup
       (`CLAUDE_CONFIG_DIR` set) and reaches the API through the proxy.
