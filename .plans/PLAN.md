@@ -15,14 +15,14 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
-- [devc-sbx-jira](devc-sbx-jira.md) — **not ready (capture pass first).** `services.jira`
-  (`credential`, `site`, `email`, `write`): Atlassian's official `acli` installed in the sandbox
-  and logged in with a placeholder API token; the proxy MITMs the Jira site, swaps the placeholder
-  inside `Authorization: Basic` there only, and with `write: false` (the default) lets only reads
-  through. Step 0 settles the hosts, the header, the placeholder shape and the reads that POST:
-  the user runs `devc-sbx/capture/jira/capture.sh` on the host (written and committed; acli not
-  yet run) and shares `summary.md`. Open with the user first: Atlassian plans to deprecate acli
-  for the Teamwork Graph CLI (see the plan's deprecation notice); keep acli or switch.
+- [devc-sbx-jira](devc-sbx-jira.md) — `services.jira` (`credential`, `site`, `email`, `write`):
+  Atlassian's official `acli` installed in the sandbox and logged in with a placeholder API token;
+  the proxy MITMs `api.atlassian.com`, swaps the placeholder inside `Authorization: Basic` on the
+  site's Jira paths only (`/ex/jira/<cloudId>/`, `/cli/<cloudId>/api/v1/jira/`; the CLI reads the
+  cloud id from the site's `/_edge/tenant_info`), and with `write: false` (the default) lets only
+  reads through (GETs plus three search POSTs). Step 0 (capture pass, acli 1.3.42) ran
+  2026-12-07. acli chosen over the Teamwork Graph CLI for now (no Linux arm64 build; OAuth
+  sign-in the proxy cannot hold).
 
 - [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
@@ -3129,3 +3129,4 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc-sbx on herdr-core — sandboxes as Herdr machines over `devc-sbx exec`, state on a volume                        | [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md)                             | complete    |
 | devc-sbx login env — the sandbox environment for herdr-core terminals via /etc/profile.d                            | [devc-sbx-login-env](archived/devc-sbx-login-env.md)                               | complete    |
 | devc-sbx Herdr auto-update — `up` runs `hc machine update` for an added sandbox                                     | [devc-sbx-herdr-auto-update](archived/devc-sbx-herdr-auto-update.md)               | complete    |
+| devc-sbx Jira — `services.jira`: acli with a placeholder token swapped on `api.atlassian.com`; read-only by default | [devc-sbx-jira](devc-sbx-jira.md)                                                  |             |

@@ -155,18 +155,18 @@ credential, where a service has more than one, is detected from the value (see `
 
 ### `services.jira`
 
-Planned ([devc-sbx-jira](../devc-sbx-jira.md), not built; capture pass first). Jira Cloud through
-Atlassian's own CLI, `acli`, installed in the sandbox when this block is set and logged in with a
-placeholder.
+Planned ([devc-sbx-jira](../devc-sbx-jira.md), ready, not built). Jira Cloud through Atlassian's
+own CLI, `acli`, installed in the sandbox when this block is set and logged in with a placeholder.
 
 - `credential`: no default; required in the block. A classic Atlassian API token (not `--web`
-  OAuth, not a scoped token); anything else refused (exit 2).
+  OAuth; scoped tokens are reported to fail with acli). No prefix check: a value with whitespace
+  inside is refused (exit 2).
 - `site`: required; `"<name>.atlassian.net"`.
 - `email`: required; the Atlassian account's email (no default from `git`).
 - `write`: `false` (default) lets only reads through the proxy; `true` lets everything the token
   can do.
-- Its hosts (the site, plus any Atlassian gateway the capture pass finds) are always reachable
-  and cannot be covered by `egress.deny`.
+- Its hosts (`api.atlassian.com`, where the token is used on the site's Jira paths only, and the
+  site) are always reachable and cannot be covered by `egress.deny`.
 
 ### Later
 
@@ -191,8 +191,8 @@ Exit 2, naming the key:
 
 ## Gaps (today's code vs this contract)
 
-- `services.jira` is not built yet ([devc-sbx-jira](../devc-sbx-jira.md); not ready until its
-  capture pass). Today the key is refused as unknown.
+- `services.jira` is not built yet ([devc-sbx-jira](../devc-sbx-jira.md); ready). Today the key
+  is refused as unknown.
 
 Earlier: devc-sbx-config-contract (2026-12-07) closed the egress, `read`, GitHub-credential and
 starter config gaps; devc-sbx-claude-credential (2026-12-07) built `services.claude` (its
