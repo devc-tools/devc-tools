@@ -89,7 +89,11 @@ from your own git config, read at `up`. Each key overrides one.
 
 ### `herdr`
 
-Install the Herdr terminal multiplexer. Default `true`.
+Make the sandbox a Herdr machine: herdr-core (`hc`) on the user's computer adds it with
+`hc machine add --install --via '<devc-sbx> exec <folder> -- sh -c'`, which `up` prints with
+`hc machine update` for after a rebuild. Nothing is installed in the image; the core's state is
+on a labelled `devc-sbx-<id>-herdr-core` volume at `/home/vscode/.local/state/herdr-core`
+(kept by `down`, removed by `rm`). Default `true`.
 
 ### `image`
 
@@ -181,17 +185,17 @@ Other services: a block with `credential` and that service's rules.
 
 Exit 2, naming the key:
 
-| Key | Message says |
-| --- | --- |
-| top-level `github` | moved under `services.github` |
-| `paths` | now `workspace.target` |
-| `clones` | removed; clone into the workspace |
-| `unsafe` | removed; its refusals are permanent |
-| `egress.mode` | removed; `allow: ["*"]` is open, a list without `"*"` an allowlist |
-| `egress.private` | removed; private addresses only through an exact `host:port` in `allow` |
-| `services.github.repos.<repo>.read` | removed; a listed repo can always be fetched |
-| `services.github.unlisted` | removed; repos not listed follow `egress` (public ones open with `"*"`, refused with an allowlist) |
-| any unknown key | unknown key |
+| Key                                 | Message says                                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------- |
+| top-level `github`                  | moved under `services.github`                                                                      |
+| `paths`                             | now `workspace.target`                                                                             |
+| `clones`                            | removed; clone into the workspace                                                                  |
+| `unsafe`                            | removed; its refusals are permanent                                                                |
+| `egress.mode`                       | removed; `allow: ["*"]` is open, a list without `"*"` an allowlist                                 |
+| `egress.private`                    | removed; private addresses only through an exact `host:port` in `allow`                            |
+| `services.github.repos.<repo>.read` | removed; a listed repo can always be fetched                                                       |
+| `services.github.unlisted`          | removed; repos not listed follow `egress` (public ones open with `"*"`, refused with an allowlist) |
+| any unknown key                     | unknown key                                                                                        |
 
 ## Gaps (today's code vs this contract)
 

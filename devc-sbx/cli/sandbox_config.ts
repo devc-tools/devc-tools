@@ -6,7 +6,12 @@
 import { type ConfigObject, mergeConfigs } from '@devc-tools/core/merge.ts';
 import { AGENTS, type SandboxConfig, type WorkspaceMode } from './config.ts';
 import type { FolderPlan } from './folder.ts';
-import { PROXY_ALIAS, PROXY_PORT, SANDBOX_CA_PATH } from './resources.ts';
+import {
+  HERDR_STATE_TARGET,
+  PROXY_ALIAS,
+  PROXY_PORT,
+  SANDBOX_CA_PATH,
+} from './resources.ts';
 import { CLAUDE_CONFIG_DIR, claudeEnv, placeholderKind } from './claude.ts';
 
 export const AGENTS_FEATURE = 'ghcr.io/devc-tools/features/agents:0';
@@ -77,6 +82,8 @@ export interface SandboxSpec {
   userLayer?: ConfigObject;
   /** The Claude placeholder, when `services.claude` is configured. */
   claudePlaceholder?: string;
+  /** The herdr-core state volume, mounted when `config.herdr` is true. */
+  herdrVolume?: string;
 }
 
 /**
@@ -110,20 +117,19 @@ export function sandboxEnv(
 }
 
 /**
- * The Features layer: the GitHub CLI always, the agents Feature for `agents` and `herdr`, plus
- * Node when one needs it.
+ * The Features layer: the GitHub CLI always, the agents Feature when `agents` is non-empty, plus
+ * Node when one needs it. `herdr` adds no Feature: the user's `hc` installs herdr-core itself.
  */
 export function featuresFor(config: SandboxConfig): Record<string, unknown> {
   const features: Record<string, unknown> = { [GH_FEATURE]: {} };
   if (config.agents.some((a) => NEEDS_NODE.has(a))) {
     features[NODE_FEATURE] = { version: 'lts' };
   }
-  if (config.agents.length > 0 || config.herdr) {
+  if (config.agents.length > 0) {
     const options: Record<string, unknown> = {};
     for (const [name, option] of Object.entries(AGENTS)) {
       options[option] = config.agents.includes(name);
     }
-    options.installHerdr = config.herdr;
     features[AGENTS_FEATURE] = options;
   }
   return features;
@@ -153,6 +159,11 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
       `type=bind,source=${spec.agentNotePath},target=${CLAUDE_NOTE_PATH},readonly`,
     );
   }
+  if (config.herdr && spec.herdrVolume !== undefined) {
+    mounts.push(
+      `type=volume,source=${spec.herdrVolume},target=${HERDR_STATE_TARGET}`,
+    );
+  }
   const sandbox: ConfigObject = {
     workspaceMount: workspace.workspaceMount,
     workspaceFolder: workspace.workspaceFolder,
@@ -177,21 +188,27 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
  * The sandbox image: `image`, with the proxy's CA in the system trust store (so it is trusted
  * before any process in the container runs). In volume mode, also the workspace target open to
  * every user: a new volume takes the mode of the directory it is first mounted on, and without
- * this it would be root-owned and the agent could not clone into it.
+ * this it would be root-owned and the agent could not clone into it. With `herdr`, the herdr-core
+ * state directory (and its missing parents) owned by `/home/vscode`'s owner, mode 700, for the
+ * same reason: the volume copies the mount point's owner and mode on first use.
  */
 export function dockerfileText(
   image: string,
   volumeTarget: string | null = null,
+  herdr = false,
 ): string {
   const mkdir = volumeTarget === null
     ? ''
     : ` \\\n && mkdir -p ${volumeTarget} && chmod 1777 ${volumeTarget}`;
+  const herdrDirs = herdr
+    ? ` \\\n && if [ -d /home/vscode ]; then o=$(stat -c %u:%g /home/vscode); for d in /home/vscode/.local /home/vscode/.local/state ${HERDR_STATE_TARGET}; do [ -d "$d" ] || { mkdir "$d" && chown "$o" "$d"; }; done; chmod 700 ${HERDR_STATE_TARGET}; fi`
+    : '';
   return `# Written by devc-sbx up; rewritten on every up.
 FROM ${image}
 USER root
 COPY ca.crt /usr/local/share/ca-certificates/devc-sbx-proxy.crt
 RUN if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates; \\
-    else echo "devc-sbx: the image has no update-ca-certificates, so the proxy's CA cannot be trusted" >&2; exit 1; fi${mkdir}
+    else echo "devc-sbx: the image has no update-ca-certificates, so the proxy's CA cannot be trusted" >&2; exit 1; fi${mkdir}${herdrDirs}
 `;
 }
 

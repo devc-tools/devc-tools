@@ -110,7 +110,7 @@ Deno.test("the folder's own .devcontainer/ is never read", async () => {
   });
 });
 
-Deno.test('Features follow agents and herdr', () => {
+Deno.test('Features follow agents; herdr adds none', () => {
   assertEquals(featuresFor(validateConfig({})), {
     [GH_FEATURE]: {},
     [AGENTS_FEATURE]: {
@@ -118,8 +118,10 @@ Deno.test('Features follow agents and herdr', () => {
       installCopilotCli: false,
       installPiCli: false,
       installOpencodeCli: false,
-      installHerdr: true,
     },
+  });
+  assertEquals(featuresFor(validateConfig({ agents: [], herdr: true })), {
+    [GH_FEATURE]: {},
   });
   const withPi = featuresFor(validateConfig({ agents: ['pi'], herdr: false }));
   assertEquals(Object.keys(withPi), [GH_FEATURE, NODE_FEATURE, AGENTS_FEATURE]);
@@ -356,4 +358,39 @@ Deno.test('the Claude placeholder: env names per kind and per agent', async () =
       ANTHROPIC_API_KEY: KEY_PH,
     });
   });
+});
+
+Deno.test('the herdr-core state volume is mounted only with herdr', async () => {
+  await withTemp(async (f) => {
+    const target =
+      'type=volume,source=devc-sbx-abc-herdr-core,target=/home/vscode/.local/state/herdr-core';
+    const mounts = async (herdr: boolean) =>
+      buildDevcontainerConfig({
+        ...(await spec(f, { herdr })),
+        herdrVolume: 'devc-sbx-abc-herdr-core',
+      }).mounts as string[];
+    assertEquals((await mounts(true)).includes(target), true);
+    assertEquals(
+      (await mounts(false)).some((m) => m.includes('herdr')),
+      false,
+    );
+  });
+});
+
+Deno.test('the Dockerfile makes the herdr-core state directory only with herdr, after the volume step', () => {
+  const step =
+    ' \\\n && if [ -d /home/vscode ]; then o=$(stat -c %u:%g /home/vscode); for d in /home/vscode/.local /home/vscode/.local/state /home/vscode/.local/state/herdr-core; do [ -d "$d" ] || { mkdir "$d" && chown "$o" "$d"; }; done; chmod 700 /home/vscode/.local/state/herdr-core; fi\n';
+  assertEquals(dockerfileText('ubuntu:24.04').includes('herdr'), false);
+  assertEquals(
+    dockerfileText('ubuntu:24.04', null, false).includes('herdr'),
+    false,
+  );
+  assertStringIncludes(
+    dockerfileText('ubuntu:24.04', null, true),
+    'exit 1; fi' + step,
+  );
+  assertStringIncludes(
+    dockerfileText('ubuntu:24.04', '/workspaces', true),
+    'chmod 1777 /workspaces' + step,
+  );
 });

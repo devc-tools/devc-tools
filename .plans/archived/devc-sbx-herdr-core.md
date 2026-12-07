@@ -56,17 +56,17 @@ stops setting it.
 
 ## Checklist
 
-- [ ] `featuresFor` (`devc-sbx/cli/sandbox_config.ts`): no `installHerdr` key in the agents
+- [x] `featuresFor` (`devc-sbx/cli/sandbox_config.ts`): no `installHerdr` key in the agents
       Feature's options; the agents Feature is added only when `agents` is non-empty (no longer
       for `herdr` alone). Doc comment updated.
-- [ ] Volume name `devc-sbx-<id>-herdr-core` (a helper beside `workspaceVolumeName` in
+- [x] Volume name `devc-sbx-<id>-herdr-core` (a helper beside `workspaceVolumeName` in
       `devc-sbx/cli/resources.ts`), created by `up` with `docker.ensureVolume(name,
       { [LABEL_ID]: id })` before the sandbox starts, only when `config.herdr` is true. Created
       in both workspace modes.
-- [ ] `buildDevcontainerConfig`: when `config.herdr`, the sandbox layer's `mounts` gains
+- [x] `buildDevcontainerConfig`: when `config.herdr`, the sandbox layer's `mounts` gains
       `type=volume,source=devc-sbx-<id>-herdr-core,target=/home/vscode/.local/state/herdr-core`
       (the spec carries the volume name). Absent when `herdr` is false.
-- [ ] `dockerfileText`: when `herdr` is true, the `RUN` line gains this, after the CA step and
+- [x] `dockerfileText`: when `herdr` is true, the `RUN` line gains this, after the CA step and
       any volume-target step, appended as one more line continuation the way the volume-target
       `mkdir` is:
 
@@ -76,7 +76,7 @@ stops setting it.
       Reason (gotcha): a new named volume copies the mount point's owner and mode from the image
       on first use; without this the directory (and any missing parent Docker creates) is
       root-owned and the core cannot create its session directory.
-- [ ] `up` summary, when `config.herdr`, two lines before `Open a shell in it with "devc-sbx
+- [x] `up` summary, when `config.herdr`, two lines before `Open a shell in it with "devc-sbx
       exec".`, each indented two spaces like the other summary lines:
       `herdr: add it to Herdr once: hc machine add --name <name> --install --via <via>`
       `herdr: after a rebuild: hc machine update <name>`
@@ -91,13 +91,13 @@ stops setting it.
       devc-sbx/cli/main.ts>)`, the path from
       `new URL(Deno.mainModule)` (the user's shell alias is not visible to the core's `sh`).
       The output is one line a user can paste into `sh`/`zsh`.
-- [ ] `devc-sbx exec <folder> -- cmd…` writes nothing to stdout of its own (only the command's
+- [x] `devc-sbx exec <folder> -- cmd…` writes nothing to stdout of its own (only the command's
       output) and does not pass `-t` when stdin is not a terminal; fix if either is false
       (the connection is a byte protocol).
-- [ ] Config text: the starter config comment (`devc-sbx/cli/config.ts`, `// Install the Herdr
+- [x] Config text: the starter config comment (`devc-sbx/cli/config.ts`, `// Install the Herdr
       terminal multiplexer.`) becomes `// Make the sandbox a Herdr machine (herdr-core);
       "up" prints the hc command to add it.`; the `reload` message is unchanged.
-- [ ] `devc-sbx/README.md`: the config example comment for `herdr`; a "Herdr" section: what
+- [x] `devc-sbx/README.md`: the config example comment for `herdr`; a "Herdr" section: what
       `herdr: true` does, the two printed commands, `hc` installed from
       <https://releases.herdr.dev/core/install.sh> or the Herdr app on the user's computer, the
       state volume (kept by `down`, removed by `rm`), what survives a rebuild (state and layout,
@@ -105,21 +105,21 @@ stops setting it.
       stdout from the remote user's login), and the call-back exposure (a host agent running work
       in the sandbox can be typed into from the sandbox). Remove "Herdr" from the list of
       installed tools if present.
-- [ ] `.plans/design/devc-sbx-config.md` `### herdr` and the example comment;
+- [x] `.plans/design/devc-sbx-config.md` `### herdr` and the example comment;
       `.plans/design/devc-sbx.md` example comment, if it describes the TUI.
-- [ ] Tests (`devc-sbx/cli/tests/sandbox_config_test.ts`, `commands_test.ts`): Features without
+- [x] Tests (`devc-sbx/cli/tests/sandbox_config_test.ts`, `commands_test.ts`): Features without
       `installHerdr`, and no agents Feature for `{ agents: [], herdr: true }`; the mount present
       only with `herdr: true`; the Dockerfile fragment present only with `herdr: true`; `up`
       creates the labelled volume only with `herdr: true` and prints both lines with the exact
       `<name>`/`<via>` for a folder with a space and a `'` in it; the name rule's cases
       (`My Repo` → `my-repo`, `.dotted` → `dotted`, `___` → `sandbox`, a 40-character name cut
       to 32).
-- [ ] `deno fmt` on touched files.
+- [x] `deno fmt` on touched files.
 
 ## Validation
 
-- [ ] `cd devc-sbx/cli && deno task check && deno task test` passes.
-- [ ] `featuresFor(validateConfig({ agents: [], herdr: true }))` has only the GitHub CLI Feature.
+- [x] `cd devc-sbx/cli && deno task check && deno task test` passes.
+- [x] `featuresFor(validateConfig({ agents: [], herdr: true }))` has only the GitHub CLI Feature.
 - [ ] Host: `devc-sbx up` in a folder with `herdr: true` prints the two `herdr:` lines;
       `docker volume ls --filter label=devc-sbx.id=<id>` lists `devc-sbx-<id>-herdr-core`;
       `devc-sbx exec -- ls -ld ~/.local/state/herdr-core` shows the remote user as owner, mode
@@ -145,5 +145,6 @@ stops setting it.
 - `devc-sbx/cli/tests/commands_test.ts`
 - `devc-sbx/README.md`
 - `.plans/design/devc-sbx-config.md`
-- `.plans/design/devc-sbx.md`
+- `.plans/design/devc-sbx.md` (checked: its example has no comment describing the TUI; unchanged)
+- `devc-sbx/cli/tests/helpers.ts` (`fakeDeps` gains `self`)
 - `.plans/PLAN.md`

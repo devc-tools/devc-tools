@@ -1,7 +1,7 @@
 // The commands: up, down, rm, status, reload, exec, init. Every host effect goes through
 // `Deps`, so tests drive them with a fake runner and a temp home.
 
-import { fromFileUrl } from '@std/path';
+import { basename, fromFileUrl } from '@std/path';
 import {
   buildUpArgs,
   type ContainerInfo,
@@ -14,7 +14,7 @@ import type { DevcontainerRunner } from '@devc-tools/core/devcontainer.ts';
 // runs the embedded devcontainer CLI (devc-core's Node runner needs a `node` binary).
 import { selfExecDevcontainerRunner } from '../../devc/devcontainer_selfexec.ts';
 import { resolveRemoteEnv } from '@devc-tools/core/default_config.ts';
-import { mountSpecProblems } from '@devc-tools/core/mount_check.ts';
+import { mountSpecProblems, shellQuote } from '@devc-tools/core/mount_check.ts';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import {
   HOST_TARGET,
@@ -57,6 +57,7 @@ import {
 } from './policy.ts';
 import {
   containerLabels,
+  herdrVolumeName,
   LABEL_ID,
   LABEL_ROLE,
   labelArgs,
@@ -132,6 +133,45 @@ export interface Deps {
   ask(question: string): Promise<string | null>;
   /** An environment variable of this terminal (a credential's `env` source). */
   env(name: string): string | undefined;
+  /** This program as shell words, already quoted ({@link selfCommand}): the printed `hc` line's. */
+  self: string;
+}
+
+/**
+ * The shell words that run this program: the compiled binary, or `deno run` with this program's
+ * permissions and its main module (the user's shell alias is not visible to `hc`'s `sh`).
+ */
+export function selfCommand(execPath: string, mainModule: string): string {
+  if (basename(execPath) !== 'deno') return shellQuote(execPath);
+  return [
+    shellQuote(execPath),
+    'run --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net',
+    shellQuote(fromFileUrl(new URL(mainModule))),
+  ].join(' ');
+}
+
+/**
+ * The sandbox's Herdr machine name: herdr-core's own `clean_name` rule on the folder's basename
+ * (lowercased; characters outside `[a-z0-9._-]` become `-`; leading ones not `[a-z0-9]` dropped;
+ * at most 32 characters; `sandbox` when nothing is left).
+ */
+export function herdrMachineName(folder: string): string {
+  const name = basename(folder)
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '-')
+    .replace(/^[^a-z0-9]+/, '')
+    .slice(0, 32);
+  return name === '' ? 'sandbox' : name;
+}
+
+/** `up`'s two `herdr:` lines: the `hc` commands that add the sandbox to Herdr and update it. */
+export function herdrLines(self: string, folder: string): string[] {
+  const name = herdrMachineName(folder);
+  const via = shellQuote(`${self} exec ${shellQuote(folder)} -- sh -c`);
+  return [
+    `  herdr: add it to Herdr once: hc machine add --name ${name} --install --via ${via}`,
+    `  herdr: after a rebuild: hc machine update ${name}`,
+  ];
 }
 
 export function defaultDeps(): Deps {
@@ -150,6 +190,7 @@ export function defaultDeps(): Deps {
     isTty: Deno.stdin.isTerminal() && Deno.stdout.isTerminal(),
     ask: (q) => Promise.resolve(prompt(q.trimEnd())),
     env: (name) => Deno.env.get(name),
+    self: selfCommand(Deno.execPath(), Deno.mainModule),
   };
 }
 
@@ -390,6 +431,7 @@ export async function up(
     dockerfileText(
       config.image,
       volumeMode ? workspace.workspaceFolder : null,
+      config.herdr,
     ),
     0o644,
   );
@@ -408,6 +450,7 @@ export async function up(
     agentNotePath: paths.agentNote,
     userLayer: userFile.layer,
     claudePlaceholder,
+    herdrVolume: config.herdr ? herdrVolumeName(id) : undefined,
   });
   const problems = mountSpecProblems(merged, folder);
   if (problems.length > 0) {
@@ -483,6 +526,10 @@ export async function up(
   if (volumeMode) {
     // Kept by `down`; `devc-sbx rm` removes it (by this label).
     await docker.ensureVolume(workspaceVolumeName(id), { [LABEL_ID]: id });
+  }
+  if (config.herdr) {
+    // herdr-core's state and the Herdr app's layout; kept by `down`, removed by `rm` (by label).
+    await docker.ensureVolume(herdrVolumeName(id), { [LABEL_ID]: id });
   }
 
   const user = await proxyUser(deps, docker);
@@ -660,6 +707,9 @@ export async function up(
   for (const l of policySummary(policy)) deps.out(l);
   if (claude === null && config.agents.some((a) => CLAUDE_AGENTS.includes(a))) {
     deps.out(CLAUDE_NOT_CONFIGURED_NOTE);
+  }
+  if (config.herdr) {
+    for (const l of herdrLines(deps.self, folder)) deps.out(l);
   }
   deps.out('Open a shell in it with "devc-sbx exec".');
   return EXIT.ok;

@@ -182,6 +182,7 @@ export function fakeDeps(
     uid: 501,
     gid: 20,
     proxySource: `${home}/proxy-src`,
+    self: "'/opt/devc-sbx'",
     isTty: false,
     ask: (q) => {
       lines.push(q);

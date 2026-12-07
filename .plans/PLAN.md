@@ -15,13 +15,6 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
-- [devc-sbx-herdr-core](devc-sbx-herdr-core.md) — `herdr: true` makes the sandbox a herdr-core
-  machine instead of installing the Herdr TUI: nothing in the image; `up` prints
-  `hc machine add --name <name> --install --via '<devc-sbx> exec <folder> -- sh -c'` (the user's
-  `hc` copies itself in, no SSH) and `hc machine update <name>` for after a rebuild; a labelled
-  `devc-sbx-<id>-herdr-core` volume on `/home/vscode/.local/state/herdr-core` keeps the core's
-  state and the Herdr app's layout across rebuilds.
-
 - [devc-sbx-jira](devc-sbx-jira.md) — **not ready (capture pass first).** `services.jira`
   (`credential`, `site`, `email`, `write`): Atlassian's official `acli` installed in the sandbox
   and logged in with a placeholder API token; the proxy MITMs the Jira site, swaps the placeholder
@@ -254,6 +247,25 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md) — sandboxes as Herdr machines
+  (2026-12-07). `herdr: true` no longer installs the Herdr TUI: the agents Feature drops
+  `installHerdr` and is added only for a non-empty `agents`. `up` creates a labelled
+  `devc-sbx-<id>-herdr-core` volume (both workspace modes) mounted at
+  `/home/vscode/.local/state/herdr-core`, the Dockerfile makes that directory (and missing
+  parents) owned by `/home/vscode`'s owner, mode 700, and the summary prints
+  `herdr: add it to Herdr once: hc machine add --name <name> --install --via '<self> exec <folder> -- sh -c'`
+  and `herdr: after a rebuild: hc machine update <name>` (name by hc's `clean_name`; `<self>` the
+  compiled binary or `deno run … main.ts`). `exec` needed no change (no `-t` without a terminal,
+  nothing of its own on stdout). Starter config comment, README "Herdr" section and
+  devc-sbx-config.md `### herdr` updated. `deno task check` and `deno task test` (148 passed) in
+  devc-sbx/cli. **Not run (host):** `up` prints the two lines, the volume is listed by label and
+  `~/.local/state/herdr-core` is the remote user's, `drwx------`; pasting the `hc machine add`
+  line, `hc machine ls` connected, `hc run --bg --on <name> --keep --name w sh` and
+  `hc read <name>/w`, the Herdr app opening a terminal; `echo hi | devc-sbx exec <folder> -- cat |
+  od -c` is exactly `h i \n`; `down`/`up` then `hc machine update <name>` reconnects, `w` comes
+  back as a fresh shell, the app keeps its spaces and tabs; `rm` removes the volume; `herdr: false`
+  prints no `herdr:` lines and makes no volume.
 
 - [devc-sbx-claude-credential](devc-sbx-claude-credential.md) — the Claude credential only in
   the proxy (2026-12-07). Capture pass first, in the dev container with fake tokens only (Claude
@@ -3063,4 +3075,4 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc web tile session restore — tiles resume their agent session after a container rebuild                          | [devc-web-tile-session-restore](archived/devc-web-tile-session-restore.md)         | complete    |
 | devc-desktop tile windows — tiles moved or dragged into windows of their own, one sidebar for all                   | [devc-desktop-tile-windows](archived/devc-desktop-tile-windows.md)                 | complete    |
 | devc-desktop in-page host tiles — host terminals drawn in devc web's page, no overlay views                         | [devc-desktop-inpage-host-tiles](devc-desktop-inpage-host-tiles.md)                |             |
-| devc-sbx on herdr-core — sandboxes as Herdr machines over `devc-sbx exec`, state on a volume                        | [devc-sbx-herdr-core](devc-sbx-herdr-core.md)                                      |             |
+| devc-sbx on herdr-core — sandboxes as Herdr machines over `devc-sbx exec`, state on a volume                        | [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md)                             | complete    |

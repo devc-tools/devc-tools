@@ -604,7 +604,7 @@ export const STARTER_CONFIG =
   },
   // Commit name and email in the sandbox. Default: your own git config's user.name/email.
   // "git": { "name": "Your Name", "email": "you@example.com" },
-  // Install the Herdr terminal multiplexer.
+  // Make the sandbox a Herdr machine (herdr-core); "up" prints the hc command to add it.
   "herdr": true,
   // The base image the sandbox is built from.
   // "image": "${DEFAULT_IMAGE}",

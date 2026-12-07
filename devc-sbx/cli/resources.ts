@@ -51,6 +51,14 @@ export function workspaceVolumeName(id: string): string {
   return `devc-sbx-${id}-workspace`;
 }
 
+/** `herdr: true`'s herdr-core state volume: one per sandbox, labelled {@link LABEL_ID}. */
+export function herdrVolumeName(id: string): string {
+  return `devc-sbx-${id}-herdr-core`;
+}
+
+/** Where the herdr-core state volume is mounted: the remote user's core state directory. */
+export const HERDR_STATE_TARGET = '/home/vscode/.local/state/herdr-core';
+
 export type Role = 'proxy' | 'sandbox';
 
 /** The labels every container of a sandbox carries. */

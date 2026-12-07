@@ -74,7 +74,7 @@ this order.
     "deny": [] // always refused, e.g. "*.example.net", "metrics.example.org:443"
   },
   "git": { "name": "Your Name", "email": "you@example.com" }, // optional
-  "herdr": true, // the Herdr terminal multiplexer
+  "herdr": true, // a Herdr machine (herdr-core); see "Herdr"
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu", // optional
   "workspace": { "mode": "bind", "target": "/workspaces" }, // the defaults; see "The workspace"
 
@@ -395,6 +395,43 @@ devc-sbx: WARNING: the user devcontainer weakens the sandbox: --pid=host (the sa
   where that repo's git settings and hooks are writable in the sandbox, with no freezes. A mount inside a repo (a home directory that is a dotfiles repo, say) gives no warning:
   only that repo's working tree is reachable, and changes there show in `git diff`.
 
+## Herdr
+
+With `"herdr": true` (the default) the sandbox is a machine that herdr-core (`hc`) on your
+computer can add, so the Herdr app shows the sandbox's terminals. Nothing Herdr is installed in
+the image: your own `hc` copies itself in, through `devc-sbx exec`, so there is no SSH server, no
+published port and no egress entry. Install `hc` on your computer from
+<https://releases.herdr.dev/core/install.sh>, or with the Herdr app.
+
+`up` prints two commands:
+
+```
+herdr: add it to Herdr once: hc machine add --name <name> --install --via '<devc-sbx> exec <folder> -- sh -c'
+herdr: after a rebuild: hc machine update <name>
+```
+
+`<name>` comes from the folder's name (lowercased, other characters as `-`, at most 32). Run the
+first once per sandbox; after a `down` and `up` (a rebuild), run the second so the sandbox gets
+your `hc`'s version again. A newer `hc` never updates a machine on its own: the app says
+`run hc machine update <name>` when it needs it.
+
+- **State:** the core's state in the sandbox (terminal records, history, saved screens, and the
+  app's spaces, tabs and splits for that machine) is on a Docker volume,
+  `devc-sbx-<id>-herdr-core`, at `/home/vscode/.local/state/herdr-core`. `down` keeps it;
+  `devc-sbx rm` removes it.
+- **What survives a rebuild:** that state and the app's layout. Running programs do not: kept
+  terminals come back as a fresh shell in their folder (programs that resume themselves, like pi,
+  pick up where they were).
+- **`/home/vscode`:** the volume is mounted there whatever the image. With an image whose remote
+  user's home is elsewhere, nothing uses it and the state is lost on a rebuild.
+- **Nothing on stdout at login:** the connection is a byte stream over `devc-sbx exec`, so the
+  remote user's login must print nothing to stdout.
+- **Call-backs:** opening sandbox terminals from the app gives the sandbox no reach into your
+  computer. But a terminal on your computer that started work in the sandbox (say, a host agent
+  running `hc run --on <name> …`) can be typed into, read and waited on from the sandbox.
+
+`"herdr": false` prints no commands and makes no volume.
+
 ## Commands
 
 ```
@@ -417,7 +454,7 @@ failing command).
 git identity, Herdr, image, `workspace` or `devc.jsonc` need `down` and `up`.
 
 `rm` removes what `down` does, then every Docker volume labelled with the sandbox's id (the
-volume workspace, an old clones volume) and its state in `~/.cache/devc-sbx/<id>/`. It never
+volume workspace, the herdr-core state, an old clones volume) and its state in `~/.cache/devc-sbx/<id>/`. It never
 touches the folder, the proxy's shared `devc-sbx-proxy-cache` or a volume without the label. It
 first lists what goes; for a volume workspace, the unpushed branches and uncommitted files in it
 when the sandbox is running (otherwise it says to `up` first to see them). Then it asks `Remove these? [y/N]`; `--yes` skips the question, and is needed
@@ -567,7 +604,8 @@ skips it.
   `devc-sbx-<id>-int` (no route to the internet; only the proxy has one, and it listens only on
   this network, not on the default one it uses to reach the internet), volumes
   `devc-sbx-proxy-cache` (the proxy's certificate and its own copies of your repos, used to
-  check pushes) and, in volume mode, `devc-sbx-<id>-workspace`. `down` removes containers and the
+  check pushes), in volume mode `devc-sbx-<id>-workspace`, and with `herdr`
+  `devc-sbx-<id>-herdr-core`. `down` removes containers and the
   network, never volumes; `devc-sbx rm` also removes the sandbox's labelled volumes and state.
 
 ## Tests
