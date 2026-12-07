@@ -52,8 +52,9 @@ was missing there. `devc-sbx exec` is unaffected (`docker exec` carries `contain
 - [x] `cd devc-sbx/cli && deno task check && deno task test` passes (152 passed).
 - [x] Host (2026-12-07, by the user): `hc run --on <name> env | grep -E 'HTTPS_PROXY|GH_TOKEN|NODE_EXTRA_CA_CERTS|CLAUDE_CONFIG_DIR'`
       shows the sandbox values (the placeholders, not a real token).
-- [ ] Host: Claude Code in a Herdr-app terminal in the sandbox starts without first-run setup
-      (`CLAUDE_CONFIG_DIR` set) and reaches the API through the proxy.
+- [x] Host (2026-12-07, by the user, after the follow-up's `down`/`up`): Claude Code in a
+      Herdr-app terminal in the sandbox worked with no login (the setup-token placeholder reached
+      it through the login env file; the proxy swapped it).
 - [ ] Host: with an image whose remote user's `$SHELL` is zsh, the same `env` check passes.
 
 ## Relevant Files
@@ -83,6 +84,7 @@ not print security warnings that need explaining.
   configuration; a Feature's metadata `remoteEnv` is now checked too, like its `containerEnv`.
 - Tests: the placeholders in `remoteEnv` and absent from `containerEnv`; `exec` passes them as
   `-e`; a Feature's `remoteEnv.GH_TOKEN` is refused. 152 passed.
-- [ ] Host: `up` prints no `SecretsUsedInArgOrEnv` warning; `devc-sbx exec -- env | grep -E
-      'GH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN'` and `hc run --on <name> env` still show the placeholders;
-      `git push` from the sandbox still works.
+- [x] Host (2026-12-07, by the user): `up` printed no `SecretsUsedInArgOrEnv` warning, and the
+      Claude placeholder reached a Herdr-app terminal (Claude Code worked).
+- [ ] Host: `devc-sbx exec -- env | grep -E 'GH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN'` shows the
+      placeholders; `git push` from the sandbox works.

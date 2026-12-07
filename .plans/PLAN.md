@@ -253,14 +253,14 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   environment (`env_clear`), so `containerEnv` (proxy, placeholders, `NODE_EXTRA_CA_CERTS`,
   `CLAUDE_CONFIG_DIR`) was missing there. `up` now writes devc-sbx's own variables as `export`
   lines to a state file bind-mounted read-only at `/etc/profile.d/devc-sbx-env.sh`, and the
-  Dockerfile hooks it into zsh's `zshenv` when zsh is installed. `deno task check` and `deno task
-  test` (152 passed). Host: `hc run --on <name> env` showed all the variables (the user, 2026-12-07).
-  **Not run (host):** Claude Code in a Herdr-app terminal starts configured and reaches the API; the
-  same with a zsh `$SHELL`. Follow-up: the placeholders moved from `containerEnv` to `remoteEnv`
-  (the devcontainer CLI writes `containerEnv` into the image as `ENV`, and BuildKit warned
-  `SecretsUsedInArgOrEnv`); Host, not run: no warning on `up`, placeholders still in `exec` and
-  `hc` terminals, `git push` works. Which shell herdr-core's login-env loader runs is unconfirmed (not in
-  `unix.rs`); the host checks settle it.
+  Dockerfile hooks it into zsh's `zshenv` when zsh is installed. Follow-up: the placeholders moved
+  from `containerEnv` to `remoteEnv` (the devcontainer CLI writes `containerEnv` into the image as
+  `ENV`, and BuildKit warned `SecretsUsedInArgOrEnv`). `deno task check` and `deno task test` (152
+  passed). Host, by the user: `hc run --on <name> env` showed every variable; after the
+  follow-up, `up` printed no warning and Claude Code in a Herdr-app terminal worked with no login.
+  **Not run (host):** the zsh `$SHELL` case; `devc-sbx exec -- env` shows the placeholders and
+  `git push` works after the `remoteEnv` move. Which shell herdr-core's login-env loader runs is
+  unconfirmed (not in `unix.rs`); bash login is shown to work.
 
 - [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md) — sandboxes as Herdr machines
   (2026-12-07). `herdr: true` no longer installs the Herdr TUI: the agents Feature drops
