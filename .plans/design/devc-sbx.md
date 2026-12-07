@@ -28,7 +28,8 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md) | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks (audit removed 2026-12-07) |
 | —     | [devc-sbx-config-contract](../devc-sbx-config-contract.md) | Config in line with [the contract](devc-sbx-config.md): `egress` is `{ allow, deny }` (`"*"` = any public host); repo `read` removed; `services.github.credential` (env, file or command) |
 | —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host from `services.claude.credential` (kind from the prefix); own placeholder in the sandbox, swapped only on api.anthropic.com |
-| later | (not written)                                  | GitHub App tokens, Jira, release publishing of the image                               |
+| —     | [devc-sbx-jira](../devc-sbx-jira.md) | **Not ready (capture pass first).** `services.jira`: Atlassian's `acli` in the sandbox with a placeholder API token; the proxy swaps it inside Basic auth on the Jira site only; `write: false` (default) lets only reads through |
+| later | (not written)                                  | GitHub App tokens, release publishing of the image                                     |
 
 ## Threat model
 
@@ -249,7 +250,7 @@ note is at `/etc/claude-code/CLAUDE.md`.
 ## Later (not planned yet)
 
 - GitHub App installation tokens minted by the proxy, scoped to configured repos.
-- Jira: a third host family behind the same per-host rule interface. The rule for it and any
+- Jira (planned: [devc-sbx-jira](../devc-sbx-jira.md)): a third host family behind the same per-host rule interface. The rule for it and any
   later credential: **each credential gets its own placeholder**, and a placeholder is swapped
   only on its own credential's hosts. The proxy decides by **destination host first**: the host
   picks the one credential that may be injected there (none for a tunnelled host), and only then

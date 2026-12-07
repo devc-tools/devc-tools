@@ -15,6 +15,12 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
+- [devc-sbx-jira](devc-sbx-jira.md) — **not ready (capture pass first).** `services.jira`
+  (`credential`, `site`, `email`, `write`): Atlassian's official `acli` installed in the sandbox
+  and logged in with a placeholder API token; the proxy MITMs the Jira site, swaps the placeholder
+  inside `Authorization: Basic` there only, and with `write: false` (the default) lets only reads
+  through. Step 0 settles the hosts, the header, the placeholder shape and the reads that POST.
+
 - [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
   then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
