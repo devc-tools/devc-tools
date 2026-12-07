@@ -201,6 +201,10 @@ Deno.test('the gitconfig parses: credential helper, SSH rewrites, identity', asy
       ),
       'git@github.com:\nssh://git@github.com/',
     );
+    assertEquals(
+      await gitConfigGet(file, '--get', 'worktree.useRelativePaths'),
+      'true',
+    );
     const helpers = (await gitConfigGet(
       file,
       '--get-all',
@@ -248,6 +252,7 @@ Deno.test('the agent note per workspace mode', () => {
   );
   assertStringIncludes(bind, "also in the user's folder on their machine");
   assertStringIncludes(bind, '`.git/config` and `.git/hooks` are read-only');
+  assertStringIncludes(bind, 'extensions.relativeWorktrees true');
   const vol = agentNoteText('volume', '/srv/ws');
   assertStringIncludes(
     vol,

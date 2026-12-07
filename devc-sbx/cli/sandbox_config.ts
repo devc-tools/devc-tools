@@ -193,6 +193,9 @@ export function gitconfigText(
     '[url "https://github.com/"]',
     '\tinsteadOf = git@github.com:',
     '\tinsteadOf = ssh://git@github.com/',
+    // Relative worktree links: they work at any mount point, on the host and in the sandbox.
+    '[worktree]',
+    '\tuseRelativePaths = true',
   ];
   if (identity.name !== undefined || identity.email !== undefined) {
     lines.push('[user]');
@@ -216,7 +219,10 @@ export function agentNoteText(mode: WorkspaceMode, target: string): string {
   Clone repos into it, e.g. \`git clone https://github.com/<owner>/<repo> ${target}/<repo>\`.
   Work leaves only by \`git push\`, so push what should be kept.`;
   const frozen = mode === 'bind'
-    ? '\n- `.git/config` and `.git/hooks` are read-only on purpose.'
+    ? '\n- `.git/config` and `.git/hooks` are read-only on purpose. `git worktree add` makes\n' +
+      '  relative links; in a repo that never had one, it fails writing `.git/config`: ask the\n' +
+      '  user to run, on their machine with the sandbox down, `git config\n' +
+      '  core.repositoryformatversion 1` and `git config extensions.relativeWorktrees true` in it.'
     : '';
   return `# devc-sbx
 
