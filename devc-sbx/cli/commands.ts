@@ -331,6 +331,8 @@ async function userDevcontainer(
 
 export interface UpOptions {
   maxRepos?: number;
+  /** `build`: replace a running sandbox instead of stopping at "already up". */
+  rebuild?: boolean;
 }
 
 /** Plans `folder` under the config's `workspace.target` (`"host"`: no target). */
@@ -408,10 +410,13 @@ export async function up(
   const existing = await docker.containers(id);
   const proxyRow = byRole(existing, 'proxy');
   const sandboxRow = byRole(existing, 'sandbox');
-  if (proxyRow?.state === 'running' && sandboxRow?.state === 'running') {
+  if (
+    !opts.rebuild && proxyRow?.state === 'running' &&
+    sandboxRow?.state === 'running'
+  ) {
     deps.out(`devc-sbx: ${folder} is already up (${names.sandbox}).`);
     deps.out(
-      'Run "devc-sbx down" first to pick up folder or config changes,',
+      'Run "devc-sbx build" to pick up folder or config changes,',
     );
     deps.out('or "devc-sbx reload" for repo rule changes only.');
     printWarnings(deps, (await savedRisks(paths)) ?? risks);
@@ -721,6 +726,19 @@ export async function up(
   return EXIT.ok;
 }
 
+/**
+ * `up`, replacing the sandbox if it is running: the containers are removed only after the
+ * credentials are read, so a failure there leaves the running sandbox as it was. Volumes and the
+ * network are kept, as by `down`.
+ */
+export async function build(
+  deps: Deps,
+  folderArg: string | undefined,
+  opts: UpOptions = {},
+): Promise<number> {
+  return await up(deps, folderArg, { ...opts, rebuild: true });
+}
+
 /** Stops and removes the containers and the network. */
 export async function down(
   deps: Deps,
@@ -784,7 +802,7 @@ export async function status(
   const sandboxRunning = byRole(rows, 'sandbox')?.state === 'running';
   if (config !== null && config.workspace.mode !== mode) {
     deps.out(
-      `workspace mode: the sandbox is ${mode}, the config says ${config.workspace.mode}; "devc-sbx down" and "up" to apply`,
+      `workspace mode: the sandbox is ${mode}, the config says ${config.workspace.mode}; "devc-sbx build" to apply`,
     );
   }
 
@@ -837,7 +855,7 @@ export async function status(
       deps.out(
         `workspace: ${layoutLine(plan)}${
           running !== null && running !== plan.workspaceFolder
-            ? ` — the running sandbox has it at ${running}; "devc-sbx down" and "up" to apply`
+            ? ` — the running sandbox has it at ${running}; "devc-sbx build" to apply`
             : ''
         }`,
       );
@@ -896,7 +914,7 @@ export async function reload(
   const old = await readPolicy(paths.policy);
   if (old === null || !PLACEHOLDER_RE.test(String(old.placeholder))) {
     throw new SandboxError(
-      `the sandbox's policy at ${paths.policy} is missing; run "devc-sbx down" and "devc-sbx up"`,
+      `the sandbox's policy at ${paths.policy} is missing; run "devc-sbx build"`,
     );
   }
   const oldClaude = old.anthropic?.placeholder;
@@ -904,7 +922,7 @@ export async function reload(
     oldClaude !== undefined && !CLAUDE_PLACEHOLDER_RE.test(String(oldClaude))
   ) {
     throw new SandboxError(
-      `the sandbox's policy at ${paths.policy} is damaged; run "devc-sbx down" and "devc-sbx up"`,
+      `the sandbox's policy at ${paths.policy} is damaged; run "devc-sbx build"`,
     );
   }
   const token = await githubCredential(config.services.github.credential, deps);
@@ -922,7 +940,7 @@ export async function reload(
         name(was)
       } and the config now gives ${
         name(now)
-      }; run "devc-sbx down" and "devc-sbx up" to change it`,
+      }; run "devc-sbx build" to change it`,
     );
   }
   const policy = resolvePolicy(
@@ -937,7 +955,7 @@ export async function reload(
   deps.out('devc-sbx: proxy reloaded with:');
   for (const l of policySummary(policy)) deps.out(l);
   deps.out(
-    'Changes to agents, git, image, workspace or the user devcontainer take "down" and "up".',
+    'Changes to agents, git, image, workspace or the user devcontainer take "devc-sbx build".',
   );
   return EXIT.ok;
 }

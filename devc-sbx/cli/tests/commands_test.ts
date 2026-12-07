@@ -9,6 +9,7 @@ import {
   assertStringIncludes,
 } from '@std/assert';
 import {
+  build,
   down,
   exec,
   herdrMachineName,
@@ -394,7 +395,61 @@ Deno.test('up when already running changes nothing', async () => {
     const deps = fakeDeps(home, runner, dc);
     assertEquals(await up(deps, folder), 0);
     assertStringIncludes(deps.lines.join('\n'), 'already up');
+    assertStringIncludes(deps.lines.join('\n'), '"devc-sbx build"');
     assertEquals(runner.find('docker', 'run').length, 0);
+    assertEquals(dc.calls.length, 0);
+  });
+});
+
+Deno.test('build replaces a running sandbox: removes it, then starts a new one', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const runner = runningRunner();
+    const dc = new FakeDevcontainer();
+    const deps = fakeDeps(home, runner, dc);
+    assertEquals(await build(deps, folder), 0);
+    const text = deps.lines.join('\n');
+    assertEquals(text.includes('already up'), false);
+    assertStringIncludes(
+      text,
+      `devc-sbx is up for ${await Deno.realPath(folder)}`,
+    );
+    const rmAt = runner.calls.findIndex((c) =>
+      c.cmd === 'docker' && c.args[0] === 'rm' && c.args.includes('p1') &&
+      c.args.includes('s1')
+    );
+    const tokenAt = runner.calls.findIndex((c) =>
+      c.cmd === 'gh' && c.args[0] === 'auth'
+    );
+    assert(rmAt >= 0, JSON.stringify(runner.calls.map((c) => c.args)));
+    // The token is read before anything is removed.
+    assert(tokenAt >= 0 && tokenAt < rmAt);
+    assertEquals(runner.find('docker', 'run', '-d').length, 1);
+    assertEquals(dc.ups.length, 1);
+  });
+});
+
+Deno.test('build: a credential that cannot be read leaves the running sandbox as it was', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(
+      t,
+      JSON.stringify({
+        workspace: { target: 'host' },
+        services: {
+          github: { credential: { env: 'GH_SBX_TOKEN' }, repos: { 'o/r': {} } },
+        },
+      }),
+    );
+    const runner = runningRunner();
+    const dc = new FakeDevcontainer();
+    await assertRejects(
+      () => build(fakeDeps(home, runner, dc), folder),
+      SandboxError,
+    );
+    assertEquals(
+      runner.calls.filter((c) => c.cmd === 'docker' && c.args[0] === 'rm'),
+      [],
+    );
     assertEquals(dc.calls.length, 0);
   });
 });
@@ -916,7 +971,7 @@ Deno.test('status: no user file is "none"', async () => {
   });
 });
 
-Deno.test('reload says the user file takes down and up', async () => {
+Deno.test('reload says the user file takes build', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     await up(fakeDeps(home, healthyRunner()), folder);
@@ -924,7 +979,7 @@ Deno.test('reload says the user file takes down and up', async () => {
     assertEquals(await reload(deps, folder), 0);
     assertStringIncludes(
       deps.lines.at(-1)!,
-      'workspace or the user devcontainer take "down" and "up"',
+      'workspace or the user devcontainer take "devc-sbx build"',
     );
   });
 });
@@ -1152,7 +1207,7 @@ Deno.test('status: the workspace line, and a running sandbox with another layout
     assertEquals(await status(deps, folder), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
-      `workspace: bind, the folder is /workspaces in the sandbox (agent-written files land in ${folder}) — the running sandbox has it at ${folder}; "devc-sbx down" and "up" to apply`,
+      `workspace: bind, the folder is /workspaces in the sandbox (agent-written files land in ${folder}) — the running sandbox has it at ${folder}; "devc-sbx build" to apply`,
     );
 
     // A planning refusal: a git dir outside the folder.
@@ -1830,7 +1885,7 @@ Deno.test('reload reads the Claude credential again, keeps its placeholder, refu
     assertEquals(err.code, 2);
     assertStringIncludes(
       err.message,
-      'started with a "claude setup-token" token and the config now gives a Console API key; run "devc-sbx down" and "devc-sbx up"',
+      'started with a "claude setup-token" token and the config now gives a Console API key; run "devc-sbx build"',
     );
     assertEquals(kr.find('docker', 'kill').length, 0);
     assertEquals(

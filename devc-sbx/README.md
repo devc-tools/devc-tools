@@ -199,7 +199,7 @@ machine. The file never holds the token itself. Exactly one of:
 
 The value must be one word (surrounding whitespace and the final newline are trimmed). It goes
 only to the proxy (`secrets/github-token`); the sandbox gets the stand-in. `reload` reads it
-again, so a rotated token reaches a running sandbox without `down`/`up`.
+again, so a rotated token reaches a running sandbox without a rebuild.
 
 ### Claude without a login
 
@@ -244,7 +244,7 @@ through the proxy but cannot take the token.
    (a `file` must be `chmod 600`; a `command`'s output is never printed). devc-sbx never creates
    a token and never reads Claude Code's own login on your computer (it refreshes and rotates).
 
-4. `devc-sbx down` and `devc-sbx up`. The summary shows
+4. `devc-sbx build` (or `up`, if it is not running). The summary shows
    `claude: setup token held by the proxy, used on api.anthropic.com`.
 
 - **A Console API key** (`sk-ant-api03-…`) works the same way. devc-sbx tells the two apart by
@@ -285,7 +285,7 @@ own settings, which always win.
   `${localEnv:HOME}/.config/devc-sbx/…`.
 - **Bind mount sources must exist.** `up` stops before starting anything when one does not, and
   says what to create; devc-sbx never creates them for you.
-- `reload` does not re-read this file: changes take `down` and `up`.
+- `reload` does not re-read this file: changes take `devc-sbx build`.
 
 ### Claude home
 
@@ -413,7 +413,7 @@ herdr: after a rebuild: hc machine update <name>
 ```
 
 `<name>` comes from the folder's name (lowercased, other characters as `-`, at most 32). Run the
-first once per sandbox; after a `down` and `up` (a rebuild), run the second so the sandbox gets
+first once per sandbox; after a rebuild (`build`, or `down` and `up`), run the second so the sandbox gets
 your `hc`'s version again. A newer `hc` never updates a machine on its own: the app says
 `run hc machine update <name>` when it needs it.
 
@@ -443,6 +443,7 @@ your `hc`'s version again. A newer `hc` never updates a machine on its own: the 
 ```
 devc-sbx init                               write starter config.jsonc and devc.jsonc (never overwrites)
 devc-sbx up [folder] [--max-repos N]        start the sandbox (folder: here by default)
+devc-sbx build [folder] [--max-repos N]     rebuild it: up, replacing it if it is running
 devc-sbx down [folder]                      stop and remove it (volumes kept)
 devc-sbx rm [folder] [--yes]                remove it for good: also its volumes and state (asks first)
 devc-sbx status [folder]                    what is running, the workspace, repos, rules
@@ -456,8 +457,13 @@ that cannot be protected, or a credential file others can read; 3 Docker or `gh`
 running, or not logged in, or the GitHub credential not found (unset variable, missing file,
 failing command).
 
+`build` is `up` that replaces a running sandbox instead of stopping at "already up": it reads
+your tokens first, then removes the containers and starts new ones, so a token that cannot be
+read leaves the running sandbox as it was. Volumes and the network are kept, as by `down`.
+Running programs in the sandbox are lost.
+
 `reload` applies `services.github` and `egress` changes to a running sandbox. Changes to agents,
-git identity, image, `workspace` or `devc.jsonc` need `down` and `up`.
+git identity, image, `workspace` or `devc.jsonc` need `devc-sbx build`.
 
 `rm` removes what `down` does, then every Docker volume labelled with the sandbox's id (the
 volume workspace, the herdr-core state, an old clones volume) and its state in `~/.cache/devc-sbx/<id>/`. It never
@@ -587,7 +593,7 @@ the folder whose `.git` link, `gitdir` or `commondir` file holds an absolute pat
 outside the folder (a worktree's main repo or a submodule's git dir) — it has no place under the
 target; run `up` in a folder that holds both, or use `"host"`. `up` and `status` print where the
 folder is in the sandbox; `status` also says when the running sandbox was started with another
-layout (`down` and `up` apply it).
+layout (`devc-sbx build` applies it).
 
 In the sandbox, git makes relative worktrees by default (`worktree.useRelativePaths` is set in
 its `/etc/gitconfig`). That needs `core.repositoryformatversion = 1` and

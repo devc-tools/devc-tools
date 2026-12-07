@@ -16,6 +16,13 @@ Deno.test('commands, folders and flags', () => {
     cmd: [],
   });
   assertEquals(parseArgs(['up', '--max-repos=20']).maxRepos, 20);
+  assertEquals(parseArgs(['build', 'dir', '--max-repos', '5']), {
+    command: 'build',
+    folder: 'dir',
+    flags: new Set<string>(),
+    maxRepos: 5,
+    cmd: [],
+  });
   assertEquals(parseArgs(['down', 'd']).folder, 'd');
   assertEquals(parseArgs(['exec', 'd', '--', 'git', '-v']), {
     command: 'exec',

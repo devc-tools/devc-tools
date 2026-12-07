@@ -254,6 +254,14 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 
 ### Completed
 
+- devc-sbx `build` (2026-12-07, no plan doc): `devc-sbx build [folder] [--max-repos N]` is `up`
+  that replaces a running sandbox instead of stopping at "already up" (devc's `build` name and
+  meaning). It reads the credentials before removing anything, so a failure there leaves the
+  running sandbox; volumes and the network are kept. Every "down and up" hint in messages and the
+  README now says `devc-sbx build`. Tests: build replaces a running sandbox (token read before
+  `docker rm`), a credential failure removes nothing, `parseArgs`; 154 passed. **Not run
+  (host):** `devc-sbx build` on a running sandbox.
+
 - devc-sbx `safe.directory` (2026-12-07, no plan doc): the user's `git push` in a bind-mode sandbox
   on Docker Desktop failed with "detected dubious ownership" (the mount shows the host user's uid;
   devc sets `safe.directory` through the git-container-config Feature, devc-sbx had nothing).

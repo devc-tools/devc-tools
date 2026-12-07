@@ -2,6 +2,7 @@
 // proxy. See README.md.
 
 import {
+  build,
   defaultDeps,
   type Deps,
   down,
@@ -25,6 +26,7 @@ export const USAGE =
 Usage:
   devc-sbx init                             write a starter ~/.config/devc-sbx/config.jsonc
   devc-sbx up [folder] [--max-repos N]      start the sandbox for folder (default: here)
+  devc-sbx build [folder] [--max-repos N]   rebuild it: up, replacing it if it is running
   devc-sbx down [folder]                    stop and remove it (volumes kept)
   devc-sbx rm [folder] [--yes]              remove it with its volumes and state (asks first)
   devc-sbx status [folder]                  containers, workspace, repos, policy
@@ -46,6 +48,7 @@ interface Parsed {
 const FLAGS: Record<string, string[]> = {
   init: [],
   up: ['--max-repos'],
+  build: ['--max-repos'],
   down: [],
   rm: ['--yes'],
   status: [],
@@ -111,6 +114,8 @@ export async function run(argv: string[], deps?: Deps): Promise<number> {
       return await init(d);
     case 'up':
       return await up(d, p.folder, { maxRepos: p.maxRepos });
+    case 'build':
+      return await build(d, p.folder, { maxRepos: p.maxRepos });
     case 'down':
       return await down(d, p.folder);
     case 'rm':
