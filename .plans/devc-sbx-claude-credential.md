@@ -42,7 +42,10 @@ user's own mounts, with no special handling; this plan follows that).
   the command.
 - **The token is created once by the user** with `claude setup-token` (long-lived, about a year)
   and stored by them; the command only reads it back, never generates one.
-- **`claude` not configured**: one note line at `up` saying the sandbox holds its own Claude
+- **Config place** (devc-sbx-config-layout, 2026-12-06): the block is `services.claude`, after
+  `services.github` (services: `github` first, the rest alphabetical); keys in the order a user
+  sets them (`auth`, then `credentialCommand`).
+- **`services.claude` not configured**: one note line at `up` saying the sandbox holds its own Claude
   login; not a warning, not every command.
 - **pi and opencode** get the placeholder too when they use the same credential (more env
   names, same mechanism).
@@ -59,7 +62,8 @@ user's own mounts, with no special handling; this plan follows that).
 
 - [ ] Step 0: capture pass (below); findings written into this plan; Contracts updated
 - [ ] The user's answer to the open question (the `claude-token` helper) recorded
-- [ ] Config: the `claude` key (Contracts), validated; starter config comment
+- [ ] Config: `services.claude` (Contracts), validated; starter config comment in the Services
+      section after `github`
 - [ ] CLI: run `credentialCommand` at `up` and `reload`; `secrets/anthropic-credential` beside
       `github-token`; the placeholder in the sandbox env (every env name for the configured
       agents); `--anthropic-credential-file` for the proxy; the not-configured note
@@ -134,8 +138,9 @@ Record:
     path.
   - `status` — `policy:` lines from `policySummary`.
 - `devc-sbx/cli/paths.ts` — `StatePaths.secretsDir`, `token` (`secrets/github-token`).
-- `devc-sbx/cli/config.ts` — `SandboxConfig`, `validateConfig` (top-level `onlyKeys`),
-  `STARTER_CONFIG`, `AGENTS`.
+- `devc-sbx/cli/config.ts` — `SandboxConfig` (`services: { github }` gains `claude?`),
+  `validateConfig` (the `services` block's `onlyKeys`, `readGitHub` as the pattern for a service
+  block), `STARTER_CONFIG` (its Services section), `AGENTS`.
 - `devc-sbx/cli/user_devcontainer.ts` — `ownedEnvKey(key)` (proxy vars any case, `GH_TOKEN`,
   `DEVC_SBX_*`, `NODE_EXTRA_CA_CERTS`), used by `checkEnv`, the `-e`/`--env` run-arg check and
   the merged-configuration check (which refuses an owned key whose merged value differs from
@@ -165,18 +170,23 @@ Record:
 ### Config (`~/.config/devc-sbx/config.jsonc`)
 
 ```jsonc
-"claude": {
-  "auth": "oauth-token", // "oauth-token" (from `claude setup-token`) | "api-key"
-  "credentialCommand": ["security", "find-generic-password", "-s", "devc-sbx-claude", "-w"]
+"services": {
+  "github": { … },
+  "claude": {
+    "auth": "oauth-token", // "oauth-token" (from `claude setup-token`) | "api-key"
+    "credentialCommand": ["security", "find-generic-password", "-s", "devc-sbx-claude", "-w"]
+  }
 }
 ```
 
-- `claude` optional. Absent: today's behavior (log in inside the sandbox; the token is in the
+- `services.claude` optional. Absent: today's behavior (log in inside the sandbox; the token is in the
   sandbox), and when `agents` includes `"claude"`, `"pi"` or `"opencode"`, `up` prints one note
-  line: `  claude: not configured; each sandbox keeps its own Claude login (see "Claude without a login" in the README)`.
+  line: `  claude: not configured (services.claude); each sandbox keeps its own Claude login (see "Claude without a login" in the README)`.
   Nothing on `status` or other commands.
 - Unknown keys refused (a `token`, `credential` or `file` key is unknown); `auth` and
-  `credentialCommand` required inside `claude`; errors `config: claude.<key>: …`, exit 2.
+  `credentialCommand` required inside `services.claude`; errors
+  `config: services.claude.<key>: …`, exit 2. A top-level `claude` key is an unknown key
+  (`config: claude: unknown key`), as every top-level key outside the layout.
 - `credentialCommand`: a non-empty array of non-empty strings; the first is the program, looked
   up on the host's `PATH`; no shell, no variable or `~` expansion (write `["sh", "-c", "…"]` to
   get a shell). Not run at config validation.
@@ -250,7 +260,7 @@ Record:
 
 - `ownedEnvKey` adds `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
   `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR`, and the pi/opencode names from step 0 (refused
-  always, whether or not `claude` is configured). The refusal reason names the Claude
+  always, whether or not `services.claude` is configured). The refusal reason names the Claude
   credential and its proxy.
 - No warning about a mounted Claude home or a `.credentials.json` in it.
 

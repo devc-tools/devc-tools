@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc-sbx): implement devc-sbx-workspace-modes (ready; its step 1 checks the devcontainer CLI takes a volume `workspaceMount`), then write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition). Open for the user/an agent: the devc-sbx-claude-credential capture pass. Open for the user: devc-sbx-workspace-paths host checks (`paths.target: "/workspaces"` on a folder of repos); a manual `up` + `down` audit on a real folder; podman/unsafe host checks; devc-sbx-gh-api operation groups.
+Next (devc-sbx): implement devc-sbx-workspace-modes (ready; config `workspace: { mode, target }` after devc-sbx-config-layout; its step 1 checks the devcontainer CLI takes a volume `workspaceMount`), then write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition). Open for the user/an agent: the devc-sbx-claude-credential capture pass. Open for the user: devc-sbx-config-layout host checks (move `github` under `services`, rename or drop `paths` in `~/.config/devc-sbx/config.jsonc`; `up` on ~/code-sbx with defaults gives `/workspaces`); devc-sbx-workspace-paths host checks (now with the default target on a folder of repos); a manual `up` + `down` audit on a real folder; podman/unsafe host checks; devc-sbx-gh-api operation groups.
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -16,7 +16,7 @@ Next (devc-sbx): implement devc-sbx-workspace-modes (ready; its step 1 checks th
 ### Pending
 
 - [devc-sbx-workspace-modes](devc-sbx-workspace-modes.md) — **ready, next (devc-sbx).** Two
-  workspace modes under `workspace: { "mode" }`: **bind** (the default; today's folder mount;
+  workspace modes under `workspace: { "mode", "target" }`: **bind** (the default; today's folder mount;
   its top level becomes writable so agents can add worktrees, repos and clones; freezes and the
   audit protect what existed at `up` and report the rest) and **volume** (opt-in; a per-sandbox
   Docker volume as the `workspaceMount` at the target, filled by cloning through the proxy;
@@ -29,7 +29,7 @@ Next (devc-sbx): implement devc-sbx-workspace-modes (ready; its step 1 checks th
 
 - [devc-sbx-claude-credential](devc-sbx-claude-credential.md) — **not ready (capture pass
   first).** No real Claude credential in the sandbox: `up` and `reload` run a configured
-  `claude.credentialCommand` on the host (e.g. a keychain read of a `claude setup-token`
+  `services.claude.credentialCommand` on the host (e.g. a keychain read of a `claude setup-token`
   token), as `gh auth token` for GitHub; the sandbox (Claude Code, pi, opencode) gets a
   placeholder in `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, and the proxy MITMs the
   Anthropic hosts and swaps it there only (own placeholder, host first). Open for the user: a

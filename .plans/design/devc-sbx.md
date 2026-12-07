@@ -143,7 +143,7 @@ host
 - **Two workspace modes, planned** (devc-sbx-workspace-modes, decided 2026-12-06): **bind**
   (the default; today's folder mount) and **volume** (opt-in; a per-sandbox Docker volume
   `devc-sbx-<id>-workspace` at the target, filled by cloning through the proxy; work leaves only
-  by push), chosen with `workspace: { "mode": … }`. In bind mode the user accepts that
+  by push), chosen with `workspace: { "mode": …, "target": … }` (`"host"` targets bind mode only). In bind mode the user accepts that
   agent-written files land in the host folder, and its top level becomes writable so agents can
   add worktrees, repos and clones: the read-only top level protected little (a repo can already
   gain a nested repo or worktree; ignored files, `.git/info/` and files outside repos never show
