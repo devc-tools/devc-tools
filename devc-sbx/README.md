@@ -259,7 +259,7 @@ through the proxy but cannot take the token.
 - **A mounted Claude home** (below) with an old `/login` in it: Claude Code prefers the setup
   token from devc-sbx to that login, but the login's token is still there for the agent to read;
   delete its `.credentials.json`.
-- The stand-in starts with the real prefix (`sk-ant-oat01-devcsbx_…`), since Claude Code and pi
+- The stand-in starts with the real prefix (`sk-ant-oat01-DEVCSBX_…`), since Claude Code and pi
   look at it; sent anywhere but `api.anthropic.com` it is just a string.
 
 ## Your own devcontainer settings: `devc.jsonc`

@@ -248,6 +248,16 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 
 ### Completed
 
+- devc-sbx placeholders upper case (2026-12-07, no plan doc): new stand-ins are `DEVCSBX_` + 40
+  base62 (`sk-ant-oat01-DEVCSBX_…` for Claude), so they are told from real tokens at a glance. The
+  CLI (`PLACEHOLDER_RE`, `CLAUDE_PLACEHOLDER_RE`), the proxy (`placeholderRe`,
+  `anthropicPlaceholderRe`) and `policy.schema.json` accept `DEVCSBX_` or `devcsbx_`, so a
+  sandbox started before still reloads; mixed case is refused. `deno task check`/`test` (152
+  passed). **Not run:** `go test ./...` in devc-sbx/proxy (no Go in the dev container; the new
+  `TestPlaceholderCase`); host: `up` rebuilds the proxy image and shows `DEVCSBX_` stand-ins;
+  `reload` on a sandbox still holding a `devcsbx_` one. The jira capture script keeps its own
+  `devcsbx_` markers.
+
 - [devc-sbx-login-env](archived/devc-sbx-login-env.md) — the sandbox's environment in
   herdr-core terminals (2026-12-07): herdr-core starts programs with only its login-loaded
   environment (`env_clear`), so `containerEnv` (proxy, placeholders, `NODE_EXTRA_CA_CERTS`,

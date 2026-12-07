@@ -45,14 +45,18 @@ Deno.test('every shared invalid policy is refused (duplicate case by hand)', asy
   }
 });
 
-Deno.test('placeholders are devcsbx_ + 40 base62 and fresh each time', () => {
+Deno.test('placeholders are DEVCSBX_ + 40 base62 and fresh each time; devcsbx_ still valid', () => {
   const seen = new Set<string>();
   for (let i = 0; i < 200; i++) {
     const p = generatePlaceholder();
+    assertMatch(p, /^DEVCSBX_[0-9A-Za-z]{40}$/);
     assertMatch(p, PLACEHOLDER_RE);
     seen.add(p);
   }
   assertEquals(seen.size, 200);
+  // A sandbox started before the change still reloads.
+  assertMatch('devcsbx_' + 'a'.repeat(40), PLACEHOLDER_RE);
+  assertEquals(PLACEHOLDER_RE.test('DevcSbx_' + 'a'.repeat(40)), false);
 });
 
 Deno.test('resolution fills every default and validates', () => {

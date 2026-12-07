@@ -143,7 +143,7 @@ MITM'd for the pass. Record the acli version. Answer:
 
 ```json
 "jira": {
-  "placeholder": "<prefix from step 0>devcsbx_<40 base62>",
+  "placeholder": "<prefix from step 0>DEVCSBX_<40 base62>",
   "email": "you@example.com",
   "hosts": ["yourcompany.atlassian.net"],
   "write": false
@@ -185,7 +185,7 @@ MITM'd for the pass. Record the acli version. Answer:
 
 ### Summary line (`up`, `status`, `reload`)
 
-`  jira: API token held by the proxy, used on <hosts>; read-only` (or `; writes allowed`).
+`jira: API token held by the proxy, used on <hosts>; read-only` (or `; writes allowed`).
 Unset: no line (unlike Claude, no sandbox has its own Jira login by default).
 
 ## Existing touchpoints

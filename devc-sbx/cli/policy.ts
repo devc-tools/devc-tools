@@ -58,9 +58,12 @@ export interface Policy {
 
 const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
-/** `devcsbx_` + 40 base62 characters from the system CSPRNG (rejection-sampled, unbiased). */
+/**
+ * `DEVCSBX_` + 40 base62 characters from the system CSPRNG (rejection-sampled, unbiased). Upper
+ * case so a stand-in is easy to tell from a real token at a glance.
+ */
 export function generatePlaceholder(): string {
-  let out = 'devcsbx_';
+  let out = 'DEVCSBX_';
   while (out.length < 48) {
     const bytes = crypto.getRandomValues(new Uint8Array(64));
     for (const b of bytes) {
@@ -70,7 +73,8 @@ export function generatePlaceholder(): string {
   return out;
 }
 
-export const PLACEHOLDER_RE = /^devcsbx_[0-9A-Za-z]{40}$/;
+/** A placeholder: `DEVCSBX_`, or `devcsbx_` (made before 2026-12-07; still running sandboxes). */
+export const PLACEHOLDER_RE = /^(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$/;
 
 /**
  * The policy for `config`, with `placeholder`, and the Claude credential's block when one is

@@ -104,20 +104,20 @@ forwarded anywhere: it is replaced or stripped.
 ### The Claude credential
 
 The policy's `anthropic` block (policy version 2) holds the Claude credential's own placeholder
-(`sk-ant-oat01-devcsbx_…` or `sk-ant-api03-devcsbx_…`: the real prefix, since Claude Code and pi
+(`sk-ant-oat01-DEVCSBX_…` or `sk-ant-api03-DEVCSBX_…`: the real prefix, since Claude Code and pi
 branch on it), its `header` and its `hosts` (anthropic.com names only; none in `egress.deny`).
 The host decides first which credential may be injected (`CredentialFor`): GitHub's token only
 on GitHub's hosts, the Claude credential only on its own hosts, nothing anywhere else.
 
 On the Claude credential's hosts (port 443 only; an allowlist admits them):
 
-| Request                                                                     | Handling                                |
-| --------------------------------------------------------------------------- | --------------------------------------- |
-| `Authorization: Bearer <placeholder>` (`authorization-bearer`), one value  | the real token injected                 |
-| `x-api-key: <placeholder>` (`x-api-key`), one value                         | the real key injected                   |
-| the placeholder in any other form, or in the other header                   | 403 `permission_error` (Anthropic's shape) |
-| some other credential, or none                                              | forwarded unchanged                     |
-| the GitHub placeholder                                                      | stripped                                |
+| Request                                                                   | Handling                                   |
+| ------------------------------------------------------------------------- | ------------------------------------------ |
+| `Authorization: Bearer <placeholder>` (`authorization-bearer`), one value | the real token injected                    |
+| `x-api-key: <placeholder>` (`x-api-key`), one value                       | the real key injected                      |
+| the placeholder in any other form, or in the other header                 | 403 `permission_error` (Anthropic's shape) |
+| some other credential, or none                                            | forwarded unchanged                        |
+| the GitHub placeholder                                                    | stripped                                   |
 
 Nothing else is filtered there: the sandbox may use Claude through the proxy. On GitHub's hosts
 and plain HTTP the Claude placeholder is stripped from `Authorization` and `x-api-key`; on

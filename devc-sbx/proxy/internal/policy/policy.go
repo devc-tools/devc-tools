@@ -150,10 +150,11 @@ type Egress struct {
 }
 
 var (
-	placeholderRe = regexp.MustCompile(`^devcsbx_[0-9A-Za-z]{40}$`)
+	// placeholderRe: DEVCSBX_ (devcsbx_ before 2026-12-07) and 40 base62 characters.
+	placeholderRe = regexp.MustCompile(`^(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$`)
 	// anthropicPlaceholderRe: the real credential's prefix (Claude Code and pi branch on it), then
-	// devcsbx_ and 40 base62 characters.
-	anthropicPlaceholderRe = regexp.MustCompile(`^sk-ant-(?:oat01|api03)-devcsbx_[0-9A-Za-z]{40}$`)
+	// DEVCSBX_ (or devcsbx_) and 40 base62 characters.
+	anthropicPlaceholderRe = regexp.MustCompile(`^sk-ant-(?:oat01|api03)-(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$`)
 	// anthropicHostRe: the Claude credential only ever goes to Anthropic's own names.
 	anthropicHostRe = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*anthropic\.com$`)
 	repoKeyRe       = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
@@ -259,7 +260,7 @@ func (p *Policy) validate() error {
 		return fmt.Errorf("version %d is not supported (want %d to %d)", p.Version, VersionMin, VersionMax)
 	}
 	if !placeholderRe.MatchString(p.Placeholder) {
-		return errors.New("placeholder must be devcsbx_ followed by 40 letters and digits")
+		return errors.New("placeholder must be DEVCSBX_ followed by 40 letters and digits")
 	}
 	switch p.GitHub.Unlisted {
 	case "":
@@ -323,7 +324,7 @@ func (p *Policy) validateAnthropic() error {
 		return errors.New(`"anthropic" needs version 2`)
 	}
 	if !anthropicPlaceholderRe.MatchString(a.Placeholder) {
-		return errors.New("anthropic.placeholder must be sk-ant-oat01- or sk-ant-api03-, then devcsbx_ and 40 letters and digits")
+		return errors.New("anthropic.placeholder must be sk-ant-oat01- or sk-ant-api03-, then DEVCSBX_ and 40 letters and digits")
 	}
 	switch a.Header {
 	case HeaderBearer, HeaderAPIKey:

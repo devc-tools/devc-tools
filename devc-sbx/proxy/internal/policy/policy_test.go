@@ -247,7 +247,24 @@ func TestInvalidPolicies(t *testing.T) {
 	}
 }
 
-const ph = "devcsbx_0123456789abcdefghijABCDEFGHIJ0123456789"
+const ph = "DEVCSBX_0123456789abcdefghijABCDEFGHIJ0123456789"
+
+// TestPlaceholderCase: DEVCSBX_ is made now; devcsbx_ (before 2026-12-07) is still read.
+func TestPlaceholderCase(t *testing.T) {
+	for _, tc := range []struct {
+		ph string
+		ok bool
+	}{
+		{ph, true},
+		{"devcsbx_0123456789abcdefghijABCDEFGHIJ0123456789", true},
+		{"DevcSbx_0123456789abcdefghijABCDEFGHIJ0123456789", false},
+	} {
+		_, err := Parse([]byte(`{"version":1,"placeholder":"` + tc.ph + `","github":{"repos":{}}}`))
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: err = %v, want ok %v", tc.ph, err, tc.ok)
+		}
+	}
+}
 
 func TestDefaults(t *testing.T) {
 	p, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{"O/R":{}}}}`))

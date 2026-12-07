@@ -1697,7 +1697,7 @@ Deno.test('up with services.claude: the credential only in secrets/, a placehold
     assertEquals(policy.anthropic.header, 'authorization-bearer');
     assertEquals(policy.anthropic.hosts, ['api.anthropic.com']);
     const ph = policy.anthropic.placeholder as string;
-    assertMatch(ph, /^sk-ant-oat01-devcsbx_[0-9A-Za-z]{40}$/);
+    assertMatch(ph, /^sk-ant-oat01-DEVCSBX_[0-9A-Za-z]{40}$/);
     assertNotEquals(ph.slice('sk-ant-oat01-'.length), policy.placeholder);
 
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
@@ -1970,7 +1970,7 @@ Deno.test('up writes the sandbox env as login-shell exports: placeholders only',
     ) {
       assertStringIncludes(text, `\nexport ${k}='${v}'\n`);
     }
-    assertStringIncludes(text, "export GH_TOKEN='devcsbx_");
+    assertStringIncludes(text, "export GH_TOKEN='DEVCSBX_");
     assertEquals(text.includes(TOKEN), false);
     assert(
       (merged.mounts as string[]).includes(

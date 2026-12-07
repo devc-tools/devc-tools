@@ -43,9 +43,12 @@ export const KIND_NAME: Record<ClaudeKind, string> = {
   'api-key': 'a Console API key',
 };
 
-/** The Claude placeholder: the kind's prefix, then a GitHub-shaped `devcsbx_` + 40 base62. */
+/**
+ * The Claude placeholder: the kind's prefix, then a GitHub-shaped `DEVCSBX_` (or, made before
+ * 2026-12-07, `devcsbx_`) + 40 base62.
+ */
 export const CLAUDE_PLACEHOLDER_RE =
-  /^sk-ant-(?:oat01|api03)-devcsbx_[0-9A-Za-z]{40}$/;
+  /^sk-ant-(?:oat01|api03)-(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$/;
 
 /** The kind a credential value is, from its prefix. Exit 2 (never echoing it) when neither. */
 export function claudeKind(value: string): ClaudeKind {

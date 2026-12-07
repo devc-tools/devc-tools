@@ -12,9 +12,9 @@
       "enum": [1, 2]
     },
     "placeholder": {
-      "description": "The sandbox's placeholder token: devcsbx_ and 40 base62 characters.",
+      "description": "The sandbox's placeholder token: DEVCSBX_ (devcsbx_ before 2026-12-07) and 40 base62 characters.",
       "type": "string",
-      "pattern": "^devcsbx_[0-9A-Za-z]{40}$"
+      "pattern": "^(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$"
     },
     "github": {
       "type": "object",
@@ -72,9 +72,9 @@
       "required": ["placeholder", "header", "hosts"],
       "properties": {
         "placeholder": {
-          "description": "The sandbox's Claude placeholder: the real credential's prefix, then devcsbx_ and 40 base62 characters. Never the GitHub placeholder.",
+          "description": "The sandbox's Claude placeholder: the real credential's prefix, then DEVCSBX_ (or devcsbx_) and 40 base62 characters. Never the GitHub placeholder.",
           "type": "string",
-          "pattern": "^sk-ant-(?:oat01|api03)-devcsbx_[0-9A-Za-z]{40}$"
+          "pattern": "^sk-ant-(?:oat01|api03)-(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$"
         },
         "header": {
           "description": "authorization-bearer: \"Authorization: Bearer\" (a claude setup-token, sk-ant-oat01-). x-api-key: the x-api-key header (a Console API key, sk-ant-api03-).",

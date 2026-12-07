@@ -542,7 +542,7 @@ Deno.test({
         const env = await sh('env');
         assertEquals(env.stdout.includes(token), false, 'the token is in env');
         const ph = env.stdout.match(
-          /^CLAUDE_CODE_OAUTH_TOKEN=(sk-ant-oat01-devcsbx_[0-9A-Za-z]{40})$/m,
+          /^CLAUDE_CODE_OAUTH_TOKEN=(sk-ant-oat01-DEVCSBX_[0-9A-Za-z]{40})$/m,
         )?.[1];
         assert(ph !== undefined, env.stdout);
         // No login file: the sandbox never sees the real value (never put on its command line).
