@@ -4,7 +4,9 @@ The credential-injecting GitHub proxy of devc-sbx (design:
 [.plans/design/devc-sbx.md](../../.plans/design/devc-sbx.md)). One runs as a sidecar
 container beside each sandbox. The sandbox holds only a **placeholder token**; the proxy
 intercepts GitHub's hosts, applies per-repo rules, and swaps the placeholder for the real token
-on the requests the rules allow. No real credential ever enters the sandbox.
+on the requests the rules allow. When the policy has an `anthropic` block it holds the Claude
+credential too, with its own placeholder, swapped only on `api.anthropic.com`. No real
+credential ever enters the sandbox.
 
 `devc-sbx up` (the CLI, a separate plan) starts it and writes its policy; nothing else
 configures it.
@@ -18,7 +20,7 @@ when the config's `egress.allow` holds `"*"` (else `"allowlist"`, with `"*"` lef
 
 ```
 devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]]
-               [--credential-file <file>]
+               [--credential-file <file>] [--anthropic-credential-file <file>]
 devc-sbx-proxy ca-cert --state-dir <dir>   # print the CA's public PEM, creating the CA if missing
 devc-sbx-proxy version
 ```
@@ -34,9 +36,15 @@ devc-sbx-proxy version
 - `--credential-file` (default `/run/devc-sbx/github-token`): the real token, first line.
   Never logged. Missing or empty: the proxy runs, and requests that would need the token are
   refused.
+- `--anthropic-credential-file` (default `/run/devc-sbx/anthropic-credential`): the real Claude
+  credential, first line; read only when the policy has an `anthropic` block. It must start with
+  the prefix the block's `header` needs (`sk-ant-oat01-` for `authorization-bearer`,
+  `sk-ant-api03-` for `x-api-key`), so a key is never sent as a bearer token or the reverse.
+  Never logged. Missing, empty or the wrong prefix: the proxy runs, and requests carrying the
+  Claude placeholder are refused (503).
 - `--state-dir` (default `/var/lib/devc-sbx`, the shared `devc-sbx-proxy-cache` volume):
   `ca/ca.key` (0600), `ca/ca.crt`, `clones/<owner>/<repo>.git` (check clones), `tmp/`.
-- The policy and credential file are re-read on `SIGHUP` and when either changes (polled every
+- The policy and both credential files are re-read on `SIGHUP` and when either changes (polled every
   2 s). `SIGTERM` waits up to 30 s for in-flight requests, then exits 0.
 
 ## What it does
@@ -45,6 +53,7 @@ devc-sbx-proxy version
 | ----------------------------------------- | ---------------------------------------------------------- |
 | `github.com`                              | intercepted (TLS from the proxy's CA); git rules below     |
 | `api.github.com`, `uploads.github.com`    | intercepted, refused (403 JSON) until devc-sbx-gh-api      |
+| `anthropic.hosts` (`api.anthropic.com`)   | with an `anthropic` block: intercepted; Claude swap below  |
 | anything else, `egress.mode: "open"`      | CONNECT tunnel, not intercepted, no credential             |
 | anything else, `egress.mode: "allowlist"` | tunnel only for `egress.allow` and GitHub's download hosts |
 | anything in `egress.deny`                 | refused (403), in any mode                                 |
@@ -91,6 +100,30 @@ On github.com, the placeholder is recognized in `Authorization: Basic` (as user 
 
 A request carrying some other credential is forwarded with it unchanged. A placeholder is never
 forwarded anywhere: it is replaced or stripped.
+
+### The Claude credential
+
+The policy's `anthropic` block (policy version 2) holds the Claude credential's own placeholder
+(`sk-ant-oat01-devcsbx_…` or `sk-ant-api03-devcsbx_…`: the real prefix, since Claude Code and pi
+branch on it), its `header` and its `hosts` (anthropic.com names only; none in `egress.deny`).
+The host decides first which credential may be injected (`CredentialFor`): GitHub's token only
+on GitHub's hosts, the Claude credential only on its own hosts, nothing anywhere else.
+
+On the Claude credential's hosts (port 443 only; an allowlist admits them):
+
+| Request                                                                     | Handling                                |
+| --------------------------------------------------------------------------- | --------------------------------------- |
+| `Authorization: Bearer <placeholder>` (`authorization-bearer`), one value  | the real token injected                 |
+| `x-api-key: <placeholder>` (`x-api-key`), one value                         | the real key injected                   |
+| the placeholder in any other form, or in the other header                   | 403 `permission_error` (Anthropic's shape) |
+| some other credential, or none                                              | forwarded unchanged                     |
+| the GitHub placeholder                                                      | stripped                                |
+
+Nothing else is filtered there: the sandbox may use Claude through the proxy. On GitHub's hosts
+and plain HTTP the Claude placeholder is stripped from `Authorization` and `x-api-key`; on
+tunnelled hosts nothing is seen. Refusals are
+`{"type":"error","error":{"type":"permission_error","message":"devc-sbx: …"}}`, which Claude
+Code prints.
 
 ### Push rules
 
@@ -167,7 +200,8 @@ One JSON line per decision on stderr, with no headers, bodies or tokens:
 A push refused for workflow files also has a top-level `"workflows": ["<path>", …]` field
 (paths only, never contents).
 
-`op` is `fetch`, `push`, `web` (other github.com paths), `api`, `tunnel` or `http` (plain HTTP).
+`op` is `fetch`, `push`, `web` (other github.com paths), `api`, `anthropic` (the Claude
+credential's hosts; `reason` `credential injected` when swapped), `tunnel` or `http` (plain HTTP).
 Start, reload and stop are logged as `{"t":…,"event":…,"msg":…}`.
 
 ## Build and test

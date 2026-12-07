@@ -144,9 +144,11 @@ credential, where a service has more than one, is detected from the value (see `
 
 - `credential`: no default; without it each sandbox keeps its own Claude login (`up` says so
   once). A long-lived token from `claude setup-token` or a Console API key; devc-sbx tells which
-  from its prefix (`sk-ant-oat01-` / `sk-ant-api03-`, to confirm in the
-  devc-sbx-claude-credential capture pass; a `type` key is added only if a kind cannot be
-  detected). Used by every configured agent that talks to Anthropic (Claude Code, pi, opencode).
+  from its prefix (`sk-ant-oat01-` / `sk-ant-api03-`, confirmed by the
+  devc-sbx-claude-credential capture pass; anything else is refused, exit 2). Used by every
+  configured agent that talks to Anthropic and can take it: Claude Code and pi for a setup token,
+  Claude Code, pi and opencode for an API key. Needs one of them in `agents`. Its host
+  (`api.anthropic.com`) is always reachable and cannot be covered by `egress.deny`.
 - Rules: none yet.
 
 ### Later
@@ -170,10 +172,6 @@ Exit 2, naming the key:
 
 ## Gaps (today's code vs this contract)
 
-devc-sbx-config-contract (2026-12-07) closed the egress, `read`, GitHub-credential and starter
-config gaps. Left:
-
-- Claude has no credential support (devc-sbx-claude-credential, not ready until its capture
-  pass); it adopts `credential` (env, file or command; kind detected from the value) and reuses
-  the shared credential-source module (`devc-sbx/cli/credential.ts`).
-- `services.claude` is refused today (only `github` is accepted under `services`).
+None. devc-sbx-config-contract (2026-12-07) closed the egress, `read`, GitHub-credential and
+starter config gaps; devc-sbx-claude-credential (2026-12-07) built `services.claude` (its
+`credential` through the shared credential-source module, the kind from the prefix).

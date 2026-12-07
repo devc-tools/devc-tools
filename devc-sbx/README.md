@@ -7,7 +7,8 @@ the files there, run commands and use git and GitHub, but:
 
 - **It never holds your GitHub credential.** It gets a stand-in token that only works through a
   proxy devc-sbx runs beside it. The proxy holds your real token and uses it only for what your
-  rules allow: fetching the repos you list, and pushing to the branches you list.
+  rules allow: fetching the repos you list, and pushing to the branches you list. Your Claude
+  token can be held the same way ([Claude without a login](#claude-without-a-login)).
 - **It cannot change the git settings of your repos.** In the default bind mode every repo's
   `.git/config` and `.git/hooks` are read-only inside the sandbox; what it creates or writes in
   the folder is on your computer, so look before you run git or project code there (see
@@ -93,6 +94,9 @@ this order.
         "your-name/other-repo": {} // listed: fetch with your token, no pushes
       },
       "unlisted": "refuse" // or "anonymous": public repos not listed can be cloned
+    },
+    "claude": { // optional; see "Claude without a login"
+      "credential": { "file": "~/.config/devc-sbx/claude-token" } // or "env" / "command"
     }
   }
 }
@@ -160,7 +164,8 @@ an ordinary mount in `devc.jsonc`: `"mounts": ["type=volume,source=my-scratch,ta
     proxy's container that is the proxy itself), `0.0.0.0`, multicast and broadcast.
   - **`"deny"`** refuses its entries whatever `"allow"` says, before anything else. It cannot
     name `github.com`, `api.github.com` or `uploads.github.com` (the repo rules govern those), or
-    be `"*"`.
+    be `"*"`. With `services.claude` set it cannot cover `api.anthropic.com` either, which is
+    always reachable then (an allowlist need not list it).
 - **`workspace`**: bind the folder (the default) or use a Docker volume, and where it is in the
   sandbox; see [the workspace](#the-workspace-bind-or-volume).
 - **`git`**: the name and email for commits made in the sandbox. Without it, your own git config's
@@ -189,6 +194,71 @@ The value must be one word (surrounding whitespace and the final newline are tri
 only to the proxy (`secrets/github-token`); the sandbox gets the stand-in. `reload` reads it
 again, so a rotated token reaches a running sandbox without `down`/`up`.
 
+### Claude without a login
+
+By default Claude Code logs in inside each sandbox (`/login`), and its token sits in
+`~/.claude/.credentials.json` there, where the agent can read it and send it anywhere. `up` says
+so once: `claude: not configured (services.claude); each sandbox keeps its own Claude login`.
+With `services.claude.credential` set, the proxy holds your Claude token instead, as it does your
+GitHub token: the sandbox gets a stand-in, and the proxy swaps it for the real token on
+`api.anthropic.com` only. `/login` is not needed in the sandbox, and the agent can use Claude
+through the proxy but cannot take the token.
+
+1. On your computer, create a long-lived token (about a year) once:
+
+   ```sh
+   claude setup-token
+   ```
+
+2. Save what it prints where only you can read it, e.g. a file:
+
+   ```sh
+   touch ~/.config/devc-sbx/claude-token && chmod 600 ~/.config/devc-sbx/claude-token
+   # then paste the token into that file with your editor
+   ```
+
+   or an environment variable of the terminal you run `devc-sbx` in.
+
+3. Point `services.claude.credential` at it, in `~/.config/devc-sbx/config.jsonc`:
+
+   ```jsonc
+   "services": {
+     "github": { … },
+     "claude": {
+       "credential": { "file": "~/.config/devc-sbx/claude-token" }
+       // or { "env": "CLAUDE_SBX_TOKEN" }
+       // or a keychain or password manager, run without a shell:
+       // { "command": ["security", "find-generic-password", "-s", "devc-sbx-claude", "-w"] }
+     }
+   }
+   ```
+
+   The forms and their checks are those of [the GitHub credential](#the-github-credential)
+   (a `file` must be `chmod 600`; a `command`'s output is never printed). devc-sbx never creates
+   a token and never reads Claude Code's own login on your computer (it refreshes and rotates).
+
+4. `devc-sbx down` and `devc-sbx up`. The summary shows
+   `claude: setup token held by the proxy, used on api.anthropic.com`.
+
+- **A Console API key** (`sk-ant-api03-…`) works the same way. devc-sbx tells the two apart by
+  their prefix (`sk-ant-oat01-` is a setup token); anything else stops `up` (exit 2, the value
+  never shown).
+- **Which agents:** with a setup token, Claude Code (`CLAUDE_CODE_OAUTH_TOKEN`) and pi
+  (`ANTHROPIC_OAUTH_TOKEN`); opencode reads no such token and keeps its own login. With an API
+  key, all three (`ANTHROPIC_API_KEY`). `services.claude` needs one of `claude`, `pi`,
+  `opencode` in `agents`.
+- **`reload`** reads the credential again, so a new token reaches a running sandbox. Switching
+  between a setup token and an API key, or adding or removing `services.claude`, takes `down`
+  and `up` (the sandbox's environment is set at `up`); `reload` says so.
+- **What a setup token cannot do:** it is for using Claude (inference) only. Features that need
+  your full claude.ai login (claude.ai connectors, Claude in Chrome, plan and usage details) do
+  not work with it.
+- **A mounted Claude home** (below) with an old `/login` in it: Claude Code prefers the setup
+  token from devc-sbx to that login, but the login's token is still there for the agent to read;
+  delete its `.credentials.json`.
+- The stand-in starts with the real prefix (`sk-ant-oat01-devcsbx_…`), since Claude Code and pi
+  look at it; sent anywhere but `api.anthropic.com` it is just a string.
+
 ## Your own devcontainer settings: `devc.jsonc`
 
 For the usual devcontainer knobs — Features (e.g. Docker inside the sandbox), extra mounts,
@@ -216,7 +286,8 @@ Where Claude Code keeps its login, settings and sessions (`~/.claude` in the san
 you, as ordinary mounts in `devc.jsonc`. Nothing on your computer runs anything from it.
 
 - **None (the default):** each sandbox keeps its own `~/.claude` in a Docker volume (the agents
-  Feature's), so you log in once per sandbox.
+  Feature's), so you log in once per sandbox, unless
+  [`services.claude`](#claude-without-a-login) holds your token, when there is no login at all.
 - **One host folder per sandbox:** e.g. `~/.config/devc-sbx/claude-myproject`, mounted in a
   profile or swapped in by hand. Its sessions stay with that sandbox.
 - **One folder shared by all sandboxes:** log in once for all of them.
@@ -236,7 +307,9 @@ mkdir -p ~/.config/devc-sbx/claude
 Your mount replaces the per-sandbox volume on that path. The trade-offs of sharing: an agent in
 any sandbox can write hooks, status line commands, settings, skills and `CLAUDE.md` into the
 shared home, which then run in every other sandbox, and it can read the other sandboxes' session
-history. Keep any Claude home a sandbox writes **out of your host's own config** (`~/.claude`,
+history, and any login in it (`.credentials.json`): with
+[`services.claude`](#claude-without-a-login) set, no sandbox needs one, so a shared home carries
+only settings and history. Keep any Claude home a sandbox writes **out of your host's own config** (`~/.claude`,
 devc's `~/.config/devc/.claude`) unless you accept that what the sandbox writes there runs in
 your less restricted Claude sessions and devc containers. devc-sbx's note to the agent is at
 `/etc/claude-code/CLAUDE.md` (Claude Code reads it in addition to `~/.claude/CLAUDE.md`), so it
@@ -274,8 +347,11 @@ the devcontainer CLI's merged configuration, which adds what Features and the im
 - a mount of `~/.config/devc-sbx` (or a folder holding it), of `config.jsonc`, the user file or
   `profiles` in it, or of anything in `~/.cache/devc-sbx`;
 - a mount source devc-sbx cannot resolve (a variable left, a relative path);
-- `GH_TOKEN`, `DEVC_SBX_*`, the proxy variables (any case), `NODE_EXTRA_CA_CERTS` in
-  `containerEnv`, `remoteEnv` or `-e`; `--env-file`;
+- `GH_TOKEN`, `DEVC_SBX_*`, the proxy variables (any case), `NODE_EXTRA_CA_CERTS`, and the
+  Claude ones (any case: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
+  `ANTHROPIC_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR`, whether or not
+  `services.claude` is set; the Claude home is always `/home/vscode/.claude`, so mount yours
+  there) in `containerEnv`, `remoteEnv` or `-e`; `--env-file`;
 - `image`, `build`, `dockerFile`, `context`, `workspaceMount`, `workspaceFolder`,
   `dockerComposeFile`, `service`, `runServices`; `--name`; `devc-sbx.*` labels, also in a
   `--label-file`;
@@ -478,7 +554,8 @@ skips it.
 
 - `~/.config/devc-sbx/config.jsonc` — your settings; `devc.jsonc` — your devcontainer settings.
 - `~/.cache/devc-sbx/<id>/` — one sandbox's state: the resolved rules (`policy.json`), your
-  token (`secrets/github-token`, readable only by you, seen only by the proxy), the proxy's
+  token (`secrets/github-token`, readable only by you, seen only by the proxy) and, with
+  `services.claude`, your Claude token (`secrets/anthropic-credential`, the same), the proxy's
   certificate, the risky settings found at the last `up` (`warnings.json`),
   the workspace it mounted (`workspace.json`) and the generated container config. `<id>` comes
   from the folder's path.
@@ -497,7 +574,8 @@ deno fmt --check && deno lint && deno task check && deno task test
 ```
 
 The unit tests need no Docker or `gh`: they run against a fake. The end-to-end tests (bind mode,
-the default target, volume mode) need both and
+the default target, volume mode, `services.claude` with a fake token, or a real one in
+`DEVC_SBX_E2E_CLAUDE_TOKEN`) need both and
 a GitHub repo you can push to; it pushes a branch named `devc-sbx-e2e-<random>` and deletes
 it:
 

@@ -27,7 +27,7 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | —     | [devc-sbx-config-layout](../devc-sbx-config-layout.md) | Config layout: sandbox settings, then `services` (`services.github`); `workspace.target` (default `/workspaces`, or `"host"`) replaces `paths`; old keys refused |
 | —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md) | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks (audit removed 2026-12-07) |
 | —     | [devc-sbx-config-contract](../devc-sbx-config-contract.md) | Config in line with [the contract](devc-sbx-config.md): `egress` is `{ allow, deny }` (`"*"` = any public host); repo `read` removed; `services.github.credential` (env, file or command) |
-| —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host from `services.claude.credential`; placeholder in the sandbox (capture pass first) |
+| —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host from `services.claude.credential` (kind from the prefix); own placeholder in the sandbox, swapped only on api.anthropic.com |
 | later | (not written)                                  | GitHub App tokens, Jira, release publishing of the image                               |
 
 ## Threat model
@@ -36,11 +36,13 @@ The agent in the sandbox is untrusted. It may run any code there, write any file
 craft any HTTP request.
 
 1. **No real credential enters the sandbox** — not in env, files, mounts, or `docker inspect` of the
-   sandbox container. Only the proxy container holds one.
-   *(Exception until devc-sbx-claude-credential: Claude Code's own login, in `~/.claude` in the
-   sandbox.)*
-2. **The proxy injects the credential only on requests its rules allow**, and only toward GitHub
-   hosts. A placeholder sent anywhere else is just a string.
+   sandbox container. Only the proxy container holds one. The Claude credential too, when
+   `services.claude` is set (devc-sbx-claude-credential); without it, a Claude login made inside
+   a sandbox is the user's own choice, and stays in that sandbox's Claude home.
+2. **The proxy injects a credential only on requests its rules allow**, and only toward that
+   credential's own hosts: the GitHub token toward GitHub's hosts, the Claude credential toward
+   `api.anthropic.com`. The host decides first; each credential has its own placeholder. A
+   placeholder sent anywhere else is just a string.
 3. **The host should not run anything from a bind-mounted folder without checking it.** In
    bind mode the folder's contents, git metadata included, are writable by the agent: new
    repos, worktrees, `.gitmodules`, ignored files, `.git/info/`. The host should not run
@@ -75,6 +77,7 @@ host
  │    │                             volume: devc-sbx-<id>-workspace; nothing of the folder
  │    └─ proxy container     also on the default bridge network → internet
  │         ├─ github.com / api.github.com / uploads.github.com → MITM, rules, inject
+ │         ├─ api.anthropic.com (services.claude set) → MITM, Claude placeholder swapped
  │         ├─ other hosts → CONNECT tunnel (no MITM, no credential), or refused under allowlist
  │         └─ check clones in volume devc-sbx-proxy-cache
 ```
@@ -155,6 +158,15 @@ host
   on the host) and confirming. The clones volume and `clones` key are removed (an extra volume
   is an ordinary `devc.jsonc` mount). Claude homes get no special handling: any, none or a
   shared one, as the user's own mounts.
+- **The Claude credential in the proxy** (devc-sbx-claude-credential, decided and built
+  2026-12-07): `services.claude.credential` (env, file or command, like GitHub's; no default) is
+  read on the host at `up` and `reload`; a `claude setup-token` token (`sk-ant-oat01-`) or a
+  Console key (`sk-ant-api03-`), told apart by prefix. The proxy alone holds it
+  (`secrets/anthropic-credential`); the sandbox gets an own placeholder carrying the real prefix
+  in `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, and the proxy
+  MITMs `api.anthropic.com` (the only host the capture pass saw the credential go to) and swaps it
+  there, in its own header only. No helper creates the token; the user runs `claude setup-token`
+  and stores it. Unset: each sandbox keeps its own login, and `up` says so once.
 - **No git audit, no `unsafe`** (decided 2026-12-07, to simplify: features without a concrete
   use case go). The git audit (a snapshot at `up` of every repo's git config, hooks, links,
   `.git/info/`, `.gitmodules` and gitlinks; `devc-sbx audit`, reports at `up`/`down`/`rm`/
@@ -173,7 +185,7 @@ host
 ## User config — `~/.config/devc-sbx/config.jsonc`
 
 The shape is the contract in [devc-sbx-config.md](devc-sbx-config.md) (2026-12-07); it wins
-where this section differs. Built except `services.claude` (devc-sbx-claude-credential).
+where this section differs. Built in full (`services.claude` by devc-sbx-claude-credential).
 
 ```jsonc
 {
@@ -204,6 +216,10 @@ where this section differs. Built except `services.claude` (devc-sbx-claude-cred
         "emeraldwalk/other": {} // listed: fetch with credential, no pushes
       },
       "unlisted": "refuse" // "refuse" (default) | "anonymous" (public, no credential)
+    },
+    "claude": {
+      // no default; a "claude setup-token" token or a Console API key (kind from the prefix)
+      "credential": { "file": "~/.config/devc-sbx/claude-token" }
     }
   }
 }
@@ -230,18 +246,15 @@ note is at `/etc/claude-code/CLAUDE.md`.
 ## Later (not planned yet)
 
 - GitHub App installation tokens minted by the proxy, scoped to configured repos.
-- The Anthropic (Claude) credential: planned in
-  [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) under the rule below (read on
-  the host from `services.claude.credential`, by the same credential-source module as GitHub's).
-- Jira: a second host family behind the same per-host rule interface. The rule for it and any
+- Jira: a third host family behind the same per-host rule interface. The rule for it and any
   later credential: **each credential gets its own placeholder**, and a placeholder is swapped
   only on its own credential's hosts. The proxy decides by **destination host first**: the host
   picks the one credential that may be injected there (none for a tunnelled host), and only then
   is the request checked for that credential's placeholder. So a credential can only ever be
   sent to its own hosts, whatever placeholder a request carries — the GitHub token never goes to
-  Jira, and a GitHub placeholder sent to Jira is just a string (stripped, never swapped). The
-  current single-credential code already decides host-first: only the intercepted GitHub hosts
-  can inject, and every other host is tunnelled or forwarded without a credential.
+  Jira, and a GitHub placeholder sent to Jira is just a string (stripped, never swapped). Built
+  for the Claude credential (devc-sbx-claude-credential): the proxy's `CredentialFor(host)` picks
+  GitHub, Anthropic or none, and each handler strips the other credential's placeholder.
 - Publishing `ghcr.io/devc-tools/devc-sbx-proxy` from `release.yml`, version pinned by the CLI.
 - Content checks on push (LFS pointers), run in the check clone.
 - Reading a safe subset of a folder's `.devcontainer/devcontainer.json`, opt-in.
