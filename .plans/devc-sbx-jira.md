@@ -26,6 +26,11 @@ From Atlassian's acli docs and issue tracker (2026-12-07), to confirm in step 0:
 - An Atlassian API token goes as HTTP Basic auth, `base64(email:token)`. So the swap is not a
   header replacement as for GitHub and Claude: the proxy decodes, checks, and re-encodes.
 
+**Deprecation notice (seen 2026-12-07):** Atlassian's acli command index says "Teamwork Graph CLI
+is now Atlassian's recommended CLI" and that acli "remains supported for now, but we plan to
+deprecate it". To raise with the user before building: keep acli, or plan for the Teamwork Graph
+CLI (its auth and hosts would need their own capture).
+
 ## Decided with the user (2026-12-07)
 
 - **Atlassian's official `acli`**, not a community Jira CLI.
@@ -60,6 +65,16 @@ From Atlassian's acli docs and issue tracker (2026-12-07), to confirm in step 0:
       the contract's Gaps, PLAN.md
 
 ## Step 0: capture pass
+
+**Script: `devc-sbx/capture/jira/capture.sh`** (run on a host with Docker; `--help` for its
+arguments). It builds a throwaway Ubuntu image with acli from Atlassian's apt repository and a
+mitmproxy addon that holds the real token and swaps a placeholder in Basic auth on Atlassian hosts,
+as the planned proxy would; acli only ever sees placeholders. Phases: version and help tree; login
+with every connection refused, with a bare placeholder, with an `ATATT3xFfGF0`-prefixed one, and
+unswapped; reads; an Atlassian-only allowlist; the proxy's 403 as acli shows it; `--writes` (one
+throwaway Task, deleted); logout. `summary.md` answers the questions below and is shareable;
+`transcript.txt` holds Jira data. The addon and summary were tested with curl against a fake site;
+acli itself was not run in the dev container (downloaded binaries are not run there).
 
 Run acli in a sandbox whose proxy logs every intercepted request (method, host, path, which auth
 header, the Basic user part, never the token) with a real site and classic API token, all hosts
