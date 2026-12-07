@@ -1,10 +1,10 @@
 # devc-sbx: update the Herdr machine automatically on `up`
 
-**Not ready (capture first).** Every `down`/`up` recreates the sandbox without herdr-core in it, so
+**Complete (2026-12-07); host checks not run.** Every `down`/`up` recreates the sandbox without herdr-core in it, so
 the user must run `hc machine update <name>` after each one. `up` should do that itself when the
 sandbox is already added to the user's `hc`; the first `hc machine add` stays an opt-in.
 
-This reverses one decision of [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md) ("`up`
+This reverses one decision of [devc-sbx-herdr-core](devc-sbx-herdr-core.md) ("`up`
 never runs `hc`"), at the user's request (2026-12-07): `up` now runs `hc machine ls` and
 `hc machine update` on the host. It still never runs `hc machine add`.
 
@@ -23,6 +23,20 @@ hc machine update <name>; echo "exit=$?"
 
 Settle from it: the JSON's shape (top-level array or object; the name field; whether the `--via`
 command is present, and under what key); exit codes; what `update` prints on success.
+
+**Captured (hc 0.1.23, the user's Mac, 2026-12-07):**
+
+- `hc machine ls --json` exits 0 with an object: `{"machines":[{...}]}`. Each entry has `name`,
+  `via` (boolean: `true` for a `--via` machine), `target` (for a `--via` machine, the `--via`
+  command exactly as given, unquoted), `state` (`unreachable` right after a rebuild), `why`, `host`,
+  `id`, `version`, and others.
+- `hc machine ls --json <extra>` is a usage error: exit 2, JSON `{"error":{...}}` on stdout.
+- `hc machine update <name>` right after a rebuild exits 0 and prints
+  `<name> now runs hc 0.1.23; its terminals kept running`.
+
+So the `--via` command is present (`target`): "listed" is `name` equal, `via === true`, and
+`target` ending in `exec <shellQuote(folder)> -- sh -c` (the folder part only, so a devc-sbx
+run from another path still matches).
 
 ## Behavior (agreed with the user, 2026-12-07)
 
@@ -46,16 +60,16 @@ first row. Nothing here changes exit codes: `up` succeeds whatever `hc` does.
 
 ## Checklist
 
-- [ ] Step 0 captured and recorded above.
-- [ ] `up`: the four cases above, after `Open a shell…`'s preceding lines as today.
-- [ ] Tests (`commands_test.ts`, fake runner): each row; a same-named machine with another
+- [x] Step 0 captured and recorded above.
+- [x] `up`: the four cases above, after `Open a shell…`'s preceding lines as today.
+- [x] Tests (`commands_test.ts`, fake runner): each row; a same-named machine with another
       `--via` (if `--via` is present); `hc` missing.
-- [ ] README "Herdr" section: `up` updates an added sandbox itself.
-- [ ] `deno fmt` on touched files.
+- [x] README "Herdr" section: `up` updates an added sandbox itself.
+- [x] `deno fmt` on touched files.
 
 ## Validation
 
-- [ ] `cd devc-sbx/cli && deno task check && deno task test` passes.
+- [x] `cd devc-sbx/cli && deno task check && deno task test` passes.
 - [ ] Host: a sandbox not added: `up` prints only the `add` line.
 - [ ] Host: after adding it, `down`/`up` prints `herdr: updated <name> in Herdr`, and
       `hc machine ls` shows it connected with no manual update.

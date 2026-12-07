@@ -177,6 +177,48 @@ export function herdrLines(self: string, folder: string): string[] {
   ];
 }
 
+/**
+ * `up`'s `herdr:` lines, after asking the host's `hc` about this sandbox. Listed (a `--via`
+ * machine named {@link herdrMachineName} whose command execs this folder): `up` runs
+ * `hc machine update` itself, since a rebuilt sandbox has no herdr-core in it. Not listed: only the
+ * `add` line. `hc` missing, or its answer unreadable: both lines, as `up` cannot tell. Never fails.
+ */
+export async function herdrStatus(
+  runner: Runner,
+  self: string,
+  folder: string,
+): Promise<string[]> {
+  const [add, update] = herdrLines(self, folder);
+  const name = herdrMachineName(folder);
+  let machines: unknown;
+  try {
+    const ls = await runner.run('hc', ['machine', 'ls', '--json']);
+    if (ls.code !== 0) return [add, update];
+    machines = (JSON.parse(ls.stdout) as { machines?: unknown })?.machines;
+  } catch {
+    return [add, update];
+  }
+  if (!Array.isArray(machines)) return [add, update];
+  // hc's `target` for a --via machine is the --via command as given (`hc machine ls --json`,
+  // hc 0.1.23). Match its folder part only, so a moved devc-sbx binary still matches.
+  const tail = ` exec ${shellQuote(folder)} -- sh -c`;
+  const listed = machines.some((m) =>
+    m !== null && typeof m === 'object' && m.name === name && m.via === true &&
+    typeof m.target === 'string' && m.target.endsWith(tail)
+  );
+  if (!listed) return [add];
+  let res;
+  try {
+    res = await runner.run('hc', ['machine', 'update', name]);
+  } catch (e) {
+    res = { code: -1, stdout: '', stderr: (e as Error).message };
+  }
+  if (res.code === 0) return [`  herdr: updated ${name} in Herdr`];
+  const why = (res.stderr.trim() || res.stdout.trim()).split('\n').at(-1) ||
+    `exit ${res.code}`;
+  return [`  herdr: hc machine update ${name} failed: ${why}`, update];
+}
+
 export function defaultDeps(): Deps {
   const home = Deno.env.get('HOME');
   if (!home) throw new SandboxError('HOME is not set');
@@ -721,7 +763,9 @@ export async function up(
   if (claude === null && config.agents.some((a) => CLAUDE_AGENTS.includes(a))) {
     deps.out(CLAUDE_NOT_CONFIGURED_NOTE);
   }
-  for (const l of herdrLines(deps.self, folder)) deps.out(l);
+  for (const l of await herdrStatus(deps.runner, deps.self, folder)) {
+    deps.out(l);
+  }
   deps.out('Open a shell in it with "devc-sbx exec".');
   return EXIT.ok;
 }

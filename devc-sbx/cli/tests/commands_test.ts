@@ -13,6 +13,7 @@ import {
   down,
   exec,
   herdrMachineName,
+  herdrStatus,
   init,
   reload,
   rm,
@@ -1989,6 +1990,83 @@ Deno.test('up: the labelled herdr-core state volume, its mount, the Dockerfile s
       '-c',
     ]);
   });
+});
+
+Deno.test('herdrStatus: hc missing, failing or unreadable prints both lines', async () => {
+  const folder = '/u/My Repo';
+  const both = [
+    "  herdr: add it to Herdr once: hc machine add --name my-repo --install --via ''\\''/opt/devc-sbx'\\'' exec '\\''/u/My Repo'\\'' -- sh -c'",
+    '  herdr: after a rebuild: hc machine update my-repo',
+  ];
+  const answers = [
+    new Error('hc not found on PATH — install it'),
+    { code: 2, stderr: 'boom' },
+    { stdout: 'not json' },
+    { stdout: '{"other":[]}' },
+  ];
+  for (const a of answers) {
+    const runner = new FakeRunner().on(starts('hc'), a);
+    assertEquals(await herdrStatus(runner, "'/opt/devc-sbx'", folder), both);
+    assertEquals(runner.find('hc', 'machine', 'update'), []);
+  }
+});
+
+Deno.test('herdrStatus: listed is updated; not listed prints only the add line', async () => {
+  const self = "'/opt/devc-sbx'";
+  const folder = '/u/My Repo';
+  const machine = (over: Record<string, unknown>) => ({
+    name: 'my-repo',
+    via: true,
+    state: 'unreachable',
+    // A devc-sbx at another path still matches: only the folder part counts.
+    target: "'/elsewhere/deno' run '/x/main.ts' exec '/u/My Repo' -- sh -c",
+    ...over,
+  });
+  const ls = (...ms: unknown[]) => ({
+    stdout: JSON.stringify({ machines: ms }),
+  });
+  const run = async (lsAnswer: object, updateAnswer: object = {}) => {
+    const runner = new FakeRunner()
+      .on(starts('hc', 'machine', 'ls', '--json'), lsAnswer)
+      .on(starts('hc', 'machine', 'update', 'my-repo'), updateAnswer);
+    const lines = await herdrStatus(runner, self, folder);
+    return { lines, updates: runner.find('hc', 'machine', 'update').length };
+  };
+  const addOnly = [(await run(ls()).then((r) => r.lines))[0]];
+  assert(addOnly[0].startsWith('  herdr: add it to Herdr once: '));
+
+  // Listed and updated.
+  assertEquals(await run(ls(machine({}))), {
+    lines: ['  herdr: updated my-repo in Herdr'],
+    updates: 1,
+  });
+  // Listed, and the update fails: the reason, then the manual command.
+  assertEquals(
+    await run(ls(machine({})), {
+      code: 1,
+      stderr: 'connecting\nmy-repo is unreachable\n',
+    }),
+    {
+      lines: [
+        '  herdr: hc machine update my-repo failed: my-repo is unreachable',
+        '  herdr: after a rebuild: hc machine update my-repo',
+      ],
+      updates: 1,
+    },
+  );
+  // Not listed: none, another name, the same name for another folder or not a --via machine.
+  for (
+    const a of [
+      ls(),
+      ls(machine({ name: 'other' })),
+      ls(
+        machine({ target: "'/opt/devc-sbx' exec '/u/Other/My Repo' -- sh -c" }),
+      ),
+      ls(machine({ via: false, target: 'my-repo' })),
+    ]
+  ) {
+    assertEquals(await run(a), { lines: addOnly, updates: 0 });
+  }
 });
 
 Deno.test("the Herdr machine name follows herdr-core's clean_name", () => {

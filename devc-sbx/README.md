@@ -405,17 +405,23 @@ the image: your own `hc` copies itself in, through `devc-sbx exec`, so there is 
 published port and no egress entry. Install `hc` on your computer from
 <https://releases.herdr.dev/core/install.sh>, or with the Herdr app.
 
-`up` prints two commands:
+`up` (and `build`) asks your `hc` whether the sandbox is added (`hc machine ls --json`: a `--via`
+machine with the sandbox's name whose command execs this folder):
 
-```
-herdr: add it to Herdr once: hc machine add --name <name> --install --via '<devc-sbx> exec <folder> -- sh -c'
-herdr: after a rebuild: hc machine update <name>
-```
+- **Not added:** `up` prints the command that adds it. Run it once per sandbox:
 
-`<name>` comes from the folder's name (lowercased, other characters as `-`, at most 32). Run the
-first once per sandbox; after a rebuild (`build`, or `down` and `up`), run the second so the sandbox gets
-your `hc`'s version again. A newer `hc` never updates a machine on its own: the app says
-`run hc machine update <name>` when it needs it.
+  ```
+  herdr: add it to Herdr once: hc machine add --name <name> --install --via '<devc-sbx> exec <folder> -- sh -c'
+  ```
+
+- **Added:** a rebuilt sandbox has no `hc` in it, so `up` runs `hc machine update <name>` itself
+  and prints `herdr: updated <name> in Herdr`. If that fails, it prints why and the command to run
+  later: `herdr: after a rebuild: hc machine update <name>`.
+- **`hc` not on `PATH`, or its answer unreadable:** `up` prints both commands.
+
+`up` never adds a machine, and nothing `hc` does changes `up`'s exit code. `<name>` comes from the
+folder's name (lowercased, other characters as `-`, at most 32). A newer `hc` never updates a
+machine on its own: the app says `run hc machine update <name>` when it needs it.
 
 - **State:** the core's state in the sandbox (terminal records, history, saved screens, and the
   app's spaces, tabs and splits for that machine) is on a Docker volume,
