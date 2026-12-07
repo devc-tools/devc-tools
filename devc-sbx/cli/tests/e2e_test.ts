@@ -489,3 +489,75 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name:
+    'e2e: services.claude: a placeholder in the sandbox, swapped only on api.anthropic.com',
+  ignore: !enabled,
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    // A fake setup token by default: Anthropic answers 401, which shows the swap reached it.
+    // DEVC_SBX_E2E_CLAUDE_TOKEN (a real one) makes the call succeed instead.
+    const token = Deno.env.get('DEVC_SBX_E2E_CLAUDE_TOKEN') ??
+      'sk-ant-oat01-devcsbxE2EfakeTOKENdevcsbxE2EfakeTOKEN';
+    await withTemp(async (t) => {
+      const home = `${t}/home`;
+      await Deno.mkdir(`${home}/.config/devc-sbx`, { recursive: true });
+      const file = `${home}/.config/devc-sbx/claude-token`;
+      await Deno.writeTextFile(file, token + '\n', { mode: 0o600 });
+      await Deno.chmod(file, 0o600);
+      await Deno.writeTextFile(
+        `${home}/.config/devc-sbx/config.jsonc`,
+        JSON.stringify({
+          agents: ['claude'],
+          herdr: false,
+          services: {
+            github: { repos: {} },
+            claude: { credential: { file } },
+          },
+        }),
+      );
+      const folder = `${t}/work`;
+      await Deno.mkdir(folder);
+      const lines: string[] = [];
+      const deps: Deps = {
+        ...defaultDeps(),
+        devcontainer: mainRunner,
+        home,
+        out: (l) => lines.push(l),
+        err: (l) => lines.push(l),
+      };
+      const sh = (script: string) =>
+        execCaptured(deps, folder, ['sh', '-c', script]);
+      assertEquals(await up(deps, folder), 0, lines.join('\n'));
+      try {
+        const env = await sh('env');
+        assertEquals(env.stdout.includes(token), false, 'the token is in env');
+        const ph = env.stdout.match(
+          /^CLAUDE_CODE_OAUTH_TOKEN=(sk-ant-oat01-devcsbx_[0-9A-Za-z]{40})$/m,
+        )?.[1];
+        assert(ph !== undefined, env.stdout);
+        // No login file: the sandbox never sees the real value (never put on its command line).
+        const creds = await sh('test -e ~/.claude/.credentials.json');
+        assert(creds.code !== 0, 'a .credentials.json exists');
+
+        const status = (extra: string) =>
+          sh(
+            `curl -s -o /dev/null -w '%{http_code}' ${extra} https://api.anthropic.com/v1/models`,
+          );
+        // The placeholder as a bearer is swapped: Anthropic answers (200 for a real token,
+        // 401 for the fake one), never devc-sbx.
+        const swapped = await status(
+          `-H "Authorization: Bearer ${ph}" -H "anthropic-beta: oauth-2025-04-20" -H "anthropic-version: 2023-06-01"`,
+        );
+        assert(['200', '401'].includes(swapped.stdout), swapped.stdout);
+        // In another form it is refused by the proxy.
+        const mangled = await status(`-H "x-api-key: ${ph}"`);
+        assertEquals(mangled.stdout, '403');
+      } finally {
+        assertEquals(await down(deps, folder), 0, lines.join('\n'));
+      }
+    });
+  },
+});

@@ -52,6 +52,8 @@ Deno.test('the merged config: env, mounts, network; no secrets in the sandbox', 
       GH_TOKEN: PLACEHOLDER,
       DEVC_SBX_TOKEN: PLACEHOLDER,
       NODE_EXTRA_CA_CERTS: '/etc/devc-sbx/ca.crt',
+      // The agents Feature's value, owned: no Claude placeholder without services.claude.
+      CLAUDE_CONFIG_DIR: '/home/vscode/.claude',
     });
     const env = c.containerEnv as Record<string, string>;
     // SSL_CERT_FILE would replace the trust store and break tunneled hosts.
@@ -319,5 +321,39 @@ Deno.test('layering: defaults, then the user file, then the sandbox layer', asyn
       mounts.some((m) => m.includes('target=/home/vscode/.claude/CLAUDE.md')),
       false,
     );
+  });
+});
+
+const OAUTH_PH = 'sk-ant-oat01-devcsbx_' + 'B'.repeat(40);
+const KEY_PH = 'sk-ant-api03-devcsbx_' + 'C'.repeat(40);
+
+Deno.test('the Claude placeholder: env names per kind and per agent', async () => {
+  await withTemp(async (f) => {
+    const claudeEnv = async (agents: string[], ph: string) => {
+      const s = await spec(f, {
+        agents,
+        services: { claude: { credential: { env: 'X' } } },
+      });
+      const env = buildDevcontainerConfig({ ...s, claudePlaceholder: ph })
+        .containerEnv as Record<string, string>;
+      return Object.fromEntries(
+        Object.entries(env).filter(([k]) => /ANTHROPIC|CLAUDE_CODE/.test(k)),
+      );
+    };
+    // A setup token: Claude Code's and pi's own names; opencode reads none.
+    assertEquals(await claudeEnv(['claude'], OAUTH_PH), {
+      CLAUDE_CODE_OAUTH_TOKEN: OAUTH_PH,
+    });
+    assertEquals(await claudeEnv(['claude', 'pi', 'opencode'], OAUTH_PH), {
+      CLAUDE_CODE_OAUTH_TOKEN: OAUTH_PH,
+      ANTHROPIC_OAUTH_TOKEN: OAUTH_PH,
+    });
+    // An API key: ANTHROPIC_API_KEY, read by all three.
+    assertEquals(await claudeEnv(['opencode'], KEY_PH), {
+      ANTHROPIC_API_KEY: KEY_PH,
+    });
+    assertEquals(await claudeEnv(['claude', 'copilot'], KEY_PH), {
+      ANTHROPIC_API_KEY: KEY_PH,
+    });
   });
 });

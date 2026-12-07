@@ -414,6 +414,14 @@ Deno.test('refused: owned env keys in containerEnv, remoteEnv and -e; --env-file
       'No_Proxy',
       'all_proxy',
       'NODE_EXTRA_CA_CERTS',
+      // The Claude credential's names, where it goes, and the Claude home; any case.
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      'ANTHROPIC_API_KEY',
+      'anthropic_api_key',
+      'ANTHROPIC_AUTH_TOKEN',
+      'ANTHROPIC_OAUTH_TOKEN',
+      'ANTHROPIC_BASE_URL',
+      'CLAUDE_CONFIG_DIR',
     ];
     for (const k of keys) {
       await refused({ containerEnv: { [k]: 'x' } }, ctx, `containerEnv.${k}`);
@@ -585,6 +593,41 @@ Deno.test('Feature metadata: privileged, SYS_ADMIN, a socket mount and owned env
       assertStringIncludes(err.message, needle);
       assert(!err.message.includes('unsafe'), err.message);
     }
+    // The agents Feature's CLAUDE_CONFIG_DIR passes when devc-sbx wrote the same value; any
+    // other value from a Feature is refused, naming the Claude credential.
+    const written = {
+      containerEnv: { CLAUDE_CONFIG_DIR: '/home/vscode/.claude' },
+    };
+    await guardMergedConfiguration(
+      readConfig(
+        [{
+          id,
+          meta: { containerEnv: { CLAUDE_CONFIG_DIR: '/home/vscode/.claude' } },
+        }],
+        { containerEnv: { CLAUDE_CONFIG_DIR: '/home/vscode/.claude' } },
+      ),
+      written,
+      'img',
+      ctx,
+    );
+    const moved = await assertRejects(
+      () =>
+        guardMergedConfiguration(
+          readConfig([{
+            id,
+            meta: { containerEnv: { CLAUDE_CONFIG_DIR: '/shared/claude' } },
+          }]),
+          written,
+          'img',
+          ctx,
+        ),
+      SandboxError,
+      `Feature ${id}: containerEnv.CLAUDE_CONFIG_DIR`,
+    );
+    assertStringIncludes(
+      moved.message,
+      'the Claude credential stays in the proxy',
+    );
     // An owned env key from a Feature.
     await assertRejects(
       () =>

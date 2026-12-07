@@ -95,6 +95,19 @@ import {
 } from './docker.ts';
 import { realRunner, type Runner } from './runner.ts';
 import {
+  anthropicPolicy,
+  CLAUDE_KEY,
+  CLAUDE_NOT_CONFIGURED_NOTE,
+  CLAUDE_PLACEHOLDER_RE,
+  type ClaudeCredential,
+  type ClaudeKind,
+  generateClaudePlaceholder,
+  KIND_NAME,
+  placeholderKind,
+  readClaudeCredential,
+} from './claude.ts';
+import { CLAUDE_AGENTS } from './config.ts';
+import {
   enableRelativeWorktreesAtUp,
   type RelativeWorktreesOutcome,
 } from './relative_worktrees.ts';
@@ -172,13 +185,36 @@ async function readPolicy(path: string): Promise<Policy | null> {
   }
 }
 
+/**
+ * Writes the proxy's credential files (0600 in the 0700 `secrets/`): the GitHub token, and the
+ * Claude credential or, when none is configured, no file for it.
+ */
 async function writeCredential(
   paths: StatePaths,
   token: string,
+  claude: ClaudeCredential | null,
 ): Promise<void> {
   await Deno.mkdir(paths.secretsDir, { recursive: true, mode: 0o700 });
   await Deno.chmod(paths.secretsDir, 0o700);
   await writeInPlace(paths.token, token + '\n', 0o600);
+  if (claude !== null) {
+    await writeInPlace(paths.anthropicCredential, claude.value + '\n', 0o600);
+  } else {
+    await Deno.remove(paths.anthropicCredential).catch((err) => {
+      if (!isNotFound(err)) throw err;
+    });
+  }
+}
+
+/** The configured Claude credential, read on the host; null when `services.claude` is not set. */
+async function claudeCredential(
+  config: SandboxConfig,
+  deps: Deps,
+): Promise<ClaudeCredential | null> {
+  const source = config.services.claude?.credential;
+  return source === undefined
+    ? null
+    : await readClaudeCredential(source, config.agents, deps);
 }
 
 function byRole(rows: ContainerRow[], role: string): ContainerRow | undefined {
@@ -314,7 +350,6 @@ export async function up(
 
   const docker = new Docker(deps.runner);
   await docker.assertRunning();
-  const token = await githubCredential(config.services.github.credential, deps);
 
   const names = resourceNames(id);
   const paths = statePaths(deps.home, id);
@@ -338,12 +373,18 @@ export async function up(
     printWarnings(deps, (await savedRisks(paths)) ?? risks);
     return EXIT.ok;
   }
+  // Read only now: a running sandbox reads no credential. Before anything is removed or started.
+  const token = await githubCredential(config.services.github.credential, deps);
+  const claude = await claudeCredential(config, deps);
   await docker.removeContainers(existing.map((r) => r.id));
 
   // The sandbox's devcontainer config, checked by the devcontainer CLI's own merged view (which
   // adds what Features and the image declare) before anything is started.
   await Deno.mkdir(paths.devcontainerDir, { recursive: true });
   const placeholder = generatePlaceholder();
+  const claudePlaceholder = claude === null
+    ? undefined
+    : generateClaudePlaceholder(claude.kind);
   await writeInPlace(
     `${paths.devcontainerDir}/Dockerfile`,
     dockerfileText(
@@ -366,6 +407,7 @@ export async function up(
     gitconfigPath: paths.gitconfig,
     agentNotePath: paths.agentNote,
     userLayer: userFile.layer,
+    claudePlaceholder,
   });
   const problems = mountSpecProblems(merged, folder);
   if (problems.length > 0) {
@@ -413,10 +455,16 @@ export async function up(
   await ensureProxyImage(deps, docker);
 
   // Host state. The sandbox mounts none of policy.json or secrets/.
-  const policy = resolvePolicy(config, placeholder);
+  const policy = resolvePolicy(
+    config,
+    placeholder,
+    claudePlaceholder === undefined
+      ? undefined
+      : anthropicPolicy(claudePlaceholder),
+  );
   assertValidPolicy(policy);
   await writeInPlace(paths.policy, policyText(policy), 0o644);
-  await writeCredential(paths, token);
+  await writeCredential(paths, token, claude);
 
   // Before any container starts.
   let relative: RelativeWorktreesOutcome | null = null;
@@ -510,6 +558,8 @@ export async function up(
       internalSubnets.join(','),
       '--credential-file',
       `${PROXY_SECRETS_DIR}/github-token`,
+      '--anthropic-credential-file',
+      `${PROXY_SECRETS_DIR}/anthropic-credential`,
     ],
     'starting the proxy',
   );
@@ -608,6 +658,9 @@ export async function up(
     );
   }
   for (const l of policySummary(policy)) deps.out(l);
+  if (claude === null && config.agents.some((a) => CLAUDE_AGENTS.includes(a))) {
+    deps.out(CLAUDE_NOT_CONFIGURED_NOTE);
+  }
   deps.out('Open a shell in it with "devc-sbx exec".');
   return EXIT.ok;
 }
@@ -790,11 +843,40 @@ export async function reload(
       `the sandbox's policy at ${paths.policy} is missing; run "devc-sbx down" and "devc-sbx up"`,
     );
   }
-  const policy = resolvePolicy(config, old.placeholder);
-  assertValidPolicy(policy);
+  const oldClaude = old.anthropic?.placeholder;
+  if (
+    oldClaude !== undefined && !CLAUDE_PLACEHOLDER_RE.test(String(oldClaude))
+  ) {
+    throw new SandboxError(
+      `the sandbox's policy at ${paths.policy} is damaged; run "devc-sbx down" and "devc-sbx up"`,
+    );
+  }
   const token = await githubCredential(config.services.github.credential, deps);
+  const claude = await claudeCredential(config, deps);
+  // The sandbox's env was set at up: the Claude credential's kind (or its absence) cannot change.
+  const was: ClaudeKind | null = oldClaude === undefined
+    ? null
+    : placeholderKind(oldClaude);
+  const now = claude?.kind ?? null;
+  if (was !== now) {
+    const name = (k: ClaudeKind | null) =>
+      k === null ? 'no Claude credential' : KIND_NAME[k];
+    throw usageError(
+      `${CLAUDE_KEY}: the sandbox was started with ${
+        name(was)
+      } and the config now gives ${
+        name(now)
+      }; run "devc-sbx down" and "devc-sbx up" to change it`,
+    );
+  }
+  const policy = resolvePolicy(
+    config,
+    old.placeholder,
+    oldClaude === undefined ? undefined : anthropicPolicy(oldClaude),
+  );
+  assertValidPolicy(policy);
   await writeInPlace(paths.policy, policyText(policy), 0o644);
-  await writeCredential(paths, token);
+  await writeCredential(paths, token, claude);
   await docker.signal(proxy.id, 'HUP');
   deps.out('devc-sbx: proxy reloaded with:');
   for (const l of policySummary(policy)) deps.out(l);

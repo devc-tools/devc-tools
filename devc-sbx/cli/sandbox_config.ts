@@ -7,6 +7,7 @@ import { type ConfigObject, mergeConfigs } from '@devc-tools/core/merge.ts';
 import { AGENTS, type SandboxConfig, type WorkspaceMode } from './config.ts';
 import type { FolderPlan } from './folder.ts';
 import { PROXY_ALIAS, PROXY_PORT, SANDBOX_CA_PATH } from './resources.ts';
+import { CLAUDE_CONFIG_DIR, claudeEnv, placeholderKind } from './claude.ts';
 
 export const AGENTS_FEATURE = 'ghcr.io/devc-tools/features/agents:0';
 export const NODE_FEATURE = 'ghcr.io/devcontainers/features/node:1';
@@ -74,10 +75,19 @@ export interface SandboxSpec {
   agentNotePath: string;
   /** The user devcontainer file's layer, already guarded; `{}` when there is none. */
   userLayer?: ConfigObject;
+  /** The Claude placeholder, when `services.claude` is configured. */
+  claudePlaceholder?: string;
 }
 
-/** The sandbox's environment. The placeholder is the only token in it. */
-export function sandboxEnv(placeholder: string): Record<string, string> {
+/**
+ * The sandbox's environment. The placeholders are the only tokens in it: GitHub's, and the
+ * Claude one (when configured) in the env names the configured agents read for its kind.
+ * `CLAUDE_CONFIG_DIR` is the agents Feature's value, owned so nothing moves the Claude home.
+ */
+export function sandboxEnv(
+  placeholder: string,
+  claude?: { placeholder: string; agents: readonly string[] },
+): Record<string, string> {
   const proxy = `http://${PROXY_ALIAS}:${PROXY_PORT}`;
   const noProxy = 'localhost,127.0.0.1';
   return {
@@ -90,6 +100,12 @@ export function sandboxEnv(placeholder: string): Record<string, string> {
     GH_TOKEN: placeholder,
     DEVC_SBX_TOKEN: placeholder,
     NODE_EXTRA_CA_CERTS: SANDBOX_CA_PATH,
+    CLAUDE_CONFIG_DIR,
+    ...(claude === undefined ? {} : claudeEnv(
+      placeholderKind(claude.placeholder),
+      claude.placeholder,
+      claude.agents,
+    )),
   };
 }
 
@@ -141,7 +157,13 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
     workspaceMount: workspace.workspaceMount,
     workspaceFolder: workspace.workspaceFolder,
     mounts,
-    containerEnv: sandboxEnv(spec.placeholder),
+    containerEnv: sandboxEnv(
+      spec.placeholder,
+      spec.claudePlaceholder === undefined ? undefined : {
+        placeholder: spec.claudePlaceholder,
+        agents: config.agents,
+      },
+    ),
     runArgs: [
       `--network=${spec.network}`,
       `--name=${spec.containerName}`,

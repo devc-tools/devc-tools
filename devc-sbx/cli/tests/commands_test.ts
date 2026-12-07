@@ -394,6 +394,36 @@ Deno.test('up when already running changes nothing', async () => {
   });
 });
 
+Deno.test("up when already running reads no credential, GitHub's or Claude's", async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(
+      t,
+      JSON.stringify({
+        workspace: { target: 'host' },
+        services: {
+          github: { repos: { 'o/r': {} } },
+          claude: { credential: { env: 'CLAUDE_SBX_TOKEN' } },
+        },
+      }),
+    );
+    const runner = healthyRunner().on(starts('docker', 'ps'), {
+      stdout: 'p1\tdevc-sbx-x-proxy\tproxy\trunning\tdefault\n' +
+        's1\tdevc-sbx-x-sandbox\tsandbox\trunning\tdefault\n',
+    });
+    const deps = fakeDeps(home, runner);
+    const read: string[] = [];
+    deps.env = (name) => {
+      read.push(name);
+      return undefined;
+    };
+    // Unset, it would fail: "already up" comes first.
+    assertEquals(await up(deps, folder), 0);
+    assertStringIncludes(deps.lines.join('\n'), 'already up');
+    assertEquals(runner.find('gh').length, 0);
+    assertEquals(read, []);
+  });
+});
+
 Deno.test('up: Docker or gh missing or logged out is exit 3', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
@@ -1597,4 +1627,189 @@ Deno.test('up: "host" target and volume mode never enable relative worktrees', a
       );
     });
   }
+});
+
+const CLAUDE_TOKEN = 'sk-ant-oat01-REALclaudeTOKEN0123456789';
+
+function claudeConfig(agents: string[] = ['claude', 'pi']): string {
+  return JSON.stringify({
+    agents,
+    workspace: { target: 'host' },
+    services: {
+      github: { repos: { 'o/r': {} } },
+      claude: { credential: { env: 'CLAUDE_SBX_TOKEN' } },
+    },
+  });
+}
+
+Deno.test('up with services.claude: the credential only in secrets/, a placeholder in the sandbox', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, claudeConfig());
+    const runner = healthyRunner();
+    const dc = new FakeDevcontainer();
+    const deps = fakeDeps(home, runner, dc);
+    deps.envVars.CLAUDE_SBX_TOKEN = CLAUDE_TOKEN;
+    assertEquals(await up(deps, folder), 0);
+    const paths = statePaths(home, await sandboxId(folder));
+
+    assertEquals(
+      await Deno.readTextFile(paths.anthropicCredential),
+      CLAUDE_TOKEN + '\n',
+    );
+    assertEquals(
+      (await Deno.stat(paths.anthropicCredential)).mode! & 0o777,
+      0o600,
+    );
+    const policy = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(policyProblems(policy), []);
+    assertEquals(policy.version, 2);
+    assertEquals(policy.anthropic.header, 'authorization-bearer');
+    assertEquals(policy.anthropic.hosts, ['api.anthropic.com']);
+    const ph = policy.anthropic.placeholder as string;
+    assertMatch(ph, /^sk-ant-oat01-devcsbx_[0-9A-Za-z]{40}$/);
+    assertNotEquals(ph.slice('sk-ant-oat01-'.length), policy.placeholder);
+
+    const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
+    assertEquals(merged.containerEnv.CLAUDE_CODE_OAUTH_TOKEN, ph);
+    assertEquals(merged.containerEnv.ANTHROPIC_OAUTH_TOKEN, ph);
+    assertEquals(merged.containerEnv.ANTHROPIC_API_KEY, undefined);
+    assertEquals(merged.containerEnv.CLAUDE_CONFIG_DIR, '/home/vscode/.claude');
+
+    const proxyRun = argsOf(runner.find('docker', 'run', '-d'));
+    const i = proxyRun.indexOf('--anthropic-credential-file');
+    assertEquals(proxyRun[i + 1], '/run/devc-sbx/anthropic-credential');
+
+    // The real value nowhere else: files, command lines, output.
+    for (const file of await filesUnder(paths.dir)) {
+      if (file === paths.anthropicCredential) continue;
+      assertEquals(
+        (await Deno.readTextFile(file)).includes('REALclaude'),
+        false,
+        file,
+      );
+    }
+    for (const c of runner.calls) {
+      assertEquals(c.args.join(' ').includes('REALclaude'), false);
+    }
+    for (const l of [...deps.lines, ...deps.errs]) {
+      assertEquals(l.includes('REALclaude'), false, l);
+    }
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      '  claude: setup token held by the proxy, used on api.anthropic.com',
+    );
+    assertEquals(deps.lines.some((l) => l.includes('not configured')), false);
+  });
+});
+
+Deno.test('up: an API key goes to ANTHROPIC_API_KEY; an unknown prefix is refused unechoed', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, claudeConfig(['opencode']));
+    const deps = fakeDeps(home, healthyRunner());
+    deps.envVars.CLAUDE_SBX_TOKEN = 'sk-ant-api03-REALkey';
+    assertEquals(await up(deps, folder), 0);
+    const paths = statePaths(home, await sandboxId(folder));
+    const policy = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(policy.anthropic.header, 'x-api-key');
+    const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
+    assertEquals(
+      merged.containerEnv.ANTHROPIC_API_KEY,
+      policy.anthropic.placeholder,
+    );
+    assertEquals(merged.containerEnv.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+
+    const bad = healthyRunner();
+    const badDeps = fakeDeps(home, bad);
+    badDeps.envVars.CLAUDE_SBX_TOKEN = 'xyz-SECRET';
+    const err = await assertRejects(() => up(badDeps, folder), SandboxError);
+    assertEquals(err.code, 2);
+    assertStringIncludes(
+      err.message,
+      'services.claude.credential: not a Claude',
+    );
+    assertEquals(err.message.includes('SECRET'), false);
+    assertEquals(bad.find('docker', 'run').length, 0);
+  });
+});
+
+Deno.test('up without services.claude: the note once at up, nothing at status or reload; no credential file', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const deps = fakeDeps(home, healthyRunner());
+    assertEquals(await up(deps, folder), 0);
+    const note = deps.lines.filter((l) => l.includes('claude: not configured'));
+    assertEquals(note, [
+      '  claude: not configured (services.claude); each sandbox keeps its own Claude login (see "Claude without a login" in the README)',
+    ]);
+    const paths = statePaths(home, await sandboxId(folder));
+    await assertRejects(() => Deno.stat(paths.anthropicCredential));
+    const policy = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals('anthropic' in policy, false);
+    const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
+    assertEquals(merged.containerEnv.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+
+    const r = fakeDeps(home, runningRunner());
+    assertEquals(await reload(r, folder), 0);
+    assertEquals(r.lines.some((l) => l.includes('not configured')), false);
+
+    // No agent that could use it: no note.
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      JSON.stringify({ agents: ['copilot'], workspace: { target: 'host' } }),
+    );
+    const other = fakeDeps(home, healthyRunner());
+    assertEquals(await up(other, folder), 0);
+    assertEquals(other.lines.some((l) => l.includes('not configured')), false);
+  });
+});
+
+Deno.test('reload reads the Claude credential again, keeps its placeholder, refuses a kind change', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, claudeConfig());
+    const deps = fakeDeps(home, healthyRunner());
+    deps.envVars.CLAUDE_SBX_TOKEN = CLAUDE_TOKEN;
+    await up(deps, folder);
+    const paths = statePaths(home, await sandboxId(folder));
+    const first = JSON.parse(await Deno.readTextFile(paths.policy));
+
+    const rr = runningRunner();
+    const r = fakeDeps(home, rr);
+    r.envVars.CLAUDE_SBX_TOKEN = 'sk-ant-oat01-ROTATED';
+    assertEquals(await reload(r, folder), 0);
+    const second = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(second.anthropic, first.anthropic);
+    assertEquals(second.placeholder, first.placeholder);
+    assertEquals(
+      await Deno.readTextFile(paths.anthropicCredential),
+      'sk-ant-oat01-ROTATED\n',
+    );
+    assertEquals(argsOf(rr.find('docker', 'kill')).at(-1), 'p1');
+
+    // An API key now: the sandbox's env was set at up, so down and up.
+    const kr = runningRunner();
+    const k = fakeDeps(home, kr);
+    k.envVars.CLAUDE_SBX_TOKEN = 'sk-ant-api03-NEW';
+    const err = await assertRejects(() => reload(k, folder), SandboxError);
+    assertEquals(err.code, 2);
+    assertStringIncludes(
+      err.message,
+      'started with a "claude setup-token" token and the config now gives a Console API key; run "devc-sbx down" and "devc-sbx up"',
+    );
+    assertEquals(kr.find('docker', 'kill').length, 0);
+    assertEquals(
+      await Deno.readTextFile(paths.anthropicCredential),
+      'sk-ant-oat01-ROTATED\n',
+    );
+
+    // Removed from the config: the same.
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      JSON.stringify({ workspace: { target: 'host' } }),
+    );
+    await assertRejects(
+      () => reload(fakeDeps(home, runningRunner()), folder),
+      SandboxError,
+      'now gives no Claude credential',
+    );
+  });
 });

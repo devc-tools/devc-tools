@@ -97,6 +97,8 @@ export interface StatePaths {
   secretsDir: string;
   /** The real GitHub token (0600). */
   token: string;
+  /** The real Claude credential (0600), when `services.claude` is configured. */
+  anthropicCredential: string;
   /** The proxy CA's public certificate. */
   caCert: string;
   /** The sandbox's `/etc/gitconfig`. */
@@ -122,6 +124,7 @@ export function statePaths(home: string, id: string): StatePaths {
     policy: `${dir}/policy.json`,
     secretsDir: `${dir}/secrets`,
     token: `${dir}/secrets/github-token`,
+    anthropicCredential: `${dir}/secrets/anthropic-credential`,
     caCert: `${dir}/ca.crt`,
     gitconfig: `${dir}/gitconfig`,
     agentNote: `${dir}/agent-note.md`,

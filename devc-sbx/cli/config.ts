@@ -88,6 +88,20 @@ export const DEFAULT_GITHUB_CREDENTIAL: CredentialSource = {
   command: ['gh', 'auth', 'token'],
 };
 
+/** The Claude service block (`services.claude`). */
+export interface ClaudeService {
+  /** Where `up` and `reload` read the Claude credential (no default). */
+  credential: CredentialSource;
+}
+
+/** The agents that can use `services.claude`. */
+export const CLAUDE_AGENTS: readonly string[] = ['claude', 'pi', 'opencode'];
+/**
+ * The only hosts the proxy swaps the Claude placeholder on (the capture pass: Claude Code, pi and
+ * opencode send the credential nowhere else). Never refused by egress.
+ */
+export const ANTHROPIC_HOSTS: readonly string[] = ['api.anthropic.com'];
+
 /** The GitHub service block (`services.github`). */
 export interface GitHubService {
   /** Where `up` and `reload` read the GitHub token (default {@link DEFAULT_GITHUB_CREDENTIAL}). */
@@ -123,7 +137,7 @@ export interface SandboxConfig {
    */
   workspace: { mode: WorkspaceMode; target: string };
   /** The services the proxy holds credentials for. */
-  services: { github: GitHubService };
+  services: { github: GitHubService; claude?: ClaudeService };
 }
 
 /** `owner/repo`, as the policy schema's `propertyNames` has it. */
@@ -353,6 +367,21 @@ function readGitHub(v: unknown, where: string): GitHubService {
   return { credential, repos, unlisted };
 }
 
+/** The Claude service block: its credential, required (there is no default). */
+function readClaude(v: unknown, where: string): ClaudeService {
+  const claude = obj(v, where);
+  onlyKeys(claude, ['credential'], where);
+  if (claude.credential === undefined) {
+    fail(
+      `${where}.credential`,
+      'missing; e.g. { "file": "~/.config/devc-sbx/claude-token" } holding a "claude setup-token" token (or remove "claude")',
+    );
+  }
+  return {
+    credential: parseCredentialSource(claude.credential, `${where}.credential`),
+  };
+}
+
 /**
  * Top-level keys of earlier config layouts, refused with where their settings went. Never
  * migrated silently: the user moves them.
@@ -476,8 +505,30 @@ export function validateConfig(raw: unknown): SandboxConfig {
   }
 
   const servicesRaw = obj(raw.services, 'services');
-  onlyKeys(servicesRaw, ['github'], 'services');
+  onlyKeys(servicesRaw, ['github', 'claude'], 'services');
   const github = readGitHub(servicesRaw.github, 'services.github');
+  const claude = servicesRaw.claude === undefined
+    ? undefined
+    : readClaude(servicesRaw.claude, 'services.claude');
+  if (claude !== undefined) {
+    if (!agents.some((a) => CLAUDE_AGENTS.includes(a))) {
+      fail(
+        'services.claude',
+        `no agent uses it: "agents" lists none of ${
+          CLAUDE_AGENTS.map((a) => `"${a}"`).join(', ')
+        }`,
+      );
+    }
+    deny.forEach((d, i) => {
+      const host = ANTHROPIC_HOSTS.find((h) => denyCovers(d, h));
+      if (host !== undefined) {
+        fail(
+          `egress.deny[${i}]`,
+          `"${d}" covers ${host}, which carries the Claude credential (services.claude); remove it, or remove "claude" from services`,
+        );
+      }
+    });
+  }
 
   return {
     agents,
@@ -486,7 +537,7 @@ export function validateConfig(raw: unknown): SandboxConfig {
     herdr,
     image,
     workspace: { mode: wsMode, target },
-    services: { github },
+    services: claude === undefined ? { github } : { github, claude },
   };
 }
 
@@ -603,9 +654,29 @@ export const STARTER_CONFIG =
       // "anonymous": public repos not listed above can be cloned, without your credential.
       "unlisted": "refuse"
     }
+    // Claude without a login in each sandbox: run "claude setup-token" once, save the token in
+    // a file only you can read (chmod 600), and point at it. The proxy then holds it and the
+    // sandbox gets a stand-in; without this block each sandbox keeps its own Claude login.
+    // A Console API key (sk-ant-api03-…) works the same way.
+    // "claude": {
+    //   "credential": { "file": "~/.config/devc-sbx/claude-token" }
+    //   // or { "env": "NAME" }, or { "command": [...] } (a keychain or password manager)
+    // }
   }
 }
 `;
+
+/**
+ * Whether an `egress.deny` entry covers `host` on port 443: exactly, or by its `*.suffix`, on
+ * every port or 443.
+ */
+export function denyCovers(entry: string, host: string): boolean {
+  const m = /^(.*?)(?::([0-9]+))?$/.exec(entry);
+  if (m === null || entry.startsWith('[')) return false;
+  if (m[2] !== undefined && m[2] !== '443') return false;
+  const h = m[1];
+  return h === host || (h.startsWith('*.') && host.endsWith(h.slice(1)));
+}
 
 /** Writes `text` to a new file at `path`; false (and nothing written) when it exists. */
 export async function writeNewFile(

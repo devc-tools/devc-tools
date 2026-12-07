@@ -8,7 +8,7 @@
   "required": ["version", "placeholder", "github"],
   "properties": {
     "version": {
-      "description": "1, or 2 (which added \"anthropic\"). The CLI writes 2; the proxy reads both.",
+      "description": "1, or 2 (which added \"anthropic\"). The CLI writes 2 with an anthropic block, else 1; the proxy reads both.",
       "enum": [1, 2]
     },
     "placeholder": {

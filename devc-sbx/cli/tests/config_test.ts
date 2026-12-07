@@ -508,3 +508,58 @@ Deno.test('services.github.credential: one of env, file or command', () => {
     `${k}.command`,
   );
 });
+
+Deno.test('services.claude: one credential, a Claude-using agent, none of its hosts denied', () => {
+  const claude = (raw: Record<string, unknown>) =>
+    validateConfig(raw).services.claude;
+  assertEquals(claude({}), undefined);
+  assertEquals(
+    claude({
+      services: { claude: { credential: { file: '~/.config/devc-sbx/t' } } },
+    }),
+    { credential: { file: '~/.config/devc-sbx/t' } },
+  );
+  // pi or opencode alone is enough.
+  assertEquals(
+    claude({
+      agents: ['opencode'],
+      services: { claude: { credential: { env: 'K' } } },
+    }),
+    { credential: { env: 'K' } },
+  );
+  const k = 'services.claude';
+  refuses({ services: { claude: {} } }, `${k}.credential`);
+  refuses({ services: { claude: { credential: {} } } }, `${k}.credential`);
+  refuses(
+    { services: { claude: { credential: { env: 'K' }, type: 'oauth' } } },
+    `${k}.type`,
+  );
+  refuses(
+    { services: { claude: { credentialCommand: ['x'] } } },
+    `${k}.credentialCommand`,
+  );
+  refuses({ services: { claude: 'x' } }, k);
+  refuses(
+    { agents: ['copilot'], services: { claude: { credential: { env: 'K' } } } },
+    k,
+  );
+  // Its host is never refused by egress; without services.claude it may be.
+  for (
+    const d of ['api.anthropic.com', '*.anthropic.com', 'api.anthropic.com:443']
+  ) {
+    refuses(
+      {
+        egress: { deny: [d] },
+        services: { claude: { credential: { env: 'K' } } },
+      },
+      'egress.deny[0]',
+    );
+    validateConfig({ egress: { deny: [d] } });
+  }
+  validateConfig({
+    egress: { deny: ['api.anthropic.com:8443'] },
+    services: { claude: { credential: { env: 'K' } } },
+  });
+  // A top-level "claude" is an unknown key, as any other.
+  refuses({ claude: { credential: { env: 'K' } } }, 'claude');
+});

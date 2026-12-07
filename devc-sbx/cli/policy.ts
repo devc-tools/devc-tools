@@ -5,7 +5,7 @@
 // `devc-sbx/schema/policy.schema.json`, shared with the proxy.
 
 import policySchema from '../schema/policy.schema.json' with { type: 'json' };
-import { EGRESS_ANY, type SandboxConfig } from './config.ts';
+import { denyCovers, EGRESS_ANY, type SandboxConfig } from './config.ts';
 import { validateSchema } from './schema.ts';
 import { SandboxError } from './errors.ts';
 
@@ -30,8 +30,16 @@ export interface PolicyRepo {
   workflows: boolean;
 }
 
+/** The Claude credential's block (policy version 2): its placeholder, header and hosts. */
+export interface PolicyAnthropic {
+  placeholder: string;
+  header: 'authorization-bearer' | 'x-api-key';
+  hosts: string[];
+}
+
 export interface Policy {
-  version: 1;
+  /** 2 with `anthropic`, else 1 (so a proxy from before version 2 still reloads it). */
+  version: 1 | 2;
   placeholder: string;
   github: {
     repos: Record<string, PolicyRepo>;
@@ -44,6 +52,8 @@ export interface Policy {
     allow: string[];
     deny: string[];
   };
+  /** Present when `services.claude` is configured. */
+  anthropic?: PolicyAnthropic;
 }
 
 const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -62,10 +72,14 @@ export function generatePlaceholder(): string {
 
 export const PLACEHOLDER_RE = /^devcsbx_[0-9A-Za-z]{40}$/;
 
-/** The policy for `config`, with `placeholder`. Pure. */
+/**
+ * The policy for `config`, with `placeholder`, and the Claude credential's block when one is
+ * configured. Pure.
+ */
 export function resolvePolicy(
   config: SandboxConfig,
   placeholder: string,
+  anthropic?: PolicyAnthropic,
 ): Policy {
   const repos: Record<string, PolicyRepo> = {};
   for (const [name, entry] of Object.entries(config.services.github.repos)) {
@@ -86,7 +100,7 @@ export function resolvePolicy(
     };
   }
   return {
-    version: 1,
+    version: anthropic === undefined ? 1 : 2,
     placeholder,
     github: { repos, unlisted: config.services.github.unlisted },
     egress: {
@@ -95,6 +109,7 @@ export function resolvePolicy(
       allow: config.egress.allow.filter((h) => h !== EGRESS_ANY),
       deny: [...config.egress.deny],
     },
+    ...(anthropic === undefined ? {} : { anthropic }),
   };
 }
 
@@ -122,18 +137,6 @@ export function policyProblems(policy: unknown): string[] {
     }
   }
   return problems;
-}
-
-/**
- * Whether an `egress.deny` entry covers `host` on port 443: exactly, or by its `*.suffix`, on
- * every port or 443.
- */
-export function denyCovers(entry: string, host: string): boolean {
-  const m = /^(.*?)(?::([0-9]+))?$/.exec(entry);
-  if (m === null || entry.startsWith('[')) return false;
-  if (m[2] !== undefined && m[2] !== '443') return false;
-  const h = m[1];
-  return h === host || (h.startsWith('*.') && host.endsWith(h.slice(1)));
 }
 
 /** The Claude credential's hosts that `egress.deny` also names: a rule the schema cannot state. */
@@ -206,6 +209,13 @@ export function policySummary(policy: Policy): string[] {
   }
   if (policy.egress.deny.length > 0) {
     lines.push(`  always refused: ${policy.egress.deny.join(', ')}`);
+  }
+  if (policy.anthropic !== undefined) {
+    lines.push(
+      `  claude: ${
+        policy.anthropic.header === 'x-api-key' ? 'API key' : 'setup token'
+      } held by the proxy, used on ${policy.anthropic.hosts.join(', ')}`,
+    );
   }
   return lines;
 }

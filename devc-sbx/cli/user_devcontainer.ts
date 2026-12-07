@@ -158,7 +158,28 @@ function ownedEnvKey(key: string): boolean {
   return ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY'].includes(
     upper,
   ) || key === 'GH_TOKEN' || key.startsWith('DEVC_SBX_') ||
-    key === 'NODE_EXTRA_CA_CERTS';
+    key === 'NODE_EXTRA_CA_CERTS' || CLAUDE_ENV_KEYS.includes(upper);
+}
+
+/**
+ * The Claude credential's env names (Claude Code, pi, opencode, the Anthropic SDK), where its
+ * requests go, and the Claude home: owned whether or not `services.claude` is configured, in any
+ * case.
+ */
+const CLAUDE_ENV_KEYS = [
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_OAUTH_TOKEN',
+  'ANTHROPIC_BASE_URL',
+  'CLAUDE_CONFIG_DIR',
+];
+
+/** Why an owned env key is refused. */
+function ownedEnvReason(key: string): string {
+  return CLAUDE_ENV_KEYS.includes(key.toUpperCase())
+    ? 'devc-sbx sets this variable itself (the Claude credential stays in the proxy, which swaps its placeholder on api.anthropic.com; the Claude home is /home/vscode/.claude)'
+    : 'devc-sbx sets this variable itself (the proxy, its CA and the placeholder token)';
 }
 
 /** Top-level keys the sandbox layer owns, and why. */
@@ -691,16 +712,25 @@ function flagRisk(f: Flag): string | null {
   return null;
 }
 
-function checkEnv(r: Refusals, env: unknown, key: string): void {
+/**
+ * Refuses owned env keys in `env`. `ours`: the values devc-sbx itself wrote; a key set to exactly
+ * that value passes (the agents Feature's `CLAUDE_CONFIG_DIR`, which devc-sbx sets the same).
+ */
+function checkEnv(
+  r: Refusals,
+  env: unknown,
+  key: string,
+  ours: Obj = {},
+): void {
   if (env === undefined || env === null) return;
   if (!isObj(env)) {
     throw usageError(`${r.where}: ${key}: must be an object`);
   }
-  for (const k of Object.keys(env)) {
-    if (ownedEnvKey(k)) {
+  for (const [k, v] of Object.entries(env)) {
+    if (ownedEnvKey(k) && !(k in ours && ours[k] === v)) {
       r.refuse(
         `${key}.${k}`,
-        'devc-sbx sets this variable itself (the proxy, its CA and the placeholder token)',
+        ownedEnvReason(k),
       );
     }
   }
@@ -788,7 +818,7 @@ export async function guardUserLayer(
         if (ownedEnvKey(k)) {
           r.refuse(
             s,
-            'devc-sbx sets this variable itself (the proxy, its CA and the placeholder token)',
+            ownedEnvReason(k),
           );
         }
         break;
@@ -913,7 +943,12 @@ export async function guardMergedConfiguration(
     const r = new Refusals(`Feature ${id}`);
     checkPrivileged(r, meta.privileged);
     checkCapAdd(r, meta.capAdd);
-    checkEnv(r, meta.containerEnv, 'containerEnv');
+    checkEnv(
+      r,
+      meta.containerEnv,
+      'containerEnv',
+      isObj(written.containerEnv) ? written.containerEnv : {},
+    );
     await guardMounts(r, mountUses(meta.mounts, [], r.where), ctx, id, result);
     if (Array.isArray(meta.mounts)) {
       for (const m of meta.mounts) {
@@ -951,7 +986,7 @@ export async function guardMergedConfiguration(
       if (ownedEnvKey(k) && ours[k] !== v) {
         r.refuse(
           `${key}.${k}`,
-          'devc-sbx sets this variable itself (the proxy, its CA and the placeholder token)',
+          ownedEnvReason(k),
         );
       }
     }
