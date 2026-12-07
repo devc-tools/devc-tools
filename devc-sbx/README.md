@@ -92,8 +92,7 @@ this order.
           "workflows": false // true: allow pushing new workflow and local action files
         },
         "your-name/other-repo": {} // listed: fetch with your token, no pushes
-      },
-      "unlisted": "refuse" // or "anonymous": public repos not listed can be cloned
+      } // repos not listed follow "egress" (see "services.github" below)
     },
     "claude": { // optional; see "Claude without a login"
       "credential": { "file": "~/.config/devc-sbx/claude-token" } // or "env" / "command"
@@ -112,7 +111,8 @@ be at its own path): add `"workspace": { "target": "host" }` to keep that (see
 **Removed `egress` and repo keys** (exit 2 until you delete them): `egress.mode` (`"allow": ["*"]`
 is open, a list without `"*"` an allowlist), `egress.private` (private addresses are reached only
 through an exact `host:port` in `"allow"`; opening the whole local network is no longer
-possible) and a repo's `"read"` (a listed repo can always be fetched).
+possible), a repo's `"read"` (a listed repo can always be fetched) and `services.github.unlisted`
+(repos not listed follow `egress`, below).
 
 **`clones` is removed.** Agents now clone into the workspace itself (the folder's top level is
 writable in bind mode), so `up` refuses a `"clones"` key (exit 2): delete it. A sandbox's old
@@ -129,9 +129,13 @@ an ordinary mount in `devc.jsonc`: `"mounts": ["type=volume,source=my-scratch,ta
   includes `gh repo clone`, which looks the repo up through the API before cloning: until the API
   opens, clone with `git clone https://github.com/<owner>/<repo>`.
 - **`services.github`**: where your GitHub token comes from (`"credential"`, below), the GitHub
-  repos the sandbox may use, with their rules, and what happens to repos not listed
-  (`"unlisted"`). A listed repo can always be fetched with your token; with no other keys
-  (`{}`) it is fetch only.
+  repos the sandbox may use, with their rules. A listed repo can always be fetched with your
+  token; with no other keys (`{}`) it is fetch only.
+- **Repos not listed follow `egress`.** With `"*"` in `egress.allow`, public ones can be cloned
+  and fetched without your token, like any public site (their archives on
+  `codeload.github.com` already can be downloaded); with an allowlist they are refused. Private
+  ones fail either way, and pushes to a repo not listed are always refused. `up` and `status`
+  say which applies.
 - **Push rules.** No rules means no pushes. `*` matches any characters, `/` included. A branch
   with no matching rule is refused. Your repo's default branch (usually `main`) is only matched by
   a rule naming it with `"default": true`, so `*` never lets the agent push to it. `"force": true`

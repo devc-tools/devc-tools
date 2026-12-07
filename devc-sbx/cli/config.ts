@@ -27,7 +27,6 @@ export interface RepoEntry {
   workflows?: boolean;
 }
 
-export type Unlisted = 'refuse' | 'anonymous';
 /** In `egress.allow`, any public host (an open sandbox); a list without it is an allowlist. */
 export const EGRESS_ANY = '*';
 /**
@@ -107,7 +106,6 @@ export interface GitHubService {
   /** Where `up` and `reload` read the GitHub token (default {@link DEFAULT_GITHUB_CREDENTIAL}). */
   credential: CredentialSource;
   repos: Record<string, RepoEntry>;
-  unlisted: Unlisted;
 }
 
 /**
@@ -335,12 +333,18 @@ function identity(v: unknown, key: string): string | undefined {
 }
 
 /**
- * The GitHub service block: where the credential comes from, repos and their rules, and what
- * happens to unlisted repos.
+ * The GitHub service block: where the credential comes from, and repos and their rules. Repos
+ * not listed follow `egress` (see `resolvePolicy`).
  */
 function readGitHub(v: unknown, where: string): GitHubService {
   const github = obj(v, where);
-  onlyKeys(github, ['credential', 'repos', 'unlisted'], where);
+  if ('unlisted' in github) {
+    fail(
+      `${where}.unlisted`,
+      'removed; repos not listed follow "egress" (public ones open with "*", refused with an allowlist); remove this key',
+    );
+  }
+  onlyKeys(github, ['credential', 'repos'], where);
   const credential = github.credential === undefined
     ? DEFAULT_GITHUB_CREDENTIAL
     : parseCredentialSource(github.credential, `${where}.credential`);
@@ -360,11 +364,7 @@ function readGitHub(v: unknown, where: string): GitHubService {
     seen.set(lower, name);
     repos[name] = readRepo(entry, key);
   }
-  const unlisted = github.unlisted ?? 'refuse';
-  if (unlisted !== 'refuse' && unlisted !== 'anonymous') {
-    fail(`${where}.unlisted`, 'must be "refuse" or "anonymous"');
-  }
-  return { credential, repos, unlisted };
+  return { credential, repos };
 }
 
 /** The Claude service block: its credential, required (there is no default). */
@@ -629,8 +629,9 @@ export const STARTER_CONFIG =
       // { "command": [...] } (run without a shell; it prints the token), { "env": "NAME" } (a
       // variable of the terminal you run devc-sbx in) or { "file": "~/path" } (chmod 600).
       // "credential": { "command": ["gh", "auth", "token"] },
-      // The GitHub repos the sandbox may use. A listed repo can be fetched with your token;
-      // a repo not listed here is refused (see "unlisted").
+      // The GitHub repos the sandbox may use. A listed repo can be fetched with your token.
+      // A repo not listed here follows "egress": with "*", public ones can be cloned without
+      // your token; with an allowlist, it is refused. Pushes to it are always refused.
       "repos": {
         // "your-name/your-repo": {
         //   // Push rules. No rules: fetch only, no pushes.
@@ -649,10 +650,7 @@ export const STARTER_CONFIG =
         //   // true allows such pushes.
         //   "workflows": false
         // }
-      },
-      // "refuse": repos not listed above are refused.
-      // "anonymous": public repos not listed above can be cloned, without your credential.
-      "unlisted": "refuse"
+      }
     }
     // Claude without a login in each sandbox: run "claude setup-token" once, save the token in
     // a file only you can read (chmod 600), and point at it. The proxy then holds it and the

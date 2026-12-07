@@ -39,7 +39,6 @@ Deno.test('an empty config takes every default', () => {
       github: {
         credential: { command: ['gh', 'auth', 'token'] },
         repos: {},
-        unlisted: 'refuse',
       },
     },
   });
@@ -109,7 +108,6 @@ Deno.test('a full config is kept as written', () => {
                      "tags": [{ "tag": "v*", "delete": true }], "workflows": true },
             "o/other": {},
           },
-          "unlisted": "anonymous",
         },
       },
     }`,
@@ -122,7 +120,6 @@ Deno.test('a full config is kept as written', () => {
   assertEquals(c.services.github.repos['o/r'].workflows, true);
   assertEquals(c.services.github.repos['o/other'], {});
   assertEquals(c.services.github.credential, { env: 'GH_SBX_TOKEN' });
-  assertEquals(c.services.github.unlisted, 'anonymous');
   assertEquals(c.egress, {
     allow: ['registry.npmjs.org', '*.pypi.org'],
     deny: [],
@@ -180,10 +177,6 @@ Deno.test('each config error names its key', () => {
   refuses(
     { services: { github: { repos: { 'o/r': { workflows: 'yes' } } } } },
     'services.github.repos["o/r"].workflows',
-  );
-  refuses(
-    { services: { github: { unlisted: 'allow' } } },
-    'services.github.unlisted',
   );
   refuses({ egress: { allow: ['a b'] } }, 'egress.allow[0]');
   refuses({ agents: ['claude', 'claude'] }, 'agents');
@@ -439,7 +432,7 @@ Deno.test('workspace.mode: bind by default, or volume; "host" is for bind mode o
   );
 });
 
-Deno.test("egress.mode, egress.private and a repo's read are refused with the contract's messages", () => {
+Deno.test("egress.mode, egress.private, a repo's read and unlisted are refused with the contract's messages", () => {
   const msg = (raw: unknown) => {
     const err = assertThrows(() => validateConfig(raw), SandboxError);
     assertEquals(err.code, 2);
@@ -461,6 +454,12 @@ Deno.test("egress.mode, egress.private and a repo's read are refused with the co
     assertEquals(
       msg({ services: { github: { repos: { 'o/r': { read } } } } }),
       'config: services.github.repos["o/r"].read: removed; a listed repo can always be fetched; remove this key',
+    );
+  }
+  for (const unlisted of ['refuse', 'anonymous', 'allow']) {
+    assertEquals(
+      msg({ services: { github: { unlisted } } }),
+      'config: services.github.unlisted: removed; repos not listed follow "egress" (public ones open with "*", refused with an allowlist); remove this key',
     );
   }
 });

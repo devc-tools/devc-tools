@@ -208,6 +208,38 @@ Deno.test('egress keys resolve, with defaults, and validate', () => {
   );
 });
 
+Deno.test('repos not listed follow egress: open lets public ones through, an allowlist refuses', () => {
+  const placeholder = generatePlaceholder();
+  const resolve = (egress: unknown) =>
+    resolvePolicy(validateConfig({ egress }), placeholder);
+  for (
+    const egress of [undefined, { allow: ['*'] }, {
+      allow: ['*', 'h.test:5432'],
+    }]
+  ) {
+    const p = resolve(egress);
+    assertEquals(p.github.unlisted, 'anonymous');
+    assertEquals(policyProblems(p), []);
+    assertEquals(
+      policySummary(p).includes(
+        '  repos not listed: public ones without your credential (egress open)',
+      ),
+      true,
+    );
+  }
+  for (const egress of [{ allow: [] }, { allow: ['registry.npmjs.org'] }]) {
+    const p = resolve(egress);
+    assertEquals(p.github.unlisted, 'refuse');
+    assertEquals(policyProblems(p), []);
+    assertEquals(
+      policySummary(p).includes(
+        '  repos not listed: refused (egress allowlist)',
+      ),
+      true,
+    );
+  }
+});
+
 Deno.test('policySummary: local network, exceptions and the deny list', () => {
   const summary = (egress: unknown) =>
     policySummary(

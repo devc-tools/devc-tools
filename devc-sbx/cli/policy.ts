@@ -99,12 +99,15 @@ export function resolvePolicy(
       workflows: entry.workflows ?? false,
     };
   }
+  const open = config.egress.allow.includes(EGRESS_ANY);
   return {
     version: anthropic === undefined ? 1 : 2,
     placeholder,
-    github: { repos, unlisted: config.services.github.unlisted },
+    // Repos not listed follow egress: open lets public ones through without the credential (as
+    // their archives on codeload.github.com already are); an allowlist refuses them.
+    github: { repos, unlisted: open ? 'anonymous' : 'refuse' },
     egress: {
-      mode: config.egress.allow.includes(EGRESS_ANY) ? 'open' : 'allowlist',
+      mode: open ? 'open' : 'allowlist',
       private: 'deny',
       allow: config.egress.allow.filter((h) => h !== EGRESS_ANY),
       deny: [...config.egress.deny],
@@ -196,7 +199,11 @@ export function policySummary(policy: Policy): string[] {
     }
     lines.push(`  ${name}: ${parts.join('; ')}`);
   }
-  lines.push(`  unlisted repos: ${policy.github.unlisted}`);
+  lines.push(
+    policy.github.unlisted === 'anonymous'
+      ? '  repos not listed: public ones without your credential (egress open)'
+      : '  repos not listed: refused (egress allowlist)',
+  );
   lines.push(
     policy.egress.mode === 'open'
       ? '  other sites: open'

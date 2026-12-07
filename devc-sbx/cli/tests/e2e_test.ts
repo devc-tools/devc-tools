@@ -5,7 +5,8 @@
 //
 // DEVC_SBX_E2E_REPO must be a repo the logged-in `gh` can push to; the test pushes a branch
 // named devc-sbx-e2e-<random> to it and deletes it again. DEVC_SBX_E2E_UNLISTED (default
-// octocat/Hello-World) is a public repo the config does not list. The config is written to a temp
+// octocat/Hello-World) is a public repo the config does not list: under open egress it can be
+// cloned without the credential, and a push to it is refused. The config is written to a temp
 // home; `docker` and `gh` still use the real one.
 
 import { assert, assertEquals, assertStringIncludes } from '@std/assert';
@@ -139,13 +140,19 @@ Deno.test({
         assertEquals(feat.code, 0, feat.stderr);
         assertEquals((await sh(`git init -q ${folder}/new`)).code, 0);
 
-        // Clones into the top level: allowed works, unlisted is refused by the proxy.
+        // Clones into the top level: a listed repo works; a public one not listed follows egress
+        // (open here), so it clones without the credential, and the proxy refuses a push to it.
         const ok = await sh(
           `git clone -q https://github.com/${repo} ${folder}/e2e-${rand}`,
         );
         assertEquals(ok.code, 0, ok.stderr);
+        const anon = await sh(
+          `git clone -q https://github.com/${unlisted} ${folder}/anon-${rand}`,
+        );
+        assertEquals(anon.code, 0, anon.stderr);
         const no = await sh(
-          `git clone -q https://github.com/${unlisted} ${folder}/no-${rand}`,
+          `git push -q origin HEAD:devc-sbx-e2e-${rand}`,
+          `${folder}/anon-${rand}`,
         );
         assert(no.code !== 0);
         assertStringIncludes(no.stderr, 'devc-sbx:');
