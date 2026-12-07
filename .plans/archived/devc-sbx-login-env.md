@@ -24,7 +24,9 @@ was missing there. `devc-sbx exec` is unaffected (`docker exec` carries `contain
 
 - A read-only bind mount of a state file (`~/.cache/devc-sbx/<id>/login-env.sh`) at
   `/etc/profile.d/devc-sbx-env.sh`, rewritten on every `up`, not a Dockerfile step: the
-  placeholders stay out of image layers and the build cache, like the gitconfig.
+  placeholders stay out of image layers and the build cache, like the gitconfig. (At first this
+  did not hold: the placeholders were in `containerEnv`, which the CLI bakes in; see the
+  follow-up below.)
 - Only devc-sbx's own variables (`sandboxEnvFor(spec)`, the sandbox layer, which wins the merge);
   `containerEnv` from `devc.jsonc` may hold `${localEnv:…}` the CLI substitutes, so it is not
   copied. `containerEnv` itself is kept.
@@ -61,5 +63,26 @@ was missing there. `devc-sbx exec` is unaffected (`docker exec` carries `contain
 - `devc-sbx/cli/commands.ts`
 - `devc-sbx/cli/tests/sandbox_config_test.ts`
 - `devc-sbx/cli/tests/commands_test.ts`
+- `devc-sbx/cli/user_devcontainer.ts`, `devc-sbx/cli/tests/user_devcontainer_test.ts` (follow-up)
 - `devc-sbx/README.md`
 - `.plans/PLAN.md`
+
+## Follow-up: placeholders out of `containerEnv` (2026-12-07)
+
+The user saw BuildKit's `SecretsUsedInArgOrEnv` warnings for `GH_TOKEN`, `DEVC_SBX_TOKEN` and
+`CLAUDE_CODE_OAUTH_TOKEN` on `up`. Cause (devcontainer CLI 0.88.0, `xQ` in
+`devContainersSpecCLI.js`): with Features, the CLI writes devcontainer.json's `containerEnv` into
+the generated Dockerfile as `ENV` lines. The values were placeholders, but a security tool should
+not print security warnings that need explaining.
+
+- `containerEnv` is now `baseEnv()`: proxy variables, `NODE_EXTRA_CA_CERTS`, `CLAUDE_CONFIG_DIR`.
+- `remoteEnv` is `credentialEnvFor(spec)`: `GH_TOKEN`, `DEVC_SBX_TOKEN` and the Claude
+  placeholder variables. `remoteEnv` is never written into the image. `devc-sbx exec` passes it
+  as `-e` (the saved connection's `remoteEnv`); the login env file carries both for herdr-core.
+- The owned-key guards already covered `remoteEnv` in the user file and the merged
+  configuration; a Feature's metadata `remoteEnv` is now checked too, like its `containerEnv`.
+- Tests: the placeholders in `remoteEnv` and absent from `containerEnv`; `exec` passes them as
+  `-e`; a Feature's `remoteEnv.GH_TOKEN` is refused. 152 passed.
+- [ ] Host: `up` prints no `SecretsUsedInArgOrEnv` warning; `devc-sbx exec -- env | grep -E
+      'GH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN'` and `hc run --on <name> env` still show the placeholders;
+      `git push` from the sandbox still works.

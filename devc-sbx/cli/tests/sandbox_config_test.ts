@@ -52,11 +52,14 @@ Deno.test('the merged config: env, mounts, network; no secrets in the sandbox', 
       http_proxy: 'http://devc-sbx-proxy:3128',
       NO_PROXY: 'localhost,127.0.0.1',
       no_proxy: 'localhost,127.0.0.1',
-      GH_TOKEN: PLACEHOLDER,
-      DEVC_SBX_TOKEN: PLACEHOLDER,
       NODE_EXTRA_CA_CERTS: '/etc/devc-sbx/ca.crt',
       // The agents Feature's value, owned: no Claude placeholder without services.claude.
       CLAUDE_CONFIG_DIR: '/home/vscode/.claude',
+    });
+    // The placeholders: remoteEnv, never written into the image (containerEnv becomes ENV lines).
+    assertEquals(c.remoteEnv, {
+      GH_TOKEN: PLACEHOLDER,
+      DEVC_SBX_TOKEN: PLACEHOLDER,
     });
     const env = c.containerEnv as Record<string, string>;
     // SSL_CERT_FILE would replace the trust store and break tunneled hosts.
@@ -298,7 +301,7 @@ Deno.test('layering: defaults, then the user file, then the sandbox layer', asyn
     assertEquals(c.postCreateCommand, 'echo user');
     const env = c.containerEnv as Record<string, string>;
     assertEquals(env.FOO, '1');
-    assertEquals(env.GH_TOKEN, PLACEHOLDER);
+    assertEquals((c.remoteEnv as Record<string, string>).GH_TOKEN, PLACEHOLDER);
     // The sandbox layer's runArgs come after the user's.
     assertEquals((c.runArgs as string[])[0], '--device=/dev/net/tun');
     assertEquals(
@@ -337,7 +340,7 @@ Deno.test('the Claude placeholder: env names per kind and per agent', async () =
         services: { claude: { credential: { env: 'X' } } },
       });
       const env = buildDevcontainerConfig({ ...s, claudePlaceholder: ph })
-        .containerEnv as Record<string, string>;
+        .remoteEnv as Record<string, string>;
       return Object.fromEntries(
         Object.entries(env).filter(([k]) => /ANTHROPIC|CLAUDE_CODE/.test(k)),
       );

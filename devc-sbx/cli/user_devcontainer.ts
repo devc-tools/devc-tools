@@ -949,6 +949,12 @@ export async function guardMergedConfiguration(
       'containerEnv',
       isObj(written.containerEnv) ? written.containerEnv : {},
     );
+    checkEnv(
+      r,
+      meta.remoteEnv,
+      'remoteEnv',
+      isObj(written.remoteEnv) ? written.remoteEnv : {},
+    );
     await guardMounts(r, mountUses(meta.mounts, [], r.where), ctx, id, result);
     if (Array.isArray(meta.mounts)) {
       for (const m of meta.mounts) {

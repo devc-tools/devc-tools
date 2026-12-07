@@ -217,8 +217,11 @@ Deno.test('up: policy, credential, proxy, network, sandbox; the token only in se
       paths.devcontainerJson,
     ]);
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
-    assertEquals(merged.containerEnv.GH_TOKEN, policy.placeholder);
-    assertEquals(merged.containerEnv.DEVC_SBX_TOKEN, policy.placeholder);
+    // The placeholders in remoteEnv: the CLI writes containerEnv into the image as ENV lines.
+    assertEquals(merged.remoteEnv.GH_TOKEN, policy.placeholder);
+    assertEquals(merged.remoteEnv.DEVC_SBX_TOKEN, policy.placeholder);
+    assertEquals('GH_TOKEN' in merged.containerEnv, false);
+    assertEquals('DEVC_SBX_TOKEN' in merged.containerEnv, false);
     assert(merged.runArgs.includes(`--network=devc-sbx-${id}-int`));
     assertEquals(
       await Deno.readTextFile(`${paths.devcontainerDir}/ca.crt`),
@@ -639,17 +642,33 @@ Deno.test('exec goes through devc-core dockerExecArgv with the saved connection'
     // A byte protocol (hc's --via) runs over exec: nothing of its own on stdout.
     assertEquals(execDeps.lines, []);
     const last = runner.calls.at(-1)!;
-    assertEquals(last.args, [
-      'exec',
-      '-i',
-      '-u',
-      'vscode',
-      '-w',
-      '/x',
-      's1',
-      '/bin/bash',
-      '-l',
+    // The saved remoteEnv (the placeholders) as -e pairs, then the rest.
+    const policy = JSON.parse(
+      await Deno.readTextFile(
+        statePaths(home, await sandboxId(folder)).policy,
+      ),
+    );
+    const envPairs = last.args.flatMap((a, i) =>
+      last.args[i - 1] === '-e' ? [a] : []
+    );
+    assertEquals(envPairs, [
+      `GH_TOKEN=${policy.placeholder}`,
+      `DEVC_SBX_TOKEN=${policy.placeholder}`,
     ]);
+    assertEquals(
+      last.args.filter((a, i) => a !== '-e' && last.args[i - 1] !== '-e'),
+      [
+        'exec',
+        '-i',
+        '-u',
+        'vscode',
+        '-w',
+        '/x',
+        's1',
+        '/bin/bash',
+        '-l',
+      ],
+    );
     await exec(fakeDeps(home, runner), folder, ['git', 'status']);
     assertEquals(runner.calls.at(-1)!.args.slice(-3), ['s1', 'git', 'status']);
   });
@@ -1682,9 +1701,15 @@ Deno.test('up with services.claude: the credential only in secrets/, a placehold
     assertNotEquals(ph.slice('sk-ant-oat01-'.length), policy.placeholder);
 
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
-    assertEquals(merged.containerEnv.CLAUDE_CODE_OAUTH_TOKEN, ph);
-    assertEquals(merged.containerEnv.ANTHROPIC_OAUTH_TOKEN, ph);
-    assertEquals(merged.containerEnv.ANTHROPIC_API_KEY, undefined);
+    assertEquals(merged.remoteEnv.CLAUDE_CODE_OAUTH_TOKEN, ph);
+    assertEquals(merged.remoteEnv.ANTHROPIC_OAUTH_TOKEN, ph);
+    assertEquals(merged.remoteEnv.ANTHROPIC_API_KEY, undefined);
+    assertEquals(
+      Object.keys(merged.containerEnv).filter((k) =>
+        /ANTHROPIC|CLAUDE_CODE/.test(k)
+      ),
+      [],
+    );
     assertEquals(merged.containerEnv.CLAUDE_CONFIG_DIR, '/home/vscode/.claude');
 
     const proxyRun = argsOf(runner.find('docker', 'run', '-d'));
@@ -1725,10 +1750,10 @@ Deno.test('up: an API key goes to ANTHROPIC_API_KEY; an unknown prefix is refuse
     assertEquals(policy.anthropic.header, 'x-api-key');
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
     assertEquals(
-      merged.containerEnv.ANTHROPIC_API_KEY,
+      merged.remoteEnv.ANTHROPIC_API_KEY,
       policy.anthropic.placeholder,
     );
-    assertEquals(merged.containerEnv.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+    assertEquals(merged.remoteEnv.CLAUDE_CODE_OAUTH_TOKEN, undefined);
 
     const bad = healthyRunner();
     const badDeps = fakeDeps(home, bad);
@@ -1758,7 +1783,7 @@ Deno.test('up without services.claude: the note once at up, nothing at status or
     const policy = JSON.parse(await Deno.readTextFile(paths.policy));
     assertEquals('anthropic' in policy, false);
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
-    assertEquals(merged.containerEnv.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+    assertEquals(merged.remoteEnv.CLAUDE_CODE_OAUTH_TOKEN, undefined);
 
     const r = fakeDeps(home, runningRunner());
     assertEquals(await reload(r, folder), 0);
@@ -1937,7 +1962,12 @@ Deno.test('up writes the sandbox env as login-shell exports: placeholders only',
     const paths = statePaths(home, await sandboxId(folder));
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
     const text = await Deno.readTextFile(paths.loginEnv);
-    for (const [k, v] of Object.entries(merged.containerEnv)) {
+    for (
+      const [k, v] of Object.entries({
+        ...merged.containerEnv,
+        ...merged.remoteEnv,
+      })
+    ) {
       assertStringIncludes(text, `\nexport ${k}='${v}'\n`);
     }
     assertStringIncludes(text, "export GH_TOKEN='devcsbx_");

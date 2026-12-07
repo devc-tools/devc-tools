@@ -640,6 +640,18 @@ Deno.test('Feature metadata: privileged, SYS_ADMIN, a socket mount and owned env
       SandboxError,
       `Feature ${id}: containerEnv.HTTPS_PROXY`,
     );
+    // The placeholders are remoteEnv: a Feature's is checked too.
+    await assertRejects(
+      () =>
+        guardMergedConfiguration(
+          readConfig([{ id, meta: { remoteEnv: { GH_TOKEN: 'x' } } }]),
+          { remoteEnv: { GH_TOKEN: 'devcsbx_ph' } },
+          'img',
+          ctx,
+        ),
+      SandboxError,
+      `Feature ${id}: remoteEnv.GH_TOKEN`,
+    );
   });
 });
 

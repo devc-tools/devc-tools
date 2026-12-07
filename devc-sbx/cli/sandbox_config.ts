@@ -95,14 +95,10 @@ export interface SandboxSpec {
 }
 
 /**
- * The sandbox's environment. The placeholders are the only tokens in it: GitHub's, and the
- * Claude one (when configured) in the env names the configured agents read for its kind.
- * `CLAUDE_CONFIG_DIR` is the agents Feature's value, owned so nothing moves the Claude home.
+ * The sandbox's environment without credentials, its `containerEnv`: the proxy, the CA and
+ * `CLAUDE_CONFIG_DIR` (the agents Feature's value, owned so nothing moves the Claude home).
  */
-export function sandboxEnv(
-  placeholder: string,
-  claude?: { placeholder: string; agents: readonly string[] },
-): Record<string, string> {
+export function baseEnv(): Record<string, string> {
   const proxy = `http://${PROXY_ALIAS}:${PROXY_PORT}`;
   const noProxy = 'localhost,127.0.0.1';
   return {
@@ -112,10 +108,24 @@ export function sandboxEnv(
     http_proxy: proxy,
     NO_PROXY: noProxy,
     no_proxy: noProxy,
-    GH_TOKEN: placeholder,
-    DEVC_SBX_TOKEN: placeholder,
     NODE_EXTRA_CA_CERTS: SANDBOX_CA_PATH,
     CLAUDE_CONFIG_DIR,
+  };
+}
+
+/**
+ * The sandbox's credentials, its `remoteEnv`: the placeholders are the only tokens in it,
+ * GitHub's and the Claude one (when configured) in the env names the configured agents read for
+ * its kind. Not `containerEnv`: the devcontainer CLI writes that into the image as `ENV` lines,
+ * which the build's linter flags as secrets (`SecretsUsedInArgOrEnv`).
+ */
+export function credentialEnv(
+  placeholder: string,
+  claude?: { placeholder: string; agents: readonly string[] },
+): Record<string, string> {
+  return {
+    GH_TOKEN: placeholder,
+    DEVC_SBX_TOKEN: placeholder,
     ...(claude === undefined ? {} : claudeEnv(
       placeholderKind(claude.placeholder),
       claude.placeholder,
@@ -124,15 +134,20 @@ export function sandboxEnv(
   };
 }
 
-/** The sandbox layer's `containerEnv` for `spec`: {@link sandboxEnv} with its Claude part. */
-export function sandboxEnvFor(spec: SandboxSpec): Record<string, string> {
-  return sandboxEnv(
+/** {@link credentialEnv} for `spec`. */
+export function credentialEnvFor(spec: SandboxSpec): Record<string, string> {
+  return credentialEnv(
     spec.placeholder,
     spec.claudePlaceholder === undefined ? undefined : {
       placeholder: spec.claudePlaceholder,
       agents: spec.config.agents,
     },
   );
+}
+
+/** The whole environment devc-sbx sets: {@link baseEnv} and {@link credentialEnvFor}. */
+export function sandboxEnvFor(spec: SandboxSpec): Record<string, string> {
+  return { ...baseEnv(), ...credentialEnvFor(spec) };
 }
 
 /**
@@ -200,7 +215,8 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
     workspaceMount: workspace.workspaceMount,
     workspaceFolder: workspace.workspaceFolder,
     mounts,
-    containerEnv: sandboxEnvFor(spec),
+    containerEnv: baseEnv(),
+    remoteEnv: credentialEnvFor(spec),
     runArgs: [
       `--network=${spec.network}`,
       `--name=${spec.containerName}`,
