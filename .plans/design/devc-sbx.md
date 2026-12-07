@@ -165,6 +165,9 @@ host
 
 ## User config — `~/.config/devc-sbx/config.jsonc`
 
+The target shape is the contract in [devc-sbx-config.md](devc-sbx-config.md) (2026-12-07); it wins
+where this section differs. Today's code still has `egress.mode`/`egress.private` and no `credential`.
+
 ```jsonc
 {
   // ---- Sandbox ----
