@@ -1,7 +1,7 @@
 # devc-sbx-claude-credential — the Claude credential only in the proxy
 
-**Not ready: a capture pass comes first (step 0), as in devc-sbx-gh-api. Every claim below
-marked "unverified" is settled there.**
+**Ready (2026-12-07): the capture pass (step 0) is done; its findings set the hosts, headers,
+env names and placeholder shape in Contracts.**
 
 Today Claude Code in a sandbox logs in with `/login`, and its OAuth token sits in
 `~/.claude/.credentials.json` inside the sandbox — in the agents Feature's per-sandbox
@@ -60,6 +60,18 @@ user's own mounts, with no special handling; this plan follows that).
   [devc-sbx-config-contract](devc-sbx-config-contract.md) (2026-12-07) as
   `services.github.credential`.
 
+## Decided with the user (2026-12-07)
+
+- **No `devc-sbx claude-token` helper** (the open question, closed). The README says: run
+  `claude setup-token`, save the token in a 0600 file (or an env variable), and set
+  `services.claude.credential` to `{ "file": "..." }` (or `{ "env": "..." }`); a `command`
+  (keychain, password manager) is the alternative.
+- Config per the contract: `services.claude.credential` is exactly one of `env` / `file` /
+  `command`, through `credential.ts`; no `type`, `auth` or `credentialCommand`; the kind (OAuth
+  token or API key) from the prefix. No default; unset, `up` prints the one note line.
+- **Folded-in fix**: `up` on a sandbox that is already running reports "already up" without
+  reading any credential (GitHub's included); today it reads them first.
+
 ## Adopted from the config contract (2026-12-07)
 
 The config contract ([design/devc-sbx-config.md](design/devc-sbx-config.md), § `credential` and
@@ -82,8 +94,8 @@ The config contract ([design/devc-sbx-config.md](design/devc-sbx-config.md), § 
 
 ## Checklist
 
-- [ ] Step 0: capture pass (below); findings written into this plan; Contracts updated
-- [ ] The user's answer to the open question (the `claude-token` helper) recorded
+- [x] Step 0: capture pass (below); findings written into this plan; Contracts updated
+- [x] The user's answer to the open question (the `claude-token` helper) recorded: no helper
 - [ ] Config: `services.claude` with `credential` (Contracts; validated by
       `parseCredentialSource`), accepted under `services`; starter config comment in the
       Services section after `github`
@@ -104,44 +116,94 @@ The config contract ([design/devc-sbx-config.md](design/devc-sbx-config.md), § 
       keychain command, 0600 file, env); the Claude home section points at the token's absence
 - [ ] Design doc: Sub-plans row, threat model item 1 (no exception), "Later" entry removed
 
-## Step 0: capture pass (all unverified until done)
+## Step 0: capture pass (done 2026-12-07)
 
-Run Claude Code (and pi and opencode with the same credential) in a sandbox with the proxy in a
-log-only mode that MITMs every candidate host and records method, host, path and which headers
-carry a credential (never their values), for: `claude -p "hi"`, an interactive session with a
-tool call, `/status`, `/usage` (or `/cost`), `/model`, a WebFetch, `claude update`, start-up
-with telemetry on and off (`DISABLE_TELEMETRY`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`),
-and a first start on an empty Claude home.
+Done in the dev container, never with the user's Claude login: Claude Code 2.1.337 (the native
+build, `~/.local/share/claude/versions/2.1.337`, a Bun binary whose bundled JS was read with
+`strings`; names below are the minified ones, so they locate code in this build only), pi 1.7.0
+(`@earendil-works/pi-ai`) and opencode 1.19.6 (Bun binary, read the same way). Runs: `claude -p
+"hi" </dev/null` under `env -i` with `HOME` and `CLAUDE_CONFIG_DIR` set to empty scratch dirs,
+no real credential variable, a fake token in the variable under test, and `HTTPS_PROXY` at a
+local logger that recorded `CONNECT host:port` only (no TLS interception; first refusing every
+CONNECT, then tunnelling). Interactive screens, `/status`, `/usage`, WebFetch and `claude
+update` were not run (they need a real token or a TTY): those are host checks below.
 
-Record:
-
-1. **Hosts and endpoints the credential is sent to.** Expected (unverified): `api.anthropic.com`
-   (`/v1/messages`, `/v1/messages/count_tokens`, `/api/oauth/…` profile/usage/roles,
-   `/api/claude_code/…`), possibly `claude.ai` / `console.anthropic.com` (OAuth, account
-   pages), `statsig.anthropic.com` or another telemetry host, Sentry. Each host is either a
-   credential host (MITM, swap) or not (tunnel; the placeholder there is worthless).
-2. **Header shape per credential kind.** Expected (unverified): OAuth token as
-   `Authorization: Bearer <token>` with an `anthropic-beta: oauth-…` header; API key as
-   `x-api-key: <key>`. Any other place the token appears (query, body, cookie) is a finding.
-3. **Local validation of the token format.** Does Claude Code check the prefix
-   (`sk-ant-oat01-` for setup tokens, `sk-ant-api03-` for keys) or length before sending? If
-   so, the placeholder must carry the real prefix (Contracts → Placeholder).
-4. **Behavior on a missing or rejected token**: what `/login` does with an env token set, the
-   message on a 401, whether it then falls back to `.credentials.json` or prompts.
-5. **Precedence** when both an env token and `.credentials.json` exist (a mounted Claude home
-   with an old login).
-6. **Refresh**: confirm a `setup-token` token is used as-is with no refresh calls; whether the
-   API-key path makes any non-API call.
-7. **Scope of a `setup-token` token**: does it work for every endpoint Claude Code calls, or only
-   inference? Account, usage and status screens (`/status`, `/usage`) may fail with it; record
-   which, and the message shown.
-8. **Onboarding**: does a token in env skip the first-run and onboarding screens (theme, login
-   method, trust)? `~/.claude.json` (under `CLAUDE_CONFIG_DIR`) is per sandbox unless the user
-   mounts a Claude home, so every new sandbox starts there.
-9. **pi and opencode**: which env names each reads for an API key and for an OAuth token
-   (expected, unverified: `ANTHROPIC_API_KEY` for both; pi's `ANTHROPIC_OAUTH_TOKEN`;
-   opencode's own auth file for OAuth), which hosts and headers they use, and whether either
-   checks the token format locally.
+1. **Hosts the credential goes to.** Every run (OAuth and API key, with and without the real
+   prefix) connected only to `api.anthropic.com:443` (8–9 connections: inference plus start-up
+   calls), plus `http-intake.logs.us5.datadoghq.com:443` in the API-key runs (Claude Code's error
+   telemetry; it carries no Anthropic credential, and is a tunnelled host where a placeholder
+   would be worthless anyway). Source: `BASE_API_URL: "https://api.anthropic.com"` (the OAuth
+   config object with `TOKEN_URL`, `ROLES_URL`, `API_KEY_URL`), and the `/api/oauth/…` and
+   `/api/claude_cli/…` endpoints all hang off `BASE_API_URL`; no `https://claude.ai/api…` call
+   other than desktop-download redirects. Other credential-bearing hosts found in the source,
+   none needed here: `platform.claude.com/v1/oauth/token` (`/login`'s code exchange and refresh;
+   a setup token never refreshes), `mcp-proxy.anthropic.com` (`MCP_PROXY_URL`, claude.ai
+   connectors over the OAuth bearer: needs scopes a setup token lacks, and API keys cannot use
+   it: "claude.ai MCP proxy is not available on third-party providers"). `ANTHROPIC_BASE_URL`
+   redirects every API call (and the credential) to another host: an owned env key.
+   **Decision: the credential's hosts are `["api.anthropic.com"]` only.**
+2. **Headers.** OAuth token: `Authorization: Bearer <token>` with `anthropic-beta:
+   oauth-2025-04-20` (constant `uh`/`_4n = "oauth-2025-04-20"`; e.g. the bootstrap call builds
+   `{Authorization:`Bearer ${S}`,"anthropic-beta":uh}`, else `{"x-api-key":z}`). API key:
+   `x-api-key: <key>`. `ANTHROPIC_AUTH_TOKEN` is `Authorization: Bearer` without the beta header
+   (gateways). Nothing in query, body or cookie for these kinds (`sk-ant-sid…` session keys go in
+   a `Cookie`, a different, unsupported credential).
+3. **Local format checks.** Neither kind is refused locally: `CLAUDE_CODE_OAUTH_TOKEN=devcsbx_…`
+   and `ANTHROPIC_API_KEY=devcsbx_…` (no prefix) were sent and got the server's 401. But code
+   branches on the prefix: Claude Code's `isAnthropicOAuthToken = (e) => e.startsWith("sk-ant-oat")`
+   (and `CLAUDE_CODE_OAUTH_TOKEN?.startsWith("sk-ant-oat")` in host paths), its API-key telemetry
+   (`e.startsWith("sk-ant-") && e.slice(7,10)==="api"`, else `non_sk_ant`), pi's
+   `isOAuthToken(apiKey) = apiKey.includes("sk-ant-oat")` (OAuth → Bearer plus Claude Code
+   identity headers; anything else → `x-api-key`), and the server answers a prefix-less bearer
+   with "Invalid bearer token" but an `sk-ant-oat01-` one with "OAuth access token is invalid".
+   **Decision: the placeholder carries the real prefix**: `sk-ant-oat01-devcsbx_<40 base62>` or
+   `sk-ant-api03-devcsbx_<40 base62>` (Contracts → Placeholder). Prefixes confirmed:
+   `sk-ant-oat01-` (setup token; the secret scanner's `anthropic-oauth-token` rule
+   `sk-ant-(?:oat|ort)…`), `sk-ant-api03-` (Console key; scanner rule
+   `sk-ant-api03-[a-zA-Z0-9_\-]{93}AA`). The kind is detected from these prefixes; no `type` key
+   is needed.
+4. **Missing or rejected token.** `-p` with a rejected OAuth token prints `Failed to
+   authenticate. API Error: 401 OAuth access token is invalid.` and exits 1; with a rejected API
+   key `Invalid API key · Fix external API key`, exit 1. No fallback to a login file was tried
+   (the Claude home was empty). Source: with an env token a 401 may wait
+   `CLAUDE_CODE_OAUTH_401_WAIT_MS` for a "rotated env token" (zero by default here: the run failed
+   at once). What `/login` does with an env token set: unverified (host check).
+5. **Precedence** (source, `ll()` / `zxi()`, the auth-token source): `apiKeyHelper` in `--bare`
+   mode, then `ANTHROPIC_AUTH_TOKEN`, then `CLAUDE_CODE_OAUTH_TOKEN`, then the token file
+   descriptors, then `apiKeyHelper`, then a profile, then the claude.ai login
+   (`.credentials.json`) last. So an env setup token wins over a mounted Claude home's login, and
+   `ANTHROPIC_AUTH_TOKEN` would win over the placeholder: it must be an owned key. For an API key
+   alongside a claude.ai login, which one an interactive session uses (Claude Code asks about a
+   new `ANTHROPIC_API_KEY`, below): unverified (host check).
+6. **Refresh.** An env `CLAUDE_CODE_OAUTH_TOKEN` is used as-is: refreshing needs
+   `CLAUDE_CODE_OAUTH_REFRESH_TOKEN` plus `CLAUDE_CODE_OAUTH_SCOPES` (source: "CLAUDE_CODE_OAUTH_SCOPES
+   is required when using CLAUDE_CODE_OAUTH_REFRESH_TOKEN"), which devc-sbx never sets. No run
+   contacted `platform.claude.com`. The API-key path made no non-API Anthropic call.
+7. **Scope of a setup token.** Source: "env-var and setup-token sessions default to
+   user:inference only". So inference works; features needing `user:profile`,
+   `user:mcp_servers` and the like (claude.ai connectors, Claude in Chrome, profile-based plan
+   and usage display) do not. Which screens (`/status`, `/usage`) show what with it: host check.
+8. **Onboarding.** Not observable without a TTY: host check. Source facts: `~/.claude.json`
+   (under `CLAUDE_CONFIG_DIR`) is per sandbox, so the theme and folder-trust screens come back in
+   each new sandbox (as today); a new `ANTHROPIC_API_KEY` is asked about once interactively and
+   the answer kept in `customApiKeyResponses` (a truncated form of the key), so the stable
+   per-sandbox placeholder is asked about once per sandbox.
+9. **pi and opencode.**
+   - pi (`pi-ai/dist/providers/anthropic.js`, `env-api-keys.js`): reads `ANTHROPIC_AUTH_TOKEN`
+     first (as `Authorization: Bearer`), then `ANTHROPIC_OAUTH_TOKEN`, then `ANTHROPIC_API_KEY`;
+     the header follows the value (`includes("sk-ant-oat")` → Bearer with Claude Code's OAuth
+     headers, else `x-api-key`); host `https://api.anthropic.com`; no local format refusal.
+     **Confirmed: pi gets `ANTHROPIC_OAUTH_TOKEN` (OAuth kind) or `ANTHROPIC_API_KEY` (API-key
+     kind).**
+   - opencode 1.19.6: the Anthropic provider's env is `["ANTHROPIC_API_KEY"]` (`x-api-key`, via
+     `@ai-sdk/anthropic` and the Anthropic SDK, which also reads `ANTHROPIC_AUTH_TOKEN` and
+     `ANTHROPIC_BASE_URL`); no env name for an OAuth token (its Claude Pro/Max login is its own
+     auth file); no `sk-ant-` check. **Confirmed: opencode gets `ANTHROPIC_API_KEY` for the
+     API-key kind; nothing for the OAuth kind** (it keeps its own login, as today).
+   - Hosts and headers seen in their own runs: not run (source only); a host check.
+- **TLS trust**: Claude Code's native build reads `NODE_EXTRA_CA_CERTS` ("CA certs: Appended extra
+  certificates from NODE_EXTRA_CA_CERTS") and the system store paths, both of which the sandbox
+  already has for the proxy CA.
 
 ## Existing touchpoints
 
@@ -318,12 +380,9 @@ As the contract (design/devc-sbx-config.md § `services.claude`):
   gateways): only the first is a supported kind here.
 - The agents Feature's `claudeSeed` (links host files into `~/.claude`) is unrelated.
 
-## Open questions (for the user)
+## Open questions
 
-1. **A `devc-sbx claude-token` helper?** It would run `claude setup-token` on the host and store
-   the result in the macOS keychain under the devc-sbx name (`devc-sbx-claude`), so the example
-   `credential` command works with no other step. Without it the README tells the user to run
-   `claude setup-token` and store the token themselves. Not decided.
+None. (The `devc-sbx claude-token` helper: not built, decided 2026-12-07.)
 
 ## Tests
 
