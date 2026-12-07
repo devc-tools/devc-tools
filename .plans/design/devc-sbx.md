@@ -99,8 +99,12 @@ host
 - **A sandbox is a folder**, cwd by default: its path is the sandbox's identity (id, state dir,
   labels). In bind mode it is mounted; it may be a repo, or hold many repos and their
   `<repo>.worktrees/` counterparts, and every repo in it gets frozen git metadata. In volume mode nothing of it is mounted or read.
-- **Unlisted repos are refused** by default; `"unlisted": "anonymous"` lets public repos through
-  without a credential.
+- **Repos not listed follow egress** (no setting; `unlisted` cut 2026-12-07). Open egress lets
+  public ones through without a credential; an allowlist refuses them; pushes to them are always
+  refused. The proxy intercepts only github.com, so `codeload.github.com` and
+  `raw.githubusercontent.com` are tunnelled like any site: under open egress a public repo's
+  archive was already downloadable and refusing only blocked `git clone`. The CLI derives the
+  policy's `github.unlisted` (`"anonymous"` / `"refuse"`) from `egress.allow`.
 - **Push rules per repo.** No rules → no pushes. `*` matches every branch but the default; the
   default branch needs a rule naming it with `"default": true`. Force and delete are per rule.
   Tags have rules of their own, with the same `force` (move) and `delete` switches.
@@ -214,8 +218,7 @@ where this section differs. Built in full (`services.claude` by devc-sbx-claude-
           "workflows": false // default; true allows new .github/workflows|actions files
         },
         "emeraldwalk/other": {} // listed: fetch with credential, no pushes
-      },
-      "unlisted": "refuse" // "refuse" (default) | "anonymous" (public, no credential)
+      } // repos not listed follow egress: public ones open with "*", refused with an allowlist
     },
     "claude": {
       // no default; a "claude setup-token" token or a Console API key (kind from the prefix)

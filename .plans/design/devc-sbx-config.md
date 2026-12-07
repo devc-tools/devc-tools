@@ -174,8 +174,10 @@ Exit 2, naming the key:
 
 ## Gaps (today's code vs this contract)
 
-- `services.github.unlisted` still exists (cut 2026-12-07: repos not listed follow `egress`).
+None.
 
 Earlier: devc-sbx-config-contract (2026-12-07) closed the egress, `read`, GitHub-credential and
 starter config gaps; devc-sbx-claude-credential (2026-12-07) built `services.claude` (its
-`credential` through the shared credential-source module, the kind from the prefix).
+`credential` through the shared credential-source module, the kind from the prefix); the
+`services.github.unlisted` cut (2026-12-07) made repos not listed follow `egress` (the policy's
+`github.unlisted` is derived: `"anonymous"` with `"*"`, `"refuse"` with an allowlist).

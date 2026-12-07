@@ -136,6 +136,12 @@ export function expandHome(path: string, home: string): string;
 `cd devc-sbx/cli && deno fmt --check && deno lint && deno task check && deno task test`: 131
 passed, 3 ignored (e2e, gated). `cd devc-sbx/proxy && go test ./...`: pass.
 
+## Implementation notes
+
+- Follow-up (2026-12-07): `services.github.unlisted` cut (refused, exit 2); repos not listed
+  follow `egress` (the policy's `unlisted` derived: `"anonymous"` with `"*"`, `"refuse"` with an
+  allowlist); schema and proxy unchanged.
+
 ## Host checks (the user)
 
 1. Edit `~/.config/devc-sbx/config.jsonc`: remove `egress.mode` and `egress.private` if present
