@@ -267,7 +267,7 @@ function badPathChar(path: string): string | null {
 }
 
 /**
- * Where host paths are in the sandbox: at their own path (`host`, `paths.target` unset), or the
+ * Where host paths are in the sandbox: at their own path (`host`, `workspace.target: "host"`), or the
  * folder at `target` and everything inside it at `<target>/<path relative to the folder>`.
  */
 export type PathLayout =
@@ -293,7 +293,7 @@ export function containerPathFor(layout: PathLayout, hostPath: string): string {
 /** The `up` and `status` line naming the layout. */
 export function layoutLine(plan: FolderPlan): string {
   return plan.layout.mode === 'host'
-    ? 'host (the folder is at its own path in the sandbox)'
+    ? 'host (the folder is at its own path)'
     : `the folder is ${plan.workspaceFolder} in the sandbox`;
 }
 
@@ -333,7 +333,10 @@ function isAbsolutePointer(value: string): boolean {
  * With a target, refuses a checkout in the folder whose link files hold an absolute path:
  * it names a host path that does not exist in the sandbox. Read from files only.
  */
-async function assertRelativePointers(c: Checkout): Promise<void> {
+async function assertRelativePointers(
+  c: Checkout,
+  target: string,
+): Promise<void> {
   if (c.kind !== 'worktree' && c.kind !== 'linked') return;
   const files: Array<[string, string | null]> = [
     [`${c.path}/.git`, await readGitdirPointer(`${c.path}/.git`)],
@@ -346,11 +349,13 @@ async function assertRelativePointers(c: Checkout): Promise<void> {
   for (const [file, value] of files) {
     if (value === null || !isAbsolutePointer(value)) continue;
     throw usageError(
-      `${file} holds an absolute path (${value}), which does not exist in the sandbox with paths.target set. ${
+      `${
+        c.kind === 'worktree' ? 'the worktree' : 'the checkout'
+      } ${c.path}: ${file} holds an absolute path (${value}), which does not exist in the sandbox at workspace.target ${target}. ${
         c.kind === 'worktree'
           ? `Run "git worktree repair --relative-paths" in ${c.path} (git 2.48+)`
           : 'Make its gitdir: line relative'
-      }, or remove paths.target`,
+      }, or set "workspace": { "target": "host" } to mount the folder at its own path`,
     );
   }
 }
@@ -369,7 +374,7 @@ function chooseLayout(
   const o = outside[0];
   if (o !== undefined) {
     throw usageError(
-      `${o.gitDir} (used by ${o.usedBy}) is outside ${folder}; with paths.target only the folder is mounted, at ${target}, so it has no place in the sandbox. Run "devc-sbx up" in a folder that holds both, or remove paths.target`,
+      `${o.gitDir} (used by ${o.usedBy}) is outside ${folder}; with workspace.target ${target} only the folder is mounted, at ${target}, so it has no place in the sandbox. Run "devc-sbx up" in a folder that holds both, or set "workspace": { "target": "host" } to mount the folder at its own path`,
     );
   }
   return { mode: 'target', folder, target };
@@ -452,7 +457,7 @@ export async function planFolder(
     opts.target,
   );
   if (layout.mode === 'target') {
-    for (const c of checkouts) await assertRelativePointers(c);
+    for (const c of checkouts) await assertRelativePointers(c, layout.target);
   }
   const at = (p: string) => containerPathFor(layout, p);
 

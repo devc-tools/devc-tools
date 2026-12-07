@@ -30,10 +30,12 @@ import {
 
 const TOKEN = 'ghp_REALTOKENrealtoken0123456789';
 
+/** Host layout, so most tests see host paths; the default target is tested on its own. */
 const CONFIG = `{
   // a comment
-  "github": { "repos": { "o/r": { "push": [{ "branch": "*" }] } } },
-  "git": { "email": "cfg@example.com" }
+  "git": { "email": "cfg@example.com" },
+  "workspace": { "target": "host" },
+  "services": { "github": { "repos": { "o/r": { "push": [{ "branch": "*" }] } } } }
 }`;
 
 /** A runner answering like a healthy host with no sandbox yet. */
@@ -428,7 +430,10 @@ Deno.test('up: a clones path inside the folder is exit 2', async () => {
     const { home, folder } = await setup(t);
     await Deno.writeTextFile(
       `${home}/.config/devc-sbx/config.jsonc`,
-      JSON.stringify({ clones: { path: `${folder}/clones` } }),
+      JSON.stringify({
+        clones: { path: `${folder}/clones` },
+        workspace: { target: 'host' },
+      }),
     );
     const err = await assertRejects(
       () => up(fakeDeps(home, healthyRunner()), folder),
@@ -535,7 +540,7 @@ Deno.test('reload keeps the placeholder, takes the new rules, and SIGHUPs the pr
     const first = JSON.parse(await Deno.readTextFile(paths.policy));
     await Deno.writeTextFile(
       `${home}/.config/devc-sbx/config.jsonc`,
-      JSON.stringify({ github: { repos: { 'o/new': {} } } }),
+      JSON.stringify({ services: { github: { repos: { 'o/new': {} } } } }),
     );
     const runner = healthyRunner().on(starts('docker', 'ps'), {
       stdout: 'p1\tn\tproxy\trunning\tdefault\n',
@@ -912,22 +917,22 @@ Deno.test('init writes config.jsonc and devc.jsonc, never overwrites, exit 2 whe
   });
 });
 
-// paths.target.
+// workspace.target.
 
-/** CONFIG with `paths.target` set, plus `extra` top-level keys. */
+/** CONFIG with `workspace.target` set (absent: the default, `/workspaces`), plus `extra` keys. */
 function wsConfig(
-  target = '/workspaces',
+  target?: string,
   extra: Record<string, unknown> = {},
 ): string {
   return JSON.stringify({
-    github: { repos: { 'o/r': { push: [{ branch: '*' }] } } },
     git: { email: 'cfg@example.com' },
-    paths: { target },
+    ...(target === undefined ? {} : { workspace: { target } }),
+    services: { github: { repos: { 'o/r': { push: [{ branch: '*' }] } } } },
     ...extra,
   });
 }
 
-Deno.test('up: paths.target mounts the folder at the target and says so', async () => {
+Deno.test('up: the default workspace.target mounts the folder at /workspaces and says so', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t, wsConfig());
     const dc = new FakeDevcontainer({
@@ -965,7 +970,7 @@ Deno.test('up: paths.target mounts the folder at the target and says so', async 
     assertEquals(conn.remoteWorkspaceFolder, '/workspaces');
     assertStringIncludes(
       deps.lines.join('\n'),
-      '  paths: the folder is /workspaces in the sandbox',
+      '  workspace: the folder is /workspaces in the sandbox',
     );
   });
 });
@@ -977,7 +982,7 @@ Deno.test('up: host mode says so', async () => {
     assertEquals(await up(deps, folder), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
-      '  paths: host (the folder is at its own path in the sandbox)',
+      '  workspace: host (the folder is at its own path)',
     );
     const merged = JSON.parse(
       await Deno.readTextFile(
@@ -988,7 +993,7 @@ Deno.test('up: host mode says so', async () => {
   });
 });
 
-Deno.test('up: paths.target refusals are exit 2 before Docker', async () => {
+Deno.test('up: workspace.target refusals are exit 2 before Docker', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t, wsConfig());
     // A worktree in the folder whose main repo is outside it.
@@ -1040,11 +1045,11 @@ Deno.test('up: paths.target refusals are exit 2 before Docker', async () => {
       SandboxError,
     );
     assertEquals(reserved.code, 2);
-    assertStringIncludes(reserved.message, 'paths.target');
+    assertStringIncludes(reserved.message, 'workspace.target');
   });
 });
 
-Deno.test('up: paths.target guards the user file on the mapped targets and ${containerWorkspaceFolder}', async () => {
+Deno.test('up: workspace.target guards the user file on the mapped targets and ${containerWorkspaceFolder}', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t, wsConfig());
     for (
@@ -1070,7 +1075,7 @@ Deno.test('up: paths.target guards the user file on the mapped targets and ${con
   });
 });
 
-Deno.test('status: the paths line, and a running sandbox with another layout', async () => {
+Deno.test('status: the workspace line, and a running sandbox with another layout', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     await up(fakeDeps(home, healthyRunner()), folder);
@@ -1088,7 +1093,7 @@ Deno.test('status: the paths line, and a running sandbox with another layout', a
     assertEquals(await status(deps, folder), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
-      'paths: host (the folder is at its own path in the sandbox)',
+      'workspace: host (the folder is at its own path)',
     );
     assertEquals(deps.lines.join('\n').includes('the running sandbox'), false);
 
@@ -1100,7 +1105,7 @@ Deno.test('status: the paths line, and a running sandbox with another layout', a
     assertEquals(await status(deps, folder), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
-      `paths: the folder is /workspaces in the sandbox — the running sandbox has it at ${folder}; "devc-sbx down" and "up" to apply`,
+      `workspace: the folder is /workspaces in the sandbox — the running sandbox has it at ${folder}; "devc-sbx down" and "up" to apply`,
     );
 
     // A planning refusal: a git dir outside the folder.

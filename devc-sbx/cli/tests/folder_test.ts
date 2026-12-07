@@ -259,7 +259,7 @@ Deno.test('more repos than --max-repos is refused, and the limit can be raised',
   });
 });
 
-// paths.target: the folder is the target, everything in it <target>/<rel>.
+// workspace.target: the folder is the target, everything in it <target>/<rel>.
 
 /** A bind spec from `source` to `target`. */
 const map = (source: string, target: string, readonly = false) =>
@@ -369,7 +369,7 @@ Deno.test('target: a repo folder is /workspaces itself; host mode is unchanged',
     assertEquals(host.workspaceFolder, f);
     assertEquals(
       layoutLine(host),
-      'host (the folder is at its own path in the sandbox)',
+      'host (the folder is at its own path)',
     );
   });
 });
@@ -383,7 +383,7 @@ Deno.test('target: a git dir outside the folder is refused, naming it and its ch
       `${t}/inner`,
       `${t}/main/.git (used by ${t}/inner/wt) is outside ${t}/inner`,
       'Run "devc-sbx up" in a folder that holds both',
-      'remove paths.target',
+      'set "workspace": { "target": "host" }',
     );
     // The worktree as the folder itself: its main repo is outside it too.
     await refusedWs(
@@ -441,8 +441,10 @@ Deno.test('target: absolute worktree and gitdir links are refused, naming the fi
     await git(`${f}/a`, 'worktree', 'add', '-q', `${f}/wt`, '-b', 'wt');
     await refusedWs(
       f,
-      `${f}/wt/.git holds an absolute path (${f}/a/.git/worktrees/wt)`,
+      `the worktree ${f}/wt: ${f}/wt/.git holds an absolute path (${f}/a/.git/worktrees/wt)`,
+      'in the sandbox at workspace.target /workspaces',
       `git worktree repair --relative-paths" in ${f}/wt`,
+      'or set "workspace": { "target": "host" } to mount the folder at its own path',
     );
     // host mode takes it as before.
     await planFolder(f, { home: HOME });
@@ -488,7 +490,7 @@ Deno.test('target: a submodule-style .git file must point relatively', async () 
     );
     await refusedWs(
       f,
-      `${f}/app/lib/.git holds an absolute path`,
+      `the checkout ${f}/app/lib: ${f}/app/lib/.git holds an absolute path`,
       'Make its gitdir: line relative',
     );
     await Deno.writeTextFile(

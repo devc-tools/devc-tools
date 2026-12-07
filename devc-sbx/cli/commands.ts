@@ -17,6 +17,7 @@ import { resolveRemoteEnv } from '@devc-tools/core/default_config.ts';
 import { mountSpecProblems } from '@devc-tools/core/mount_check.ts';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import {
+  HOST_TARGET,
   initConfig,
   loadConfig,
   type SandboxConfig,
@@ -280,7 +281,7 @@ export interface UpOptions {
   maxRepos?: number;
 }
 
-/** Plans `folder` under the config's `paths`. */
+/** Plans `folder` under the config's `workspace.target` (`"host"`: no target). */
 async function planWithConfig(
   deps: Deps,
   folder: string,
@@ -290,7 +291,9 @@ async function planWithConfig(
   return await planFolder(folder, {
     home: deps.home,
     maxRepos,
-    target: config.paths.target,
+    target: config.workspace.target === HOST_TARGET
+      ? undefined
+      : config.workspace.target,
   });
 }
 
@@ -589,7 +592,7 @@ export async function up(
       plan.checkouts.filter((c) => c.kind !== 'bare').length
     } (git metadata frozen), clones: ${config.clones.path} (volume ${clonesVolume})`,
   );
-  deps.out(`  paths: ${layoutLine(plan)}`);
+  deps.out(`  workspace: ${layoutLine(plan)}`);
   for (const l of policySummary(policy)) deps.out(l);
   deps.out('Open a shell in it with "devc-sbx exec".');
   return EXIT.ok;
@@ -742,7 +745,7 @@ export async function status(
       } catch { /* no saved connection: nothing to compare */ }
     }
     deps.out(
-      `paths: ${layoutLine(plan)}${
+      `workspace: ${layoutLine(plan)}${
         running !== null && running !== plan.workspaceFolder
           ? ` — the running sandbox has it at ${running}; "devc-sbx down" and "up" to apply`
           : ''
@@ -837,7 +840,7 @@ export async function reload(
   deps.out('devc-sbx: proxy reloaded with:');
   for (const l of policySummary(policy)) deps.out(l);
   deps.out(
-    'Changes to agents, herdr, git, image, clones, unsafe or the user devcontainer take "down" and "up".',
+    'Changes to agents, clones, git, herdr, image, workspace, unsafe or the user devcontainer take "down" and "up".',
   );
   return EXIT.ok;
 }

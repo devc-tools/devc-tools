@@ -52,15 +52,19 @@ Deno.test({
       await Deno.writeTextFile(
         `${home}/.config/devc-sbx/config.jsonc`,
         JSON.stringify({
-          github: {
-            repos: {
-              [repo]: {
-                push: [{ branch: 'devc-sbx-e2e-*', delete: true }],
+          agents: [],
+          herdr: false,
+          // Host layout: this test's worktree has git's default absolute links.
+          workspace: { target: 'host' },
+          services: {
+            github: {
+              repos: {
+                [repo]: {
+                  push: [{ branch: 'devc-sbx-e2e-*', delete: true }],
+                },
               },
             },
           },
-          agents: [],
-          herdr: false,
         }),
       );
       const folder = `${t}/work`;
@@ -211,7 +215,7 @@ Deno.test({
 
 Deno.test({
   name:
-    'e2e: paths.target "/workspaces": the folder is /workspaces, nested repos, relative worktree, push, clean audit',
+    'e2e: workspace.target "/workspaces" (the default): the folder is /workspaces, nested repos, relative worktree, push, clean audit',
   ignore: !enabled,
   sanitizeResources: false,
   sanitizeOps: false,
@@ -223,16 +227,18 @@ Deno.test({
       await Deno.writeTextFile(
         `${home}/.config/devc-sbx/config.jsonc`,
         JSON.stringify({
-          github: {
-            repos: {
-              [repo]: {
-                push: [{ branch: 'devc-sbx-e2e-*', delete: true }],
+          agents: [],
+          herdr: false,
+          // No workspace key: the default target, /workspaces.
+          services: {
+            github: {
+              repos: {
+                [repo]: {
+                  push: [{ branch: 'devc-sbx-e2e-*', delete: true }],
+                },
               },
             },
           },
-          agents: [],
-          herdr: false,
-          paths: { target: '/workspaces' },
         }),
       );
       const folder = `${t}/code-sbx`;

@@ -31,7 +31,7 @@ export type Unlisted = 'refuse' | 'anonymous';
 export type EgressMode = 'open' | 'allowlist';
 export type EgressPrivate = 'deny' | 'allow';
 /**
- * Container paths `paths.target` must not equal or sit under: the image's system trees (a bind
+ * Container paths `workspace.target` must not equal or sit under: the image's system trees (a bind
  * there would shadow or break the container), the remote user's home (`/home/vscode`, by refusing
  * `/home`), and every tree the sandbox layer mounts into (`/etc/devc-sbx`, `/etc/gitconfig`,
  * `/etc/claude-code`, all under `/etc`). `/` is refused separately (it holds them all). `/lib*`
@@ -85,27 +85,43 @@ export const UNSAFE_MEANINGS = {
 } as const;
 export type UnsafeValue = keyof typeof UNSAFE_MEANINGS;
 
-/** The validated config with every default filled in. */
+/** `workspace.target`'s value for the folder at its own path in the sandbox. */
+export const HOST_TARGET = 'host';
+/** `workspace.target`'s default: where devc mounts projects. */
+export const DEFAULT_TARGET = '/workspaces';
+
+/** The GitHub service block (`services.github`). */
+export interface GitHubService {
+  repos: Record<string, RepoEntry>;
+  unlisted: Unlisted;
+}
+
+/**
+ * The validated config with every default filled in. Keys are in the file's order: the sandbox
+ * settings alphabetically with `unsafe` last, then `services`.
+ */
 export interface SandboxConfig {
-  github: { repos: Record<string, RepoEntry>; unlisted: Unlisted };
+  agents: string[];
+  clones: { path: string; volume: string };
   egress: {
     mode: EgressMode;
     private: EgressPrivate;
     allow: string[];
     deny: string[];
   };
-  clones: { path: string; volume: string };
-  agents: string[];
-  herdr: boolean;
   git: { name?: string; email?: string };
+  herdr: boolean;
   image: string;
+  /**
+   * Where the folder is in the sandbox. `target` is an absolute container path (the folder there,
+   * everything in it at `<target>/<path relative to the folder>`; default `/workspaces`) or
+   * {@link HOST_TARGET} (the folder and everything in it at their own host paths).
+   */
+  workspace: { target: string };
   /** Refusals of the user devcontainer the user lifted. Never in the policy file. */
   unsafe: UnsafeValue[];
-  /**
-   * The mount layout. `target` absent: the folder and everything in it at their own host paths.
-   * Set: the folder at `target`, everything in it at `<target>/<path relative to the folder>`.
-   */
-  paths: { target?: string };
+  /** The services the proxy holds credentials for. */
+  services: { github: GitHubService };
 }
 
 /** `owner/repo`, as the policy schema's `propertyNames` has it. */
@@ -278,14 +294,17 @@ function containerPath(v: unknown, key: string): string {
 }
 
 /**
- * `paths.target`: an absolute, normalized container path (one trailing `/` trimmed), not `/`,
- * nothing a mount spec cannot hold, and not on a reserved root (see
+ * `workspace.target`: {@link HOST_TARGET}, or an absolute, normalized container path (one trailing
+ * `/` trimmed), not `/`, nothing a mount spec cannot hold, and not on a reserved root (see
  * {@link RESERVED_TARGET_ROOTS}).
  */
 function mountTarget(v: unknown, key: string): string {
   let s = str(v, key);
+  if (s === HOST_TARGET) return s;
   if (s.length > 1 && s.endsWith('/')) s = s.slice(0, -1);
-  if (!s.startsWith('/')) fail(key, `"${s}" must be an absolute path`);
+  if (!s.startsWith('/')) {
+    fail(key, `"${s}" must be an absolute path or "${HOST_TARGET}"`);
+  }
   if (s === '/') fail(key, 'must not be /');
   if (s.slice(1).split('/').some((p) => p === '' || p === '.' || p === '..')) {
     fail(key, `"${s}" must be a plain path (no //, . or ..)`);
@@ -313,34 +332,15 @@ function identity(v: unknown, key: string): string | undefined {
   return s;
 }
 
-/**
- * Validates parsed config JSON and fills defaults. Every error is exit 2 and names the key.
- */
-export function validateConfig(raw: unknown): SandboxConfig {
-  if (!isObj(raw)) fail('(top level)', 'must be an object');
-  onlyKeys(
-    raw,
-    [
-      'github',
-      'egress',
-      'clones',
-      'agents',
-      'herdr',
-      'git',
-      'image',
-      'unsafe',
-      'paths',
-    ],
-    '',
-  );
-
-  const github = obj(raw.github, 'github');
-  onlyKeys(github, ['repos', 'unlisted'], 'github');
-  const reposRaw = obj(github.repos, 'github.repos');
+/** The GitHub service block: repos and their rules, and what happens to unlisted repos. */
+function readGitHub(v: unknown, where: string): GitHubService {
+  const github = obj(v, where);
+  onlyKeys(github, ['repos', 'unlisted'], where);
+  const reposRaw = obj(github.repos, `${where}.repos`);
   const repos: Record<string, RepoEntry> = {};
   const seen = new Map<string, string>();
   for (const [name, entry] of Object.entries(reposRaw)) {
-    const key = `github.repos["${name}"]`;
+    const key = `${where}.repos["${name}"]`;
     if (!REPO_KEY_RE.test(name)) {
       fail(key, 'a repo key must be shaped owner/repo');
     }
@@ -354,34 +354,59 @@ export function validateConfig(raw: unknown): SandboxConfig {
   }
   const unlisted = github.unlisted ?? 'refuse';
   if (unlisted !== 'refuse' && unlisted !== 'anonymous') {
-    fail('github.unlisted', 'must be "refuse" or "anonymous"');
+    fail(`${where}.unlisted`, 'must be "refuse" or "anonymous"');
   }
+  return { repos, unlisted };
+}
 
-  const egressRaw = obj(raw.egress, 'egress');
-  onlyKeys(egressRaw, ['mode', 'private', 'allow', 'deny'], 'egress');
-  const mode = egressRaw.mode ?? 'open';
-  if (mode !== 'open' && mode !== 'allowlist') {
-    fail('egress.mode', 'must be "open" or "allowlist"');
+/**
+ * Top-level keys of earlier config layouts, refused with where their settings went. Never
+ * migrated silently: the user moves them.
+ */
+const MOVED_KEYS: Record<string, string> = {
+  github:
+    'moved; put this block under "services": { "github": { … } } (same contents)',
+  paths:
+    'renamed; "paths": { "target": … } is now "workspace": { "target": … } (default "/workspaces"; "host" for the folder at its own path)',
+};
+
+/**
+ * Validates parsed config JSON and fills defaults. Every error is exit 2 and names the key.
+ */
+export function validateConfig(raw: unknown): SandboxConfig {
+  if (!isObj(raw)) fail('(top level)', 'must be an object');
+  for (const [k, why] of Object.entries(MOVED_KEYS)) {
+    if (k in raw) fail(k, why);
   }
-  const priv = egressRaw.private ?? 'deny';
-  if (priv !== 'deny' && priv !== 'allow') {
-    fail('egress.private', 'must be "deny" or "allow"');
-  }
-  const allow = arr(egressRaw.allow, 'egress.allow').map((h, i) =>
-    egressEntry(h, `egress.allow[${i}]`)
+  onlyKeys(
+    raw,
+    [
+      'agents',
+      'clones',
+      'egress',
+      'git',
+      'herdr',
+      'image',
+      'workspace',
+      'unsafe',
+      'services',
+    ],
+    '',
   );
-  const deny = arr(egressRaw.deny, 'egress.deny').map((h, i) => {
-    const k = `egress.deny[${i}]`;
-    const entry = egressEntry(h, k);
-    const host = entry.startsWith('[') ? '' : entry.split(':')[0];
-    if (INTERCEPTED_HOSTS.includes(host)) {
-      fail(
-        k,
-        `${host} is governed by the github repo rules, never by egress`,
-      );
-    }
-    return entry;
-  });
+
+  const agents = raw.agents === undefined
+    ? ['claude']
+    : arr(raw.agents, 'agents').map((a, i) => {
+      const k = `agents[${i}]`;
+      const name = str(a, k);
+      if (!(name in AGENTS)) {
+        fail(k, `"${name}" is not one of ${Object.keys(AGENTS).join(', ')}`);
+      }
+      return name;
+    });
+  if (new Set(agents).size !== agents.length) {
+    fail('agents', 'lists an agent twice');
+  }
 
   const clonesRaw = obj(raw.clones, 'clones');
   onlyKeys(clonesRaw, ['path', 'volume'], 'clones');
@@ -407,21 +432,31 @@ export function validateConfig(raw: unknown): SandboxConfig {
     );
   }
 
-  const agents = raw.agents === undefined
-    ? ['claude']
-    : arr(raw.agents, 'agents').map((a, i) => {
-      const k = `agents[${i}]`;
-      const name = str(a, k);
-      if (!(name in AGENTS)) {
-        fail(k, `"${name}" is not one of ${Object.keys(AGENTS).join(', ')}`);
-      }
-      return name;
-    });
-  if (new Set(agents).size !== agents.length) {
-    fail('agents', 'lists an agent twice');
+  const egressRaw = obj(raw.egress, 'egress');
+  onlyKeys(egressRaw, ['mode', 'private', 'allow', 'deny'], 'egress');
+  const mode = egressRaw.mode ?? 'open';
+  if (mode !== 'open' && mode !== 'allowlist') {
+    fail('egress.mode', 'must be "open" or "allowlist"');
   }
-
-  const herdr = bool(raw.herdr, 'herdr') ?? true;
+  const priv = egressRaw.private ?? 'deny';
+  if (priv !== 'deny' && priv !== 'allow') {
+    fail('egress.private', 'must be "deny" or "allow"');
+  }
+  const allow = arr(egressRaw.allow, 'egress.allow').map((h, i) =>
+    egressEntry(h, `egress.allow[${i}]`)
+  );
+  const deny = arr(egressRaw.deny, 'egress.deny').map((h, i) => {
+    const k = `egress.deny[${i}]`;
+    const entry = egressEntry(h, k);
+    const host = entry.startsWith('[') ? '' : entry.split(':')[0];
+    if (INTERCEPTED_HOSTS.includes(host)) {
+      fail(
+        k,
+        `${host} is governed by the services.github repo rules, never by egress`,
+      );
+    }
+    return entry;
+  });
 
   const gitRaw = obj(raw.git, 'git');
   onlyKeys(gitRaw, ['name', 'email'], 'git');
@@ -431,10 +466,18 @@ export function validateConfig(raw: unknown): SandboxConfig {
   const gemail = identity(gitRaw.email, 'git.email');
   if (gemail !== undefined) git.email = gemail;
 
+  const herdr = bool(raw.herdr, 'herdr') ?? true;
+
   const image = raw.image === undefined
     ? DEFAULT_IMAGE
     : str(raw.image, 'image');
   if (/\s/.test(image)) fail('image', 'must not contain whitespace');
+
+  const workspaceRaw = obj(raw.workspace, 'workspace');
+  onlyKeys(workspaceRaw, ['target'], 'workspace');
+  const target = workspaceRaw.target === undefined
+    ? DEFAULT_TARGET
+    : mountTarget(workspaceRaw.target, 'workspace.target');
 
   const unsafe = arr(raw.unsafe, 'unsafe').map((v, i) => {
     const k = `unsafe[${i}]`;
@@ -452,23 +495,20 @@ export function validateConfig(raw: unknown): SandboxConfig {
     if (unsafe.indexOf(v) !== i) fail(`unsafe[${i}]`, `"${v}" is listed twice`);
   });
 
-  const pathsRaw = obj(raw.paths, 'paths');
-  onlyKeys(pathsRaw, ['target'], 'paths');
-  const paths: SandboxConfig['paths'] = {};
-  if (pathsRaw.target !== undefined) {
-    paths.target = mountTarget(pathsRaw.target, 'paths.target');
-  }
+  const servicesRaw = obj(raw.services, 'services');
+  onlyKeys(servicesRaw, ['github'], 'services');
+  const github = readGitHub(servicesRaw.github, 'services.github');
 
   return {
-    github: { repos, unlisted },
-    egress: { mode, private: priv, allow, deny },
-    clones: { path: clonesPath, volume },
     agents,
-    herdr,
+    clones: { path: clonesPath, volume },
+    egress: { mode, private: priv, allow, deny },
     git,
+    herdr,
     image,
+    workspace: { target },
     unsafe,
-    paths,
+    services: { github },
   };
 }
 
@@ -517,37 +557,19 @@ export async function loadConfig(
   return { config: parseConfig(text, path), path };
 }
 
-/** The commented starter `devc-sbx init` writes. It validates as is. */
+/** The commented starter `devc-sbx init` writes. It validates as is and equals the defaults. */
 export const STARTER_CONFIG =
   `// devc-sbx config: the only file devc-sbx reads. Every sandbox uses it.
 // Nothing inside the folder you sandbox is read as configuration.
 {
-  "github": {
-    // The GitHub repos the sandbox may fetch from, and push to under the rules you list.
-    // A repo not listed here is refused (see "unlisted").
-    "repos": {
-      // "your-name/your-repo": {
-      //   // Push rules. No rules: fetch only, no pushes.
-      //   // "*" matches every branch except the default branch, which needs its own
-      //   // rule with "default": true. "force" allows non-fast-forward pushes, "delete"
-      //   // allows deleting the branch.
-      //   "push": [
-      //     { "branch": "*", "force": true },
-      //     { "branch": "main", "default": true }
-      //   ],
-      //   // Tag rules: creating is allowed; "force" allows moving, "delete" removing.
-      //   "tags": [{ "tag": "v*" }],
-      //   // A push that brings a new version of anything under .github/workflows or
-      //   // .github/actions is refused (GitHub runs it with the repo's secrets) unless the
-      //   // branch already has that version on GitHub or it matches the default branch's.
-      //   // true allows such pushes.
-      //   "workflows": false
-      // }
-    },
-    // "refuse": repos not listed above are refused.
-    // "anonymous": public repos not listed above can be cloned, without your credential.
-    "unlisted": "refuse"
-  },
+  // ---- Sandbox ---------------------------------------------------------------------------
+  // What every sandbox installs, what it can reach and where your folder is in it.
+
+  // Agent CLIs to install: any of "claude", "copilot", "pi", "opencode".
+  "agents": ["claude"],
+  // Where the sandbox clones other repos: a path in the sandbox backed by a Docker volume.
+  // "per-sandbox" (one volume per folder), "shared" (one for all sandboxes) or a volume name.
+  "clones": { "path": "/clones", "volume": "per-sandbox" },
   "egress": {
     // "open": the sandbox can reach any other site (not through your GitHub credential).
     // "allowlist": only GitHub and the hosts in "allow".
@@ -563,25 +585,53 @@ export const STARTER_CONFIG =
     // Hosts always refused, in any mode, e.g. ["*.example.net", "metrics.example.org:443"].
     "deny": []
   },
-  // Where the sandbox clones other repos: a path in the sandbox backed by a Docker volume.
-  // "per-sandbox" (one volume per folder), "shared" (one for all sandboxes) or a volume name.
-  "clones": { "path": "/clones", "volume": "per-sandbox" },
-  // Agent CLIs to install: any of "claude", "copilot", "pi", "opencode".
-  "agents": ["claude"],
-  // Install the Herdr terminal multiplexer.
-  "herdr": true
   // Commit name and email in the sandbox. Default: your own git config's user.name/email.
   // "git": { "name": "Your Name", "email": "you@example.com" },
+  // Install the Herdr terminal multiplexer.
+  "herdr": true,
   // The base image the sandbox is built from.
   // "image": "${DEFAULT_IMAGE}",
+  "workspace": {
+    // Where the folder you run "devc-sbx up" in is in the sandbox. A path: the folder is mounted
+    // there and everything in it at <target>/<its path in the folder>; "/workspaces" matches
+    // devc, so agent sessions keyed by the path match devc's. Worktree links must then be
+    // relative ("git worktree repair --relative-paths"). "host": the folder at its own path.
+    "target": "${DEFAULT_TARGET}"
+  },
   // Lift refusals of ~/.config/devc-sbx/devc.jsonc that protect the sandbox: any of "network",
   // "privileged", "sys-admin", "docker-socket". Each weakens it; up and status warn every run.
   // "unsafe": [],
-  // Where the folder is in the sandbox. Default: at its own path. With a target, the folder is
-  // mounted there and everything in it at <target>/<its path in the folder>; "/workspaces"
-  // matches devc, so agent sessions keyed by the path match devc's. Worktree links must then be
-  // relative ("git worktree repair --relative-paths").
-  // "paths": { "target": "/workspaces" }
+
+  // ---- Services --------------------------------------------------------------------------
+  // The services whose credentials the proxy holds. The sandbox only ever gets a stand-in.
+  "services": {
+    "github": {
+      // The GitHub repos the sandbox may fetch from, and push to under the rules you list.
+      // A repo not listed here is refused (see "unlisted").
+      "repos": {
+        // "your-name/your-repo": {
+        //   // Push rules. No rules: fetch only, no pushes.
+        //   // "*" matches every branch except the default branch, which needs its own
+        //   // rule with "default": true. "force" allows non-fast-forward pushes, "delete"
+        //   // allows deleting the branch.
+        //   "push": [
+        //     { "branch": "*", "force": true },
+        //     { "branch": "main", "default": true }
+        //   ],
+        //   // Tag rules: creating is allowed; "force" allows moving, "delete" removing.
+        //   "tags": [{ "tag": "v*" }],
+        //   // A push that brings a new version of anything under .github/workflows or
+        //   // .github/actions is refused (GitHub runs it with the repo's secrets) unless the
+        //   // branch already has that version on GitHub or it matches the default branch's.
+        //   // true allows such pushes.
+        //   "workflows": false
+        // }
+      },
+      // "refuse": repos not listed above are refused.
+      // "anonymous": public repos not listed above can be cloned, without your credential.
+      "unlisted": "refuse"
+    }
+  }
 }
 `;
 

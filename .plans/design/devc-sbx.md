@@ -24,6 +24,7 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)       | `gh` / REST / GraphQL rules on api.github.com                                          |
 | —     | [devc-sbx-user-devcontainer](../devc-sbx-user-devcontainer.md) | A user devcontainer layer in `~/.config/devc-sbx/`, guarded             |
 | —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md) | `paths.target`: host paths, or the folder at a target (`/workspaces`)    |
+| —     | [devc-sbx-config-layout](../devc-sbx-config-layout.md) | Config layout: sandbox settings, then `services` (`services.github`); `workspace.target` (default `/workspaces`, or `"host"`) replaces `paths`; old keys refused |
 | —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md) | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks |
 | —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host by `credentialCommand`; placeholder in the sandbox (capture pass first) |
 | later | (not written)                                  | GitHub App tokens, Jira, release publishing of the image                               |
@@ -72,7 +73,8 @@ host
  │
  ├─ docker network devc-sbx-<id>-int  (--internal: no route out)
  │    ├─ sandbox container   HTTPS_PROXY → proxy:3128, GH_TOKEN=<placeholder>, trusts proxy CA
- │    │    ├─ /work/<folder name>   the folder: root ro, each repo/worktree rw, git metadata frozen
+ │    │    ├─ /workspaces           the folder (workspace.target; "host": its own path):
+ │    │    │                        root ro, each repo/worktree rw, git metadata frozen
  │    │    └─ /clones (configurable) a Docker volume; clone any allowed repo here
  │    └─ proxy container     also on the default bridge network → internet
  │         ├─ github.com / api.github.com / uploads.github.com → MITM, rules, inject
@@ -116,10 +118,11 @@ host
   default) classes the address actually dialed, so DNS rebinding cannot bypass it; an
   `egress.allow` entry with an exact host **and** a port (`host.docker.internal:5432`) is the
   only exception; loopback is never reachable. `egress.deny` refuses hosts in any mode.
-- **Two mount layouts** (devc-sbx-workspace-paths): without `paths.target` (the default) the
-  folder, its repos, worktrees and frozen git pieces are mounted at their own host paths; with
-  one (e.g. `"/workspaces"`) the folder is mounted at the target and everything in it at
-  `<target>/<path relative to the folder>`, so agent sessions keyed by path match devc's. The
+- **Two mount layouts** (devc-sbx-workspace-paths; key and default changed by
+  devc-sbx-config-layout): `workspace.target` is a path (default `"/workspaces"`): the folder is
+  mounted at the target and everything in it at `<target>/<path relative to the folder>`, so
+  agent sessions keyed by path match devc's; or `"host"`: the folder, its repos, worktrees and
+  frozen git pieces are mounted at their own host paths. The
   folder is the only root: a git dir outside it is refused rather than mounted elsewhere, and
   absolute worktree/gitdir links in the folder are refused (relative links keep working). The
   target is a plain absolute path, not `/` and not on the container's or the sandbox layer's own
@@ -127,6 +130,16 @@ host
   not overlapping `clones.path`. Only where things appear in the sandbox changes: the freezes,
   the guards (on the mapped targets, and `${containerWorkspaceFolder}` as the CLI substitutes
   it), the audit and the clones volume are the same.
+- **Config layout** (devc-sbx-config-layout, decided 2026-12-06): the sandbox settings first,
+  alphabetical (`agents`, `clones`, `egress`, `git`, `herdr`, `image`, `workspace`) with
+  `unsafe` last on purpose (each entry weakens the sandbox), then `services`, one block per
+  credential-holding service (`github` first, then the rest alphabetically: `claude` from
+  devc-sbx-claude-credential, `jira` later). Keys inside a block go in the order a user sets
+  them, not alphabetically. Services are never flattened into the top level. `paths` folded into
+  `workspace`, whose `target` **defaults to `/workspaces`**, reversing devc-sbx-workspace-paths'
+  "host layout is the default" (`"host"` keeps it). Old keys (top-level `github`, `paths`) are
+  refused with where they went; nothing is migrated silently. With `/workspaces` the default,
+  absolute worktree links are refused unless the target is `"host"`.
 - **Two workspace modes, planned** (devc-sbx-workspace-modes, decided 2026-12-06): **bind**
   (the default; today's folder mount) and **volume** (opt-in; a per-sandbox Docker volume
   `devc-sbx-<id>-workspace` at the target, filled by cloning through the proxy; work leaves only
@@ -147,34 +160,40 @@ host
 
 ```jsonc
 {
-  "github": {
-    "repos": {
-      "emeraldwalk/devc-tools": {
-        "push": [
-          { "branch": "*", "force": true },
-          { "branch": "main", "default": true }
-        ],
-        "tags": [{ "tag": "v*" }], // create only; "force"/"delete" allow moving/removing
-        "workflows": false // default; true allows new .github/workflows|actions files
-      },
-      "emeraldwalk/other": {} // listed: fetch with credential, no pushes
-    },
-    "unlisted": "refuse" // "refuse" (default) | "anonymous" (public, no credential)
-  },
+  // ---- Sandbox ----
+  "agents": ["claude"],
+  "clones": { "path": "/clones", "volume": "per-sandbox" }, // removed by workspace-modes
   "egress": {
     "mode": "open", // "open" | "allowlist"; allowlist reaches only "allow" hosts
     "private": "deny", // default; "allow" opens this machine and the local network
     "allow": ["host.docker.internal:5432"], // host[:port]; exact host + port = private exception
     "deny": ["*.example.net"] // always refused, any mode
   },
-  "clones": { "path": "/clones", "volume": "per-sandbox" }, // removed by workspace-modes: "workspace": { "mode": "bind" }
-  "agents": ["claude"],
   "herdr": true,
-  "paths": { "target": "/workspaces" } // optional; unset: host paths
+  "workspace": { "target": "/workspaces" }, // default; "host": the folder at its own path
+  "unsafe": [], // last on purpose: each entry weakens the sandbox
+
+  // ---- Services ----
+  "services": {
+    "github": {
+      "repos": {
+        "emeraldwalk/devc-tools": {
+          "push": [
+            { "branch": "*", "force": true },
+            { "branch": "main", "default": true }
+          ],
+          "tags": [{ "tag": "v*" }], // create only; "force"/"delete" allow moving/removing
+          "workflows": false // default; true allows new .github/workflows|actions files
+        },
+        "emeraldwalk/other": {} // listed: fetch with credential, no pushes
+      },
+      "unlisted": "refuse" // "refuse" (default) | "anonymous" (public, no credential)
+    }
+  }
 }
 ```
 
-Plan 3 adds `"api"` per repo. The resolved form the proxy reads is in devc-sbx-proxy-git; the
+Plan 3 adds `"api"` per repo (under `services.github.repos`). The resolved form the proxy reads is in devc-sbx-proxy-git; the
 rest is in devc-sbx-cli. `"unsafe": ["network" | "privileged" | "sys-admin" | "docker-socket"]`
 lifts one refusal of the user devcontainer each (never in the policy file); `up` and `status` warn
 every run while it is set.

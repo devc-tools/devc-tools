@@ -42,7 +42,7 @@ checkout's source no longer matches.
 
 ```sh
 devc-sbx init          # writes ~/.config/devc-sbx/config.jsonc and devc.jsonc
-# edit it: list the GitHub repos the agent may use (see below)
+# edit it: list the GitHub repos the agent may use under services.github (see below)
 cd ~/code/my-project
 devc-sbx up            # start the sandbox for this folder
 devc-sbx exec          # open a shell inside it; run your agent there (e.g. `claude`)
@@ -55,43 +55,62 @@ devc-sbx down          # stop it and check your repos' git settings
 [the user devcontainer file](#your-own-devcontainer-settings-devcjsonc) beside it. Both apply to
 every sandbox. Comments are allowed.
 
+The file has two parts: the **sandbox** settings first (alphabetical, except `unsafe`, which is
+last on purpose: each entry weakens the sandbox), then **`services`**, one block per service
+whose credential the proxy holds (`github` first). `devc-sbx init` writes a commented starter in
+this order.
+
 ```jsonc
 {
-  "github": {
-    "repos": {
-      "your-name/your-repo": {
-        "push": [
-          { "branch": "*", "force": true }, // any branch except the default one
-          { "branch": "main", "default": true } // the default branch needs its own rule
-        ],
-        "tags": [{ "tag": "v*" }], // create tags; "force"/"delete" to move/remove
-        "workflows": false // true: allow pushing new workflow and local action files
-      },
-      "your-name/other-repo": {} // fetch only, no pushes
-    },
-    "unlisted": "refuse" // or "anonymous": public repos not listed can be cloned
-  },
+  // ---- Sandbox ----
+  "agents": ["claude"], // any of "claude", "copilot", "pi", "opencode"
+  "clones": { "path": "/clones", "volume": "per-sandbox" },
   "egress": {
     "mode": "open", // "allowlist": only GitHub and "allow" hosts
     "private": "deny", // never your machine or local network; "allow" opens them
     "allow": [], // e.g. "registry.npmjs.org", "host.docker.internal:5432" (an exception)
     "deny": [] // always refused, e.g. "*.example.net", "metrics.example.org:443"
   },
-  "clones": { "path": "/clones", "volume": "per-sandbox" },
-  "agents": ["claude"], // any of "claude", "copilot", "pi", "opencode"
-  "herdr": true, // the Herdr terminal multiplexer
   "git": { "name": "Your Name", "email": "you@example.com" }, // optional
+  "herdr": true, // the Herdr terminal multiplexer
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu", // optional
+  "workspace": { "target": "/workspaces" }, // the default; "host": the folder at its own path
   "unsafe": [], // optional; see "Lifting a refusal" below
-  "paths": { "target": "/workspaces" } // optional; where the folder is mounted, see "The folder"
+
+  // ---- Services ----
+  "services": {
+    "github": {
+      "repos": {
+        "your-name/your-repo": {
+          "push": [
+            { "branch": "*", "force": true }, // any branch except the default one
+            { "branch": "main", "default": true } // the default branch needs its own rule
+          ],
+          "tags": [{ "tag": "v*" }], // create tags; "force"/"delete" to move/remove
+          "workflows": false // true: allow pushing new workflow and local action files
+        },
+        "your-name/other-repo": {} // fetch only, no pushes
+      },
+      "unlisted": "refuse" // or "anonymous": public repos not listed can be cloned
+    }
+  }
 }
 ```
+
+**Upgrading an older config:** a top-level `"github"` block now goes under
+`"services": { "github": … }` with the same contents, and `"paths": { "target": … }` is now
+`"workspace": { "target": … }`. `up` refuses the old keys (exit 2) and says where each went;
+nothing is moved for you. Without a `workspace` key the folder is now at `/workspaces` (it used to
+be at its own path): add `"workspace": { "target": "host" }` to keep that (see
+[the workspace](#where-the-folder-is-in-the-sandbox-workspace)).
 
 - **Always installed:** git and the GitHub CLI (`gh`). `gh` is given the stand-in token, so its
   calls go through the proxy too. The GitHub API is refused for now, so `gh` commands that use it
   (nearly all of them, `gh pr` and `gh issue` among them) fail with a `devc-sbx:` message. That
   includes `gh repo clone`, which looks the repo up through the API before cloning: until the API
   opens, clone with `git clone https://github.com/<owner>/<repo>`.
+- **`services.github`**: the GitHub repos the sandbox may use, with their rules, and what
+  happens to repos not listed (`"unlisted"`).
 - **Push rules.** No rules means no pushes. `*` matches any characters, `/` included. A branch
   with no matching rule is refused. Your repo's default branch (usually `main`) is only matched by
   a rule naming it with `"default": true`, so `*` never lets the agent push to it. `"force": true`
@@ -271,13 +290,13 @@ devc-sbx version
 Exit codes: 0 ok; 1 something failed; 2 bad arguments, config, or a folder that cannot be
 protected; 3 Docker or `gh` missing, not running, or not logged in; 4 the audit found changes.
 
-`reload` applies `github` and `egress` changes to a running sandbox. Changes to agents, Herdr,
-git identity, image, clones, `unsafe` or `devc.jsonc` need `down` and `up`.
+`reload` applies `services.github` and `egress` changes to a running sandbox. Changes to agents,
+clones, git identity, Herdr, image, `workspace`, `unsafe` or `devc.jsonc` need `down` and `up`.
 
 ## The folder
 
-The folder is mounted at its own path in the sandbox (or at a path you pick, such as
-`/workspaces`, see [below](#where-the-folder-is-in-the-sandbox-paths)). It can be one repo, or a folder holding many
+The folder is mounted at `/workspaces` in the sandbox (or at another path you pick, or at its own
+path, see [below](#where-the-folder-is-in-the-sandbox-workspace)). It can be one repo, or a folder holding many
 repos and their worktrees (`my-repo.worktrees/feature`). devc-sbx finds every repo in it by
 reading files — it never runs git on your computer in a folder the sandbox could change.
 
@@ -292,36 +311,39 @@ own files, a path with a comma, a `.git` that is a link, a worktree whose link f
 point at each other (`git worktree repair` fixes it), and more than 500 repos and worktrees
 (`--max-repos` raises the limit).
 
-### Where the folder is in the sandbox: `paths`
+### Where the folder is in the sandbox: `workspace`
 
 ```jsonc
-"paths": { "target": "/workspaces" } // optional; without it, the folder is at its own path
+"workspace": { "target": "/workspaces" } // the default; "host": the folder at its own path
 ```
 
-- **Without `target`** (the default): the folder, its repos and worktrees are at the same paths
-  as on your computer (`/Users/you/code-sbx/aaa`). Works with any repo layout.
-- **With `target`**: the folder you run `up` in is mounted at the target, and everything in it at
-  `<target>/<its path in the folder>`. `up` in `~/code-sbx` holding `aaa`, `aaa.worktrees/x`,
-  `tools/bbb` and `tools/bbb.worktrees/y`, with `"target": "/workspaces"`, gives
+- **A path** (`"/workspaces"`, the default): the folder you run `up` in is mounted at the
+  target, and everything in it at `<target>/<its path in the folder>`. `up` in `~/code-sbx`
+  holding `aaa`, `aaa.worktrees/x`, `tools/bbb` and `tools/bbb.worktrees/y` gives
   `/workspaces/aaa`, `/workspaces/aaa.worktrees/x`, `/workspaces/tools/bbb` and
-  `/workspaces/tools/bbb.worktrees/y`; the shell starts in `/workspaces`. Every repo and worktree
-  is found, frozen and audited as without a target. `/workspaces` is where devc mounts projects,
-  so agents that key their sessions by folder (Claude Code does) see the same paths in a sandbox
-  and in a devc container.
+  `/workspaces/tools/bbb.worktrees/y`; the shell starts in `/workspaces`. `/workspaces` is where
+  devc mounts projects, so agents that key their sessions by folder (Claude Code does) see the
+  same paths in a sandbox and in a devc container.
+- **`"host"`**: the folder, its repos and worktrees are at the same paths as on your computer
+  (`/Users/you/code-sbx/aaa`). Works with any repo layout, including git's default absolute
+  worktree links.
+
+Every repo and worktree is found, frozen and audited the same way in both.
 
 The target must be an absolute path without `//`, `.` or `..` (a trailing `/` is dropped), with
 no comma, quote or control character, and not `/` or under `/bin`, `/boot`, `/dev`, `/etc`,
 `/home`, `/lib*`, `/opt`, `/proc`, `/root`, `/run`, `/sbin`, `/sys`, `/tmp`, `/usr` or `/var`
 (the container's own trees, the sandbox user's home and devc-sbx's own files). It must not
-overlap `clones.path`.
+overlap `clones.path`. Any other string than an absolute path or `"host"` is refused.
 
-A target needs **relative worktree links**, since your computer's paths do not exist in the
-sandbox. git writes absolute ones by default; switch a repo with
+A target (the default included) needs **relative worktree links**, since your computer's paths
+do not exist in the sandbox. git writes absolute ones by default; switch a repo with
 `git worktree repair --relative-paths` (git 2.48 or later; `git config worktree.useRelativePaths
-true` for new worktrees). With a target, `up` refuses (exit 2, naming the path): a worktree or
-submodule in the folder whose `.git` link, `gitdir` or `commondir` file holds an absolute path,
-and a git dir outside the folder (a worktree's main repo or a submodule's git dir) — it has no
-place under the target; run `up` in a folder that holds both. `up` and `status` print where the
+true` for new worktrees), or set `"workspace": { "target": "host" }`. With a target, `up` refuses
+(exit 2, naming the worktree and the file, and suggesting both fixes): a worktree or submodule in
+the folder whose `.git` link, `gitdir` or `commondir` file holds an absolute path, and a git dir
+outside the folder (a worktree's main repo or a submodule's git dir) — it has no place under the
+target; run `up` in a folder that holds both, or use `"host"`. `up` and `status` print where the
 folder is in the sandbox; `status` also says when the running sandbox was started with another
 layout (`down` and `up` apply it). The audit and the clones volume are the same either way.
 

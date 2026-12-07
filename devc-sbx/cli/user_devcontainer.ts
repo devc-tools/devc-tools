@@ -107,7 +107,7 @@ export interface GuardContext {
   folder: string;
   /**
    * The folder's path in the sandbox: `${containerWorkspaceFolder}`. The folder itself without
-   * `paths.target`, the target with it.
+   * `workspace.target: "host"`, the target otherwise.
    */
   containerFolder: string;
   unsafe: readonly UnsafeValue[];

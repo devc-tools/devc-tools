@@ -57,17 +57,19 @@ Deno.test('placeholders are devcsbx_ + 40 base62 and fresh each time', () => {
 
 Deno.test('resolution fills every default and validates', () => {
   const config = validateConfig({
-    github: {
-      repos: {
-        'o/r': {
-          push: [{ branch: '*', force: true }, {
-            branch: 'main',
-            default: true,
-          }],
-          tags: [{ tag: 'v*' }],
-          workflows: true,
+    services: {
+      github: {
+        repos: {
+          'o/r': {
+            push: [{ branch: '*', force: true }, {
+              branch: 'main',
+              default: true,
+            }],
+            tags: [{ tag: 'v*' }],
+            workflows: true,
+          },
+          'o/ro': {},
         },
-        'o/ro': {},
       },
     },
     egress: { mode: 'allowlist', allow: ['example.com'] },
@@ -105,12 +107,16 @@ Deno.test('resolution fills every default and validates', () => {
 Deno.test('workflows passes through and a non-boolean is refused', () => {
   const placeholder = generatePlaceholder();
   const off = resolvePolicy(
-    validateConfig({ github: { repos: { 'o/r': { workflows: false } } } }),
+    validateConfig({
+      services: { github: { repos: { 'o/r': { workflows: false } } } },
+    }),
     placeholder,
   );
   assertEquals(off.github.repos['o/r'].workflows, false);
   const on = resolvePolicy(
-    validateConfig({ github: { repos: { 'o/r': { workflows: true } } } }),
+    validateConfig({
+      services: { github: { repos: { 'o/r': { workflows: true } } } },
+    }),
     placeholder,
   );
   assertEquals(on.github.repos['o/r'].workflows, true);
@@ -123,7 +129,9 @@ Deno.test('workflows passes through and a non-boolean is refused', () => {
     [],
   );
   const err = assertThrows(() =>
-    validateConfig({ github: { repos: { 'o/r': { workflows: 1 } } } })
+    validateConfig({
+      services: { github: { repos: { 'o/r': { workflows: 1 } } } },
+    })
   );
   assertEquals((err as SandboxError).code, 2);
 });

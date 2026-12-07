@@ -64,7 +64,7 @@ export function resolvePolicy(
   placeholder: string,
 ): Policy {
   const repos: Record<string, PolicyRepo> = {};
-  for (const [name, entry] of Object.entries(config.github.repos)) {
+  for (const [name, entry] of Object.entries(config.services.github.repos)) {
     repos[name] = {
       read: entry.read ?? true,
       push: (entry.push ?? []).map((r) => ({
@@ -84,7 +84,7 @@ export function resolvePolicy(
   return {
     version: 1,
     placeholder,
-    github: { repos, unlisted: config.github.unlisted },
+    github: { repos, unlisted: config.services.github.unlisted },
     egress: {
       mode: config.egress.mode,
       private: config.egress.private,
