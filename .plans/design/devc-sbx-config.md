@@ -43,8 +43,7 @@ Principles:
           "workflows": false
         },
         "owner/other": {}
-      },
-      "unlisted": "refuse"
+      }
     },
     "claude": {
       "credential": { "file": "~/.config/devc-sbx/claude-token" }
@@ -54,7 +53,7 @@ Principles:
 ```
 
 Every key is optional; an empty `{}` is a valid config (GitHub through `gh auth token`, no repos
-listed, so every repo is refused).
+listed: public repos can be cloned without a credential, others are refused).
 
 ## Sandbox settings
 
@@ -137,8 +136,10 @@ credential, where a service has more than one, is detected from the value (see `
   - `workflows`: `false` (default) refuses a push bringing a new version of anything under
     `.github/workflows/` or `.github/actions/`; `true` allows it.
   - Later (devc-sbx-gh-api): `api` rules for the GitHub API.
-- `unlisted`: `"refuse"` (default) — repos not listed are refused; `"anonymous"` — public repos
-  not listed can be cloned, without your credential.
+- **Repos not listed** (no setting; cut 2026-12-07): follow `egress`. With `"*"` in
+  `egress.allow`, public ones can be cloned and fetched without your credential, as any public
+  site can be reached (their archives on `codeload.github.com` already can); with an allowlist,
+  they are refused. Private ones fail either way, and pushes to them are always refused.
 
 ### `services.claude`
 
@@ -168,10 +169,13 @@ Exit 2, naming the key:
 | `egress.mode` | removed; `allow: ["*"]` is open, a list without `"*"` an allowlist |
 | `egress.private` | removed; private addresses only through an exact `host:port` in `allow` |
 | `services.github.repos.<repo>.read` | removed; a listed repo can always be fetched |
+| `services.github.unlisted` | removed; repos not listed follow `egress` (public ones open with `"*"`, refused with an allowlist) |
 | any unknown key | unknown key |
 
 ## Gaps (today's code vs this contract)
 
-None. devc-sbx-config-contract (2026-12-07) closed the egress, `read`, GitHub-credential and
+- `services.github.unlisted` still exists (cut 2026-12-07: repos not listed follow `egress`).
+
+Earlier: devc-sbx-config-contract (2026-12-07) closed the egress, `read`, GitHub-credential and
 starter config gaps; devc-sbx-claude-credential (2026-12-07) built `services.claude` (its
 `credential` through the shared credential-source module, the kind from the prefix).
