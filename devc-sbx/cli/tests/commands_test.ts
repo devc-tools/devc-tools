@@ -1877,7 +1877,7 @@ Deno.test('up: the labelled herdr-core state volume, its mount, the Dockerfile s
     );
     assertStringIncludes(
       await Deno.readTextFile(`${paths.devcontainerDir}/Dockerfile`),
-      'exit 1; fi \\\n && if [ -d /home/vscode ]; then o=$(stat -c %u:%g /home/vscode); for d in /home/vscode/.local /home/vscode/.local/state /home/vscode/.local/state/herdr-core; do [ -d "$d" ] || { mkdir "$d" && chown "$o" "$d"; }; done; chmod 700 /home/vscode/.local/state/herdr-core; fi\n',
+      'exit 1; fi \\\n && if [ -d /home/vscode ]; then o=$(stat -c %u:%g /home/vscode); for d in /home/vscode/.local /home/vscode/.local/state /home/vscode/.local/state/herdr-core; do [ -d "$d" ] || { mkdir "$d" && chown "$o" "$d"; }; done; chmod 700 /home/vscode/.local/state/herdr-core; fi \\\n',
     );
 
     const at = deps.lines.indexOf('Open a shell in it with "devc-sbx exec".');
@@ -1928,4 +1928,24 @@ Deno.test('selfCommand: a compiled binary alone; deno with run, permissions and 
     selfCommand('/home/u/.deno/bin/deno', 'file:///src/my%20tools/main.ts'),
     "'/home/u/.deno/bin/deno' run --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net '/src/my tools/main.ts'",
   );
+});
+
+Deno.test('up writes the sandbox env as login-shell exports: placeholders only', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    assertEquals(await up(fakeDeps(home, healthyRunner()), folder), 0);
+    const paths = statePaths(home, await sandboxId(folder));
+    const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
+    const text = await Deno.readTextFile(paths.loginEnv);
+    for (const [k, v] of Object.entries(merged.containerEnv)) {
+      assertStringIncludes(text, `\nexport ${k}='${v}'\n`);
+    }
+    assertStringIncludes(text, "export GH_TOKEN='devcsbx_");
+    assertEquals(text.includes(TOKEN), false);
+    assert(
+      (merged.mounts as string[]).includes(
+        `type=bind,source=${paths.loginEnv},target=/etc/profile.d/devc-sbx-env.sh,readonly`,
+      ),
+    );
+  });
 });

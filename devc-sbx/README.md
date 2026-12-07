@@ -422,6 +422,12 @@ your `hc`'s version again. A newer `hc` never updates a machine on its own: the 
   pick up where they were).
 - **`/home/vscode`:** the volume is mounted there whatever the image. With an image whose remote
   user's home is elsewhere, nothing uses it and the state is lost on a rebuild.
+- **The sandbox's environment in Herdr terminals:** herdr-core starts programs with only what a
+  login shell exports, not the container's environment. So `up` also writes devc-sbx's own
+  variables (the proxy, the stand-in tokens, `NODE_EXTRA_CA_CERTS`, `CLAUDE_CONFIG_DIR`, the
+  Claude stand-in) as `export` lines to `/etc/profile.d/devc-sbx-env.sh` (read-only), which
+  `sh`/`bash` login shells read, and hooks it into zsh's `zshenv` when the image has zsh. Not
+  carried: `containerEnv` from `devc.jsonc`, and fish.
 - **Nothing on stdout at login:** the connection is a byte stream over `devc-sbx exec`, so the
   remote user's login must print nothing to stdout.
 - **Call-backs:** opening sandbox terminals from the app gives the sandbox no reach into your
@@ -594,7 +600,8 @@ skips it.
   token (`secrets/github-token`, readable only by you, seen only by the proxy) and, with
   `services.claude`, your Claude token (`secrets/anthropic-credential`, the same), the proxy's
   certificate, the risky settings found at the last `up` (`warnings.json`),
-  the workspace it mounted (`workspace.json`) and the generated container config. `<id>` comes
+  the workspace it mounted (`workspace.json`), the sandbox's environment for login shells
+  (`login-env.sh`) and the generated container config. `<id>` comes
   from the folder's path.
 - Docker: containers `devc-sbx-<id>-proxy` and `devc-sbx-<id>-sandbox`, network
   `devc-sbx-<id>-int` (no route to the internet; only the proxy has one, and it listens only on

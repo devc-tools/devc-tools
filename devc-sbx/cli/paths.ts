@@ -103,6 +103,8 @@ export interface StatePaths {
   caCert: string;
   /** The sandbox's `/etc/gitconfig`. */
   gitconfig: string;
+  /** The sandbox's environment as `export` lines, at {@link LOGIN_ENV_TARGET} in the sandbox. */
+  loginEnv: string;
   /** The note the agents read (`/etc/claude-code/CLAUDE.md` in the sandbox). */
   agentNote: string;
   /** The risky settings found at the last `up`, for its warning in `status` and "already up". */
@@ -127,6 +129,7 @@ export function statePaths(home: string, id: string): StatePaths {
     anthropicCredential: `${dir}/secrets/anthropic-credential`,
     caCert: `${dir}/ca.crt`,
     gitconfig: `${dir}/gitconfig`,
+    loginEnv: `${dir}/login-env.sh`,
     agentNote: `${dir}/agent-note.md`,
     warnings: `${dir}/warnings.json`,
     workspace: `${dir}/workspace.json`,

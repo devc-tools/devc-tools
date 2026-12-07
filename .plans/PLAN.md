@@ -248,6 +248,17 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 
 ### Completed
 
+- [devc-sbx-login-env](archived/devc-sbx-login-env.md) — the sandbox's environment in
+  herdr-core terminals (2026-12-07): herdr-core starts programs with only its login-loaded
+  environment (`env_clear`), so `containerEnv` (proxy, placeholders, `NODE_EXTRA_CA_CERTS`,
+  `CLAUDE_CONFIG_DIR`) was missing there. `up` now writes devc-sbx's own variables as `export`
+  lines to a state file bind-mounted read-only at `/etc/profile.d/devc-sbx-env.sh`, and the
+  Dockerfile hooks it into zsh's `zshenv` when zsh is installed. `deno task check` and `deno task
+  test` (152 passed). **Not run (host):** `hc run --on <name> env` shows the proxy variables and
+  placeholders; Claude Code in a Herdr-app terminal starts configured and reaches the API; the
+  same with a zsh `$SHELL`. Which shell herdr-core's login-env loader runs is unconfirmed (not in
+  `unix.rs`); the host checks settle it.
+
 - [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md) — sandboxes as Herdr machines
   (2026-12-07). `herdr: true` no longer installs the Herdr TUI: the agents Feature drops
   `installHerdr` and is added only for a non-empty `agents`. `up` creates a labelled
@@ -3079,3 +3090,4 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc-desktop tile windows — tiles moved or dragged into windows of their own, one sidebar for all                   | [devc-desktop-tile-windows](archived/devc-desktop-tile-windows.md)                 | complete    |
 | devc-desktop in-page host tiles — host terminals drawn in devc web's page, no overlay views                         | [devc-desktop-inpage-host-tiles](devc-desktop-inpage-host-tiles.md)                |             |
 | devc-sbx on herdr-core — sandboxes as Herdr machines over `devc-sbx exec`, state on a volume                        | [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md)                             | complete    |
+| devc-sbx login env — the sandbox environment for herdr-core terminals via /etc/profile.d                            | [devc-sbx-login-env](archived/devc-sbx-login-env.md)                               | complete    |

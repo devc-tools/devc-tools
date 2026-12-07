@@ -10,6 +10,7 @@ import {
   featuresFor,
   GH_FEATURE,
   gitconfigText,
+  loginEnvText,
   NODE_FEATURE,
   type SandboxSpec,
   volumeWorkspace,
@@ -31,6 +32,7 @@ async function spec(f: string, raw: unknown = {}): Promise<SandboxSpec> {
     caCertPath: '/h/.cache/devc-sbx/abc/ca.crt',
     gitconfigPath: '/h/.cache/devc-sbx/abc/gitconfig',
     agentNotePath: '/h/.cache/devc-sbx/abc/agent-note.md',
+    loginEnvPath: '/h/.cache/devc-sbx/abc/login-env.sh',
     herdrVolume: 'devc-sbx-abc-herdr-core',
   };
 }
@@ -373,10 +375,59 @@ Deno.test('the herdr-core state volume is always mounted', async () => {
 
 Deno.test('the Dockerfile always makes the herdr-core state directory, after the volume step', () => {
   const step =
-    ' \\\n && if [ -d /home/vscode ]; then o=$(stat -c %u:%g /home/vscode); for d in /home/vscode/.local /home/vscode/.local/state /home/vscode/.local/state/herdr-core; do [ -d "$d" ] || { mkdir "$d" && chown "$o" "$d"; }; done; chmod 700 /home/vscode/.local/state/herdr-core; fi\n';
+    ' \\\n && if [ -d /home/vscode ]; then o=$(stat -c %u:%g /home/vscode); for d in /home/vscode/.local /home/vscode/.local/state /home/vscode/.local/state/herdr-core; do [ -d "$d" ] || { mkdir "$d" && chown "$o" "$d"; }; done; chmod 700 /home/vscode/.local/state/herdr-core; fi \\\n';
   assertStringIncludes(dockerfileText('ubuntu:24.04'), 'exit 1; fi' + step);
   assertStringIncludes(
     dockerfileText('ubuntu:24.04', '/workspaces'),
     'chmod 1777 /workspaces' + step,
+  );
+});
+
+Deno.test('the login env file is mounted read-only into /etc/profile.d', async () => {
+  await withTemp(async (f) => {
+    const mounts = buildDevcontainerConfig(await spec(f)).mounts as string[];
+    assertEquals(
+      mounts.includes(
+        'type=bind,source=/h/.cache/devc-sbx/abc/login-env.sh,target=/etc/profile.d/devc-sbx-env.sh,readonly',
+      ),
+      true,
+    );
+  });
+});
+
+Deno.test('loginEnvText: export lines sh reads back unchanged', async () => {
+  const env = {
+    HTTPS_PROXY: 'http://devc-sbx-proxy:3128',
+    ODD: `it's "$HOME" \`x\` \\ ;`,
+    EMPTY: '',
+  };
+  const text = loginEnvText(env);
+  assertStringIncludes(
+    text,
+    "\nexport HTTPS_PROXY='http://devc-sbx-proxy:3128'\n",
+  );
+  const out = await new Deno.Command('sh', {
+    args: [
+      '-c',
+      `. "$0"; printf '%s\\0' "$HTTPS_PROXY" "$ODD" "$EMPTY"`,
+      await Deno.makeTempFile({ prefix: 'login-env' }).then(async (p) => {
+        await Deno.writeTextFile(p, text);
+        return p;
+      }),
+    ],
+    env: { PATH: Deno.env.get('PATH') ?? '' },
+    clearEnv: true,
+  }).output();
+  assertEquals(out.code, 0);
+  assertEquals(
+    new TextDecoder().decode(out.stdout).split('\0').slice(0, -1),
+    [env.HTTPS_PROXY, env.ODD, env.EMPTY],
+  );
+});
+
+Deno.test('the Dockerfile hooks the login env file into zsh when zsh is installed', () => {
+  assertStringIncludes(
+    dockerfileText('ubuntu:24.04'),
+    `chmod 700 /home/vscode/.local/state/herdr-core; fi \\\n && if command -v zsh >/dev/null 2>&1; then f=/etc/zshenv; [ -d /etc/zsh ] && f=/etc/zsh/zshenv; echo '[ -r /etc/profile.d/devc-sbx-env.sh ] && . /etc/profile.d/devc-sbx-env.sh' >> "$f"; fi\n`,
   );
 });

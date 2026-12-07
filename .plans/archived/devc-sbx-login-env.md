@@ -1,0 +1,65 @@
+# devc-sbx: the sandbox's environment in herdr-core terminals
+
+Follow-up to [devc-sbx-herdr-core](devc-sbx-herdr-core.md), reported by another session
+(2026-12-07): programs in herdr-core terminals get only the environment the core loads from a
+login shell, so everything `sandboxEnv()` puts in `containerEnv` (proxy variables, `GH_TOKEN`,
+`DEVC_SBX_TOKEN`, `NODE_EXTRA_CA_CERTS`, `CLAUDE_CONFIG_DIR`, the Claude placeholder variables)
+was missing there. `devc-sbx exec` is unaffected (`docker exec` carries `containerEnv`).
+
+## What was established
+
+- Measured by the reporting session with herdr-core 0.1.23 in a devcontainer: `hc run --bg
+  claude` had no `CLAUDE_CONFIG_DIR` (a container ENV there); `/proc/<pid>/environ` against the
+  calling shell confirmed container and calling-shell variables are dropped (calling-shell `PATH`
+  directories are appended, as the README says).
+- herdr-core source (`crates/herdr-core/src/platform/unix.rs`, master): terminal programs start
+  with `.env_clear().envs(env)`, so only the core's built map reaches them. The default terminal
+  shell on Linux is `$SHELL` (else `/bin/sh`) with no `-l`; on macOS `-l`.
+- Not established: the file that loads the login environment (which shell, which flags). The
+  README says "Linux and macOS load exports from your non-interactive login shell". Hence a
+  `sh`/`bash` hook (`/etc/profile.d`) and a zsh hook (`zshenv`); confirmed only by the Host
+  checks.
+
+## Decisions
+
+- A read-only bind mount of a state file (`~/.cache/devc-sbx/<id>/login-env.sh`) at
+  `/etc/profile.d/devc-sbx-env.sh`, rewritten on every `up`, not a Dockerfile step: the
+  placeholders stay out of image layers and the build cache, like the gitconfig.
+- Only devc-sbx's own variables (`sandboxEnvFor(spec)`, the sandbox layer, which wins the merge);
+  `containerEnv` from `devc.jsonc` may hold `${localEnv:…}` the CLI substitutes, so it is not
+  copied. `containerEnv` itself is kept.
+- zsh: when the image has zsh, the Dockerfile appends
+  `[ -r /etc/profile.d/devc-sbx-env.sh ] && . /etc/profile.d/devc-sbx-env.sh` to
+  `/etc/zsh/zshenv` (if `/etc/zsh` exists) else `/etc/zshenv`. Fish is not handled.
+
+## Checklist
+
+- [x] `loginEnvText(env)`: a comment line, then `export K='v'` per variable (`shellQuote`).
+- [x] `SandboxSpec.loginEnvPath`; the mount
+      `type=bind,source=<loginEnvPath>,target=/etc/profile.d/devc-sbx-env.sh,readonly`.
+- [x] `up` writes `StatePaths.loginEnv` (`login-env.sh`, 0644) from `sandboxEnvFor(spec)` before
+      the sandbox starts.
+- [x] `dockerfileText`: the zsh hook, last on the `RUN` line.
+- [x] Tests: the mount; the file's lines equal the merged `containerEnv`, placeholders only (not
+      the real token); `sh` sourcing the file gets values with quotes, `$`, backquotes and
+      backslashes back unchanged; the zsh hook text.
+- [x] README (Herdr section, "What is where"); `deno fmt` on touched files.
+
+## Validation
+
+- [x] `cd devc-sbx/cli && deno task check && deno task test` passes (152 passed).
+- [ ] Host: `hc run --on <name> env | grep -E 'HTTPS_PROXY|GH_TOKEN|NODE_EXTRA_CA_CERTS|CLAUDE_CONFIG_DIR'`
+      shows the sandbox values (the placeholders, not a real token).
+- [ ] Host: Claude Code in a Herdr-app terminal in the sandbox starts without first-run setup
+      (`CLAUDE_CONFIG_DIR` set) and reaches the API through the proxy.
+- [ ] Host: with an image whose remote user's `$SHELL` is zsh, the same `env` check passes.
+
+## Relevant Files
+
+- `devc-sbx/cli/sandbox_config.ts`
+- `devc-sbx/cli/paths.ts`
+- `devc-sbx/cli/commands.ts`
+- `devc-sbx/cli/tests/sandbox_config_test.ts`
+- `devc-sbx/cli/tests/commands_test.ts`
+- `devc-sbx/README.md`
+- `.plans/PLAN.md`

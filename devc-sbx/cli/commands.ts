@@ -85,6 +85,9 @@ import {
   buildDevcontainerConfig,
   dockerfileText,
   gitconfigText,
+  loginEnvText,
+  sandboxEnvFor,
+  type SandboxSpec,
   volumeWorkspace,
   type WorkspaceSpec,
 } from './sandbox_config.ts';
@@ -434,7 +437,7 @@ export async function up(
     ),
     0o644,
   );
-  const merged = buildDevcontainerConfig({
+  const sandboxSpec: SandboxSpec = {
     config,
     workspace,
     placeholder,
@@ -447,10 +450,12 @@ export async function up(
     caCertPath: paths.caCert,
     gitconfigPath: paths.gitconfig,
     agentNotePath: paths.agentNote,
+    loginEnvPath: paths.loginEnv,
     userLayer: userFile.layer,
     claudePlaceholder,
     herdrVolume: herdrVolumeName(id),
-  });
+  };
+  const merged = buildDevcontainerConfig(sandboxSpec);
   const problems = mountSpecProblems(merged, folder);
   if (problems.length > 0) {
     throw new SandboxError(
@@ -629,6 +634,12 @@ export async function up(
   await writeInPlace(
     paths.gitconfig,
     gitconfigText(identity, config.workspace.target !== HOST_TARGET),
+    0o644,
+  );
+  // The same environment for login shells: herdr-core's terminals get only what one exports.
+  await writeInPlace(
+    paths.loginEnv,
+    loginEnvText(sandboxEnvFor(sandboxSpec)),
     0o644,
   );
   await writeInPlace(

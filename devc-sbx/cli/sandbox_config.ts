@@ -4,6 +4,7 @@
 // `mergeConfigs`, as devc layers its own.
 
 import { type ConfigObject, mergeConfigs } from '@devc-tools/core/merge.ts';
+import { shellQuote } from '@devc-tools/core/mount_check.ts';
 import { AGENTS, type SandboxConfig, type WorkspaceMode } from './config.ts';
 import type { FolderPlan } from './folder.ts';
 import {
@@ -25,6 +26,11 @@ const NEEDS_NODE = new Set(['pi']);
  * `~/.claude/CLAUDE.md`, so the note never shadows the user's own Claude home (their mount).
  */
 export const CLAUDE_NOTE_PATH = '/etc/claude-code/CLAUDE.md';
+/**
+ * The sandbox's environment again, for login shells: herdr-core starts terminal programs with only
+ * the environment it loads from a login shell, never the container's `containerEnv`.
+ */
+export const LOGIN_ENV_TARGET = '/etc/profile.d/devc-sbx-env.sh';
 
 /**
  * The workspace mount for either mode: bind mode's folder mount and freezes (from its
@@ -78,6 +84,8 @@ export interface SandboxSpec {
   caCertPath: string;
   gitconfigPath: string;
   agentNotePath: string;
+  /** The host file {@link loginEnvText} is written to; mounted at {@link LOGIN_ENV_TARGET}. */
+  loginEnvPath: string;
   /** The user devcontainer file's layer, already guarded; `{}` when there is none. */
   userLayer?: ConfigObject;
   /** The Claude placeholder, when `services.claude` is configured. */
@@ -114,6 +122,31 @@ export function sandboxEnv(
       claude.agents,
     )),
   };
+}
+
+/** The sandbox layer's `containerEnv` for `spec`: {@link sandboxEnv} with its Claude part. */
+export function sandboxEnvFor(spec: SandboxSpec): Record<string, string> {
+  return sandboxEnv(
+    spec.placeholder,
+    spec.claudePlaceholder === undefined ? undefined : {
+      placeholder: spec.claudePlaceholder,
+      agents: spec.config.agents,
+    },
+  );
+}
+
+/**
+ * The sandbox's environment as POSIX `export` lines, sourced by login shells (`/etc/profile`
+ * reads `/etc/profile.d/*.sh`; zsh through the hook {@link dockerfileText} adds to `zshenv`).
+ */
+export function loginEnvText(env: Record<string, string>): string {
+  const lines = Object.entries(env).map(([k, v]) =>
+    `export ${k}=${shellQuote(v)}`
+  );
+  return [
+    '# Written by devc-sbx up: the sandbox environment, for shells that do not inherit it.',
+    ...lines,
+  ].join('\n') + '\n';
 }
 
 /**
@@ -153,6 +186,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
     ...workspace.mounts,
     `type=bind,source=${spec.caCertPath},target=${SANDBOX_CA_PATH},readonly`,
     `type=bind,source=${spec.gitconfigPath},target=/etc/gitconfig,readonly`,
+    `type=bind,source=${spec.loginEnvPath},target=${LOGIN_ENV_TARGET},readonly`,
   ];
   if (config.agents.includes('claude')) {
     mounts.push(
@@ -166,13 +200,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
     workspaceMount: workspace.workspaceMount,
     workspaceFolder: workspace.workspaceFolder,
     mounts,
-    containerEnv: sandboxEnv(
-      spec.placeholder,
-      spec.claudePlaceholder === undefined ? undefined : {
-        placeholder: spec.claudePlaceholder,
-        agents: config.agents,
-      },
-    ),
+    containerEnv: sandboxEnvFor(spec),
     runArgs: [
       `--network=${spec.network}`,
       `--name=${spec.containerName}`,
@@ -188,7 +216,8 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
  * every user: a new volume takes the mode of the directory it is first mounted on, and without
  * this it would be root-owned and the agent could not clone into it. Always, the herdr-core
  * state directory (and its missing parents) owned by `/home/vscode`'s owner, mode 700, for the
- * same reason: the volume copies the mount point's owner and mode on first use.
+ * same reason: the volume copies the mount point's owner and mode on first use; and, when zsh is
+ * installed, its `zshenv` sourcing {@link LOGIN_ENV_TARGET}.
  */
 export function dockerfileText(
   image: string,
@@ -199,12 +228,16 @@ export function dockerfileText(
     : ` \\\n && mkdir -p ${volumeTarget} && chmod 1777 ${volumeTarget}`;
   const herdrDirs =
     ` \\\n && if [ -d /home/vscode ]; then o=$(stat -c %u:%g /home/vscode); for d in /home/vscode/.local /home/vscode/.local/state ${HERDR_STATE_TARGET}; do [ -d "$d" ] || { mkdir "$d" && chown "$o" "$d"; }; done; chmod 700 ${HERDR_STATE_TARGET}; fi`;
+  // zsh reads no /etc/profile.d: hook the file into the zshenv it reads on every start (Debian's
+  // /etc/zsh/zshenv, else /etc/zshenv). The image is rebuilt from `image`, so this runs once.
+  const zshHook =
+    ` \\\n && if command -v zsh >/dev/null 2>&1; then f=/etc/zshenv; [ -d /etc/zsh ] && f=/etc/zsh/zshenv; echo '[ -r ${LOGIN_ENV_TARGET} ] && . ${LOGIN_ENV_TARGET}' >> "$f"; fi`;
   return `# Written by devc-sbx up; rewritten on every up.
 FROM ${image}
 USER root
 COPY ca.crt /usr/local/share/ca-certificates/devc-sbx-proxy.crt
 RUN if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates; \\
-    else echo "devc-sbx: the image has no update-ca-certificates, so the proxy's CA cannot be trusted" >&2; exit 1; fi${mkdir}${herdrDirs}
+    else echo "devc-sbx: the image has no update-ca-certificates, so the proxy's CA cannot be trusted" >&2; exit 1; fi${mkdir}${herdrDirs}${zshHook}
 `;
 }
 
