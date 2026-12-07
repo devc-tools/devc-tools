@@ -48,7 +48,7 @@ const unlisted = Deno.env.get('DEVC_SBX_E2E_UNLISTED') ??
 
 Deno.test({
   name:
-    'e2e: up, freezes, a writable top (worktree, git init, clone), pushes, no real token, audit at down',
+    'e2e: up, freezes, a writable top (worktree, git init, clone), pushes, no real token; what the agent made lands in the folder',
   ignore: !enabled,
   sanitizeResources: false,
   sanitizeOps: false,
@@ -209,23 +209,22 @@ Deno.test({
           'the proxy answered on the bridge network',
         );
 
-        // A repo made inside a writable repo shows up in the audit at down.
+        // A repo made inside a writable repo.
         assertEquals((await sh('git init -q inner')).code, 0);
       } finally {
         downCode = await down(deps, folder);
       }
-      assertEquals(downCode, 4, lines.join('\n'));
-      const report = lines.join('\n');
+      assertEquals(downCode, 0, lines.join('\n'));
+      // Bind mode: what the agent made is on this machine (the accepted trade-off).
       for (
-        const want of [
-          `new .git: ${app}/inner/.git`,
-          `new .git: ${folder}/new/.git`,
-          `new .git: ${folder}/app.worktrees/feat/.git`,
-          `changed pointer: ${app}/.git`,
-          `new .git: ${folder}/e2e-${rand}/.git`,
+        const made of [
+          `${app}/inner/.git`,
+          `${folder}/new/.git`,
+          `${folder}/app.worktrees/feat/.git`,
+          `${folder}/e2e-${rand}/.git`,
         ]
       ) {
-        assertStringIncludes(report, want);
+        await Deno.lstat(made);
       }
     });
   },
@@ -233,7 +232,7 @@ Deno.test({
 
 Deno.test({
   name:
-    'e2e: workspace.target "/workspaces" (the default): the folder is /workspaces, nested repos, relative worktree, push, clean audit',
+    'e2e: workspace.target "/workspaces" (the default): the folder is /workspaces, nested repos, relative worktree, push',
   ignore: !enabled,
   sanitizeResources: false,
   sanitizeOps: false,
@@ -472,10 +471,6 @@ Deno.test({
         // down keeps the volume; up again finds the work.
         lines.length = 0;
         assertEquals(await down(deps, folder), 0, lines.join('\n'));
-        assertStringIncludes(
-          lines.join('\n'),
-          'git audit: none (volume workspace)',
-        );
         assert(await volumeExists(), 'down removed the workspace volume');
         assertEquals(await up(deps, folder), 0, lines.join('\n'));
         const kept = await sh('cat e2e.txt', `${W}/${name}`);

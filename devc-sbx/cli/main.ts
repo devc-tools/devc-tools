@@ -2,7 +2,6 @@
 // proxy. See README.md.
 
 import {
-  audit,
   defaultDeps,
   type Deps,
   down,
@@ -26,16 +25,15 @@ export const USAGE =
 Usage:
   devc-sbx init                             write a starter ~/.config/devc-sbx/config.jsonc
   devc-sbx up [folder] [--max-repos N]      start the sandbox for folder (default: here)
-  devc-sbx down [folder] [--accept-audit]   stop and remove it, then audit git metadata
+  devc-sbx down [folder]                    stop and remove it (volumes kept)
   devc-sbx rm [folder] [--yes]              remove it with its volumes and state (asks first)
-  devc-sbx status [folder]                  containers, workspace, repos, policy, audit
-  devc-sbx audit [folder] [--accept]        compare git metadata with the snapshot
+  devc-sbx status [folder]                  containers, workspace, repos, policy
   devc-sbx reload [folder]                  re-read repo rules and the GitHub token
   devc-sbx exec [folder] [-- cmd…]          a shell (or cmd) in the sandbox
   devc-sbx version
 
 Exit codes: 0 ok, 1 failure, 2 bad arguments/config/folder, 3 Docker or gh missing or
-logged out, 4 the audit found changes.`;
+logged out.`;
 
 interface Parsed {
   command: string;
@@ -48,10 +46,9 @@ interface Parsed {
 const FLAGS: Record<string, string[]> = {
   init: [],
   up: ['--max-repos'],
-  down: ['--accept-audit'],
+  down: [],
   rm: ['--yes'],
   status: [],
-  audit: ['--accept'],
   reload: [],
   exec: [],
   version: [],
@@ -115,15 +112,11 @@ export async function run(argv: string[], deps?: Deps): Promise<number> {
     case 'up':
       return await up(d, p.folder, { maxRepos: p.maxRepos });
     case 'down':
-      return await down(d, p.folder, {
-        acceptAudit: p.flags.has('--accept-audit'),
-      });
+      return await down(d, p.folder);
     case 'rm':
       return await rm(d, p.folder, { yes: p.flags.has('--yes') });
     case 'status':
       return await status(d, p.folder);
-    case 'audit':
-      return await audit(d, p.folder, { accept: p.flags.has('--accept') });
     case 'reload':
       return await reload(d, p.folder);
     case 'exec':

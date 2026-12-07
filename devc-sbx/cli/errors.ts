@@ -9,8 +9,6 @@ export const EXIT = {
   usage: 2,
   /** Docker or `gh` missing, not running, or not logged in. */
   missing: 3,
-  /** The git metadata audit found changes. */
-  audit: 4,
 } as const;
 
 /** A failure whose message is written for the user, with the exit code it maps to. */

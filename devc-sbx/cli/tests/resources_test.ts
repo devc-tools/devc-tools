@@ -56,7 +56,6 @@ Deno.test('host state lives under ~/.cache/devc-sbx/<id>', () => {
   const p = statePaths('/h', 'abc');
   assertEquals(p.policy, '/h/.cache/devc-sbx/abc/policy.json');
   assertEquals(p.token, '/h/.cache/devc-sbx/abc/secrets/github-token');
-  assertEquals(p.audit, '/h/.cache/devc-sbx/abc/git-audit.json');
   assertEquals(
     p.devcontainerJson,
     '/h/.cache/devc-sbx/abc/devcontainer/devcontainer.json',

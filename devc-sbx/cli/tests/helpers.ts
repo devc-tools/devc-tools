@@ -175,7 +175,6 @@ export function fakeDeps(
     uid: 501,
     gid: 20,
     proxySource: `${home}/proxy-src`,
-    now: () => new Date('2026-12-04T10:00:00Z'),
     isTty: false,
     ask: (q) => {
       lines.push(q);

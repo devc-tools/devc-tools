@@ -16,14 +16,7 @@ Deno.test('commands, folders and flags', () => {
     cmd: [],
   });
   assertEquals(parseArgs(['up', '--max-repos=20']).maxRepos, 20);
-  assertEquals(
-    parseArgs(['down', '--accept-audit']).flags,
-    new Set(['--accept-audit']),
-  );
-  assertEquals(
-    parseArgs(['audit', 'd', '--accept']).flags,
-    new Set(['--accept']),
-  );
+  assertEquals(parseArgs(['down', 'd']).folder, 'd');
   assertEquals(parseArgs(['exec', 'd', '--', 'git', '-v']), {
     command: 'exec',
     folder: 'd',
@@ -49,6 +42,9 @@ Deno.test('bad arguments are exit 2; -p/--profile is not taken', () => {
       ['up', 'a', 'b'],
       ['up', '--max-repos', '0'],
       ['down', '--accept'],
+      ['down', '--accept-audit'],
+      ['audit'],
+      ['audit', 'd', '--accept'],
       ['init', 'x'],
       ['status', '--accept-audit=1'],
       ['rm', '--accept'],

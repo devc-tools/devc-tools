@@ -9,10 +9,10 @@ the files there, run commands and use git and GitHub, but:
   proxy devc-sbx runs beside it. The proxy holds your real token and uses it only for what your
   rules allow: fetching the repos you list, and pushing to the branches you list.
 - **It cannot change the git settings of your repos.** In the default bind mode every repo's
-  `.git/config` and `.git/hooks` are read-only inside the sandbox, and `devc-sbx audit` (run
-  automatically at `down`) reports any new repo, worktree, submodule or git setting it made, so
-  you check before your own git runs there. In volume mode nothing it writes is on your
-  computer at all; its work leaves only by `git push`.
+  `.git/config` and `.git/hooks` are read-only inside the sandbox; what it creates or writes in
+  the folder is on your computer, so look before you run git or project code there (see
+  [Bind mode](#bind-mode)). In volume mode nothing it writes is on your computer at all; its work
+  leaves only by `git push`.
 - **Nothing in the folder configures it.** Settings live only in `~/.config/devc-sbx/` on your
   computer (`config.jsonc`, and optionally your own devcontainer settings in `devc.jsonc`), which
   the sandbox cannot see.
@@ -280,8 +280,7 @@ devc-sbx: WARNING: the user devcontainer weakens the sandbox: --pid=host (the sa
   `[Feature <id>]`);
 - a mount whose source is a git repo or holds one, naming the repo: `mount <source> (is the git
   repo <repo>: its git metadata is writable, no freezes)` or `(contains the git repo <repo>: …)`,
-  where that repo's git settings and hooks are writable in the sandbox, with no freezes and no
-  audit. A mount inside a repo (a home directory that is a dotfiles repo, say) gives no warning:
+  where that repo's git settings and hooks are writable in the sandbox, with no freezes. A mount inside a repo (a home directory that is a dotfiles repo, say) gives no warning:
   only that repo's working tree is reachable, and changes there show in `git diff`.
 
 ## Commands
@@ -289,17 +288,16 @@ devc-sbx: WARNING: the user devcontainer weakens the sandbox: --pid=host (the sa
 ```
 devc-sbx init                               write starter config.jsonc and devc.jsonc (never overwrites)
 devc-sbx up [folder] [--max-repos N]        start the sandbox (folder: here by default)
-devc-sbx down [folder] [--accept-audit]     stop and remove it (volumes kept), then check git settings
+devc-sbx down [folder]                      stop and remove it (volumes kept)
 devc-sbx rm [folder] [--yes]                remove it for good: also its volumes and state (asks first)
-devc-sbx status [folder]                    what is running, the workspace, repos, rules, audit
-devc-sbx audit [folder] [--accept]          check git settings against the snapshot
+devc-sbx status [folder]                    what is running, the workspace, repos, rules
 devc-sbx reload [folder]                    apply changed repo rules and a new gh login
 devc-sbx exec [folder] [-- command…]        a shell (or a command) in the sandbox
 devc-sbx version
 ```
 
-Exit codes: 0 ok; 1 something failed (or `rm` declined); 2 bad arguments, config, or a folder that cannot be
-protected; 3 Docker or `gh` missing, not running, or not logged in; 4 the audit found changes.
+Exit codes: 0 ok; 1 something failed (or `rm` declined); 2 bad arguments, config, or a folder
+that cannot be protected; 3 Docker or `gh` missing, not running, or not logged in.
 
 `reload` applies `services.github` and `egress` changes to a running sandbox. Changes to agents,
 git identity, Herdr, image, `workspace` or `devc.jsonc` need `down` and `up`.
@@ -308,8 +306,7 @@ git identity, Herdr, image, `workspace` or `devc.jsonc` need `down` and `up`.
 volume workspace, an old clones volume) and its state in `~/.cache/devc-sbx/<id>/`. It never
 touches the folder, the proxy's shared `devc-sbx-proxy-cache` or a volume without the label. It
 first lists what goes; for a volume workspace, the unpushed branches and uncommitted files in it
-when the sandbox is running (otherwise it says to `up` first to see them); in bind mode, the
-audit's findings. Then it asks `Remove these? [y/N]`; `--yes` skips the question, and is needed
+when the sandbox is running (otherwise it says to `up` first to see them). Then it asks `Remove these? [y/N]`; `--yes` skips the question, and is needed
 when not run from a terminal.
 
 ## The workspace: bind or volume
@@ -321,13 +318,13 @@ when not run from a terminal.
 Agents can do all their work in the sandbox either way: clone, branch, add worktrees, commit and
 push through the proxy. The modes differ in where the files live.
 
-|                     | **bind** (the default)                                                                                                                                                                                                                                                                                                                          | **volume** (`"mode": "volume"`)                                                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Where the files are | Your folder, mounted read-write: what the agent writes is on your computer                                                                                                                                                                                                                                                                      | A Docker volume per sandbox (`devc-sbx-<id>-workspace`); the folder you run `up` in only names the sandbox and is never mounted or read |
-| Your editor         | Works on the folder as usual                                                                                                                                                                                                                                                                                                                    | Only inside the sandbox (`devc-sbx exec`)                                                                                               |
-| How work gets out   | It is already in the folder; and `git push`                                                                                                                                                                                                                                                                                                     | `git push` (or `docker cp`); `down` keeps the volume, `devc-sbx rm` deletes it                                                          |
-| What protects you   | Your credential stays in the proxy; push rules; nothing on your computer outside the folder is reachable; the repos, worktrees and git dirs there at `up` keep `.git/config`, `.git/hooks` and worktree links read-only; the [audit](#the-audit) reports every new repo, worktree, submodule and git setting                                    | All of bind's that apply, and nothing the agent writes reaches your disk                                                                |
-| What does not       | The agent can write anything else in the folder: new repos and worktrees (not frozen until the next `up`), files git ignores (`node_modules`, `build`), `.git/info/`, a `.gitmodules` and submodule link — some of which your own git, editor or shell prompt would act on. Read the audit before using the folder on your computer (see below) | Code you pull from the sandbox's pushes runs wherever you run it                                                                        |
+|                     | **bind** (the default)                                                                                                                                                                                                                                                                                                                | **volume** (`"mode": "volume"`)                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Where the files are | Your folder, mounted read-write: what the agent writes is on your computer                                                                                                                                                                                                                                                            | A Docker volume per sandbox (`devc-sbx-<id>-workspace`); the folder you run `up` in only names the sandbox and is never mounted or read |
+| Your editor         | Works on the folder as usual                                                                                                                                                                                                                                                                                                          | Only inside the sandbox (`devc-sbx exec`)                                                                                               |
+| How work gets out   | It is already in the folder; and `git push`                                                                                                                                                                                                                                                                                           | `git push` (or `docker cp`); `down` keeps the volume, `devc-sbx rm` deletes it                                                          |
+| What protects you   | Your credential stays in the proxy; push rules; nothing on your computer outside the folder is reachable; the repos, worktrees and git dirs there at `up` keep `.git/config`, `.git/hooks` and worktree links read-only                                                                                                               | All of bind's that apply, and nothing the agent writes reaches your disk                                                                |
+| What does not       | The agent can write anything else in the folder: new repos and worktrees (not frozen until the next `up`), files git ignores (`node_modules`, `build`), `.git/info/`, a `.gitmodules` and submodule link — some of which your own git, editor or shell prompt would act on. Look before using the folder on your computer (see below) | Code you pull from the sandbox's pushes runs wherever you run it                                                                        |
 
 ### Bind mode
 
@@ -340,7 +337,15 @@ in it by reading files — it never runs git on your computer in a folder the sa
   (`git worktree add ../my-repo.worktrees/x`), clone and `git init` new repos beside yours.
 - In each repo, worktree and git dir found at `up`, `.git/config`, `.git/hooks` and the worktree
   link files are read-only. Commits, branches, fetches and pushes all work. Repos and worktrees
-  made in the sandbox are frozen from the next `up`; until then the audit reports them.
+  made in the sandbox are frozen from the next `up`.
+
+What bind mode protects: the git config, hooks and worktree links of the repos there at `up`
+are read-only in the sandbox, and your credentials stay in the proxy. What it does not: anything
+the agent creates or writes in the folder lands on your computer — new repos and worktrees,
+`.git/info/`, a `.gitmodules` and submodule entries, files git ignores — and your own git,
+editor or shell prompt may act on it. Do not run git or project code from the folder on your
+computer without looking first (see below). Volume mode keeps what the agent writes off your
+computer.
 
 `up` refuses (exit 2, naming the path): `/`, your home folder, a folder holding devc-sbx's
 own files, a path with a comma, a `.git` that is a link, a worktree whose link files do not
@@ -362,8 +367,8 @@ a folder's git setup or project files on their own. While a sandbox uses the fol
 - **Turn off your editor's git integration for it.** VS Code: open it in a profile with
   `"git.enabled": false`, or a `.code-workspace` file kept **outside** the folder with that
   setting (a `.vscode/settings.json` inside the folder is the agent's to write).
-- **Run `devc-sbx audit` before any git command in it on your computer**, and read what it
-  reports.
+- **Look before any git command in it on your computer**: new repos and worktrees, `.gitmodules`
+  and submodule links, `.git/info/` files. git acts on them, and nothing checks them for you.
 - **Do not run its project code on your computer** (`npm test`, `make`, a `.envrc` direnv would
   load): the agent may have changed it. Run it in the sandbox.
 
@@ -382,8 +387,7 @@ inside the sandbox through the proxy:
 devc-sbx exec -- git clone https://github.com/<owner>/<repo> /workspaces/<repo>
 ```
 
-There is no freeze and no audit (nothing in the volume is ever read on your computer): `down`
-prints `git audit: none (volume workspace)`. `down` keeps the volume, so the next `up` finds the
+There is no freeze (nothing in the volume is ever read on your computer). `down` keeps the volume, so the next `up` finds the
 work where it was. `status` lists, when the sandbox is running, each repo in the volume with
 unpushed commits, branches never pushed and uncommitted files (`start it (devc-sbx up) to see
 unpushed work` otherwise). `devc-sbx rm` deletes the volume after showing the same list. The
@@ -409,7 +413,7 @@ of this section is about bind mode.
   (`/Users/you/code-sbx/aaa`). Works with any repo layout, including git's default absolute
   worktree links.
 
-Every repo and worktree is found, frozen and audited the same way in both.
+Every repo and worktree is found and frozen the same way in both.
 
 The target must be an absolute path without `//`, `.` or `..` (a trailing `/` is dropped), with
 no comma, quote or control character, and not `/` or under `/bin`, `/boot`, `/dev`, `/etc`,
@@ -426,7 +430,7 @@ the folder whose `.git` link, `gitdir` or `commondir` file holds an absolute pat
 outside the folder (a worktree's main repo or a submodule's git dir) — it has no place under the
 target; run `up` in a folder that holds both, or use `"host"`. `up` and `status` print where the
 folder is in the sandbox; `status` also says when the running sandbox was started with another
-layout (`down` and `up` apply it). The audit is the same either way.
+layout (`down` and `up` apply it).
 
 In the sandbox, git makes relative worktrees by default (`worktree.useRelativePaths` is set in
 its `/etc/gitconfig`). That needs `core.repositoryformatversion = 1` and
@@ -436,40 +440,12 @@ your computer, and says which (`relative worktrees: enabled in 2 repos (…)`). 
 2.48 or later on your computer (older git refuses such a repo); with an older one `up` says so and
 skips it.
 
-## The audit
-
-In bind mode, when a sandbox starts, devc-sbx records every repo's git settings, hooks, links and
-`.git/info/` files, and each checkout's `.gitmodules` and submodule links (read from the git
-index file). `devc-sbx audit` compares them with the folder now and prints each change; `down`
-runs it for you:
-
-```
-new .git: /Users/me/code/app/vendor/x/.git
-changed hook pre-push: /Users/me/code/app/.git
-changed info/exclude: /Users/me/code/app/.git
-new .gitmodules: /Users/me/code/app
-new gitlink vendor/x: /Users/me/code/app
-```
-
-A change means something in the sandbox (or you, meanwhile) made or altered a repo's git setup.
-Look at it before running git in that repo on your computer — git settings and hooks can run
-programs, and a submodule link (`gitlink`) makes `git status` in the repo run the submodule's own
-settings. When you are satisfied, `devc-sbx audit --accept` records the current state. Until
-then, every `audit` and `up` reports the changes again.
-
-**Run it any time.** `devc-sbx audit` only reads files: it needs neither the sandbox stopped nor
-Docker running. Run it mid-session, and always before git on your computer in the folder.
-`audit --accept` mid-session accepts what is there now; later changes are still reported.
-
-It does not read submodule links that are only in commits (not in the index file): those need
-git's object store, and `git status` does not act on them.
-
 ## What is where
 
 - `~/.config/devc-sbx/config.jsonc` — your settings; `devc.jsonc` — your devcontainer settings.
 - `~/.cache/devc-sbx/<id>/` — one sandbox's state: the resolved rules (`policy.json`), your
   token (`secrets/github-token`, readable only by you, seen only by the proxy), the proxy's
-  certificate, the audit snapshot, the risky settings found at the last `up` (`warnings.json`),
+  certificate, the risky settings found at the last `up` (`warnings.json`),
   the workspace it mounted (`workspace.json`) and the generated container config. `<id>` comes
   from the folder's path.
 - Docker: containers `devc-sbx-<id>-proxy` and `devc-sbx-<id>-sandbox`, network

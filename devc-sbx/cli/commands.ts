@@ -1,4 +1,4 @@
-// The commands: up, down, rm, status, audit, reload, exec, init. Every host effect goes through
+// The commands: up, down, rm, status, reload, exec, init. Every host effect goes through
 // `Deps`, so tests drive them with a fake runner and a temp home.
 
 import { fromFileUrl } from '@std/path';
@@ -79,14 +79,6 @@ import {
   planFolder,
 } from './folder.ts';
 import {
-  auditReport,
-  type AuditSnapshot,
-  compareSnapshots,
-  readSnapshot,
-  takeSnapshot,
-  writeSnapshot,
-} from './audit.ts';
-import {
   agentNoteText,
   bindWorkspace,
   buildDevcontainerConfig,
@@ -121,7 +113,6 @@ export interface Deps {
   gid: number | null;
   /** The proxy's source dir (its Dockerfile), built when the image is missing. */
   proxySource: string;
-  now(): Date;
   /** Whether stdin and stdout are a terminal (exec's `-t`, rm's confirmation). */
   isTty: boolean;
   /** Prints `question` and reads one line from the terminal; null at end of input. */
@@ -141,7 +132,6 @@ export function defaultDeps(): Deps {
     uid: Deno.uid(),
     gid: Deno.gid(),
     proxySource: fromFileUrl(new URL('../proxy', import.meta.url)),
-    now: () => new Date(),
     isTty: Deno.stdin.isTerminal() && Deno.stdout.isTerminal(),
     ask: (q) => Promise.resolve(prompt(q.trimEnd())),
   };
@@ -192,116 +182,6 @@ function byRole(rows: ContainerRow[], role: string): ContainerRow | undefined {
   return rows.find((r) => r.role === role);
 }
 
-/** Prints audit findings so they are hard to miss. */
-function shout(deps: Deps, title: string, lines: string[]): void {
-  deps.err('');
-  deps.err(`!! ${title}`);
-  for (const l of lines) deps.err(`!!   ${l}`);
-  deps.err('');
-}
-
-/**
- * At `up`: a stored snapshot with findings is reported and kept (so they keep being reported
- * until accepted); otherwise a fresh snapshot is written. `prepare` runs between the comparison
- * and the fresh snapshot, and returns the git dirs whose config devc-sbx itself changed; in a
- * kept snapshot, each of those whose config had not changed since is updated to the new config,
- * so devc-sbx's own change is never a finding.
- */
-async function auditAtUp(
-  deps: Deps,
-  folder: string,
-  paths: StatePaths,
-  prepare: () => Promise<string[]>,
-) {
-  const existing = await readSnapshot(paths.audit);
-  const before = existing !== null && existing.folder === folder
-    ? await takeSnapshot(folder, deps.now())
-    : null;
-  const changed = await prepare();
-  if (existing !== null && before !== null) {
-    const findings = compareSnapshots(existing, before);
-    if (findings.length > 0) {
-      if (changed.length > 0) {
-        await absorbOwnChanges(existing, before, folder, changed, deps.now());
-        await writeSnapshot(paths.audit, existing);
-      }
-      shout(
-        deps,
-        'git metadata changed since the last snapshot (not accepted yet):',
-        [
-          ...auditReport(findings, existing),
-          'The snapshot is kept. Check these, then run "devc-sbx audit --accept".',
-        ],
-      );
-      return;
-    }
-  }
-  await writeSnapshot(paths.audit, await takeSnapshot(folder, deps.now()));
-}
-
-/**
- * In `kept`, the config hash of each `changed` git dir whose hash `before` matched it becomes the
- * folder's current one.
- */
-async function absorbOwnChanges(
-  kept: AuditSnapshot,
-  before: AuditSnapshot,
-  folder: string,
-  changed: string[],
-  now: Date,
-) {
-  const after = await takeSnapshot(folder, now);
-  const at = (s: AuditSnapshot, path: string) =>
-    s.entries.find((e) => e.path === path);
-  for (const g of changed) {
-    const k = at(kept, g);
-    const b = at(before, g);
-    const a = at(after, g);
-    if (k && b && a && k.config === b.config) k.config = a.config;
-  }
-}
-
-/**
- * At a volume-mode `up`: a snapshot left by an earlier bind-mode `up` is removed when the folder
- * still matches it, and kept (reported, so `down` and `audit` keep reporting it until accepted)
- * when it does not.
- */
-async function leftoverSnapshotAtUp(
-  deps: Deps,
-  folder: string,
-  paths: StatePaths,
-) {
-  const existing = await readSnapshot(paths.audit);
-  if (existing === null) return;
-  let findings: string[] = [];
-  if (existing.folder === folder) {
-    try {
-      findings = compareSnapshots(
-        existing,
-        await takeSnapshot(folder, deps.now()),
-      );
-    } catch (err) {
-      findings = [
-        `the folder could not be read (${
-          err instanceof Error ? err.message : err
-        })`,
-      ];
-    }
-  }
-  if (findings.length === 0) {
-    await Deno.remove(paths.audit);
-    return;
-  }
-  shout(
-    deps,
-    'git metadata changed since the last bind-mode snapshot (not accepted yet):',
-    [
-      ...auditReport(findings, existing),
-      'The snapshot is kept. Check these, then run "devc-sbx audit --accept".',
-    ],
-  );
-}
-
 /** `--user` for the proxy on a Linux engine, where it must read the 0600 credential file. */
 async function proxyUser(deps: Deps, docker: Docker): Promise<string | null> {
   if (deps.platform !== 'linux' || deps.uid === null || deps.gid === null) {
@@ -346,23 +226,6 @@ async function readWorkspaceState(
       : null;
   } catch {
     return null;
-  }
-}
-
-/**
- * The sandbox's workspace mode: what its last `up` mounted, or (never up, or up before this was
- * recorded) what the config says; bind when neither is known.
- */
-async function workspaceModeOf(
-  deps: Deps,
-  paths: StatePaths,
-): Promise<WorkspaceMode> {
-  const saved = await readWorkspaceState(paths);
-  if (saved !== null) return saved.mode;
-  try {
-    return (await loadConfig(deps.home, DEFAULT_PROFILE)).config.workspace.mode;
-  } catch {
-    return 'bind';
   }
 }
 
@@ -552,16 +415,11 @@ export async function up(
   await writeInPlace(paths.policy, policyText(policy), 0o644);
   await writeCredential(paths, token);
 
-  // Set in auditAtUp's callback (so not narrowed to null here).
-  let relative = null as RelativeWorktreesOutcome | null;
-  if (volumeMode) await leftoverSnapshotAtUp(deps, folder, paths);
-  else {
-    // Before the snapshot (it records the new configs) and before any container starts.
-    await auditAtUp(deps, folder, paths, async () => {
-      relative = await enableRelativeWorktreesAtUp(deps.runner, plan!);
-      for (const w of relative.warnings) deps.err(w);
-      return relative.changed;
-    });
+  // Before any container starts.
+  let relative: RelativeWorktreesOutcome | null = null;
+  if (!volumeMode) {
+    relative = await enableRelativeWorktreesAtUp(deps.runner, plan!);
+    for (const w of relative.warnings) deps.err(w);
   }
 
   await docker.ensureInternalNetwork(names.network, {
@@ -751,11 +609,10 @@ export async function up(
   return EXIT.ok;
 }
 
-/** Stops and removes the containers and the network, then audits. */
+/** Stops and removes the containers and the network. */
 export async function down(
   deps: Deps,
   folderArg: string | undefined,
-  opts: { acceptAudit?: boolean } = {},
 ): Promise<number> {
   const folder = await resolveFolder(folderArg);
   const id = await sandboxId(folder);
@@ -770,72 +627,7 @@ export async function down(
       ? `devc-sbx: nothing was running for ${folder}`
       : `devc-sbx: stopped and removed the sandbox for ${folder} (volumes kept)`,
   );
-  return await runAudit(deps, folder, {
-    accept: opts.acceptAudit,
-    atDown: true,
-  });
-}
-
-async function runAudit(
-  deps: Deps,
-  folder: string,
-  opts: { accept?: boolean; atDown?: boolean },
-): Promise<number> {
-  const paths = statePaths(deps.home, await sandboxId(folder));
-  const snap = await readSnapshot(paths.audit);
-  if (snap === null && (await workspaceModeOf(deps, paths)) === 'volume') {
-    // Nothing of the folder is mounted, and nothing in the volume is read on this machine.
-    deps.out('git audit: none (volume workspace)');
-    return EXIT.ok;
-  }
-  if (snap === null) {
-    if (opts.accept) {
-      await Deno.mkdir(paths.dir, { recursive: true });
-      await writeSnapshot(paths.audit, await takeSnapshot(folder, deps.now()));
-      deps.out('git audit: snapshot taken');
-      return EXIT.ok;
-    }
-    if (opts.atDown) {
-      deps.out('git audit: no snapshot for this folder (it was never up)');
-      return EXIT.ok;
-    }
-    throw usageError(
-      `no git audit snapshot for ${folder}; "devc-sbx up" takes one, or "devc-sbx audit --accept" takes one now`,
-    );
-  }
-  const now = await takeSnapshot(folder, deps.now());
-  const findings = compareSnapshots(snap, now);
-  const report = auditReport(findings, snap);
-  if (findings.length === 0) {
-    deps.out(`git audit: ${report[0]}`);
-    return EXIT.ok;
-  }
-  if (opts.atDown) {
-    shout(
-      deps,
-      'git audit: git metadata in the folder changed while sandboxed:',
-      report,
-    );
-  } else {
-    for (const l of report) deps.out(l);
-  }
-  if (opts.accept) {
-    await writeSnapshot(paths.audit, now);
-    deps.out('git audit: accepted; the snapshot now matches the folder');
-    return EXIT.ok;
-  }
-  deps.err(
-    'Check each change before running git on the host in that repo; then "devc-sbx audit --accept".',
-  );
-  return EXIT.audit;
-}
-
-export async function audit(
-  deps: Deps,
-  folderArg: string | undefined,
-  opts: { accept?: boolean } = {},
-): Promise<number> {
-  return await runAudit(deps, await resolveFolder(folderArg), opts);
+  return EXIT.ok;
 }
 
 export async function status(
@@ -965,24 +757,6 @@ export async function status(
     for (const l of policySummary(policy)) deps.out(l);
   }
 
-  const snap = await readSnapshot(paths.audit);
-  if (snap === null) {
-    deps.out(
-      mode === 'volume'
-        ? 'git audit: none (volume workspace)'
-        : 'git audit: no snapshot',
-    );
-  } else {
-    const findings = compareSnapshots(
-      snap,
-      await takeSnapshot(folder, deps.now()),
-    );
-    deps.out(
-      findings.length === 0
-        ? `git audit: clean since ${snap.taken}`
-        : `git audit: ${findings.length} change(s) since ${snap.taken}; run "devc-sbx audit"`,
-    );
-  }
   return EXIT.ok;
 }
 
@@ -1154,7 +928,6 @@ export async function rm(
     return EXIT.ok;
   }
 
-  const mode = await workspaceModeOf(deps, paths);
   const workspaceVolume = workspaceVolumeName(id);
   const sandbox = byRole(rows, 'sandbox');
   deps.out(`devc-sbx rm removes the sandbox for ${folder}:`);
@@ -1177,14 +950,10 @@ export async function rm(
   }
   if (stateDir) {
     deps.out(
-      `  state ${paths.dir} (policy, credential, git audit snapshot, generated config)`,
+      `  state ${paths.dir} (policy, credential, generated config)`,
     );
   }
   deps.out(`  the folder ${folder} is not touched`);
-  if (mode === 'bind') {
-    // The last look at the folder's git metadata before the snapshot goes.
-    await runAudit(deps, folder, { atDown: true });
-  }
 
   if (!opts.yes) {
     if (!deps.isTty) {

@@ -6,7 +6,7 @@
 # Each function runs its tool straight from source via Deno — no compile step:
 #   devc-bridge2 start | stop | status | restart
 #   devc2 config | up | attach | claude | exec | build | mounts | stop | down | status
-#   devc-sbx2 init | up | down | status | audit | reload | exec | version
+#   devc-sbx2 init | up | down | rm | status | reload | exec | version
 #
 # On macOS, `devcd` opens the built devc-desktop app (devc-desktop/dist/<arch>/devcd.app).
 #

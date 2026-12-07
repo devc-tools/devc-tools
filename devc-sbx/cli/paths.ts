@@ -99,8 +99,6 @@ export interface StatePaths {
   token: string;
   /** The proxy CA's public certificate. */
   caCert: string;
-  /** The git metadata snapshot. */
-  audit: string;
   /** The sandbox's `/etc/gitconfig`. */
   gitconfig: string;
   /** The note the agents read (`/etc/claude-code/CLAUDE.md` in the sandbox). */
@@ -125,7 +123,6 @@ export function statePaths(home: string, id: string): StatePaths {
     secretsDir: `${dir}/secrets`,
     token: `${dir}/secrets/github-token`,
     caCert: `${dir}/ca.crt`,
-    audit: `${dir}/git-audit.json`,
     gitconfig: `${dir}/gitconfig`,
     agentNote: `${dir}/agent-note.md`,
     warnings: `${dir}/warnings.json`,

@@ -19,8 +19,6 @@ import type { FolderPlan } from './folder.ts';
 import type { Runner } from './runner.ts';
 
 export interface RelativeWorktreesOutcome {
-  /** Git dirs whose config was written, as in the plan. */
-  changed: string[];
   /** The `up` summary line, or null when no repo needed it. */
   summary: string | null;
   /** One line each: a host git too old or missing, a repo whose config could not be written. */
@@ -28,7 +26,6 @@ export interface RelativeWorktreesOutcome {
 }
 
 const NOTHING: RelativeWorktreesOutcome = {
-  changed: [],
   summary: null,
   warnings: [],
 };
@@ -93,7 +90,6 @@ export async function enableRelativeWorktreesAtUp(
   }
   const names = changed.map((g) => repoName(plan.folder, g));
   return {
-    changed,
     summary: changed.length === 0
       ? null
       : `  relative worktrees: enabled in ${
