@@ -26,7 +26,6 @@ Principles:
   "agents": ["claude"],
   "egress": { "allow": ["*"], "deny": [] },
   "git": { "name": "Your Name", "email": "you@example.com" },
-  "herdr": true,
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
   "workspace": { "mode": "bind", "target": "/workspaces" },
 
@@ -86,14 +85,6 @@ governed by their own rules).
 
 The commit identity in the sandbox: `{ "name", "email" }`. Default: `user.name` and `user.email`
 from your own git config, read at `up`. Each key overrides one.
-
-### `herdr`
-
-Make the sandbox a Herdr machine: herdr-core (`hc`) on the user's computer adds it with
-`hc machine add --install --via '<devc-sbx> exec <folder> -- sh -c'`, which `up` prints with
-`hc machine update` for after a rebuild. Nothing is installed in the image; the core's state is
-on a labelled `devc-sbx-<id>-herdr-core` volume at `/home/vscode/.local/state/herdr-core`
-(kept by `down`, removed by `rm`). Default `true`.
 
 ### `image`
 
@@ -191,6 +182,7 @@ Exit 2, naming the key:
 | `paths`                             | now `workspace.target`                                                                             |
 | `clones`                            | removed; clone into the workspace                                                                  |
 | `unsafe`                            | removed; its refusals are permanent                                                                |
+| `herdr`                             | removed; every sandbox is a Herdr machine                                                          |
 | `egress.mode`                       | removed; `allow: ["*"]` is open, a list without `"*"` an allowlist                                 |
 | `egress.private`                    | removed; private addresses only through an exact `host:port` in `allow`                            |
 | `services.github.repos.<repo>.read` | removed; a listed repo can always be fetched                                                       |

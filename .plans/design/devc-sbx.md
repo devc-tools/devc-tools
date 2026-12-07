@@ -17,19 +17,19 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 
 ## Sub-plans
 
-| Order | Plan                                           | What                                                                                   |
-| ----- | ---------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 1     | [devc-sbx-proxy-git](../devc-sbx-proxy-git.md) | Go proxy: MITM, placeholder auth, git push/fetch rules                                 |
-| 2     | [devc-sbx-cli](../devc-sbx-cli.md)             | Deno CLI: sidecar, network, CA, folder mount with git freezes and audit (audit removed 2026-12-07), clones volume (removed by workspace-modes) |
-| 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)       | `gh` / REST / GraphQL rules on api.github.com                                          |
-| —     | [devc-sbx-user-devcontainer](../devc-sbx-user-devcontainer.md) | A user devcontainer layer in `~/.config/devc-sbx/`, guarded             |
-| —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md) | `paths.target`: host paths, or the folder at a target (`/workspaces`)    |
-| —     | [devc-sbx-config-layout](../devc-sbx-config-layout.md) | Config layout: sandbox settings, then `services` (`services.github`); `workspace.target` (default `/workspaces`, or `"host"`) replaces `paths`; old keys refused |
-| —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md) | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks (audit removed 2026-12-07) |
-| —     | [devc-sbx-config-contract](../devc-sbx-config-contract.md) | Config in line with [the contract](devc-sbx-config.md): `egress` is `{ allow, deny }` (`"*"` = any public host); repo `read` removed; `services.github.credential` (env, file or command) |
-| —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host from `services.claude.credential` (kind from the prefix); own placeholder in the sandbox, swapped only on api.anthropic.com |
-| —     | [devc-sbx-jira](../devc-sbx-jira.md) | **Not ready (capture pass first).** `services.jira`: Atlassian's `acli` in the sandbox with a placeholder API token; the proxy swaps it inside Basic auth on the Jira site only; `write: false` (default) lets only reads through |
-| later | (not written)                                  | GitHub App tokens, release publishing of the image                                     |
+| Order | Plan                                                           | What                                                                                                                                                                                                                              |
+| ----- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | [devc-sbx-proxy-git](../devc-sbx-proxy-git.md)                 | Go proxy: MITM, placeholder auth, git push/fetch rules                                                                                                                                                                            |
+| 2     | [devc-sbx-cli](../devc-sbx-cli.md)                             | Deno CLI: sidecar, network, CA, folder mount with git freezes and audit (audit removed 2026-12-07), clones volume (removed by workspace-modes)                                                                                    |
+| 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)                       | `gh` / REST / GraphQL rules on api.github.com                                                                                                                                                                                     |
+| —     | [devc-sbx-user-devcontainer](../devc-sbx-user-devcontainer.md) | A user devcontainer layer in `~/.config/devc-sbx/`, guarded                                                                                                                                                                       |
+| —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md)     | `paths.target`: host paths, or the folder at a target (`/workspaces`)                                                                                                                                                             |
+| —     | [devc-sbx-config-layout](../devc-sbx-config-layout.md)         | Config layout: sandbox settings, then `services` (`services.github`); `workspace.target` (default `/workspaces`, or `"host"`) replaces `paths`; old keys refused                                                                  |
+| —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md)     | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks (audit removed 2026-12-07)                                                          |
+| —     | [devc-sbx-config-contract](../devc-sbx-config-contract.md)     | Config in line with [the contract](devc-sbx-config.md): `egress` is `{ allow, deny }` (`"*"` = any public host); repo `read` removed; `services.github.credential` (env, file or command)                                         |
+| —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host from `services.claude.credential` (kind from the prefix); own placeholder in the sandbox, swapped only on api.anthropic.com                                                 |
+| —     | [devc-sbx-jira](../devc-sbx-jira.md)                           | **Not ready (capture pass first).** `services.jira`: Atlassian's `acli` in the sandbox with a placeholder API token; the proxy swaps it inside Basic auth on the Jira site only; `write: false` (default) lets only reads through |
+| later | (not written)                                                  | GitHub App tokens, release publishing of the image                                                                                                                                                                                |
 
 ## Threat model
 
@@ -94,8 +94,8 @@ host
   devc-sbx-config-contract, `services.github.credential` may name an environment variable, a
   file or another command instead. GitHub App installation tokens
   scoped to the configured repos are a later hardening step.
-- **One global config, no per-sandbox config.** A repo allowed is allowed in every sandbox. Agents,
-  herdr and the workspace mode are global settings too. (A narrowing `--only <repo>` flag may come
+- **One global config, no per-sandbox config.** A repo allowed is allowed in every sandbox. Agents
+  and the workspace mode are global settings too. (A narrowing `--only <repo>` flag may come
   later; nothing per-sandbox can widen access.)
 - **A sandbox is a folder**, cwd by default: its path is the sandbox's identity (id, state dir,
   labels). In bind mode it is mounted; it may be a repo, or hold many repos and their
@@ -137,7 +137,7 @@ host
   where things appear in the sandbox changes: the freezes, the guards (on the mapped targets, and
   `${containerWorkspaceFolder}` as the CLI substitutes it) are the same.
 - **Config layout** (devc-sbx-config-layout, decided 2026-12-06): the sandbox settings first,
-  alphabetical (`agents`, `egress`, `git`, `herdr`, `image`, `workspace`), then `services`, one
+  alphabetical (`agents`, `egress`, `git`, `image`, `workspace`), then `services`, one
   block per
   credential-holding service (`github` first, then the rest alphabetically: `claude` from
   devc-sbx-claude-credential, `jira` later). Keys inside a block go in the order a user sets
@@ -202,7 +202,6 @@ where this section differs. Built in full (`services.claude` by devc-sbx-claude-
     "allow": ["*", "host.docker.internal:5432"],
     "deny": ["*.example.net"] // always refused, whatever allow says
   },
-  "herdr": true,
   "workspace": { "mode": "bind", "target": "/workspaces" }, // defaults; "volume"; "host" (bind)
 
   // ---- Services ----

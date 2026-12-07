@@ -82,8 +82,8 @@ export interface SandboxSpec {
   userLayer?: ConfigObject;
   /** The Claude placeholder, when `services.claude` is configured. */
   claudePlaceholder?: string;
-  /** The herdr-core state volume, mounted when `config.herdr` is true. */
-  herdrVolume?: string;
+  /** The herdr-core state volume. */
+  herdrVolume: string;
 }
 
 /**
@@ -118,7 +118,7 @@ export function sandboxEnv(
 
 /**
  * The Features layer: the GitHub CLI always, the agents Feature when `agents` is non-empty, plus
- * Node when one needs it. `herdr` adds no Feature: the user's `hc` installs herdr-core itself.
+ * Node when one needs it. Nothing for Herdr: the user's `hc` installs herdr-core itself.
  */
 export function featuresFor(config: SandboxConfig): Record<string, unknown> {
   const features: Record<string, unknown> = { [GH_FEATURE]: {} };
@@ -159,11 +159,9 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
       `type=bind,source=${spec.agentNotePath},target=${CLAUDE_NOTE_PATH},readonly`,
     );
   }
-  if (config.herdr && spec.herdrVolume !== undefined) {
-    mounts.push(
-      `type=volume,source=${spec.herdrVolume},target=${HERDR_STATE_TARGET}`,
-    );
-  }
+  mounts.push(
+    `type=volume,source=${spec.herdrVolume},target=${HERDR_STATE_TARGET}`,
+  );
   const sandbox: ConfigObject = {
     workspaceMount: workspace.workspaceMount,
     workspaceFolder: workspace.workspaceFolder,
@@ -188,21 +186,19 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
  * The sandbox image: `image`, with the proxy's CA in the system trust store (so it is trusted
  * before any process in the container runs). In volume mode, also the workspace target open to
  * every user: a new volume takes the mode of the directory it is first mounted on, and without
- * this it would be root-owned and the agent could not clone into it. With `herdr`, the herdr-core
+ * this it would be root-owned and the agent could not clone into it. Always, the herdr-core
  * state directory (and its missing parents) owned by `/home/vscode`'s owner, mode 700, for the
  * same reason: the volume copies the mount point's owner and mode on first use.
  */
 export function dockerfileText(
   image: string,
   volumeTarget: string | null = null,
-  herdr = false,
 ): string {
   const mkdir = volumeTarget === null
     ? ''
     : ` \\\n && mkdir -p ${volumeTarget} && chmod 1777 ${volumeTarget}`;
-  const herdrDirs = herdr
-    ? ` \\\n && if [ -d /home/vscode ]; then o=$(stat -c %u:%g /home/vscode); for d in /home/vscode/.local /home/vscode/.local/state ${HERDR_STATE_TARGET}; do [ -d "$d" ] || { mkdir "$d" && chown "$o" "$d"; }; done; chmod 700 ${HERDR_STATE_TARGET}; fi`
-    : '';
+  const herdrDirs =
+    ` \\\n && if [ -d /home/vscode ]; then o=$(stat -c %u:%g /home/vscode); for d in /home/vscode/.local /home/vscode/.local/state ${HERDR_STATE_TARGET}; do [ -d "$d" ] || { mkdir "$d" && chown "$o" "$d"; }; done; chmod 700 ${HERDR_STATE_TARGET}; fi`;
   return `# Written by devc-sbx up; rewritten on every up.
 FROM ${image}
 USER root

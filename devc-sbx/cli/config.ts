@@ -124,7 +124,6 @@ export interface SandboxConfig {
     deny: string[];
   };
   git: { name?: string; email?: string };
-  herdr: boolean;
   image: string;
   /**
    * Where the folder is in the sandbox. `target` is an absolute container path (the folder there,
@@ -395,6 +394,8 @@ const MOVED_KEYS: Record<string, string> = {
     'renamed; "paths": { "target": … } is now "workspace": { "target": … } (default "/workspaces"; "host" for the folder at its own path)',
   unsafe:
     'removed; the refusals it lifted are permanent now (see the README); remove this key',
+  herdr:
+    'removed; every sandbox is a Herdr machine now (see the README); remove this key',
 };
 
 /** `egress` keys of earlier layouts, refused with what replaced them. */
@@ -419,7 +420,6 @@ export function validateConfig(raw: unknown): SandboxConfig {
       'agents',
       'egress',
       'git',
-      'herdr',
       'image',
       'workspace',
       'services',
@@ -481,8 +481,6 @@ export function validateConfig(raw: unknown): SandboxConfig {
   const gemail = identity(gitRaw.email, 'git.email');
   if (gemail !== undefined) git.email = gemail;
 
-  const herdr = bool(raw.herdr, 'herdr') ?? true;
-
   const image = raw.image === undefined
     ? DEFAULT_IMAGE
     : str(raw.image, 'image');
@@ -534,7 +532,6 @@ export function validateConfig(raw: unknown): SandboxConfig {
     agents,
     egress: { allow, deny },
     git,
-    herdr,
     image,
     workspace: { mode: wsMode, target },
     services: claude === undefined ? { github } : { github, claude },
@@ -604,8 +601,6 @@ export const STARTER_CONFIG =
   },
   // Commit name and email in the sandbox. Default: your own git config's user.name/email.
   // "git": { "name": "Your Name", "email": "you@example.com" },
-  // Make the sandbox a Herdr machine (herdr-core); "up" prints the hc command to add it.
-  "herdr": true,
   // The base image the sandbox is built from.
   // "image": "${DEFAULT_IMAGE}",
   "workspace": {

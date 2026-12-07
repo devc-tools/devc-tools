@@ -265,7 +265,10 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   `hc read <name>/w`, the Herdr app opening a terminal; `echo hi | devc-sbx exec <folder> -- cat |
   od -c` is exactly `h i \n`; `down`/`up` then `hc machine update <name>` reconnects, `w` comes
   back as a fresh shell, the app keeps its spaces and tabs; `rm` removes the volume; `herdr: false`
-  prints no `herdr:` lines and makes no volume.
+  prints no `herdr:` lines and makes no volume (moot since the follow-up). Follow-up
+  (2026-12-07): the `herdr` key is removed (exit 2, "removed; every sandbox is a Herdr machine
+  now"): every sandbox gets the volume, the Dockerfile step and the two `herdr:` lines. Host: remove
+  `"herdr"` from `~/.config/devc-sbx/config.jsonc` before the next `up`.
 
 - [devc-sbx-claude-credential](devc-sbx-claude-credential.md) — the Claude credential only in
   the proxy (2026-12-07). Capture pass first, in the dev container with fake tokens only (Claude

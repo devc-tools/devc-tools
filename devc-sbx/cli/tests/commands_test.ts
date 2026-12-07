@@ -146,8 +146,7 @@ Deno.test('up: policy, credential, proxy, network, sandbox; the token only in se
     );
     assertEquals(
       runner.find('docker', 'volume', 'create').map((c) => c.args.at(-1)),
-      // Bind mode: the proxy's cache and (herdr defaults to true) the herdr-core state; no clones
-      // or workspace volume.
+      // Bind mode: the proxy's cache and the herdr-core state; no clones or workspace volume.
       ['devc-sbx-proxy-cache', `devc-sbx-${id}-herdr-core`],
     );
     const proxyRun = argsOf(runner.find('docker', 'run', '-d'));
@@ -935,7 +934,7 @@ Deno.test('init writes config.jsonc and devc.jsonc, never overwrites, exit 2 whe
 
     // An existing config is kept; devc.jsonc is written.
     await Deno.remove(`${dir}/devc.jsonc`);
-    await Deno.writeTextFile(`${dir}/config.jsonc`, '{ "herdr": false }');
+    await Deno.writeTextFile(`${dir}/config.jsonc`, '{ "agents": [] }');
     const d2 = fakeDeps(home, new FakeRunner());
     assertEquals(await init(d2), 0);
     assertEquals(d2.lines, [
@@ -944,7 +943,7 @@ Deno.test('init writes config.jsonc and devc.jsonc, never overwrites, exit 2 whe
     ]);
     assertEquals(
       await Deno.readTextFile(`${dir}/config.jsonc`),
-      '{ "herdr": false }',
+      '{ "agents": [] }',
     );
 
     // Not beside an existing devcontainer.json.
@@ -1827,16 +1826,6 @@ Deno.test('reload reads the Claude credential again, keeps its placeholder, refu
   });
 });
 
-/** The host config with `herdr` set. */
-function herdrConfig(herdr: boolean): string {
-  return JSON.stringify({
-    git: { email: 'cfg@example.com' },
-    workspace: { target: 'host' },
-    services: { github: { repos: { 'o/r': { push: [{ branch: '*' }] } } } },
-    herdr,
-  });
-}
-
 /** The words `sh` makes of `text`. */
 async function shWords(text: string): Promise<string[]> {
   const out = await new Deno.Command('sh', {
@@ -1846,9 +1835,9 @@ async function shWords(text: string): Promise<string[]> {
   return new TextDecoder().decode(out.stdout).split('\0').slice(0, -1);
 }
 
-Deno.test('up with herdr: the labelled state volume, its mount, the Dockerfile step and the hc lines', async () => {
+Deno.test('up: the labelled herdr-core state volume, its mount, the Dockerfile step and the hc lines', async () => {
   await withTemp(async (t) => {
-    const { home } = await setup(t, herdrConfig(true));
+    const { home } = await setup(t);
     // A space and a quote: the printed line must paste into sh unchanged.
     const folder = `${t}/My Repo's`;
     await makeRepo(`${folder}/app`);
@@ -1919,30 +1908,6 @@ Deno.test('up with herdr: the labelled state volume, its mount, the Dockerfile s
       'sh',
       '-c',
     ]);
-  });
-});
-
-Deno.test('up without herdr: no state volume, mount, Dockerfile step or hc lines', async () => {
-  await withTemp(async (t) => {
-    const { home, folder } = await setup(t, herdrConfig(false));
-    const runner = healthyRunner();
-    const deps = fakeDeps(home, runner);
-    assertEquals(await up(deps, folder), 0);
-    const paths = statePaths(home, await sandboxId(folder));
-    assertEquals(
-      runner.find('docker', 'volume', 'create').map((c) => c.args.at(-1)),
-      ['devc-sbx-proxy-cache'],
-    );
-    assertEquals(
-      (await Deno.readTextFile(paths.devcontainerJson)).includes('herdr'),
-      false,
-    );
-    assertEquals(
-      (await Deno.readTextFile(`${paths.devcontainerDir}/Dockerfile`))
-        .includes('herdr'),
-      false,
-    );
-    assertEquals(deps.lines.some((l) => l.includes('herdr:')), false);
   });
 });
 

@@ -32,7 +32,6 @@ Deno.test('an empty config takes every default', () => {
     agents: ['claude'],
     egress: { allow: ['*'], deny: [] },
     git: {},
-    herdr: true,
     image: DEFAULT_IMAGE,
     workspace: { mode: 'bind', target: '/workspaces' },
     services: {
@@ -55,7 +54,6 @@ Deno.test('the starter config lists the sandbox settings, then services', () => 
     'agents',
     'egress',
     'git',
-    'herdr',
     'image',
     'workspace',
     'services',
@@ -97,7 +95,6 @@ Deno.test('a full config is kept as written', () => {
       "agents": ["claude", "pi"],
       "egress": { "allow": ["Registry.npmjs.org", "*.pypi.org"] },
       "git": { "name": "A B", "email": "a@b.c" },
-      "herdr": false,
       "image": "ubuntu:24.04",
       "workspace": { "mode": "bind", "target": "host" },
       "services": {
@@ -125,7 +122,6 @@ Deno.test('a full config is kept as written', () => {
     deny: [],
   });
   assertEquals(c.agents, ['claude', 'pi']);
-  assertEquals(c.herdr, false);
   assertEquals(c.git, { name: 'A B', email: 'a@b.c' });
   assertEquals(c.image, 'ubuntu:24.04');
   assertEquals(c.workspace, { mode: 'bind', target: 'host' });
@@ -181,7 +177,6 @@ Deno.test('each config error names its key', () => {
   refuses({ egress: { allow: ['a b'] } }, 'egress.allow[0]');
   refuses({ agents: ['claude', 'claude'] }, 'agents');
   refuses({ agents: ['gpt'] }, 'agents[0]');
-  refuses({ herdr: 'yes' }, 'herdr');
   refuses({ git: { name: 'a\nb' } }, 'git.name');
   refuses({ git: { user: 'x' } }, 'git.user');
   refuses({ image: 'a b' }, 'image');
@@ -203,7 +198,7 @@ Deno.test('clones is refused with the removal message', () => {
 
 Deno.test('a JSONC syntax error names the file and line', () => {
   const err = assertThrows(
-    () => parseConfig('{\n  "herdr": true,,\n}', '/c.jsonc'),
+    () => parseConfig('{\n  "image": "x",,\n}', '/c.jsonc'),
     SandboxError,
   );
   assertEquals(err.code, 2);
@@ -222,9 +217,9 @@ Deno.test('a missing config suggests devc-sbx init; init writes once', async () 
       wrote: true,
     });
     assertEquals((await loadConfig(home)).config, validateConfig({}));
-    await Deno.writeTextFile(first.path, '{ "herdr": false }');
+    await Deno.writeTextFile(first.path, '{ "agents": [] }');
     assertEquals((await initConfig(home)).wrote, false);
-    assertEquals(await Deno.readTextFile(first.path), '{ "herdr": false }');
+    assertEquals(await Deno.readTextFile(first.path), '{ "agents": [] }');
   });
 });
 
@@ -300,6 +295,20 @@ Deno.test('egress: "*", deny and host:port entries', () => {
     validateConfig({ egress: { allow: ['fd00::5:80'] } })
   ) as Error;
   assertStringIncludes(err.message, 'in brackets');
+});
+
+Deno.test('herdr is refused with the removal message', () => {
+  for (const v of [true, false]) {
+    const err = assertThrows(
+      () => validateConfig({ herdr: v }),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertEquals(
+      err.message,
+      'config: herdr: removed; every sandbox is a Herdr machine now (see the README); remove this key',
+    );
+  }
 });
 
 Deno.test('unsafe is refused with the removal message', () => {

@@ -62,7 +62,6 @@ Deno.test({
         `${home}/.config/devc-sbx/config.jsonc`,
         JSON.stringify({
           agents: [],
-          herdr: false,
           // The contract's egress and credential keys, written out at their defaults.
           egress: { allow: ['*'], deny: [] },
           // Host layout: this test's worktree has git's default absolute links.
@@ -223,6 +222,8 @@ Deno.test({
         assertEquals((await sh('git init -q inner')).code, 0);
       } finally {
         downCode = await down(deps, folder);
+        // The herdr-core state volume every sandbox gets: down keeps it.
+        await rm(deps, folder, { yes: true });
       }
       assertEquals(downCode, 0, lines.join('\n'));
       // Bind mode: what the agent made is on this machine (the accepted trade-off).
@@ -255,7 +256,6 @@ Deno.test({
         `${home}/.config/devc-sbx/config.jsonc`,
         JSON.stringify({
           agents: [],
-          herdr: false,
           // No workspace key: the default target, /workspaces.
           services: {
             github: {
@@ -352,6 +352,8 @@ Deno.test({
         assertEquals(del.code, 0, del.stderr);
       } finally {
         downCode = await down(deps, folder);
+        // The herdr-core state volume every sandbox gets: down keeps it.
+        await rm(deps, folder, { yes: true });
       }
       assertEquals(downCode, 0, lines.join('\n'));
       // The host's own git still reads the worktree after the sandbox (relative links).
@@ -378,7 +380,6 @@ Deno.test({
         `${home}/.config/devc-sbx/config.jsonc`,
         JSON.stringify({
           agents: [],
-          herdr: false,
           workspace: { mode: 'volume' },
           services: {
             github: {
@@ -518,7 +519,6 @@ Deno.test({
         `${home}/.config/devc-sbx/config.jsonc`,
         JSON.stringify({
           agents: ['claude'],
-          herdr: false,
           services: {
             github: { repos: {} },
             claude: { credential: { file } },
@@ -564,6 +564,7 @@ Deno.test({
         assertEquals(mangled.stdout, '403');
       } finally {
         assertEquals(await down(deps, folder), 0, lines.join('\n'));
+        await rm(deps, folder, { yes: true });
       }
     });
   },

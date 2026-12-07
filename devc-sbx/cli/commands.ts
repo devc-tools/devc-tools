@@ -431,7 +431,6 @@ export async function up(
     dockerfileText(
       config.image,
       volumeMode ? workspace.workspaceFolder : null,
-      config.herdr,
     ),
     0o644,
   );
@@ -450,7 +449,7 @@ export async function up(
     agentNotePath: paths.agentNote,
     userLayer: userFile.layer,
     claudePlaceholder,
-    herdrVolume: config.herdr ? herdrVolumeName(id) : undefined,
+    herdrVolume: herdrVolumeName(id),
   });
   const problems = mountSpecProblems(merged, folder);
   if (problems.length > 0) {
@@ -527,10 +526,8 @@ export async function up(
     // Kept by `down`; `devc-sbx rm` removes it (by this label).
     await docker.ensureVolume(workspaceVolumeName(id), { [LABEL_ID]: id });
   }
-  if (config.herdr) {
-    // herdr-core's state and the Herdr app's layout; kept by `down`, removed by `rm` (by label).
-    await docker.ensureVolume(herdrVolumeName(id), { [LABEL_ID]: id });
-  }
+  // herdr-core's state and the Herdr app's layout; kept by `down`, removed by `rm` (by label).
+  await docker.ensureVolume(herdrVolumeName(id), { [LABEL_ID]: id });
 
   const user = await proxyUser(deps, docker);
   const userArgs = user === null ? [] : ['--user', user];
@@ -708,9 +705,7 @@ export async function up(
   if (claude === null && config.agents.some((a) => CLAUDE_AGENTS.includes(a))) {
     deps.out(CLAUDE_NOT_CONFIGURED_NOTE);
   }
-  if (config.herdr) {
-    for (const l of herdrLines(deps.self, folder)) deps.out(l);
-  }
+  for (const l of herdrLines(deps.self, folder)) deps.out(l);
   deps.out('Open a shell in it with "devc-sbx exec".');
   return EXIT.ok;
 }
@@ -931,7 +926,7 @@ export async function reload(
   deps.out('devc-sbx: proxy reloaded with:');
   for (const l of policySummary(policy)) deps.out(l);
   deps.out(
-    'Changes to agents, herdr, git, image, workspace or the user devcontainer take "down" and "up".',
+    'Changes to agents, git, image, workspace or the user devcontainer take "down" and "up".',
   );
   return EXIT.ok;
 }
