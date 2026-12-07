@@ -253,8 +253,8 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   whose `target` execs this folder). Added: `up` runs `hc machine update <name>` and prints
   `herdr: updated <name> in Herdr` (on failure, the reason and the manual command). Not added: only
   the `add` line. `hc` missing or unreadable: both lines. `up`'s exit code never depends on `hc`.
-  Not run (host): a sandbox not added prints only the `add` line; after adding, a rebuild prints
-  `updated` and `hc machine ls` shows it connected; with `hc` off `PATH`, both lines.
+  Host: a rebuild of an added sandbox updated it (the user, 2026-12-07). Not run (host): a
+  sandbox not added prints only the `add` line; with `hc` off `PATH`, both lines.
 
 - devc-sbx `build` (2026-12-07, no plan doc): `devc-sbx build [folder] [--max-repos N]` is `up`
   that replaces a running sandbox instead of stopping at "already up" (devc's `build` name and
