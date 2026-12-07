@@ -26,7 +26,8 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md) | `paths.target`: host paths, or the folder at a target (`/workspaces`)    |
 | —     | [devc-sbx-config-layout](../devc-sbx-config-layout.md) | Config layout: sandbox settings, then `services` (`services.github`); `workspace.target` (default `/workspaces`, or `"host"`) replaces `paths`; old keys refused |
 | —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md) | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks (audit removed 2026-12-07) |
-| —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host by `credentialCommand`; placeholder in the sandbox (capture pass first) |
+| —     | [devc-sbx-config-contract](../devc-sbx-config-contract.md) | Config in line with [the contract](devc-sbx-config.md): `egress` is `{ allow, deny }` (`"*"` = any public host); repo `read` removed; `services.github.credential` (env, file or command) |
+| —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host from `services.claude.credential`; placeholder in the sandbox (capture pass first) |
 | later | (not written)                                  | GitHub App tokens, Jira, release publishing of the image                               |
 
 ## Threat model
@@ -85,7 +86,9 @@ host
   config, exec path — devc web's single connection path rule applies). The two meet only at the
   policy file (JSON Schema + shared fixtures).
 - **Proxy runs as a sidecar container**, one per sandbox, not on the host.
-- **Phase-1 credential**: the host's `gh auth token`, read at `up`. GitHub App installation tokens
+- **Phase-1 credential**: the host's `gh auth token`, read at `up` (and `reload`); since
+  devc-sbx-config-contract, `services.github.credential` may name an environment variable, a
+  file or another command instead. GitHub App installation tokens
   scoped to the configured repos are a later hardening step.
 - **One global config, no per-sandbox config.** A repo allowed is allowed in every sandbox. Agents,
   herdr and the workspace mode are global settings too. (A narrowing `--only <repo>` flag may come
@@ -104,12 +107,16 @@ host
   in the check clone; `true` allows it. Same rule as devc-bridge's `gh-push`.
 - **The proxy keeps its own check clones**, fetched from GitHub, never from the mounted folder or
   the sandbox's workspace.
-- **Host and local network refused by default** (devc-sbx-egress-private). Open-internet egress is
-  a risk the user accepts; reaching the user's machine (`host.docker.internal`), the Docker
-  networks, the LAN or cloud metadata through the proxy is not. `egress.private: "deny"` (the
-  default) classes the address actually dialed, so DNS rebinding cannot bypass it; an
+- **Host and local network refused** (devc-sbx-egress-private; always since
+  devc-sbx-config-contract, which removed `egress.private` and its `"allow"`). Open-internet
+  egress is a risk the user accepts (`egress.allow: ["*"]`, the default; a list without `"*"` is
+  an allowlist); reaching the user's machine (`host.docker.internal`), the Docker networks, the
+  LAN or cloud metadata through the proxy is not. The proxy classes the address actually dialed,
+  so DNS rebinding cannot bypass it; no wildcard, `"*"` included, matches a private address; an
   `egress.allow` entry with an exact host **and** a port (`host.docker.internal:5432`) is the
-  only exception; loopback is never reachable. `egress.deny` refuses hosts in any mode.
+  only exception; loopback is never reachable. `egress.deny` refuses hosts whatever `allow`
+  says. The CLI maps this onto the unchanged policy file (`"*"` → mode `open`, else `allowlist`;
+  `private` always `deny`).
 - **Two mount layouts** (devc-sbx-workspace-paths; key and default changed by
   devc-sbx-config-layout): `workspace.target` is a path (default `"/workspaces"`): the folder is
   mounted at the target and everything in it at `<target>/<path relative to the folder>`, so
@@ -165,18 +172,18 @@ host
 
 ## User config — `~/.config/devc-sbx/config.jsonc`
 
-The target shape is the contract in [devc-sbx-config.md](devc-sbx-config.md) (2026-12-07); it wins
-where this section differs. Today's code still has `egress.mode`/`egress.private` and no `credential`.
+The shape is the contract in [devc-sbx-config.md](devc-sbx-config.md) (2026-12-07); it wins
+where this section differs. Built except `services.claude` (devc-sbx-claude-credential).
 
 ```jsonc
 {
   // ---- Sandbox ----
   "agents": ["claude"],
   "egress": {
-    "mode": "open", // "open" | "allowlist"; allowlist reaches only "allow" hosts
-    "private": "deny", // default; "allow" opens this machine and the local network
-    "allow": ["host.docker.internal:5432"], // host[:port]; exact host + port = private exception
-    "deny": ["*.example.net"] // always refused, any mode
+    // "*": any public host (default ["*"]); without "*" an allowlist; host[:port];
+    // exact host + port = the only way to a private address
+    "allow": ["*", "host.docker.internal:5432"],
+    "deny": ["*.example.net"] // always refused, whatever allow says
   },
   "herdr": true,
   "workspace": { "mode": "bind", "target": "/workspaces" }, // defaults; "volume"; "host" (bind)
@@ -184,6 +191,7 @@ where this section differs. Today's code still has `egress.mode`/`egress.private
   // ---- Services ----
   "services": {
     "github": {
+      "credential": { "command": ["gh", "auth", "token"] }, // default; or { "env" } / { "file" }
       "repos": {
         "emeraldwalk/devc-tools": {
           "push": [
@@ -224,7 +232,7 @@ note is at `/etc/claude-code/CLAUDE.md`.
 - GitHub App installation tokens minted by the proxy, scoped to configured repos.
 - The Anthropic (Claude) credential: planned in
   [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) under the rule below (read on
-  the host by a configured `credentialCommand`, as `gh auth token` is for GitHub).
+  the host from `services.claude.credential`, by the same credential-source module as GitHub's).
 - Jira: a second host family behind the same per-host rule interface. The rule for it and any
   later credential: **each credential gets its own placeholder**, and a placeholder is swapped
   only on its own credential's hosts. The proxy decides by **destination host first**: the host

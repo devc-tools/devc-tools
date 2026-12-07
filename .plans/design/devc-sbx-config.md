@@ -170,14 +170,10 @@ Exit 2, naming the key:
 
 ## Gaps (today's code vs this contract)
 
-- `egress.mode` and `egress.private` still exist; `allow` without `"*"` is not yet an allowlist.
-  `private: "allow"` (open the whole local network) is dropped by this contract.
-- `credential` is not built: GitHub always uses `gh auth token`; Claude has no credential support
-  (devc-sbx-claude-credential, not ready until its capture pass).
-- `services.github.repos.<repo>.read` still exists (cut 2026-12-07: no use case).
-- `services.claude` is refused today (only `github` is accepted under `services`).
-- The starter config (`devc-sbx init`) shows today's keys.
+devc-sbx-config-contract (2026-12-07) closed the egress, `read`, GitHub-credential and starter
+config gaps. Left:
 
-A plan closing the egress, `read` and GitHub-credential gaps (devc-sbx-config-contract) can go ahead of the
-Claude capture pass; devc-sbx-claude-credential adopts `credential` and drops its
-`auth`/`credentialCommand` draft.
+- Claude has no credential support (devc-sbx-claude-credential, not ready until its capture
+  pass); it adopts `credential` (env, file or command; kind detected from the value) and reuses
+  the shared credential-source module (`devc-sbx/cli/credential.ts`).
+- `services.claude` is refused today (only `github` is accepted under `services`).

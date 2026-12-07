@@ -9,8 +9,9 @@ Today Claude Code in a sandbox logs in with `/login`, and its OAuth token sits i
 anywhere: the one exception to threat model item 1 ("no real credential enters the sandbox").
 A shared Claude home makes it worse: every sandbox can read the token.
 
-This plan applies the GitHub pattern to Claude: `up` runs a configured command on the host to
-read the credential and gives it only to the proxy; the sandbox gets a placeholder; the proxy
+This plan applies the GitHub pattern to Claude: `up` reads the credential on the host from
+`services.claude.credential` (an env variable, a file or a command; the config contract,
+[design/devc-sbx-config.md](design/devc-sbx-config.md)) and gives it only to the proxy; the sandbox gets a placeholder; the proxy
 MITMs the Anthropic hosts and swaps the placeholder there only. Design:
 `.plans/design/devc-sbx.md` (its "Later" rule: each credential has its own placeholder, decided
 host-first, swapped only on its own hosts). After devc-sbx-proxy-git and devc-sbx-cli
@@ -30,21 +31,19 @@ user's own mounts, with no special handling; this plan follows that).
   The long-lived token avoids `/login`'s refresh flow (token rotation the proxy would have to
   follow).
 - **Capture pass first**; the plan is not ready until it is done.
-- **Host-side source: `credentialCommand` only.** A config setting naming a command (argv array)
-  whose stdout is the token, run on the host at `up` and `reload`, exactly like `gh auth token`
-  for GitHub today, and the same path afterwards: written to
+- **Host-side source** (superseded 2026-12-07 by the config contract; see "Adopted from the
+  config contract" below): was `credentialCommand` only. Still true: read on the host at `up`
+  and `reload`, exactly like the GitHub token, and the same path afterwards: written to
   `~/.cache/devc-sbx/<id>/secrets/` (0600), mounted read-only only into the proxy, passed as a
-  credential-file flag; `reload` re-runs the command and SIGHUPs the proxy. Examples:
-  `["security", "find-generic-password", "-s", "devc-sbx-claude", "-w"]` (macOS keychain), a
-  password-manager CLI, or `["cat", "<path>"]` for a file. **No inline token in the config and
-  no separate file option.** Claude Code's own `/login` keychain item is never read (it
-  refreshes and rotates). Safe because the config file is host-only: the sandbox cannot change
-  the command.
+  credential-file flag; `reload` reads it again and SIGHUPs the proxy. **No inline token in the
+  config.** Claude Code's own `/login` keychain item is never read (it refreshes and rotates).
+  Safe because the config file is host-only: the sandbox cannot change the source.
 - **The token is created once by the user** with `claude setup-token` (long-lived, about a year)
-  and stored by them; the command only reads it back, never generates one.
+  and stored by them (keychain, password manager, a 0600 file or an env variable); devc-sbx only
+  reads it back, never generates one.
 - **Config place** (devc-sbx-config-layout, 2026-12-06): the block is `services.claude`, after
-  `services.github` (services: `github` first, the rest alphabetical); keys in the order a user
-  sets them (`auth`, then `credentialCommand`).
+  `services.github` (services: `github` first, the rest alphabetical); its one key is
+  `credential` (2026-12-07; was `auth` then `credentialCommand`).
 - **`services.claude` not configured**: one note line at `up` saying the sandbox holds its own Claude
   login; not a warning, not every command.
 - **pi and opencode** get the placeholder too when they use the same credential (more env
@@ -57,35 +56,52 @@ user's own mounts, with no special handling; this plan follows that).
   history; `/login` is not needed in sandboxes. The agent can still use Claude through the proxy,
   but cannot take the token.
 - **Policy**: the policy file schema gains the credential's hosts.
-- **`credentialCommand` for GitHub too** (2026-12-06): `services.github.credentialCommand`,
-  default `["gh", "auth", "token"]` (today's behavior, so an absent key changes nothing). Every
-  service gets its credential the same way, and other sources work for GitHub: an env var
-  (`["printenv", "GH_SBX_TOKEN"]`), a password manager, a second `gh` account
-  (`["gh", "auth", "token", "--user", "work"]`). One shared runner and validation for both
-  services. **No separate env-var option** (`credentialEnv`): `["printenv", "<NAME>"]` covers
-  it; the command sees the environment of the terminal `up`/`reload` runs in.
+- **`credentialCommand` for GitHub too** (2026-12-06): superseded and built by
+  [devc-sbx-config-contract](devc-sbx-config-contract.md) (2026-12-07) as
+  `services.github.credential`.
+
+## Adopted from the config contract (2026-12-07)
+
+The config contract ([design/devc-sbx-config.md](design/devc-sbx-config.md), § `credential` and
+§ `services.claude`) replaces this plan's `auth` / `credentialCommand` draft:
+
+- **`services.claude.credential`**, exactly one of `{ "env": "NAME" }`, `{ "file": "path" }`
+  (`~` expands; refused unless 0600-ish: no group/other bits) or `{ "command": [argv…] }` (no
+  shell). No default: without it each sandbox keeps its own Claude login (the note at `up`).
+- **No `auth` key**: the kind is detected from the value's prefix (`sk-ant-oat01-` → a
+  `claude setup-token` token → `CLAUDE_CODE_OAUTH_TOKEN`; `sk-ant-api03-` → a Console API key →
+  `ANTHROPIC_API_KEY`), to confirm in step 0; a `type` key is added only if a kind cannot be
+  detected. An unrecognised prefix is an error naming `services.claude.credential` (never the
+  value).
+- **Reuse, don't rebuild**: `devc-sbx/cli/credential.ts` (built by devc-sbx-config-contract)
+  validates the source (`parseCredentialSource(v, "services.claude.credential")`) and reads it
+  (`readCredential(source, "services.claude.credential", deps)`), with its errors (unset or
+  empty variable, missing/empty/too-open file with `chmod 600 <path>`, failing or silent
+  command, more than one word; exit 3, or 2 for the file mode). This plan adds only the kind
+  detection.
 
 ## Checklist
 
 - [ ] Step 0: capture pass (below); findings written into this plan; Contracts updated
 - [ ] The user's answer to the open question (the `claude-token` helper) recorded
-- [ ] Config: `services.claude` (Contracts), validated; starter config comment in the Services
-      section after `github`
-- [ ] Config + CLI: `services.github.credentialCommand` (default `["gh", "auth", "token"]`),
-      validated as `services.claude`'s; `ghToken` becomes the shared credential-command runner
-      (GitHub's error texts keep naming `gh` when the default is used); starter config shows
-      it commented in `services.github`
-- [ ] CLI: run `credentialCommand` at `up` and `reload`; `secrets/anthropic-credential` beside
+- [ ] Config: `services.claude` with `credential` (Contracts; validated by
+      `parseCredentialSource`), accepted under `services`; starter config comment in the
+      Services section after `github`
+- [x] GitHub's `credential` and the shared credential-source module: done by
+      devc-sbx-config-contract (`devc-sbx/cli/credential.ts`)
+- [ ] CLI: read `services.claude.credential` with `readCredential` at `up` and `reload`; detect
+      its kind from the prefix; `secrets/anthropic-credential` beside
       `github-token`; the placeholder in the sandbox env (every env name for the configured
       agents); `--anthropic-credential-file` for the proxy; the not-configured note
 - [ ] Policy: the credential's placeholder, kind and hosts (schema version bump; Contracts)
 - [ ] Proxy: MITM the Anthropic hosts; swap the placeholder in the credential's header only
       there; strip it elsewhere on MITM hosts; log lines
-- [ ] Proxy: `egress.mode: "allowlist"` admits the Anthropic hosts when the credential is set
+- [ ] Proxy: an allowlist (config `egress.allow` without `"*"`; policy mode `allowlist`) admits
+      the Anthropic hosts when the credential is set
 - [ ] Guards: owned env keys (`CLAUDE_CONFIG_DIR` set by devc-sbx to the agents Feature's value)
 - [ ] Shared fixtures and Go tests; CLI tests
-- [ ] README: "Claude without a login" (creating the token, storing it, `credentialCommand`
-      examples); the Claude home section points at the token's absence
+- [ ] README: "Claude without a login" (creating the token, storing it, `credential` examples:
+      keychain command, 0600 file, env); the Claude home section points at the token's absence
 - [ ] Design doc: Sub-plans row, threat model item 1 (no exception), "Later" entry removed
 
 ## Step 0: capture pass (all unverified until done)
@@ -132,19 +148,22 @@ Record:
 - `devc-sbx/cli/sandbox_config.ts` — `sandboxEnv(placeholder, …)` (the env the sandbox gets;
   `GH_TOKEN`, `DEVC_SBX_TOKEN`, `NODE_EXTRA_CA_CERTS`); `CLAUDE_NOTE_PATH`;
   `buildDevcontainerConfig`.
-- `devc-sbx/cli/docker.ts` — `ghToken(runner)` (runs `gh auth token`; missing binary and
-  not-logged-in errors, `EXIT.missing`; refuses empty or whitespace output). The Claude
-  command follows the same shape.
+- `devc-sbx/cli/credential.ts` — `CredentialSource`, `parseCredentialSource(v, key)`,
+  `readCredential(source, key, host)` (`Deps` is the `CredentialHost`): reused as is.
+- `devc-sbx/cli/docker.ts` — `githubCredential(source, host)` (GitHub's: the `gh` default keeps
+  `ghToken`'s messages). The Claude credential has no default and goes straight to
+  `readCredential`.
 - `devc-sbx/cli/policy.ts` — `Policy` (`placeholder`), `generatePlaceholder()`
   (`devcsbx_` + 40 base62), `PLACEHOLDER_RE`, `resolvePolicy(config, placeholder)`,
   `policySummary`.
 - `devc-sbx/cli/commands.ts`:
-  - `up` — `ghToken(deps.runner)`, `writeCredential(paths, token)` (mode 0700 `secrets/`,
+  - `up` — `githubCredential(config.services.github.credential, deps)`,
+    `writeCredential(paths, token)` (mode 0700 `secrets/`,
     0600 file), `generatePlaceholder()`, the proxy's `docker run` args (`--mount` of
     `secretsDir` at `PROXY_SECRETS_DIR` read-only, `--credential-file
     ${PROXY_SECRETS_DIR}/github-token`), `proxyUser` (the proxy runs as the host user on Linux
     to read the 0600 files).
-  - `reload` — re-reads the GitHub token, rewrites `policy.json` and the credential, keeps the
+  - `reload` — re-reads the GitHub credential, rewrites `policy.json` and the credential, keeps the
     old placeholder (`PLACEHOLDER_RE`), SIGHUPs the proxy. The Claude credential follows the same
     path.
   - `status` — `policy:` lines from `policySummary`.
@@ -180,54 +199,50 @@ Record:
 
 ### Config (`~/.config/devc-sbx/config.jsonc`)
 
+As the contract (design/devc-sbx-config.md § `services.claude`):
+
 ```jsonc
 "services": {
-  "github": {
-    // "credentialCommand": ["gh", "auth", "token"], // default
-    "repos": { … },
-    "unlisted": "refuse"
-  },
+  "github": { … },
   "claude": {
-    "auth": "oauth-token", // "oauth-token" (from `claude setup-token`) | "api-key"
-    "credentialCommand": ["security", "find-generic-password", "-s", "devc-sbx-claude", "-w"]
+    "credential": { "command": ["security", "find-generic-password", "-s", "devc-sbx-claude", "-w"] }
+    // or { "file": "~/.config/devc-sbx/claude-token" } (chmod 600), or { "env": "CLAUDE_SBX_TOKEN" }
   }
 }
 ```
 
-- `services.claude` optional. Absent: today's behavior (log in inside the sandbox; the token is in the
-  sandbox), and when `agents` includes `"claude"`, `"pi"` or `"opencode"`, `up` prints one note
-  line: `  claude: not configured (services.claude); each sandbox keeps its own Claude login (see "Claude without a login" in the README)`.
+- `services.claude` optional. Absent: today's behavior (log in inside the sandbox; the token is
+  in the sandbox), and when `agents` includes `"claude"`, `"pi"` or `"opencode"`, `up` prints
+  one note line:
+  `  claude: not configured (services.claude); each sandbox keeps its own Claude login (see "Claude without a login" in the README)`.
   Nothing on `status` or other commands.
-- Unknown keys refused (a `token`, `credential` or `file` key is unknown); `auth` and
-  `credentialCommand` required inside `services.claude`; errors
-  `config: services.claude.<key>: …`, exit 2. A top-level `claude` key is an unknown key
-  (`config: claude: unknown key`), as every top-level key outside the layout.
-- `credentialCommand`: a non-empty array of non-empty strings; the first is the program, looked
-  up on the host's `PATH`; no shell, no variable or `~` expansion (write `["sh", "-c", "…"]` to
-  get a shell). Not run at config validation.
+- `credential` is the block's only key and required inside it; validated by
+  `parseCredentialSource(v, "services.claude.credential")`; any other key is unknown
+  (`config: services.claude.<key>: unknown key`, exit 2). A top-level `claude` key is an unknown
+  key, as every top-level key outside the layout.
 - Refused unless `agents` includes at least one of `"claude"`, `"pi"`, `"opencode"`.
-- `services.github.credentialCommand`: optional, same shape and rules, default
-  `["gh", "auth", "token"]`; first key in the `github` block (a user sets it before rules).
-  Errors `config: services.github.credentialCommand: …`.
 
-### Running the command (`up`, `reload`)
+### Reading the credential (`up`, `reload`)
 
-- Run on the host with the runner, like `ghToken`; stdout trimmed; refused when the exit code is
-  non-zero, the output is empty, or it contains whitespace after trimming (only one token).
-  Errors (`EXIT.missing`): `the Claude credential command (<argv[0]>) is not installed`,
-  `the Claude credential command failed (exit code <n>); it must print the token`, or
-  `the Claude credential command printed no single token`. stderr passes through; stdout is
-  never printed or logged.
+- `readCredential(source, "services.claude.credential", deps)`, the module's errors as they are
+  (unset/empty variable, missing/empty/too-open file, failing/silent command, more than one
+  word; the value never printed).
+- **Kind from the prefix** (step 0 confirms the prefixes): `sk-ant-oat01-` → OAuth token
+  (`claude setup-token`); `sk-ant-api03-` → API key. Anything else: exit 2,
+  `services.claude.credential: not a Claude token or API key (expected a value starting
+  sk-ant-oat01- from "claude setup-token", or sk-ant-api03-)`, never echoing the value.
 - Written to `secrets/anthropic-credential` (0600, beside `github-token`); the proxy gets
-  `--anthropic-credential-file ${PROXY_SECRETS_DIR}/anthropic-credential`. `reload` re-runs the
-  command, rewrites the file and SIGHUPs the proxy (the proxy rereads both files).
+  `--anthropic-credential-file ${PROXY_SECRETS_DIR}/anthropic-credential`. `reload` reads it
+  again (the kind may change: the policy's `header` and the sandbox env follow at the next
+  `up`; `reload` refuses a kind change with a message to run `down` and `up`), rewrites the
+  file and SIGHUPs the proxy (the proxy rereads both files).
 - devc-sbx never generates a token and never reads Claude Code's own login items.
 
 ### Sandbox env
 
-- `auth: "oauth-token"` → `CLAUDE_CODE_OAUTH_TOKEN=<claude placeholder>`, plus the OAuth env
+- OAuth token (detected) → `CLAUDE_CODE_OAUTH_TOKEN=<claude placeholder>`, plus the OAuth env
   names pi and opencode read (step 0) when those agents are configured.
-- `auth: "api-key"` → `ANTHROPIC_API_KEY=<claude placeholder>` (Claude Code, pi and opencode
+- API key (detected) → `ANTHROPIC_API_KEY=<claude placeholder>` (Claude Code, pi and opencode
   all read it; step 0 confirms).
 - `CLAUDE_CONFIG_DIR=/home/vscode/.claude` set by devc-sbx (the agents Feature's value), so the
   merged-configuration check accepts the Feature's identical value; a different value anywhere
@@ -271,7 +286,8 @@ Record:
   unchanged (tunnelled, nothing swapped).
 - No request filtering on the Anthropic hosts beyond the swap (the agent may use Claude through
   the proxy; that is accepted).
-- `egress.mode: "allowlist"` admits the `anthropic.hosts` as it admits GitHub's.
+- An allowlist (config `egress.allow` without `"*"`, policy mode `allowlist`) admits the
+  `anthropic.hosts` as it admits GitHub's.
 - Log line: `host`, `op: "anthropic"`, `verdict`, `reason` (no header values).
 
 ### Guards
@@ -295,18 +311,18 @@ Record:
 - `CLAUDE_CODE_OAUTH_TOKEN` (long-lived setup token) vs the `/login` OAuth credentials in
   `.credentials.json` or the host keychain (refreshing access + refresh token): only the first
   is supported, and the host's `/login` item is never read.
-- `credentialCommand` (devc-sbx config, run on the host) vs Claude Code's own `apiKeyHelper`
+- `services.claude.credential` (devc-sbx config, read on the host) vs Claude Code's own `apiKeyHelper`
   setting (run inside the sandbox by Claude Code): unrelated; the sandbox's `apiKeyHelper` is
   not used.
 - `ANTHROPIC_API_KEY` (`x-api-key`) vs `ANTHROPIC_AUTH_TOKEN` (`Authorization: Bearer`, for
-  gateways): only the first is a supported `auth` here.
+  gateways): only the first is a supported kind here.
 - The agents Feature's `claudeSeed` (links host files into `~/.claude`) is unrelated.
 
 ## Open questions (for the user)
 
 1. **A `devc-sbx claude-token` helper?** It would run `claude setup-token` on the host and store
    the result in the macOS keychain under the devc-sbx name (`devc-sbx-claude`), so the example
-   `credentialCommand` works with no other step. Without it the README tells the user to run
+   `credential` command works with no other step. Without it the README tells the user to run
    `claude setup-token` and store the token themselves. Not decided.
 
 ## Tests
@@ -316,14 +332,11 @@ Record:
   host never sees a swap); both header forms; allowlist admits the Anthropic hosts; reload swaps
   the credential. Fixtures in `devc-sbx/schema/fixtures/anthropic/`; invalid policies (a GitHub
   host in `hosts`, a host in `egress.deny`).
-- CLI: `services.github.credentialCommand` absent runs `gh auth token` exactly as today (same
-  errors); set, it runs the given argv (e.g. `printenv`) through the fake runner, with the same
-  failure cases; `reload` re-runs it.
-- CLI: config validation (`credentialCommand` shape, unknown `token`/`file` keys, `claude`
-  without a Claude-using agent); the command run through the fake runner (missing binary,
-  non-zero exit, empty or multi-token output, stdout never printed); env per `auth` and per
-  agent; `CLAUDE_CONFIG_DIR` set; the second credential file (0600) and the proxy flag;
-  `reload` re-runs the command and keeps the Claude placeholder; owned env keys refused; the
+- CLI: the credential sources themselves are covered by devc-sbx-config-contract's
+  `tests/credential_test.ts`; here: config validation (`services.claude` accepted, unknown keys
+  beside `credential`, `claude` without a Claude-using agent); kind detection (each prefix, an
+  unknown one refused without echoing it); env per detected kind and per agent; `CLAUDE_CONFIG_DIR` set; the second credential file (0600) and the proxy flag;
+  `reload` reads the credential again and keeps the Claude placeholder; owned env keys refused; the
   not-configured note at `up` only.
 
 ## Validation
@@ -333,12 +346,10 @@ Record:
 
 ## Host checks (the user)
 
-- `claude setup-token`, stored in the keychain as `devc-sbx-claude`; the example
-  `credentialCommand` set.
+- `claude setup-token`, stored in the keychain as `devc-sbx-claude`; the example `credential`
+  command set (and once with a 0600 `file`).
 - `claude` starts in a sandbox without `/login`, answers, uses tools; `env` and
   `~/.claude` hold no real token; `/status` works (or its failure is understood from step 0);
   `curl` with the placeholder to another host carries only the placeholder.
 - `reload` after replacing the keychain item: the proxy uses the new token.
-- GitHub: `"credentialCommand": ["printenv", "GH_SBX_TOKEN"]` with the variable set to a token
-  (e.g. from `gh auth token`): `up`, push works; unset in the terminal: `up` fails naming the
-  command.
+- (GitHub's `credential` host checks belong to devc-sbx-config-contract.)

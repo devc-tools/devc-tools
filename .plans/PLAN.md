@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc-sbx): the config contract is [design/devc-sbx-config.md](design/devc-sbx-config.md) (agreed 2026-12-07); devc-sbx-config-contract closes its egress, `read` and GitHub-credential gaps. Then: write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition; devc-sbx-workspace-modes is implemented, so it can build on bind and volume workspaces). Open for the user/an agent: the devc-sbx-claude-credential capture pass. Open for the user: devc-sbx-workspace-modes host checks (remove `clones` from `~/.config/devc-sbx/config.jsonc`; the e2e run; bind mode in ~/code-sbx; volume mode; see its Completed entry); devc-sbx-config-layout host checks (move `github` under `services`, rename or drop `paths` in `~/.config/devc-sbx/config.jsonc`; `up` on ~/code-sbx with defaults gives `/workspaces`); devc-sbx-workspace-paths host checks (now with the default target on a folder of repos); podman host checks; devc-sbx-gh-api operation groups.
+Next (devc-sbx): the config contract is [design/devc-sbx-config.md](design/devc-sbx-config.md) (agreed 2026-12-07); devc-sbx-config-contract is done (its egress, `read`, GitHub-credential and starter gaps closed; host checks open, see its Completed entry). Next: write devc-web-sandboxes (devc web on sbx; shared ~/.config/devc/.claude during the transition; devc-sbx-workspace-modes is implemented, so it can build on bind and volume workspaces). Open for the user/an agent: the devc-sbx-claude-credential capture pass. Open for the user: devc-sbx-config-contract host checks (remove `egress.mode`/`egress.private` and any repo `read` from `~/.config/devc-sbx/config.jsonc`; `up` with defaults; a GitHub `env` credential, set and unset); devc-sbx-workspace-modes host checks (remove `clones` from `~/.config/devc-sbx/config.jsonc`; the e2e run; bind mode in ~/code-sbx; volume mode; see its Completed entry); devc-sbx-config-layout host checks (move `github` under `services`, rename or drop `paths` in `~/.config/devc-sbx/config.jsonc`; `up` on ~/code-sbx with defaults gives `/workspaces`); devc-sbx-workspace-paths host checks (now with the default target on a folder of repos); podman host checks; devc-sbx-gh-api operation groups.
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -16,13 +16,13 @@ Next (devc-sbx): the config contract is [design/devc-sbx-config.md](design/devc-
 ### Pending
 
 - [devc-sbx-claude-credential](devc-sbx-claude-credential.md) — **not ready (capture pass
-  first).** No real Claude credential in the sandbox: `up` and `reload` run a configured
-  `services.claude.credentialCommand` on the host (e.g. a keychain read of a `claude setup-token`
-  token), as `gh auth token` for GitHub; the sandbox (Claude Code, pi, opencode) gets a
-  placeholder in `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, and the proxy MITMs the
-  Anthropic hosts and swaps it there only (own placeholder, host first). GitHub gets the same
-  `services.github.credentialCommand` (default `["gh", "auth", "token"]`; e.g. `printenv` for an
-  env var). Open for the user: a `devc-sbx claude-token` helper.
+  first).** No real Claude credential in the sandbox: `up` and `reload` read
+  `services.claude.credential` on the host (env, file or command, per the config contract; e.g.
+  a keychain read of a `claude setup-token` token) with devc-sbx-config-contract's shared
+  credential-source module; the kind (OAuth token or API key) is detected from the prefix; the
+  sandbox (Claude Code, pi, opencode) gets a placeholder in `CLAUDE_CODE_OAUTH_TOKEN` or
+  `ANTHROPIC_API_KEY`, and the proxy MITMs the Anthropic hosts and swaps it there only (own
+  placeholder, host first). Open for the user: a `devc-sbx claude-token` helper.
 
 - [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
@@ -247,6 +247,28 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-config-contract](devc-sbx-config-contract.md) — config in line with the contract
+  ([design/devc-sbx-config.md](design/devc-sbx-config.md), 2026-12-07). `egress` is
+  `{ allow, deny }`: `allow` defaults to `["*"]` (any public host); a list without `"*"` is an
+  allowlist (GitHub stays reachable); private addresses only through an exact `host:port`;
+  `deny` wins. The CLI maps it onto the unchanged policy file (`"*"` → mode `open`, else
+  `allowlist`; `private` always `deny`; `read: true` for every listed repo); the proxy's only
+  change is its refusal hint (no more `or set egress.private to "allow"`), shared fixtures to
+  match. `egress.mode`, `egress.private` and a repo's `read` are exit 2 with the contract's
+  messages (`private: "allow"` is gone). `services.github.credential`: one of `env`, `file`
+  (`~` expands; refused with `chmod 600 <path>` when group/others have any bit) or `command`
+  (argv, no shell); default `gh auth token` with its old messages; read at `up` and `reload`;
+  one token; never printed. Shared module `devc-sbx/cli/credential.ts` for
+  devc-sbx-claude-credential (whose plan now adopts `credential`, kind from the prefix). Starter
+  config, README ("The GitHub credential"), design doc and the contract's Gaps updated. Deno
+  tests 131 pass (3 e2e ignored); Go tests pass. **Still to run by the user:** edit
+  `~/.config/devc-sbx/config.jsonc` — remove `egress.mode` and `egress.private` if present (an
+  allowlist keeps `allow` without `"*"`; open egress is `"*"` in `allow` or no `allow`), and
+  any repo's `"read"`; `up` in `~/code-sbx` with the defaults works (`other sites: open`, local
+  network refused, a push works); `"credential": { "env": "GH_SBX_TOKEN" }` under
+  `services.github`: `GH_SBX_TOKEN=$(gh auth token) devc-sbx up` works, and with the variable
+  unset `up` fails naming `services.github.credential` and `GH_SBX_TOKEN` (exit 3).
 
 - [devc-sbx-workspace-modes](devc-sbx-workspace-modes.md) — `workspace: { "mode", "target" }`:
   **bind** (the default) mounts the folder read-write, its top level included, so agents add
