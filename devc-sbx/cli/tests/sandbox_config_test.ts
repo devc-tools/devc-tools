@@ -230,6 +230,12 @@ Deno.test('the gitconfig parses: credential helper, SSH rewrites, identity', asy
 
     await Deno.writeTextFile(file, gitconfigText({}));
     assertEquals(await gitConfigGet(file, '--get', 'user.name'), '');
+
+    await Deno.writeTextFile(file, gitconfigText({}, false));
+    assertEquals(
+      await gitConfigGet(file, '--get', 'worktree.useRelativePaths'),
+      '',
+    );
   });
 });
 

@@ -679,7 +679,11 @@ export async function up(
       'devc-sbx: no git user.name/email in the config or your git config; commits in the sandbox will need one (set "git" in the config).',
     );
   }
-  await writeInPlace(paths.gitconfig, gitconfigText(identity), 0o644);
+  await writeInPlace(
+    paths.gitconfig,
+    gitconfigText(identity, config.workspace.target !== HOST_TARGET),
+    0o644,
+  );
   await writeInPlace(
     paths.agentNote,
     agentNoteText(config.workspace.mode, workspace.workspaceFolder),

@@ -184,6 +184,7 @@ function gitValue(value: string): string {
  */
 export function gitconfigText(
   identity: { name?: string; email?: string },
+  relativeWorktrees = true,
 ): string {
   const lines = [
     '# Written by devc-sbx up. The token is a placeholder: the proxy swaps it for the real one.',
@@ -193,10 +194,13 @@ export function gitconfigText(
     '[url "https://github.com/"]',
     '\tinsteadOf = git@github.com:',
     '\tinsteadOf = ssh://git@github.com/',
-    // Relative worktree links: they work at any mount point, on the host and in the sandbox.
-    '[worktree]',
-    '\tuseRelativePaths = true',
   ];
+  if (relativeWorktrees) {
+    // Relative worktree links: they work at any mount point, on the host and in the sandbox.
+    // Not with workspace.target "host": up does not enable them in the repos there, and the
+    // host paths absolute links hold are valid in the sandbox.
+    lines.push('[worktree]', '\tuseRelativePaths = true');
+  }
   if (identity.name !== undefined || identity.email !== undefined) {
     lines.push('[user]');
     if (identity.name !== undefined) {
