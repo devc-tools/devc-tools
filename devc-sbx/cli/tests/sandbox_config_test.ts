@@ -252,7 +252,8 @@ Deno.test('the agent note per workspace mode', () => {
   );
   assertStringIncludes(bind, "also in the user's folder on their machine");
   assertStringIncludes(bind, '`.git/config` and `.git/hooks` are read-only');
-  assertStringIncludes(bind, 'extensions.relativeWorktrees true');
+  assertStringIncludes(bind, 'a repo you clone or create here is not');
+  assertEquals(bind.includes('relativeWorktrees'), false);
   const vol = agentNoteText('volume', '/srv/ws');
   assertStringIncludes(
     vol,

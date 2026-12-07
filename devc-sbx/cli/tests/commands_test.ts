@@ -1509,3 +1509,179 @@ Deno.test('volume mode up after bind mode: a clean snapshot goes, one with findi
     assertEquals(await audit(a, folder), 4);
   });
 });
+
+/** The relative-worktree keys in `gitDir`'s config, read as a file. */
+async function relativeKeys(gitDir: string): Promise<[string, string]> {
+  const get = async (key: string) => {
+    const out = await new Deno.Command('git', {
+      args: ['config', '--file', `${gitDir}/config`, '--get', key],
+      cwd: '/',
+      env: { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+      stdout: 'piped',
+      stderr: 'null',
+    }).output();
+    return new TextDecoder().decode(out.stdout).trim();
+  };
+  return [
+    await get('core.repositoryformatversion'),
+    await get('extensions.relativeWorktrees'),
+  ];
+}
+
+/** `wsConfig()`'s folder with `app`, `tools/bbb` (both lacking the keys) and `done` (having them). */
+async function relativeSetup(t: string) {
+  const { home, folder } = await setup(t, wsConfig());
+  await makeRepo(`${folder}/tools/bbb`);
+  await makeRepo(`${folder}/done`);
+  await gitIn(`${folder}/done`, 'config', 'core.repositoryformatversion', '1');
+  await gitIn(
+    `${folder}/done`,
+    'config',
+    'extensions.relativeWorktrees',
+    'true',
+  );
+  return { home, folder };
+}
+
+Deno.test('up with a target: relative worktrees enabled in place where missing, before the snapshot and the sandbox', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await relativeSetup(t);
+    const app = `${folder}/app/.git`;
+    const inode = (await Deno.stat(`${app}/config`)).ino;
+    const done = await Deno.readTextFile(`${folder}/done/.git/config`);
+    // What the config held when the sandbox started.
+    let atStart: [string, string] | null = null;
+    const dc = new FakeDevcontainer();
+    const run = dc.run.bind(dc);
+    dc.run = async (args) => {
+      if (args[0] === 'up') atStart = await relativeKeys(app);
+      return await run(args);
+    };
+    const deps = fakeDeps(home, healthyRunner(), dc);
+    assertEquals(await up(deps, folder), 0);
+
+    assertEquals(await relativeKeys(app), ['1', 'true']);
+    assertEquals(await relativeKeys(`${folder}/tools/bbb/.git`), ['1', 'true']);
+    assertEquals((await Deno.stat(`${app}/config`)).ino, inode);
+    assertEquals(await Deno.readTextFile(`${folder}/done/.git/config`), done);
+    assertEquals(atStart, ['1', 'true']);
+    assert(
+      deps.lines.includes(
+        '  relative worktrees: enabled in 2 repos (app, tools/bbb)',
+      ),
+      deps.lines.join('\n'),
+    );
+    assertEquals(deps.errs, []);
+    // The snapshot holds the new configs: nothing to report.
+    const clean = fakeDeps(home, new FakeRunner());
+    assertEquals(await audit(clean, folder), 0);
+
+    // Next up: nothing missing, no line.
+    const again = fakeDeps(home, healthyRunner());
+    assertEquals(await up(again, folder), 0);
+    assertEquals(
+      again.lines.some((l) => l.includes('relative worktrees')),
+      false,
+    );
+  });
+});
+
+Deno.test('up with a target: a host git older than 2.48, or none, skips it with one line', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await relativeSetup(t);
+    const before = await Deno.readTextFile(`${folder}/app/.git/config`);
+    const old = healthyRunner().on(starts('git', '--version'), {
+      stdout: 'git version 2.39.5 (Apple Git-154)\n',
+    });
+    const deps = fakeDeps(home, old);
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(deps.errs, [
+      'devc-sbx: host git is 2.39 (relative worktrees need 2.48 or later): not enabling them, so "git worktree add" in the sandbox fails in repos without extensions.relativeWorktrees.',
+    ]);
+    assertEquals(
+      deps.lines.some((l) => l.includes('relative worktrees')),
+      false,
+    );
+    assertEquals(await Deno.readTextFile(`${folder}/app/.git/config`), before);
+
+    const none = healthyRunner();
+    none.rules.unshift({
+      match: starts('git', '--version'),
+      answer: new Error('git not found on PATH — install it and try again'),
+    });
+    const deps2 = fakeDeps(home, none);
+    assertEquals(await up(deps2, folder), 0);
+    assertStringIncludes(deps2.errs.join('\n'), 'devc-sbx: host git not found');
+    assertEquals(await Deno.readTextFile(`${folder}/app/.git/config`), before);
+  });
+});
+
+Deno.test('up with a target: a repo whose config cannot be written is named; up goes on', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await relativeSetup(t);
+    await Deno.writeTextFile(`${folder}/app/.git/config.lock`, '');
+    const deps = fakeDeps(home, healthyRunner());
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(deps.errs, [
+      'devc-sbx: could not enable relative worktrees in app: the repo config is locked',
+    ]);
+    assert(
+      deps.lines.includes(
+        '  relative worktrees: enabled in 1 repo (tools/bbb)',
+      ),
+    );
+    assertEquals(await relativeKeys(`${folder}/app/.git`), ['0', '']);
+  });
+});
+
+Deno.test('up: "host" target and volume mode never enable relative worktrees', async () => {
+  for (const config of [CONFIG, volConfig()]) {
+    await withTemp(async (t) => {
+      const { home, folder } = await setup(t, config);
+      const before = await Deno.readTextFile(`${folder}/app/.git/config`);
+      const runner = healthyRunner();
+      const deps = fakeDeps(home, runner);
+      assertEquals(await up(deps, folder), 0);
+      assertEquals(runner.find('git', '--version'), []);
+      assertEquals(
+        await Deno.readTextFile(`${folder}/app/.git/config`),
+        before,
+      );
+      assertEquals(
+        deps.lines.some((l) => l.includes('relative worktrees')),
+        false,
+      );
+    });
+  }
+});
+
+Deno.test('up with a target keeps an unaccepted snapshot, absorbing only its own config change', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await relativeSetup(t);
+    // A first up whose git is too old: the snapshot has the configs without the keys.
+    const old = healthyRunner();
+    old.rules.unshift({
+      match: starts('git', '--version'),
+      answer: { stdout: 'git version 2.40.0\n' },
+    });
+    await up(fakeDeps(home, old), folder);
+    const paths = statePaths(home, await sandboxId(folder));
+    await Deno.writeTextFile(`${folder}/app/.git/hooks/pre-push`, 'evil\n');
+
+    const deps = fakeDeps(home, healthyRunner());
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(await relativeKeys(`${folder}/app/.git`), ['1', 'true']);
+    assertStringIncludes(
+      deps.errs.join('\n'),
+      `new hook pre-push: ${folder}/app/.git`,
+    );
+    // The kept snapshot still reports the hook, and not devc-sbx's own config change.
+    const after = fakeDeps(home, new FakeRunner());
+    assertEquals(await audit(after, folder), 4);
+    const report = [...after.lines, ...after.errs].join('\n');
+    assertStringIncludes(report, 'new hook pre-push');
+    assertEquals(report.includes('changed config'), false, report);
+    const snap = JSON.parse(await Deno.readTextFile(paths.audit));
+    assertEquals(snap.taken, '2026-12-04T10:00:00.000Z');
+  });
+});

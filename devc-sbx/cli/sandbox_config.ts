@@ -219,10 +219,8 @@ export function agentNoteText(mode: WorkspaceMode, target: string): string {
   Clone repos into it, e.g. \`git clone https://github.com/<owner>/<repo> ${target}/<repo>\`.
   Work leaves only by \`git push\`, so push what should be kept.`;
   const frozen = mode === 'bind'
-    ? '\n- `.git/config` and `.git/hooks` are read-only on purpose. `git worktree add` makes\n' +
-      '  relative links; in a repo that never had one, it fails writing `.git/config`: ask the\n' +
-      '  user to run, on their machine with the sandbox down, `git config\n' +
-      '  core.repositoryformatversion 1` and `git config extensions.relativeWorktrees true` in it.'
+    ? '\n- `.git/config` and `.git/hooks` are read-only on purpose in the repos that were here when\n' +
+      '  the sandbox started; a repo you clone or create here is not.'
     : '';
   return `# devc-sbx
 

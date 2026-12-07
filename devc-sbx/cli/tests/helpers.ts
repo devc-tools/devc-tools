@@ -54,6 +54,9 @@ export interface Call {
 
 type Answer = Partial<RunResult> | Error;
 
+/** The host git version {@link FakeRunner} answers `git --version` with by default. */
+export const HOST_GIT = '2.50.1';
+
 /**
  * A scripted runner. `rules` are tried in order: the first whose `match` returns true answers
  * (default: exit 0, no output). Every call is recorded.
@@ -84,7 +87,11 @@ export class FakeRunner implements Runner {
         return Promise.resolve({ code: 0, stdout: '', stderr: '', ...a });
       }
     }
-    return Promise.resolve({ code: 0, stdout: '', stderr: '' });
+    // A host git new enough for relative worktrees, unless a rule says otherwise.
+    const stdout = cmd === 'git' && args[0] === '--version'
+      ? `git version ${HOST_GIT}\n`
+      : '';
+    return Promise.resolve({ code: 0, stdout, stderr: '' });
   }
 
   interactive(cmd: string, args: string[]): Promise<number> {

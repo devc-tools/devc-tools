@@ -81,6 +81,7 @@ import {
 } from './folder.ts';
 import {
   auditReport,
+  type AuditSnapshot,
   compareSnapshots,
   readSnapshot,
   takeSnapshot,
@@ -102,6 +103,10 @@ import {
   hostGitIdentity,
 } from './docker.ts';
 import { realRunner, type Runner } from './runner.ts';
+import {
+  enableRelativeWorktreesAtUp,
+  type RelativeWorktreesOutcome,
+} from './relative_worktrees.ts';
 
 export const VERSION = '0.1.0';
 
@@ -198,16 +203,29 @@ function shout(deps: Deps, title: string, lines: string[]): void {
 
 /**
  * At `up`: a stored snapshot with findings is reported and kept (so they keep being reported
- * until accepted); otherwise a fresh snapshot is written.
+ * until accepted); otherwise a fresh snapshot is written. `prepare` runs between the comparison
+ * and the fresh snapshot, and returns the git dirs whose config devc-sbx itself changed; in a
+ * kept snapshot, each of those whose config had not changed since is updated to the new config,
+ * so devc-sbx's own change is never a finding.
  */
-async function auditAtUp(deps: Deps, folder: string, paths: StatePaths) {
+async function auditAtUp(
+  deps: Deps,
+  folder: string,
+  paths: StatePaths,
+  prepare: () => Promise<string[]>,
+) {
   const existing = await readSnapshot(paths.audit);
-  if (existing !== null && existing.folder === folder) {
-    const findings = compareSnapshots(
-      existing,
-      await takeSnapshot(folder, deps.now()),
-    );
+  const before = existing !== null && existing.folder === folder
+    ? await takeSnapshot(folder, deps.now())
+    : null;
+  const changed = await prepare();
+  if (existing !== null && before !== null) {
+    const findings = compareSnapshots(existing, before);
     if (findings.length > 0) {
+      if (changed.length > 0) {
+        await absorbOwnChanges(existing, before, folder, changed, deps.now());
+        await writeSnapshot(paths.audit, existing);
+      }
       shout(
         deps,
         'git metadata changed since the last snapshot (not accepted yet):',
@@ -220,6 +238,28 @@ async function auditAtUp(deps: Deps, folder: string, paths: StatePaths) {
     }
   }
   await writeSnapshot(paths.audit, await takeSnapshot(folder, deps.now()));
+}
+
+/**
+ * In `kept`, the config hash of each `changed` git dir whose hash `before` matched it becomes the
+ * folder's current one.
+ */
+async function absorbOwnChanges(
+  kept: AuditSnapshot,
+  before: AuditSnapshot,
+  folder: string,
+  changed: string[],
+  now: Date,
+) {
+  const after = await takeSnapshot(folder, now);
+  const at = (s: AuditSnapshot, path: string) =>
+    s.entries.find((e) => e.path === path);
+  for (const g of changed) {
+    const k = at(kept, g);
+    const b = at(before, g);
+    const a = at(after, g);
+    if (k && b && a && k.config === b.config) k.config = a.config;
+  }
 }
 
 /**
@@ -520,8 +560,17 @@ export async function up(
   await writeInPlace(paths.policy, policyText(policy), 0o644);
   await writeCredential(paths, token);
 
+  // Set in auditAtUp's callback (so not narrowed to null here).
+  let relative = null as RelativeWorktreesOutcome | null;
   if (volumeMode) await leftoverSnapshotAtUp(deps, folder, paths);
-  else await auditAtUp(deps, folder, paths);
+  else {
+    // Before the snapshot (it records the new configs) and before any container starts.
+    await auditAtUp(deps, folder, paths, async () => {
+      relative = await enableRelativeWorktreesAtUp(deps.runner, plan!);
+      for (const w of relative.warnings) deps.err(w);
+      return relative.changed;
+    });
+  }
 
   await docker.ensureInternalNetwork(names.network, {
     [LABEL_ID]: id,
@@ -693,6 +742,7 @@ export async function up(
       } (git metadata frozen)`,
     );
     deps.out(`  workspace: ${layoutLine(plan)}`);
+    if (relative?.summary) deps.out(relative.summary);
   } else {
     deps.out(
       `  workspace: ${

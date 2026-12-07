@@ -438,19 +438,12 @@ folder is in the sandbox; `status` also says when the running sandbox was starte
 layout (`down` and `up` apply it). The audit is the same either way.
 
 In the sandbox, git makes relative worktrees by default (`worktree.useRelativePaths` is set in
-its `/etc/gitconfig`). git records that in the repo's `.git/config` the first time
-(`core.repositoryformatversion = 1`, `extensions.relativeWorktrees = true`), and `.git/config`
-is read-only in the sandbox, so in a repo that never had a relative worktree (a fresh clone, say)
-`git worktree add` fails with `could not write config file .git/config`. Once, on your computer
-with the sandbox down:
-
-```sh
-git -C <repo> config core.repositoryformatversion 1
-git -C <repo> config extensions.relativeWorktrees true
-```
-
-A repo that already has a relative worktree made by git has both. Your own git must be 2.48 or
-later to open such a repo.
+its `/etc/gitconfig`). That needs `core.repositoryformatversion = 1` and
+`extensions.relativeWorktrees = true` in the repo's `.git/config`, which is read-only in the
+sandbox, so with a target `up` sets both in each repo it finds that lacks them, in place, from
+your computer, and says which (`relative worktrees: enabled in 2 repos (…)`). This needs git
+2.48 or later on your computer (older git refuses such a repo); with an older one `up` says so and
+skips it.
 
 ## The audit
 

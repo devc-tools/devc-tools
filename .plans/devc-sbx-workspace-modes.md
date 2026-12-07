@@ -566,3 +566,37 @@ container's mounts (`docker inspect`) on a Docker host.
   (`POWERLEVEL9K_VCS_DISABLED_WORKDIR_PATTERN`) and starship (`ignore_submodules`); the
   advice not to change the repos' `.git/config` from the host while the sandbox runs comes from
   git-protect-live-check (a host rewrite can drop the read-only mount).
+
+### Follow-up (2026-12-07): `up` enables relative worktrees
+
+The sandbox gitconfig sets `worktree.useRelativePaths` (474f465), and git's first relative
+`git worktree add` in a repo writes `core.repositoryformatversion = 1` and
+`extensions.relativeWorktrees = true` by lock + rename, which the read-only single-file mount of
+`.git/config` refuses. Decided with the user: `up` writes them from the host instead, with devc
+web's code.
+
+- **Moved to devc-core** `git_config_in_place.ts`: `writeConfigInPlace`, `enableRelativeWorktrees`,
+  `configValue`, `MIN_GIT`, `parseGitVersion`, plus new `relativeWorktreesEnabled` and
+  `gitVersionAtLeastMin`. `devc/web/git_worktree.ts` imports them (behavior unchanged). It is
+  `node:` code like the rest of devc-core (`execFile`, `node:fs/promises`), not in `mod.ts`.
+  Hardening for both users: `git config --file` now runs with a clean environment (only `PATH`
+  passed on, plus `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL=/dev/null`,
+  `GIT_CEILING_DIRECTORIES=/`, cwd `/`), so an inherited `GIT_DIR` or `GIT_CONFIG_*` cannot reach
+  it; before, Deno's `Command` merged them in.
+- **devc-sbx** `relative_worktrees.ts` `enableRelativeWorktreesAtUp(runner, plan)`: bind mode
+  with a target only (`"host"` and volume mode do nothing). The repos are `plan.frozenGitDirs`
+  (every primary's `.git`, bare repo, worktree common dir and submodule git dir found at `up`;
+  with a target they are all in the folder). `git --version` (through the runner, no repo) must be
+  2.48+, else one `devc-sbx: host git is X (…)` / `host git not found` line and nothing is
+  written. A repo with both keys is not touched; a write failure is one
+  `devc-sbx: could not enable relative worktrees in <repo>: <why>` line and `up` goes on. The
+  `up` summary gets `  relative worktrees: enabled in N repo(s) (<names>)` when any changed;
+  names are paths in the folder (the folder's own name for the folder itself).
+- **Ordering**: it runs inside `auditAtUp`, after a stored snapshot is compared and before the
+  fresh snapshot is taken (and before any container starts). When a stored snapshot with
+  findings is kept, each changed repo's config hash in it is updated to the new one if it had
+  not changed otherwise, so devc-sbx's own write is never a finding.
+- README's manual two-command paragraph replaced; the bind-mode agent note's hint replaced by
+  "read-only on purpose in the repos that were here when the sandbox started; a repo you clone or
+  create here is not". The design doc never stated the manual step.
+- Tests: `FakeRunner` answers `git --version` with 2.50.1 by default (`HOST_GIT`).
