@@ -1,7 +1,7 @@
 // The user devcontainer file (`~/.config/devc-sbx/devc.jsonc` …): devcontainer.json settings the
 // user adds to every sandbox, merged between devc-sbx's defaults and its sandbox layer. It is host
 // configuration the sandbox cannot reach, so it is trusted; the guards here refuse only the
-// settings that would silently undo the sandbox (an `unsafe` value lifts some), and name the risky
+// settings that would silently undo the sandbox, and name the risky
 // ones `up` and `status` warn about. The same guards run again on the devcontainer CLI's merged
 // configuration, so a Feature that declares such a setting is caught too, named by its id.
 
@@ -10,7 +10,6 @@ import type { ConfigObject } from '@devc-tools/core/merge.ts';
 import { DEVC_ONLY_KEYS, KNOWN_CONFIG_KEYS } from '@devc-tools/core/overlay.ts';
 import { substituteVars } from '@devc-tools/core/default_config.ts';
 import { resolvePosix } from '@devc-tools/core/posix.ts';
-import type { UnsafeValue } from './config.ts';
 import { SandboxError, usageError } from './errors.ts';
 import { containerPathFor, type FolderPlan, isWithin } from './folder.ts';
 import { cacheRoot, CONFIG_DIR_READ_NAMES, configDir } from './paths.ts';
@@ -110,7 +109,6 @@ export interface GuardContext {
    * `workspace.target: "host"`, the target otherwise.
    */
   containerFolder: string;
-  unsafe: readonly UnsafeValue[];
   /** Targets the sandbox layer mounts: a user mount there would be dropped by the merge. */
   ownedTargets: string[];
   /** Targets a user mount may not be at or inside: git metadata and devc-sbx's files. */
@@ -392,18 +390,10 @@ async function realOrNull(path: string): Promise<string | null> {
 
 /** Collects refusals; throws the first, as exit 2, once a check is done. */
 class Refusals {
-  constructor(
-    readonly where: string,
-    readonly unsafe: readonly UnsafeValue[],
-  ) {}
+  constructor(readonly where: string) {}
 
-  /** Refuses unless `lift` is in `unsafe`. */
-  refuse(setting: string, why: string, lift?: UnsafeValue): void {
-    if (lift !== undefined && this.unsafe.includes(lift)) return;
-    const how = lift === undefined
-      ? ''
-      : `; add "${lift}" to "unsafe" in config.jsonc to allow it`;
-    throw usageError(`${this.where}: ${setting}: ${why}${how}`);
+  refuse(setting: string, why: string): void {
+    throw usageError(`${this.where}: ${setting}: ${why}`);
   }
 }
 
@@ -519,7 +509,6 @@ function checkSource(
       r.refuse(
         setting,
         `the source ${p} is (or holds) the Docker socket: the sandbox would control Docker on this machine`,
-        'docker-socket',
       );
     }
   }
@@ -722,7 +711,6 @@ function checkPrivileged(r: Refusals, value: unknown): void {
     r.refuse(
       `"privileged": ${JSON.stringify(value)}`,
       'a privileged container can take over the Docker host',
-      'privileged',
     );
   }
 }
@@ -737,7 +725,6 @@ function checkCapAdd(r: Refusals, caps: unknown): void {
       r.refuse(
         `capAdd ${c}`,
         'SYS_ADMIN (or ALL) lets the sandbox remount and escape more easily',
-        'sys-admin',
       );
     }
   }
@@ -752,7 +739,7 @@ export async function guardUserLayer(
   where: string,
   ctx: GuardContext,
 ): Promise<GuardResult> {
-  const r = new Refusals(where, ctx.unsafe);
+  const r = new Refusals(where);
   const result: GuardResult = { risks: [], binds: [] };
   for (const [key, why] of Object.entries(OWNED_KEYS)) {
     if (key in layer) r.refuse(`"${key}"`, why);
@@ -777,7 +764,6 @@ export async function guardUserLayer(
         r.refuse(
           s,
           'devc-sbx puts the sandbox on its own network, whose only way out is the proxy',
-          'network',
         );
         break;
       case '--privileged':
@@ -785,7 +771,6 @@ export async function guardUserLayer(
           r.refuse(
             s,
             'a privileged container can take over the Docker host',
-            'privileged',
           );
         }
         break;
@@ -794,7 +779,6 @@ export async function guardUserLayer(
           r.refuse(
             s,
             'SYS_ADMIN (or ALL) lets the sandbox remount and escape more easily',
-            'sys-admin',
           );
         }
         break;
@@ -926,7 +910,7 @@ export async function guardMergedConfiguration(
   const features = featuresOf(read);
   const featureTargets = new Set<string>();
   for (const { id, meta } of features) {
-    const r = new Refusals(`Feature ${id}`, ctx.unsafe);
+    const r = new Refusals(`Feature ${id}`);
     checkPrivileged(r, meta.privileged);
     checkCapAdd(r, meta.capAdd);
     checkEnv(r, meta.containerEnv, 'containerEnv');
@@ -956,10 +940,7 @@ export async function guardMergedConfiguration(
   }
 
   // What is left can only come from the base image's metadata.
-  const r = new Refusals(
-    `the image ${image} (its devcontainer metadata)`,
-    ctx.unsafe,
-  );
+  const r = new Refusals(`the image ${image} (its devcontainer metadata)`);
   checkPrivileged(r, merged.privileged);
   checkCapAdd(r, merged.capAdd);
   for (const key of ['containerEnv', 'remoteEnv'] as const) {

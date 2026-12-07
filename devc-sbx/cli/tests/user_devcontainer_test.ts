@@ -8,7 +8,7 @@ import {
   assertStringIncludes,
   assertThrows,
 } from '@std/assert';
-import { reservedRootOf, type UnsafeValue } from '../config.ts';
+import { reservedRootOf } from '../config.ts';
 import { SandboxError } from '../errors.ts';
 import { planFolder } from '../folder.ts';
 import { userDevcontainerPathForProfile } from '../paths.ts';
@@ -25,17 +25,9 @@ import {
 } from '../user_devcontainer.ts';
 import { makeRepo, withTemp } from './helpers.ts';
 
-const UNSAFE: UnsafeValue[] = [
-  'network',
-  'privileged',
-  'sys-admin',
-  'docker-socket',
-];
-
 /** A home with devc-sbx's dirs, a folder holding repo `app`, and the guard context. */
 async function setup(
   t: string,
-  unsafe: UnsafeValue[] = [],
 ): Promise<GuardContext & { cfg: string; cache: string }> {
   const home = `${t}/home`;
   const cfg = `${home}/.config/devc-sbx`;
@@ -50,7 +42,6 @@ async function setup(
     home,
     folder,
     containerFolder: plan.workspaceFolder,
-    unsafe,
     ...ownedTargetsFor(plan),
     cfg,
     cache,
@@ -69,6 +60,8 @@ async function refused(
   assertEquals(err.code, 2, err.message);
   assert(err.message.startsWith('/u/devc.jsonc: '), err.message);
   for (const n of needles) assertStringIncludes(err.message, n);
+  // No refusal can be lifted, so none offers a way to.
+  assert(!err.message.includes('unsafe'), err.message);
   return err.message;
 }
 
@@ -250,7 +243,7 @@ Deno.test('podman-as-docker passes: its Feature, runArgs, securityOpt, volume an
   });
 });
 
-Deno.test('refused: network, privileged, SYS_ADMIN, with the unsafe value that lifts each', async () => {
+Deno.test('refused: network, privileged, SYS_ADMIN', async () => {
   await withTemp(async (t) => {
     const ctx = await setup(t);
     for (
@@ -265,20 +258,20 @@ Deno.test('refused: network, privileged, SYS_ADMIN, with the unsafe value that l
         { runArgs },
         ctx,
         `runArgs ${runArgs.join(' ')}: `,
-        'add "network" to "unsafe"',
+        'only way out is the proxy',
       );
     }
     await refused(
       { runArgs: ['--privileged'] },
       ctx,
       'runArgs --privileged',
-      '"privileged" to "unsafe"',
+      'take over the Docker host',
     );
     await refused(
       { privileged: true },
       ctx,
       '"privileged": true',
-      '"privileged" to "unsafe"',
+      'take over the Docker host',
     );
     await passes({ privileged: false, runArgs: ['--privileged=false'] }, ctx);
     for (
@@ -289,7 +282,7 @@ Deno.test('refused: network, privileged, SYS_ADMIN, with the unsafe value that l
         { capAdd: ['CAP_SYS_ADMIN'] },
       ]
     ) {
-      await refused(layer, ctx, 'SYS_ADMIN', '"sys-admin" to "unsafe"');
+      await refused(layer, ctx, 'SYS_ADMIN');
     }
     // --network-alias is not --network.
     await passes({ runArgs: ['--network-alias', 'x'] }, ctx);
@@ -328,13 +321,12 @@ Deno.test('refused: the Docker socket in every mount form, and /var/run', async 
         layer,
         ctx,
         'the Docker socket',
-        'add "docker-socket" to "unsafe"',
       );
     }
-    // / holds the socket and devc-sbx's own files: refused even with "docker-socket".
+    // / holds the socket and devc-sbx's own files.
     await refused(
       { mounts: ['type=bind,source=/,target=/host'] },
-      { ...ctx, unsafe: ['docker-socket'] },
+      ctx,
       "devc-sbx's own config",
     );
     // A named volume called docker.sock is not the socket.
@@ -367,16 +359,9 @@ Deno.test("refused: devc-sbx's own config and cache, however reached; other conf
         `${t}/link/config.jsonc`,
       ]
     ) {
-      const msg = await refused(
-        { mounts: [`type=bind,source=${source},target=/x`] },
-        ctx,
-        "devc-sbx's",
-      );
-      // Never overridable: no unsafe value is offered.
-      assertEquals(msg.includes('"unsafe"'), false, msg);
       await refused(
         { mounts: [`type=bind,source=${source},target=/x`] },
-        { ...ctx, unsafe: UNSAFE },
+        ctx,
         "devc-sbx's",
       );
     }
@@ -409,7 +394,7 @@ Deno.test('refused: sources that cannot be resolved', async () => {
     ) {
       await refused(
         { mounts: [m] },
-        { ...ctx, unsafe: UNSAFE },
+        ctx,
         'cannot be resolved',
       );
     }
@@ -418,7 +403,7 @@ Deno.test('refused: sources that cannot be resolved', async () => {
 
 Deno.test('refused: owned env keys in containerEnv, remoteEnv and -e; --env-file', async () => {
   await withTemp(async (t) => {
-    const ctx = { ...(await setup(t)), unsafe: UNSAFE };
+    const ctx = await setup(t);
     const keys = [
       'GH_TOKEN',
       'DEVC_SBX_TOKEN',
@@ -443,7 +428,7 @@ Deno.test('refused: owned env keys in containerEnv, remoteEnv and -e; --env-file
 
 Deno.test('refused: owned keys, --name and devc-sbx labels', async () => {
   await withTemp(async (t) => {
-    const ctx = { ...(await setup(t)), unsafe: UNSAFE };
+    const ctx = await setup(t);
     for (
       const key of [
         'workspaceMount',
@@ -475,9 +460,9 @@ Deno.test('refused: owned keys, --name and devc-sbx labels', async () => {
   });
 });
 
-Deno.test('refused: a --label-file setting a devc-sbx label, or one that cannot be checked; never liftable', async () => {
+Deno.test('refused: a --label-file setting a devc-sbx label, or one that cannot be checked', async () => {
   await withTemp(async (t) => {
-    const ctx = { ...(await setup(t)), unsafe: UNSAFE };
+    const ctx = await setup(t);
     const bad = `${ctx.cfg}/bad.labels`;
     await Deno.writeTextFile(
       bad,
@@ -488,14 +473,13 @@ Deno.test('refused: a --label-file setting a devc-sbx label, or one that cannot 
       good,
       '\uFEFF# devc-sbx.role=proxy is only a comment\n\nmine=1\nother\nx.devc-sbx.y=2\n',
     );
-    const msg = await refused(
+    await refused(
       { runArgs: ['--label-file', bad] },
       ctx,
       `runArgs --label-file ${bad}`,
       `the label file ${bad} sets devc-sbx.role`,
       'devc-sbx.* labels',
     );
-    assert(!msg.includes('"unsafe"'), msg);
     await refused(
       {
         runArgs: [
@@ -529,7 +513,7 @@ Deno.test('refused: a --label-file setting a devc-sbx label, or one that cannot 
 
 Deno.test('refused: mount targets the sandbox owns; a node_modules volume is fine', async () => {
   await withTemp(async (t) => {
-    const ctx = { ...(await setup(t)), unsafe: UNSAFE };
+    const ctx = await setup(t);
     const f = ctx.folder;
     for (
       const target of [
@@ -567,33 +551,12 @@ Deno.test('refused: mount targets the sandbox owns; a node_modules volume is fin
   });
 });
 
-Deno.test('unsafe: each value lifts only its own refusal', async () => {
-  await withTemp(async (t) => {
-    const base = await setup(t);
-    const cases: Array<[UnsafeValue, Record<string, unknown>]> = [
-      ['network', { runArgs: ['--network=host'] }],
-      ['privileged', { privileged: true }],
-      ['sys-admin', { capAdd: ['SYS_ADMIN'] }],
-      [
-        'docker-socket',
-        { mounts: ['type=bind,source=/var/run/docker.sock,target=/s'] },
-      ],
-    ];
-    for (const [value, layer] of cases) {
-      await passes(layer, { ...base, unsafe: [value] });
-      for (const [other] of cases) {
-        if (other !== value) await refused(layer, { ...base, unsafe: [other] });
-      }
-    }
-  });
-});
-
-Deno.test('Feature metadata: privileged and a socket mount refused naming the Feature; lifted by unsafe', async () => {
+Deno.test('Feature metadata: privileged, SYS_ADMIN, a socket mount and owned env refused naming the Feature', async () => {
   await withTemp(async (t) => {
     const ctx = await setup(t);
     const id = 'ghcr.io/example/features/dind:1';
-    const cases: Array<[Record<string, unknown>, UnsafeValue, string]> = [
-      [{ privileged: true }, 'privileged', '"privileged": true'],
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ privileged: true }, '"privileged": true'],
       [
         {
           mounts: [{
@@ -602,12 +565,11 @@ Deno.test('Feature metadata: privileged and a socket mount refused naming the Fe
             target: '/var/run/docker-host.sock',
           }],
         },
-        'docker-socket',
         'the Docker socket',
       ],
-      [{ capAdd: ['SYS_ADMIN'] }, 'sys-admin', 'capAdd SYS_ADMIN'],
+      [{ capAdd: ['SYS_ADMIN'] }, 'capAdd SYS_ADMIN'],
     ];
-    for (const [meta, lift, needle] of cases) {
+    for (const [meta, needle] of cases) {
       const err = await assertRejects(
         () =>
           guardMergedConfiguration(
@@ -621,21 +583,16 @@ Deno.test('Feature metadata: privileged and a socket mount refused naming the Fe
       assertEquals(err.code, 2);
       assert(err.message.startsWith(`Feature ${id}: `), err.message);
       assertStringIncludes(err.message, needle);
-      await guardMergedConfiguration(
-        readConfig([{ id, meta }], meta),
-        {},
-        'img',
-        { ...ctx, unsafe: [lift] },
-      );
+      assert(!err.message.includes('unsafe'), err.message);
     }
-    // An owned env key from a Feature is never lifted.
+    // An owned env key from a Feature.
     await assertRejects(
       () =>
         guardMergedConfiguration(
           readConfig([{ id, meta: { containerEnv: { HTTPS_PROXY: 'x' } } }]),
           {},
           'img',
-          { ...ctx, unsafe: UNSAFE },
+          ctx,
         ),
       SandboxError,
       `Feature ${id}: containerEnv.HTTPS_PROXY`,

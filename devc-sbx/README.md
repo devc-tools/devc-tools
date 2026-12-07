@@ -58,8 +58,7 @@ devc-sbx down          # stop it and check your repos' git settings
 [the user devcontainer file](#your-own-devcontainer-settings-devcjsonc) beside it. Both apply to
 every sandbox. Comments are allowed.
 
-The file has two parts: the **sandbox** settings first (alphabetical, except `unsafe`, which is
-last on purpose: each entry weakens the sandbox), then **`services`**, one block per service
+The file has two parts: the **sandbox** settings first (alphabetical), then **`services`**, one block per service
 whose credential the proxy holds (`github` first). `devc-sbx init` writes a commented starter in
 this order.
 
@@ -77,7 +76,6 @@ this order.
   "herdr": true, // the Herdr terminal multiplexer
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu", // optional
   "workspace": { "mode": "bind", "target": "/workspaces" }, // the defaults; see "The workspace"
-  "unsafe": [], // optional; see "Lifting a refusal" below
 
   // ---- Services ----
   "services": {
@@ -178,7 +176,7 @@ own settings, which always win.
   `${localEnv:HOME}/.config/devc-sbx/…`.
 - **Bind mount sources must exist.** `up` stops before starting anything when one does not, and
   says what to create; devc-sbx never creates them for you.
-- `reload` does not re-read this file (nor `unsafe`): changes take `down` and `up`.
+- `reload` does not re-read this file: changes take `down` and `up`.
 
 ### Claude home
 
@@ -234,20 +232,23 @@ Images pull through the proxy like any other download. See
 ### What is refused
 
 These would silently undo the sandbox, so `up` stops (exit 2) and names the file (or the Feature
-that declared it) and the setting. They are checked in your file and again in the devcontainer
-CLI's merged configuration, which adds what Features and the image declare.
+that declared it) and the setting. None can be lifted. They are checked in your file and again in
+the devcontainer CLI's merged configuration, which adds what Features and the image declare.
 
-| Refused                                                                                                                                                                                | Lifted by `unsafe` |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| `runArgs` `--network` / `--net` (any form)                                                                                                                                             | `"network"`        |
-| `runArgs` `--privileged`; `"privileged": true`                                                                                                                                         | `"privileged"`     |
-| `--cap-add` / `capAdd` with `SYS_ADMIN` or `ALL`                                                                                                                                       | `"sys-admin"`      |
-| A mount of the Docker or Podman socket, or of `/`, `/var`, `/var/run` or `/run`                                                                                                        | `"docker-socket"`  |
-| A mount of `~/.config/devc-sbx` (or a folder holding it), of `config.jsonc`, the user file or `profiles` in it, or of anything in `~/.cache/devc-sbx`                                  | never              |
-| A mount source devc-sbx cannot resolve (a variable left, a relative path)                                                                                                              | never              |
-| `GH_TOKEN`, `DEVC_SBX_*`, the proxy variables (any case), `NODE_EXTRA_CA_CERTS` in `containerEnv`, `remoteEnv` or `-e`; `--env-file`                                                   | never              |
-| `image`, `build`, `dockerFile`, `context`, `workspaceMount`, `workspaceFolder`, `dockerComposeFile`, `service`, `runServices`; `--name`; `devc-sbx.*` labels, also in a `--label-file` | never              |
-| A mount on the folder, a repo, inside any `.git`, on or inside the volume workspace's target, or on `/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`                              | never              |
+- `runArgs` `--network` / `--net` (any form);
+- `runArgs` `--privileged`; `"privileged": true`;
+- `--cap-add` / `capAdd` with `SYS_ADMIN` or `ALL`;
+- a mount of the Docker or Podman socket, or of `/`, `/var`, `/var/run` or `/run`;
+- a mount of `~/.config/devc-sbx` (or a folder holding it), of `config.jsonc`, the user file or
+  `profiles` in it, or of anything in `~/.cache/devc-sbx`;
+- a mount source devc-sbx cannot resolve (a variable left, a relative path);
+- `GH_TOKEN`, `DEVC_SBX_*`, the proxy variables (any case), `NODE_EXTRA_CA_CERTS` in
+  `containerEnv`, `remoteEnv` or `-e`; `--env-file`;
+- `image`, `build`, `dockerFile`, `context`, `workspaceMount`, `workspaceFolder`,
+  `dockerComposeFile`, `service`, `runServices`; `--name`; `devc-sbx.*` labels, also in a
+  `--label-file`;
+- a mount on the folder, a repo, inside any `.git`, on or inside the volume workspace's target, or
+  on `/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`.
 
 A `--label-file` is read on your computer (its path substituted as mount sources are) and refused
 when it sets a `devc-sbx.*` label, or when it cannot be read and so cannot be checked.
@@ -258,21 +259,11 @@ commands (`initializeCommand` runs on your computer, from a file only you write)
 `containerUser`, `customizations`, `forwardPorts`. Subfolders of `~/.config/devc-sbx` other than
 the files above, such as `claude/`, may be mounted.
 
-### Lifting a refusal: `unsafe`
-
-```jsonc
-// in config.jsonc
-"unsafe": ["docker-socket"]
-```
-
-Each value lifts one refusal from the table: `"network"` (the sandbox can bypass the proxy),
-`"privileged"` (it can take over the Docker host), `"sys-admin"` (it can remount and escape more
-easily), `"docker-socket"` (it controls Docker on your computer and can read your credentials).
-While any is set, `up` and `status` print, every time:
-
-```
-devc-sbx: WARNING: sandbox protections are off (config "unsafe"): docker-socket (the sandbox controls Docker on this machine and can read your credentials)
-```
+For nested containers, use
+[podman-as-docker](#example-docker-inside-the-sandbox-podman-as-docker) rather than the host's
+Docker socket; to reach a service on your computer, add `host.docker.internal:<port>` to
+`egress.allow`. (The `unsafe` key that once lifted the first four refusals is gone: it had no use
+these do not cover, and each value defeated the sandbox. `up` refuses it, exit 2.)
 
 ### Risky settings: warned, not refused
 
@@ -311,7 +302,7 @@ Exit codes: 0 ok; 1 something failed (or `rm` declined); 2 bad arguments, config
 protected; 3 Docker or `gh` missing, not running, or not logged in; 4 the audit found changes.
 
 `reload` applies `services.github` and `egress` changes to a running sandbox. Changes to agents,
-git identity, Herdr, image, `workspace`, `unsafe` or `devc.jsonc` need `down` and `up`.
+git identity, Herdr, image, `workspace` or `devc.jsonc` need `down` and `up`.
 
 `rm` removes what `down` does, then every Docker volume labelled with the sandbox's id (the
 volume workspace, an old clones volume) and its state in `~/.cache/devc-sbx/<id>/`. It never
@@ -330,13 +321,13 @@ when not run from a terminal.
 Agents can do all their work in the sandbox either way: clone, branch, add worktrees, commit and
 push through the proxy. The modes differ in where the files live.
 
-|                          | **bind** (the default)                                                                                                                                                                                                                                                                                                                                        | **volume** (`"mode": "volume"`)                                                                                                                                                       |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Where the files are      | Your folder, mounted read-write: what the agent writes is on your computer                                                                                                                                                                                                                                                                                    | A Docker volume per sandbox (`devc-sbx-<id>-workspace`); the folder you run `up` in only names the sandbox and is never mounted or read                                                |
-| Your editor              | Works on the folder as usual                                                                                                                                                                                                                                                                                                                                  | Only inside the sandbox (`devc-sbx exec`)                                                                                                                                             |
-| How work gets out        | It is already in the folder; and `git push`                                                                                                                                                                                                                                                                                                                   | `git push` (or `docker cp`); `down` keeps the volume, `devc-sbx rm` deletes it                                                                                                        |
-| What protects you        | Your credential stays in the proxy; push rules; nothing on your computer outside the folder is reachable; the repos, worktrees and git dirs there at `up` keep `.git/config`, `.git/hooks` and worktree links read-only; the [audit](#the-audit) reports every new repo, worktree, submodule and git setting                                                   | All of bind's that apply, and nothing the agent writes reaches your disk                                                                                                              |
-| What does not            | The agent can write anything else in the folder: new repos and worktrees (not frozen until the next `up`), files git ignores (`node_modules`, `build`), `.git/info/`, a `.gitmodules` and submodule link — some of which your own git, editor or shell prompt would act on. Read the audit before using the folder on your computer (see below) | Code you pull from the sandbox's pushes runs wherever you run it                                                                                                                      |
+|                     | **bind** (the default)                                                                                                                                                                                                                                                                                                                          | **volume** (`"mode": "volume"`)                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Where the files are | Your folder, mounted read-write: what the agent writes is on your computer                                                                                                                                                                                                                                                                      | A Docker volume per sandbox (`devc-sbx-<id>-workspace`); the folder you run `up` in only names the sandbox and is never mounted or read |
+| Your editor         | Works on the folder as usual                                                                                                                                                                                                                                                                                                                    | Only inside the sandbox (`devc-sbx exec`)                                                                                               |
+| How work gets out   | It is already in the folder; and `git push`                                                                                                                                                                                                                                                                                                     | `git push` (or `docker cp`); `down` keeps the volume, `devc-sbx rm` deletes it                                                          |
+| What protects you   | Your credential stays in the proxy; push rules; nothing on your computer outside the folder is reachable; the repos, worktrees and git dirs there at `up` keep `.git/config`, `.git/hooks` and worktree links read-only; the [audit](#the-audit) reports every new repo, worktree, submodule and git setting                                    | All of bind's that apply, and nothing the agent writes reaches your disk                                                                |
+| What does not       | The agent can write anything else in the folder: new repos and worktrees (not frozen until the next `up`), files git ignores (`node_modules`, `build`), `.git/info/`, a `.gitmodules` and submodule link — some of which your own git, editor or shell prompt would act on. Read the audit before using the folder on your computer (see below) | Code you pull from the sandbox's pushes runs wherever you run it                                                                        |
 
 ### Bind mode
 

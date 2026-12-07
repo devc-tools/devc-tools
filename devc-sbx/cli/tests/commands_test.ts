@@ -684,7 +684,7 @@ Deno.test('up: a refused user file or a missing bind source is exit 2 before Doc
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     const cases: Array<[string, string]> = [
-      ['{ "runArgs": ["--network=host"] }', 'add "network" to "unsafe"'],
+      ['{ "runArgs": ["--network=host"] }', 'only way out is the proxy'],
       [
         '{ "mounts": ["type=bind,source=${localEnv:HOME}/.config/devc-sbx/nope,target=/n"] }',
         `the mount source ${home}/.config/devc-sbx/nope does not exist; create it (mkdir -p`,
@@ -755,32 +755,15 @@ Deno.test('up: a Feature declaring privileged is refused naming it, before the p
       'not starting it',
     );
     assertEquals(failing.ups.length, 0);
-
-    // Lifted by unsafe.
-    await Deno.writeTextFile(
-      `${home}/.config/devc-sbx/config.jsonc`,
-      '{ "unsafe": ["privileged"] }',
-    );
-    const deps = fakeDeps(home, healthyRunner(), dc);
-    assertEquals(await up(deps, folder), 0);
-    assertStringIncludes(
-      deps.errs.join('\n'),
-      'devc-sbx: WARNING: sandbox protections are off (config "unsafe"): privileged (the sandbox can take over the Docker host)',
-    );
   });
 });
 
-Deno.test('warnings: up, "already up" and status name risky settings and unsafe values every run', async () => {
+Deno.test('warnings: up, "already up" and status name risky settings every run', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
-    await Deno.writeTextFile(`${t}/docker.sock`, '');
     await writeUser(
       home,
-      `{ "runArgs": ["--pid=host", "--device", "/dev/kvm", "--device=/dev/net/tun"], "mounts": ["type=bind,source=${t}/docker.sock,target=/var/run/docker.sock"] }`,
-    );
-    await Deno.writeTextFile(
-      `${home}/.config/devc-sbx/config.jsonc`,
-      '{ "unsafe": ["docker-socket", "network"] }',
+      '{ "runArgs": ["--pid=host", "--device", "/dev/kvm", "--device=/dev/net/tun"] }',
     );
     const kvm = 'ghcr.io/example/features/kvm:1';
     const dc = new FakeDevcontainer(undefined, {
@@ -795,8 +778,6 @@ Deno.test('warnings: up, "already up" and status name risky settings and unsafe 
         mergedConfiguration: {},
       }),
     });
-    const unsafeLine =
-      'devc-sbx: WARNING: sandbox protections are off (config "unsafe"): docker-socket (the sandbox controls Docker on this machine and can read your credentials), network (the sandbox can bypass the proxy)';
     const riskLine =
       "devc-sbx: WARNING: the user devcontainer weakens the sandbox: --pid=host (the sandbox sees and can signal this machine's processes), --device /dev/kvm (the sandbox has a host device), device /dev/sgx [Feature " +
       kvm + '] (the sandbox has a host device)';
@@ -804,7 +785,6 @@ Deno.test('warnings: up, "already up" and status name risky settings and unsafe 
     const deps = fakeDeps(home, healthyRunner(), dc);
     assertEquals(await up(deps, folder), 0);
     assertEquals(deps.errs.filter((e) => e.includes('WARNING')), [
-      unsafeLine,
       riskLine,
     ]);
 
@@ -812,7 +792,6 @@ Deno.test('warnings: up, "already up" and status name risky settings and unsafe 
     assertEquals(await up(again, folder), 0);
     assertStringIncludes(again.lines.join('\n'), 'already up');
     assertEquals(again.errs.filter((e) => e.includes('WARNING')), [
-      unsafeLine,
       riskLine,
     ]);
 
@@ -823,12 +802,10 @@ Deno.test('warnings: up, "already up" and status name risky settings and unsafe 
       `user devcontainer: ${home}/.config/devc-sbx/devc.jsonc`,
     );
     assertEquals(st.errs.filter((e) => e.includes('WARNING')), [
-      unsafeLine,
       riskLine,
     ]);
 
-    // With "unsafe": [] the risky line alone; with nothing risky, nothing.
-    await Deno.writeTextFile(`${home}/.config/devc-sbx/config.jsonc`, '{}');
+    // Another risky setting alone; with nothing risky, nothing.
     await writeUser(home, '{ "runArgs": ["--ipc=host"] }');
     const solo = fakeDeps(home, healthyRunner());
     assertEquals(await up(solo, folder), 0);
@@ -872,7 +849,7 @@ Deno.test('status: no user file is "none"', async () => {
   });
 });
 
-Deno.test('reload says the user file and unsafe take down and up', async () => {
+Deno.test('reload says the user file takes down and up', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     await up(fakeDeps(home, healthyRunner()), folder);
@@ -880,7 +857,7 @@ Deno.test('reload says the user file and unsafe take down and up', async () => {
     assertEquals(await reload(deps, folder), 0);
     assertStringIncludes(
       deps.lines.at(-1)!,
-      'unsafe or the user devcontainer take "down" and "up"',
+      'workspace or the user devcontainer take "down" and "up"',
     );
   });
 });

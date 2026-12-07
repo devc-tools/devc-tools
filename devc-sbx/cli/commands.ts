@@ -21,7 +21,6 @@ import {
   initConfig,
   loadConfig,
   type SandboxConfig,
-  unsafeWarning,
   type WorkspaceMode,
   writeNewFile,
 } from './config.ts';
@@ -312,14 +311,8 @@ async function proxyUser(deps: Deps, docker: Docker): Promise<string | null> {
   return `${deps.uid}:${deps.gid}`;
 }
 
-/** The `unsafe` and risky-settings warnings, to stderr, once per run. */
-function printWarnings(
-  deps: Deps,
-  config: SandboxConfig | null,
-  risks: readonly Risk[],
-): void {
-  const unsafe = config === null ? null : unsafeWarning(config.unsafe);
-  if (unsafe !== null) deps.err(unsafe);
+/** The risky-settings warning, to stderr, once per run. */
+function printWarnings(deps: Deps, risks: readonly Risk[]): void {
   const risky = riskWarning(risks);
   if (risky !== null) deps.err(risky);
 }
@@ -440,7 +433,6 @@ export async function up(
     home: deps.home,
     folder,
     containerFolder: workspace.workspaceFolder,
-    unsafe: config.unsafe,
     ...ownedTargetsFor(plan, volumeMode ? config.workspace.target : null),
   };
   let risks: Risk[] = [];
@@ -477,7 +469,7 @@ export async function up(
       'Run "devc-sbx down" first to pick up folder or config changes,',
     );
     deps.out('or "devc-sbx reload" for repo rule changes only.');
-    printWarnings(deps, config, (await savedRisks(paths)) ?? risks);
+    printWarnings(deps, (await savedRisks(paths)) ?? risks);
     return EXIT.ok;
   }
   await docker.removeContainers(existing.map((r) => r.id));
@@ -700,7 +692,7 @@ export async function up(
     0o644,
   );
 
-  printWarnings(deps, config, risks);
+  printWarnings(deps, risks);
   deps.out('Starting the sandbox container…');
   const args = buildUpArgs({
     localFolder: folder,
@@ -957,7 +949,6 @@ export async function status(
         home: deps.home,
         folder,
         containerFolder: volumeTarget ?? plan?.workspaceFolder ?? folder,
-        unsafe: config.unsafe,
         ...ownedTargetsFor(plan, volumeTarget),
       })).risks;
     }
@@ -966,7 +957,7 @@ export async function status(
       `user devcontainer: ${err instanceof Error ? err.message : err}`,
     );
   }
-  printWarnings(deps, config, (await savedRisks(paths)) ?? userRisks);
+  printWarnings(deps, (await savedRisks(paths)) ?? userRisks);
 
   const policy = await readPolicy(paths.policy);
   if (policy !== null) {
@@ -1031,7 +1022,7 @@ export async function reload(
   deps.out('devc-sbx: proxy reloaded with:');
   for (const l of policySummary(policy)) deps.out(l);
   deps.out(
-    'Changes to agents, herdr, git, image, workspace, unsafe or the user devcontainer take "down" and "up".',
+    'Changes to agents, herdr, git, image, workspace or the user devcontainer take "down" and "up".',
   );
   return EXIT.ok;
 }

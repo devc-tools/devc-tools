@@ -73,19 +73,6 @@ export const AGENTS: Record<string, string> = {
 export const DEFAULT_IMAGE = 'mcr.microsoft.com/devcontainers/base:ubuntu';
 
 /**
- * The `unsafe` values: each lifts one of the user devcontainer's overridable refusals, and what it
- * means, as `up` and `status` print it every run.
- */
-export const UNSAFE_MEANINGS = {
-  network: 'the sandbox can bypass the proxy',
-  privileged: 'the sandbox can take over the Docker host',
-  'sys-admin': 'the sandbox can remount and escape more easily',
-  'docker-socket':
-    'the sandbox controls Docker on this machine and can read your credentials',
-} as const;
-export type UnsafeValue = keyof typeof UNSAFE_MEANINGS;
-
-/**
  * `workspace.mode`: `bind` (the folder is mounted; agent-written files land in it) or `volume` (a
  * Docker volume per sandbox at the target; nothing of the folder is mounted).
  */
@@ -104,7 +91,7 @@ export interface GitHubService {
 
 /**
  * The validated config with every default filled in. Keys are in the file's order: the sandbox
- * settings alphabetically with `unsafe` last, then `services`.
+ * settings alphabetically, then `services`.
  */
 export interface SandboxConfig {
   agents: string[];
@@ -125,8 +112,6 @@ export interface SandboxConfig {
    * and nothing of the folder.
    */
   workspace: { mode: WorkspaceMode; target: string };
-  /** Refusals of the user devcontainer the user lifted. Never in the policy file. */
-  unsafe: UnsafeValue[];
   /** The services the proxy holds credentials for. */
   services: { github: GitHubService };
 }
@@ -353,6 +338,8 @@ const MOVED_KEYS: Record<string, string> = {
     'removed; agents clone into the workspace now (see the README); remove this key',
   paths:
     'renamed; "paths": { "target": … } is now "workspace": { "target": … } (default "/workspaces"; "host" for the folder at its own path)',
+  unsafe:
+    'removed; the refusals it lifted are permanent now (see the README); remove this key',
 };
 
 /**
@@ -372,7 +359,6 @@ export function validateConfig(raw: unknown): SandboxConfig {
       'herdr',
       'image',
       'workspace',
-      'unsafe',
       'services',
     ],
     '',
@@ -449,22 +435,6 @@ export function validateConfig(raw: unknown): SandboxConfig {
     );
   }
 
-  const unsafe = arr(raw.unsafe, 'unsafe').map((v, i) => {
-    const k = `unsafe[${i}]`;
-    if (typeof v !== 'string' || !(v in UNSAFE_MEANINGS)) {
-      fail(
-        k,
-        `${JSON.stringify(v)} is not one of ${
-          Object.keys(UNSAFE_MEANINGS).map((m) => `"${m}"`).join(', ')
-        }`,
-      );
-    }
-    return v as UnsafeValue;
-  });
-  unsafe.forEach((v, i) => {
-    if (unsafe.indexOf(v) !== i) fail(`unsafe[${i}]`, `"${v}" is listed twice`);
-  });
-
   const servicesRaw = obj(raw.services, 'services');
   onlyKeys(servicesRaw, ['github'], 'services');
   const github = readGitHub(servicesRaw.github, 'services.github');
@@ -476,17 +446,8 @@ export function validateConfig(raw: unknown): SandboxConfig {
     herdr,
     image,
     workspace: { mode: wsMode, target },
-    unsafe,
     services: { github },
   };
-}
-
-/** The warning `up` and `status` print when `unsafe` is set, or null. */
-export function unsafeWarning(unsafe: readonly UnsafeValue[]): string | null {
-  if (unsafe.length === 0) return null;
-  return `devc-sbx: WARNING: sandbox protections are off (config "unsafe"): ${
-    unsafe.map((v) => `${v} (${UNSAFE_MEANINGS[v]})`).join(', ')
-  }`;
 }
 
 /** Parses JSONC text (comments and trailing commas allowed) and validates it. */
@@ -569,9 +530,6 @@ export const STARTER_CONFIG =
     // (bind mode only). In volume mode, where the volume is mounted.
     "target": "${DEFAULT_TARGET}"
   },
-  // Lift refusals of ~/.config/devc-sbx/devc.jsonc that protect the sandbox: any of "network",
-  // "privileged", "sys-admin", "docker-socket". Each weakens it; up and status warn every run.
-  // "unsafe": [],
 
   // ---- Services --------------------------------------------------------------------------
   // The services whose credentials the proxy holds. The sandbox only ever gets a stand-in.

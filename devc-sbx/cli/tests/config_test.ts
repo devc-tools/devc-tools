@@ -11,7 +11,6 @@ import {
   parseConfig,
   reservedRootOf,
   STARTER_CONFIG,
-  unsafeWarning,
   validateConfig,
 } from '../config.ts';
 import { SandboxError } from '../errors.ts';
@@ -36,7 +35,6 @@ Deno.test('an empty config takes every default', () => {
     herdr: true,
     image: DEFAULT_IMAGE,
     workspace: { mode: 'bind', target: '/workspaces' },
-    unsafe: [],
     services: { github: { repos: {}, unlisted: 'refuse' } },
   });
 });
@@ -45,7 +43,7 @@ Deno.test('the starter config validates and equals the defaults', () => {
   assertEquals(parseConfig(STARTER_CONFIG, 'starter'), validateConfig({}));
 });
 
-Deno.test('the starter config lists the sandbox settings, unsafe last, then services', () => {
+Deno.test('the starter config lists the sandbox settings, then services', () => {
   const keys = [...STARTER_CONFIG.matchAll(/^ {2}(?:\/\/ )?"([a-z]+)":/gm)]
     .map((m) => m[1]);
   assertEquals(keys, [
@@ -55,7 +53,6 @@ Deno.test('the starter config lists the sandbox settings, unsafe last, then serv
     'herdr',
     'image',
     'workspace',
-    'unsafe',
     'services',
   ]);
   const services = STARTER_CONFIG.indexOf('"services"');
@@ -301,22 +298,18 @@ Deno.test('egress: private, deny and host:port entries', () => {
   assertStringIncludes(err.message, 'in brackets');
 });
 
-Deno.test('unsafe: the four values; others and duplicates name unsafe[i]; the warning', () => {
-  assertEquals(
-    validateConfig({
-      unsafe: ['network', 'privileged', 'sys-admin', 'docker-socket'],
-    }).unsafe,
-    ['network', 'privileged', 'sys-admin', 'docker-socket'],
-  );
-  refuses({ unsafe: ['network', 'nope'] }, 'unsafe[1]');
-  refuses({ unsafe: [3] }, 'unsafe[0]');
-  refuses({ unsafe: ['network', 'network'] }, 'unsafe[1]');
-  refuses({ unsafe: 'network' }, 'unsafe');
-  assertEquals(unsafeWarning([]), null);
-  assertEquals(
-    unsafeWarning(['network', 'privileged', 'sys-admin', 'docker-socket']),
-    'devc-sbx: WARNING: sandbox protections are off (config "unsafe"): network (the sandbox can bypass the proxy), privileged (the sandbox can take over the Docker host), sys-admin (the sandbox can remount and escape more easily), docker-socket (the sandbox controls Docker on this machine and can read your credentials)',
-  );
+Deno.test('unsafe is refused with the removal message', () => {
+  for (const v of [[], ['network'], 'network', null]) {
+    const err = assertThrows(
+      () => validateConfig({ unsafe: v }),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertEquals(
+      err.message,
+      'config: unsafe: removed; the refusals it lifted are permanent now (see the README); remove this key',
+    );
+  }
 });
 
 Deno.test('workspace.target: /workspaces by default; "host" or a plain absolute path off the reserved roots', () => {
