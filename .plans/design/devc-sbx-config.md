@@ -48,7 +48,7 @@ Principles:
           ],
           "tags": [{ "tag": "v*" }],
           "workflows": false,
-          "allow": ["repo.read", "pr.read", "pr.create", "pr.comment"]
+          "allow": ["repo.read", "pr.create", "pr.comment"]
         },
         "owner/other": {}
       }
@@ -172,8 +172,9 @@ credential, where a service has more than one, is detected from the value (see `
 ### `services.github`
 
 - `credential.source`: default `{ "command": ["gh", "auth", "token"] }`.
-- `allow`: account-level groups, for requests that name no repo (`gh auth status`'s `GET /user`,
-  GraphQL `viewer`): `user.read`. Default none.
+- `allow`: account-level groups, for requests that name no repo: `user.read` (`gh auth status`:
+  `GET /user`, GraphQL `viewer` identity fields), `search.read` (search not scoped by `repo:` to
+  listed repos: reaches every repo the token sees). Default none.
 - `repos`: the repos the sandbox may use, `"owner/repo": { … }`. A listed repo can be fetched
   with your credential. Per repo:
   - `push`: rules; none means no pushes. `{ "branch": "<glob>", "force"?, "delete"? }`. `"*"`
@@ -183,9 +184,14 @@ credential, where a service has more than one, is detected from the value (see `
     `force` moving, `delete` removing.
   - `workflows`: `false` (default) refuses a push bringing a new version of anything under
     `.github/workflows/` or `.github/actions/`; `true` allows it.
-  - `allow`: the GitHub API groups for the repo (`repo.read`, `pr.read`, `pr.create`,
-    `pr.comment`, `pr.merge`, `issue.read`, `actions.read`, `release.delete`, …; the catalog is
-    devc-sbx-gh-api's). Default none: `gh` gets nothing for the repo until a group is listed.
+  - `allow`: the GitHub API groups for the repo: `repo.read` (every read), `pr.create`,
+    `pr.edit`, `pr.comment`, `pr.review`, `pr.merge`, `pr.close`, `issue.create`, `issue.edit`,
+    `issue.comment`, `issue.close`, `issue.delete`, `actions.rerun`, `actions.cancel`,
+    `actions.dispatch`, `actions.delete`, `release.create`, `release.edit`, `release.delete`
+    (devc-sbx-gh-api's catalog). Default none: `gh` gets nothing for the repo until a group is
+    listed. An API operation that changes a ref (a merge, `--delete-branch`, a release's tag)
+    also needs the `push`/`tags` rule a push would, and a merge bringing workflow files needs
+    `workflows: true`.
 - **Repos not listed** (no setting; cut 2026-12-07): follow `egress`. With `"*"` in
   `egress.allow`, public ones can be cloned and fetched without your credential, as any public
   site can be reached (their archives on `codeload.github.com` already can); with an allowlist,

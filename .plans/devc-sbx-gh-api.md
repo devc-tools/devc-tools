@@ -1,6 +1,7 @@
 # devc-sbx-gh-api — `gh` and the GitHub API through the proxy
 
-**Not ready: step 0 (a capture pass of `gh`'s requests) first, and the user confirms the groups.**
+**Ready** (2026-12-08): step 0's capture ran (`gh-capture-20261208105945/`, local and
+git-ignored) and the user confirmed the groups and rules below.
 Second of three: after [devc-sbx-services](archived/devc-sbx-services.md) (the catalog format, the path
 matcher, policy version 1), before [devc-sbx-jira-groups](devc-sbx-jira-groups.md).
 
@@ -18,8 +19,9 @@ rule is listed as a step 0 finding before it is built.
 
 - [ ] Step 0: capture the requests `gh` makes for each command in the candidate groups (run `gh`
       through the proxy in a log-only mode against a test repo); write the catalog into this plan;
-      the user confirms the groups. **Tooling ready, capture not run** (2026-12-08): see
-      [Step 0: the capture pass](#step-0-the-capture-pass)
+      the user confirms the groups. Done 2026-12-08: findings in
+      [Step 0 findings](#step-0-findings), groups in Contracts
+- [ ] `.gitignore`: `gh-capture-*/` (the capture's output, written in the checkout)
 - [ ] Catalog: `devc-sbx/proxy/catalog/github.json` (Contracts), the GitHub additions to the
       catalog format (`graphql`, the `owner`/`repo` params)
 - [ ] Config: `services.github.allow` and `services.github.repos.<repo>.allow`, names checked
@@ -28,7 +30,14 @@ rule is listed as a step 0 finding before it is built.
       types, CLI types, fixtures
 - [ ] Proxy: MITM `api.github.com` (and `uploads.github.com` if a group needs it) under the
       groups; REST through the shared matcher with `{owner}`/`{repo}` bound per listed repo
-- [ ] Proxy: GraphQL matcher (`github.com/vektah/gqlparser/v2`), with node-ID → repo resolution
+- [ ] Proxy: GraphQL matcher (`github.com/vektah/gqlparser/v2`, already a dependency), with
+      node-ID → repo and type resolution (Contracts → GraphQL)
+- [ ] Proxy: search scoped by `repo:` qualifiers (Contracts → Search)
+- [ ] Proxy: ref-changing operations checked against `push`/`tags`/`workflows` (Contracts → Ref
+      changes)
+- [ ] Capture mode: keep `--capture-github-api` / `DEVC_SBX_CAPTURE_GITHUB_API` as a hidden dev
+      switch for later capture passes (it never applies rules), or remove it with the scripts;
+      decide while building, record it
 - [ ] Response handling: none (responses pass through)
 - [ ] `up` live: both `allow`s; `services:` line and `status` (Contracts)
 - [ ] Fixtures and tests
@@ -95,6 +104,37 @@ On a machine with Docker, a logged-in `gh` (with the `workflow` scope for the Ac
 Not captured: Copilot review requests (each spends a review), `gh pr checkout` and other git
 paths (github.com, already governed), repo settings and the other "no group" operations.
 
+## Step 0 findings
+
+Capture of 2026-12-08 (`gh` in the sandbox image, a throwaway repo, every command of the draft
+table; report: `gh-capture-20261208105945/report.md`, raw lines in its `proxy.log`; not
+committed, git-ignored). Failures were expected: `repo-clone` (git on github.com, repo not listed),
+`pr-checks` (no checks), the final branch deletes (already deleted by `--delete-branch`).
+
+1. **GraphQL reads are not separable by object type.** Nearly every command, read or write, sends
+   `query repository`; PR, issue, release and Actions reads differ only in nested fields. Queries
+   cannot change state. → one per-repo read group, `repo.read`; `pr.read`, `issue.read`,
+   `actions.read`, `release.read` dropped.
+2. **Search reaches past the listed repos.** `pr list --search`, `gh status` and `GET
+   /search/issues` search everything the token sees. → scoped by `repo:` qualifiers (Search).
+3. **Some API writes change git refs**, bypassing the push check: `mergePullRequest` writes the
+   base branch; `--delete-branch` sends `DELETE git/refs/heads/{name}`; `POST releases` creates a
+   tag; `release delete --cleanup-tag` sends `DELETE git/refs/tags/{name}`. The script's own setup
+   used `PUT contents/{path}` and `POST git/refs`. → ref changes need the matching rules (Ref
+   changes); the contents and git-data write APIs are in no group.
+4. **Account-level reads were wider than expected.** `gh status` reads `/notifications` and
+   `/users/{login}/received_events` (cross-repo). `viewer` also appears inside repo commands (gh
+   resolves `@me`), and `__type` (schema introspection) inside several.
+5. **Mutations are shared across PRs and issues**: `addComment`, `addLabelsToLabelable`,
+   `removeLabelsFromLabelable`, `updateIssueComment`. → group by the resolved node's type.
+6. New: `gh run delete` (`DELETE actions/runs/{n}`) → `actions.delete`. Release asset uploads go
+   to `uploads.github.com`. Workflows are also addressed by file name
+   (`actions/workflows/<file>.yml`).
+
+Decided with the user (2026-12-08): 1, 2, 4 and 5 as recommended; 3 for **every** merge (not only
+into the default branch): an API write never reaches further than the push, tag and workflow
+rules already allow.
+
 ## Existing touchpoints
 
 - `devc-sbx/proxy/internal/proxy/github.go`, `proxy.go` — the GitHub host table, the injection
@@ -133,60 +173,116 @@ The devc-sbx-services catalog format, plus, per group, an optional `graphql` mem
 {
   "params": {},
   "groups": {
-    "user.read": { "rest": [{ "methods": ["GET"], "paths": ["/user"] }], "graphql": { "query": ["viewer"] } },
-    "pr.create": {
-      "rest": [{ "methods": ["POST"], "paths": ["/repos/{owner}/{repo}/pulls"] }],
-      "graphql": { "mutation": ["createPullRequest"] }
+    "user.read": { "rest": [{ "methods": ["GET"], "paths": ["/", "/user"] }] },
+    "pr.comment": {
+      "graphql": { "mutation": { "addComment": ["PullRequest"], "updateIssueComment": ["PullRequest"],
+                                 "addPullRequestReviewThreadReply": ["PullRequest"] } }
     }
   }
 }
 ```
 
-- A group is either a rule list (the Jira form) or `{ "rest": [rules], "graphql": { "query"?:
-  [fields], "mutation"?: [fields] } }`. The loader accepts the object form only where the proxy
-  handles GraphQL (GitHub); a test fails otherwise.
-- `{owner}` and `{repo}` are bound by the proxy to each listed repo (compared case-insensitively),
-  not set by the policy. Account-level groups have no repo params.
+- A group is either a rule list (the Jira form) or `{ "rest"?: [rules], "graphql"?: { "query"?:
+  [fields], "mutation"?: { field: [node types] } } }`. A mutation's node types are the types its
+  subject id must resolve to (`PullRequest`, `Issue`, `Release`, …; the owning PR or issue for a
+  comment, review, thread or label target); `[]` means the mutation names the repo itself
+  (`createPullRequest`, `createIssue`: `repositoryId`). The loader accepts the object form only
+  for GitHub; a test fails otherwise.
+- `{owner}` and `{repo}` are bound by the proxy to each listed repo (compared case-insensitively);
+  `{n}` is a numeric segment, `{name}` any one segment, `{path}` the rest (`/**`), as patterns
+  `*` and `/**` (the catalog keeps the readable names; the loader maps them).
+- The step 0 report's "By group" section is the source for every group's REST paths and GraphQL
+  fields; the implementer writes the file from it and the tables below, and tests every recorded
+  request against it.
 
-### Operations (draft, to be replaced by step 0's catalog)
+### Groups
 
-| Group          | Examples                                                        |
-| -------------- | --------------------------------------------------------------- |
-| `user.read`    | account-level: `gh auth status`, `viewer`                       |
-| `repo.read`    | `gh repo view`, contents, branches, commits                     |
-| `pr.read`      | `gh pr view/list/diff/checks`, review threads                   |
-| `pr.create`    | `gh pr create`                                                  |
-| `pr.edit`      | `gh pr edit` (title/body/base)                                  |
-| `pr.comment`   | `gh pr comment`, review replies                                 |
-| `pr.review`    | pending review, submit                                          |
-| `pr.merge`     | `gh pr merge`                                                   |
-| `pr.close`     | `gh pr close/reopen`                                            |
-| `issue.read`   | `gh issue view/list`                                            |
-| `issue.create` | `gh issue create`                                               |
-| `issue.edit`   | `gh issue edit`                                                 |
-| `issue.comment`| `gh issue comment`                                              |
-| `issue.close`  | `gh issue close/reopen`                                         |
-| `actions.read` | `gh run list/view`, logs                                        |
-| `actions.rerun`| `gh run rerun`                                                  |
-| `actions.cancel`| `gh run cancel`                                                |
-| `actions.dispatch`| `gh workflow run`                                            |
-| `release.read` | `gh release view/list/download`                                 |
-| `release.create`| `gh release create/upload` (`uploads.github.com`)              |
-| `release.edit` | `gh release edit`                                               |
-| `release.delete`| `gh release delete`                                            |
+Account-level (`services.github.allow`):
+
+| Group         | Covers                                                                                 |
+| ------------- | -------------------------------------------------------------------------------------- |
+| `user.read`   | `GET /`, `GET /user`, GraphQL `viewer` (identity fields only, below): `gh auth status`, `gh api user` |
+| `search.read` | search not scoped to listed repos (Search): everything the token can see, private repos included |
+
+Per repo (`services.github.repos.<repo>.allow`):
+
+| Group              | `gh` commands (captured)                                                       | Also needs              |
+| ------------------ | ------------------------------------------------------------------------------- | ----------------------- |
+| `repo.read`        | every REST `GET`/`HEAD` under `/repos/{owner}/{repo}/` and every GraphQL query scoped to the repo: `repo view`, `pr list/view/diff/checks/status`, review threads, `issue list/view/status`, `run list/view` and logs, `workflow list/view`, `release list/view/download`, labels | |
+| `pr.create`        | `pr create` (also `--draft`)                                                     |                         |
+| `pr.edit`          | `pr edit` (title, body, base, labels), `pr ready` and `--undo`                   |                         |
+| `pr.comment`       | `pr comment` (and `--edit-last`), review-thread replies                         |                         |
+| `pr.review`        | `pr review`, pending reviews, threads, submit, delete pending, resolve/unresolve, mark files viewed | |
+| `pr.merge`         | `pr merge` (also `--auto`, `--delete-branch`)                                    | Ref changes             |
+| `pr.close`         | `pr close` (also `--comment`, `--delete-branch`), `pr reopen`                    | Ref changes (branch delete) |
+| `issue.create`     | `issue create`                                                                   |                         |
+| `issue.edit`       | `issue edit` (title, body, labels, assignees)                                    |                         |
+| `issue.comment`    | `issue comment` (and `--edit-last`)                                              |                         |
+| `issue.close`      | `issue close` (also `--comment`, `--reason "not planned"`), `issue reopen`      |                         |
+| `issue.delete`     | `issue delete`                                                                   |                         |
+| `actions.rerun`    | `run rerun`                                                                      |                         |
+| `actions.cancel`   | `run cancel`                                                                     |                         |
+| `actions.dispatch` | `workflow run`                                                                   |                         |
+| `actions.delete`   | `run delete`                                                                     |                         |
+| `release.create`   | `release create`, `release upload` (`uploads.github.com`)                         | Ref changes (tag)       |
+| `release.edit`     | `release edit`                                                                   | Ref changes (tag rename) |
+| `release.delete`   | `release delete` (also `--cleanup-tag`), `release delete-asset`                  | Ref changes (tag delete) |
+
+A write group does not imply `repo.read`; `gh` reads before most writes, so in practice a repo
+lists `repo.read` with them (README says so; `up` does not add it).
 
 No "never" list (decided 2026-12-08): destructive operations are groups like any other, off until
-listed. Operations with no concrete need yet (repo settings, secrets, deploy keys, webhooks,
-branch protection, collaborators) get no group for now; a gap to fill on demand, not a rule.
+listed. Operations with no group (the contents and git-data write APIs, repo settings, secrets,
+deploy keys, webhooks, branch protection, collaborators, `gh status`'s notifications and events)
+are refused; a gap to fill on demand, not a rule.
 
 ### Matching
 
 - REST: the shared matcher; the repo is in the path (`/repos/{owner}/{repo}/…`).
-- GraphQL: parse; every top-level field of every operation must be in an allowed group; the repo
-  comes from `repository(owner:, name:)` arguments or variables, or, for mutations taking node
-  IDs, by resolving the ID with a proxy-side `node(id:)` query (cached). Multiple operations in one
-  document, or a document that fails to parse, are refused.
-- Refusal: 403 JSON `{"message":"devc-sbx: <reason>"}` so `gh` prints it.
+- GraphQL: parse. One operation per document (more, or a parse failure: refused). Every top-level
+  field must be allowed:
+  - `repository(owner:, name:)`: a listed repo with `repo.read`. Inside it, fields returning
+    another repository (`parent`, `forks`, `templateRepository`, and any other whose type is
+    `Repository` or a connection of it) are refused unless that is resolvable to a listed repo
+    (simplest: refuse them; the capture's commands use none).
+  - `node(id:)` / `nodes(ids:)`: each id resolved; its repo listed with `repo.read`.
+  - `viewer`: only identity fields (`login`, `id`, `databaseId`, `name`, `url`, `avatarUrl`);
+    passes with `user.read` or any repo group (gh resolves `@me` in repo commands). Anything
+    deeper (`viewer.repositories`, …) refused.
+  - `__type`, `__schema`: always pass (schema, no data).
+  - `search`: Search below.
+  - `rateLimit`: always passes.
+  - a mutation: its field in a group listed for the repo its subject resolves to, with the node
+    type the catalog gives. Every id argument naming an object owned by a repo (subject, label,
+    thread, comment, review) must resolve to that same repo; user ids (`assigneeIds`,
+    `actorIds`, `userIds`, `reviewerIds`) are exempt.
+- Resolution: a proxy-side `node(id:) { __typename … repository { nameWithOwner } }` (or the
+  owning PR/issue's repository) with the real token, cached per id for the proxy's life (ids are
+  immutable).
+- Refusal: 403 JSON `{"message":"devc-sbx: <reason>"}` so `gh` prints it; GraphQL refusals as
+  HTTP 403 too (gh prints the message).
+
+### Search
+
+GraphQL `search(query:)` and REST `GET /search/{issues,commits,code,repositories,…}?q=`: the
+query's `repo:` qualifiers are parsed (also `org:`/`user:`, which count as unscoped). It passes
+when it has at least one `repo:` qualifier, every one names a listed repo with `repo.read`, and
+there is no `org:`/`user:`; otherwise it needs account-level `search.read`.
+
+### Ref changes
+
+API operations that change a ref pass only if the git rules would allow the same change by push:
+
+| Operation                                                    | Checked as                                                           |
+| ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `mergePullRequest`, `enablePullRequestAutoMerge` (any base)   | a push to the base branch: a matching `push` rule (`"default": true` for the default branch); with `workflows: false`, refused if the PR brings new versions under `.github/workflows/` or `.github/actions/` (the push check's definition, on the PR's head vs base in the check clone) |
+| `DELETE git/refs/heads/{name}` (`--delete-branch`)            | a branch delete: a rule matching `{name}` with `"delete": true`; part of `pr.merge` and `pr.close` only |
+| `POST releases` / `PATCH releases/{n}` naming a tag that does not exist | creating a tag: a matching `tags` rule (the JSON body's `tag_name`, and `target_commitish` if a branch) |
+| `DELETE git/refs/tags/{name}` (`--cleanup-tag`)               | a tag delete: a matching rule with `"delete": true`; part of `release.delete` only |
+
+The base, head and PR state come from a proxy-side lookup of the PR (number or node id), not
+from the request. No other ref-writing API (`PUT contents`, `POST git/refs`, `PATCH git/refs`,
+merges API, `PUT pulls/{n}/update-branch`, …) is in any group.
 
 ### Output
 
@@ -196,18 +292,25 @@ branch protection, collaborators) get no group for now; a gap to fill on demand,
 
 - Operation **groups** are not devc-bridge **capabilities**, though several map to them; do not
   reuse capability names.
-- GitHub's `issue.read` and Jira's `issue.read` are different groups in different catalogs.
+- GitHub has no `issue.read` (reads are `repo.read`); Jira's `issue.read` is its own catalog's.
+- The capture driver's labels (`pr.read`, `actions.read`, …, in `capture/github/driver.sh` and
+  the report) are the draft's names, not catalog groups.
 - `workflows` (pushes bringing workflow files) and `actions.dispatch` (triggering runs) are
   separate opt-ins.
 
 ## Tests
 
-- Fixtures: recorded `gh` requests (step 0) with expected verdicts; GraphQL documents with node IDs
-  from an allowed and a not-allowed repo; multi-operation documents; account-level requests with
-  and without `user.read`.
+- Fixtures: the step 0 requests (from the local `proxy.log`; repo names and ids replaced by
+  fixture values) with expected verdicts per group; GraphQL documents with node ids from an
+  allowed and a not-allowed repo, and of the wrong type (`addComment` on an issue under
+  `pr.comment` only); multi-operation documents; `viewer` with identity fields and with
+  `repositories`; search with and without `repo:`; a merge into the default branch with and
+  without a `"default": true` rule, into another branch, and bringing a workflow file under
+  `workflows: false`; branch and tag deletes with and without `delete`.
 
 ## Validation
 
 - `go test ./...` in `devc-sbx/proxy/`; manual `gh pr create`/`view`/`comment` in a sandbox
   allowed, `gh pr merge` refused with the `devc-sbx:` message until `pr.merge` is listed;
-  `gh auth status` refused until `user.read` is listed.
+  `gh auth status` refused until `user.read` is listed; `gh pr merge --delete-branch` refused
+  without a matching `delete` rule.

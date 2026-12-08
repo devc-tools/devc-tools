@@ -48,7 +48,7 @@ request on a service's hosts.
         "push": [{ "branch": "*" }],
         "tags": [{ "tag": "v*" }],
         "workflows": false,
-        "allow": ["repo.read", "pr.read", "pr.create", "pr.comment", "actions.read"]
+        "allow": ["repo.read", "pr.create", "pr.comment", "actions.rerun"]
       },
       "owner/other": {}                                     // fetch only: no push, no API
     }
@@ -168,19 +168,27 @@ The groups are in `catalog/jira.json`; the policy names them with the cloud id a
 
 ### `github`
 
-- `allow` at the top: account-level groups, for requests that name no repo (`GET /user` for
-  `gh auth status`, GraphQL `viewer`, `rate_limit`): `user.read` now, others (`search.read`) when
-  needed. Empty by default: `gh auth status` is refused until `user.read` is listed.
-- `allow` per repo: next to `push`, `tags` and `workflows`. Draft (devc-sbx-gh-api's step 0
-  capture replaces it):
+- `allow` at the top: account-level groups, for requests that name no repo: `user.read`
+  (`GET /`, `GET /user`, GraphQL `viewer` identity fields) and `search.read` (search not scoped
+  to listed repos). Empty by default: `gh auth status` is refused until `user.read` is listed.
+- `allow` per repo: next to `push`, `tags` and `workflows`. Final after devc-sbx-gh-api's capture
+  (2026-12-08; the plan has the command table):
 
   | Noun      | Verbs                                                           |
   | --------- | --------------------------------------------------------------- |
-  | `repo`    | `read`                                                          |
-  | `pr`      | `read`, `create`, `edit`, `comment`, `review`, `merge`, `close` |
-  | `issue`   | `read`, `create`, `edit`, `comment`, `close`                    |
-  | `actions` | `read`, `rerun`, `dispatch`, `cancel`                           |
-  | `release` | `read`, `create`, `edit`, `delete`                              |
+  | `repo`    | `read` (every read: GraphQL queries cannot be split by type)    |
+  | `pr`      | `create`, `edit`, `comment`, `review`, `merge`, `close`         |
+  | `issue`   | `create`, `edit`, `comment`, `close`, `delete`                  |
+  | `actions` | `rerun`, `cancel`, `dispatch`, `delete`                         |
+  | `release` | `create`, `edit`, `delete`                                      |
+
+- **An API write never reaches past the git rules** (decided 2026-12-08): a merge (into any base)
+  is checked as a push to the base branch, `workflows` included; `--delete-branch` and a
+  release's tag create or delete need the matching `push`/`tags` rule with `delete` as needed.
+  The contents and git-data write APIs are in no group.
+- Search passes when scoped by `repo:` to listed repos with `repo.read`; otherwise it needs
+  `search.read`. Mutations shared by PRs and issues (`addComment`, labels) are grouped by the
+  resolved object's type.
 
 - The placeholder is the one git uses (`GH_TOKEN`); swapped on `api.github.com` only for a
   request a listed group allows. `workflows` (pushes bringing workflow files) and
@@ -205,7 +213,7 @@ fold back into it). `anthropic` and `jira` go, into `credentials`. Every entry e
   "placeholder": "DEVCSBX_…",
   "github": {
     "allow": ["user.read"],
-    "repos": { "owner/repo": { "push": [], "tags": [], "workflows": false, "allow": ["repo.read", "pr.read"] } },
+    "repos": { "owner/repo": { "push": [], "tags": [], "workflows": false, "allow": ["repo.read", "pr.create"] } },
     "unlisted": "anonymous"
   },
   "egress": { "mode": "open", "private": "deny", "allow": [], "deny": [] },
