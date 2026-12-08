@@ -21,9 +21,21 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
   with the same refusals. This replaces the "git repo, no freezes" warning. A Feature's mount that
   reaches a repo is refused.
 
-- [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
-  api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
-  then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
+- [devc-sbx-services](devc-sbx-services.md) — **ready; first of three** (then gh-api, then
+  jira-groups). The service model of [design/devc-sbx-services.md](design/devc-sbx-services.md):
+  `credential.source`/`target` in every service; custom services (`hosts`, `allow` rules); group
+  catalogs embedded in the proxy; one credentials handler replacing the Anthropic and Jira ones;
+  policy `credentials` at version 1; Jira's `write` becomes `allow` (`issue.read` only for now);
+  nothing allowed by default.
+
+- [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first); after
+  devc-sbx-services.** Opens api.github.com under account-level and per-repo `allow` groups from
+  `catalog/github.json`: REST by the shared matcher, GraphQL by parsing. The real `gh` then works
+  with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
+
+- [devc-sbx-jira-groups](devc-sbx-jira-groups.md) — **not ready (capture pass on a machine with
+  Jira access); last.** Jira groups beyond `issue.read` (comment, worklog, create, edit,
+  transition, link, attachment, deletes opt-in) as `catalog/jira.json` data.
 
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec

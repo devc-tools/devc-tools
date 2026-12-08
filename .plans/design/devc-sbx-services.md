@@ -30,8 +30,9 @@ request on a service's hosts.
   placeholder (as Jira's `write: false` already did). A service's hosts are governed by its
   rules only, never by `egress`.
 - **The policy gets a generic `credentials` list.** Claude, Jira and custom services compile to
-  entries of one shape (placeholder, hosts, auth form, rules); the proxy has no Jira- or
-  Claude-specific code. GitHub stays its own policy block: git smart-HTTP, push rules and the
+  entries of one shape (placeholder, hosts, auth form, catalog groups or rules); the proxy has
+  no Jira- or Claude-specific code. Built-in groups live in one catalog per service, data the
+  proxy embeds and expands (see "The catalog"). The policy stays version 1 until MVP. GitHub stays its own policy block: git smart-HTTP, push rules and the
   gh API's GraphQL parsing do not reduce to method and path rules. This keeps the policy a plain
   input for a proxy run elsewhere (topic #8, not designed here).
 
@@ -158,7 +159,7 @@ have none for worklogs), the group is the REST paths only. Reads sent as POST (a
 search POSTs) are exact-path rules in `issue.read`, never a prefix. A group allows a kind of
 operation, not its content: `issue.edit` can blank a description (Jira's history keeps it).
 
-`up` compiles the groups to rules with the cloud id filled in; the Jira catalog lives in the CLI.
+The groups are in `catalog/jira.json`; the policy names them with the cloud id as a param.
 
 ### `github`
 
@@ -179,7 +180,8 @@ operation, not its content: `issue.edit` can blank a description (Jira's history
 - The placeholder is the one git uses (`GH_TOKEN`); swapped on `api.github.com` only for a
   request a listed group allows. `workflows` (pushes bringing workflow files) and
   `actions.dispatch` (triggering runs) are separate opt-ins.
-- The group catalog lives in the proxy (GraphQL needs it there); the policy carries group names.
+- The groups are in `catalog/github.json` (REST rules and GraphQL fields); the policy carries
+  group names.
 
 ### `claude`
 
@@ -188,11 +190,13 @@ opt-in. Compiles to one credentials entry allowing everything on `api.anthropic.
 
 ## Policy (what the proxy reads)
 
-Version 4; the proxy reads only 4 (greenfield). `anthropic` and `jira` go, into `credentials`:
+Version 1: nothing has shipped, so the policy stays at version 1 until MVP (the earlier 2 and 3
+fold back into it). `anthropic` and `jira` go, into `credentials`. Every entry either names
+**catalog groups** or carries **rules** (custom services, Claude); the proxy expands groups:
 
 ```json
 {
-  "version": 4,
+  "version": 1,
   "placeholder": "DEVCSBX_…",
   "github": {
     "allow": ["user.read"],
@@ -202,27 +206,36 @@ Version 4; the proxy reads only 4 (greenfield). `anthropic` and `jira` go, into 
   "egress": { "mode": "open", "private": "deny", "allow": [], "deny": [] },
   "credentials": [
     { "service": "claude", "placeholder": "sk-ant-oat01-DEVCSBX_…", "hosts": ["api.anthropic.com"],
-      "auth": "bearer", "allow": [{ "methods": ["*"], "paths": ["/**"] }] },
+      "auth": "bearer", "rules": [{ "methods": ["*"], "paths": ["/**"] }] },
     { "service": "jira", "placeholder": "DEVCSBX_…", "hosts": ["api.atlassian.com"],
       "auth": { "basic": "you@example.com" },
-      "allow": [
-        { "methods": ["GET", "HEAD", "OPTIONS"],
-          "paths": ["/ex/jira/<cloudId>/**", "/cli/<cloudId>/api/v1/jira/**"] },
-        { "methods": ["POST"],
-          "paths": ["/ex/jira/<cloudId>/rest/api/3/jql/parse",
-                    "/cli/<cloudId>/api/v1/jira/issue/search/jql",
-                    "/cli/<cloudId>/api/v1/jira/issue/search/approximate-count"] }
-      ] },
+      "catalog": "jira", "params": { "cloudId": "…" }, "groups": ["issue.read", "comment.add"] },
     { "service": "sentry", "placeholder": "DEVCSBX_…", "hosts": ["sentry.io", "us.sentry.io"],
-      "auth": "bearer", "allow": [ "… as in config …" ] }
+      "auth": "bearer", "rules": [{ "methods": ["GET"], "paths": ["/api/0/**"] }] }
   ]
 }
 ```
 
-The secrets file holds one token per `service`. Each entry's placeholder is its own (never
+The secrets folder holds one token per `service`. Each entry's placeholder is its own (never
 another's); hosts are disjoint across entries and GitHub's. The entry's `service` name is for
-logs and refusals only. The site Jira needs admitted (acli reads the cloud id there) is an
+logs, refusals and file names. The site Jira needs admitted (acli reads the cloud id there) is an
 `egress` allowance the CLI adds, not a credentials host.
+
+### The catalog
+
+**One group catalog per built-in, as data, expanded by the proxy** (decided 2026-12-08):
+`devc-sbx/proxy/catalog/jira.json` and `github.json`, embedded in the proxy and read by the CLI
+only to refuse an unknown group name (exit 2). A group is a list of method and path rules (the
+custom-rule shape), with `{param}` segments filled from the entry (`{cloudId}` for Jira;
+`{owner}`/`{repo}` bound per listed repo for GitHub); GitHub's groups also list GraphQL fields.
+Adding a group or applying a capture pass is a data edit in one file; one matcher serves groups
+and custom rules; only GraphQL parsing and node-ID resolution stay GitHub code.
+
+A catalog may also have **`public`** rules: requests that pass on the hosts whatever the groups,
+never with the credential (one carrying the placeholder is refused). Jira's is acli's update
+check, `GET /acli/api/v1/version` on `api.atlassian.com`, which passes today because it is off
+the Jira paths and carries no token; without it, "every request on a service's hosts is checked"
+would refuse it.
 
 ## Threat model check
 
@@ -240,7 +253,14 @@ logs and refusals only. The site Jira needs admitted (acli reads the cloud id th
 
 On a running sandbox `up` applies live: `source` values, `hosts`, `allow` (every service, GitHub's
 included), Jira's `site` and `email`. Needs build: a service added or removed, a changed
-`target` (the sandbox's env), the Claude credential's kind.
+`target` (the sandbox's env), the Claude credential's kind. `up` applies the rest and says so:
+
+```
+Already up: acme
+  needs build:
+    services.sentry.credential.target changed
+  devc-sbx build acme   apply it
+```
 
 ## Later
 
@@ -251,10 +271,13 @@ included), Jira's `site` and `email`. Needs build: a service added or removed, a
 
 ## Follow-up plans
 
-- **devc-sbx-services** (not written): `credential.source` / `target` for every service, custom
-  services, policy version 4 with `credentials`, the generic handler replacing the Anthropic and
-  Jira ones, the `services:` line's `(no access)`.
-- **devc-sbx-jira-groups** (not written): the acli capture pass for every group, then `allow`
-  replacing `write`. Until it lands, `issue.read` is the only group (today's reads).
-- **[devc-sbx-gh-api](../devc-sbx-gh-api.md)**: per-repo and account-level `allow`; its
-  "never in any group" list is dropped for opt-in groups.
+In this order (Jira last: it is built on a machine with Jira access):
+
+1. [devc-sbx-services](../devc-sbx-services.md) (ready): `credential.source` / `target`, custom
+   services, the catalog and matcher, policy `credentials` at version 1, one credentials handler
+   replacing the Anthropic and Jira ones, Jira on the catalog with `issue.read` only,
+   `(no access)`, `target` under `needs build:`.
+2. [devc-sbx-gh-api](../devc-sbx-gh-api.md) (not ready: capture pass): `catalog/github.json`,
+   account-level and per-repo `allow`, REST and GraphQL.
+3. [devc-sbx-jira-groups](../devc-sbx-jira-groups.md) (not ready: capture pass on a Jira
+   machine): the rest of Jira's groups, as catalog data.

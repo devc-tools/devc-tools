@@ -32,6 +32,8 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | —     | [devc-sbx-names](../archived/devc-sbx-names.md)                | A sandbox is a name: `up [PATH] [--name NAME]` (no PATH: volume `default`), record `sandbox.json`, `[NAME]` elsewhere, `ls`; `workspace.mode` gone, `workspace.maxRepos` added                                             |
 | —     | [devc-sbx-cli-output](../archived/devc-sbx-cli-output.md)      | Help per command, one output convention (stdout results, stderr progress), `up` converging a running sandbox (`reload` removed), `herdr` key, `rm`/`status` layout, old-layout refusals removed                            |
 | —     | [devc-sbx-jira](../archived/devc-sbx-jira.md)                  | `services.jira`: Atlassian's `acli` in the sandbox with a placeholder API token; the proxy swaps it inside Basic auth on `api.atlassian.com`, the site's Jira paths only; `write: false` (default) lets only reads through |
+| —     | [devc-sbx-services](../devc-sbx-services.md)                   | The service model ([devc-sbx-services.md](devc-sbx-services.md)): `credential.source`/`target`, custom services, group catalogs, one credentials handler; Jira `write` → `allow: ["issue.read"]` |
+| —     | [devc-sbx-jira-groups](../devc-sbx-jira-groups.md)             | Jira groups beyond `issue.read` from an acli capture pass (built on a machine with Jira access)                                                                                                                             |
 | later | (not written)                                                  | GitHub App tokens, release publishing of the image                                                                                                                                                                         |
 
 ## Threat model
@@ -220,7 +222,8 @@ host
   (`noun.verb`) for built-ins, method and path rules for custom services; no wildcard groups,
   no "never" lists (destructive groups exist, off until named). Jira's `write` becomes groups;
   GitHub gets account-level and per-repo `allow`. The policy gets a generic `credentials` list
-  (Claude, Jira, custom); GitHub stays its own block.
+  (Claude, Jira, custom) at version 1 until MVP; built-in groups are catalog data the proxy
+  embeds; GitHub stays its own block.
 - **`up` converges; no `reload`** (devc-sbx-cli-output, decided with the user 2026-12-07). `up` on
   a running sandbox never restarts it: it applies the live keys (`egress`, `services.github`, the
   Claude and Jira credentials, Jira's `site`, `email` and `write`, and changed credential values)
