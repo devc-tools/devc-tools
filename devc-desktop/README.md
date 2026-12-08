@@ -39,6 +39,13 @@ page has it: at the left end of `/sidebar`'s header, and while the column is hid
 top-left tile. The rail goes with the column, so `/main` starts at the window's edge. Whether the
 column shows is remembered too.
 
+**Layout → Auto-Hide Sidebar** keeps the column hidden and `/main` the whole width. Move the pointer
+to the window's left edge and the column, rail included, shows over `/main` without resizing it.
+It stays while the pointer is over it, and hides a moment after the pointer leaves. A dialog or
+right-click menu open from the column keeps it shown, and so does a drag of the rail or the
+Containers divider. The window must be focused. Showing the column for good (Layout → Sidebar,
+Cmd+B, or `/main`'s «/» toggle) turns auto-hide off. The setting is remembered.
+
 ## Build
 
 Run these in this directory. You need Node 24 and npm 11. `.nvmrc` names the Node version, so

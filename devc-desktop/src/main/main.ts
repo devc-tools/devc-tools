@@ -71,6 +71,8 @@ import {
   type ActionState,
   appArgs,
   armed,
+  AUTOHIDE_GRACE,
+  autoHideAt,
   baseName,
   type CdTarget,
   cdTarget,
@@ -229,6 +231,11 @@ let drawerHeight: number | null = null;
 let sidebarWidth: number | null = null;
 /** Whether the left column (`/sidebar`, the Containers pane) shows: Layout → Sidebar. */
 let columnOpen = true;
+/**
+ * Layout → Auto-Hide Sidebar: the column stays hidden, and shows over `/main` while the pointer is
+ * at the window's left edge or over the column.
+ */
+let sidebarAutoHide = false;
 let containersOpen = true;
 let containersHeight: number | null = null;
 /**
@@ -452,7 +459,7 @@ async function main(): Promise<void> {
    * Whether the Containers pane is on screen: devc web shows, and the user hasn't hidden it or
    * the column.
    */
-  const paneShown = () => showingDevc && columnOpen && containersOpen;
+  const paneShown = () => showingDevc && columnShown() && containersOpen;
 
   /**
    * The overlay menu while it is open: the Containers pane's menu `seq`, its items, and the point
@@ -471,6 +478,13 @@ async function main(): Promise<void> {
    * backdrop over the whole window, as devc web's page draws its own.
    */
   let paneDialog = false;
+
+  /** Whether an auto-hide column shows now ({@link sidebarAutoHide}), over `/main`. */
+  let peeking = false;
+  /** Whether the left column shows: always while auto-hide is off and it is open. */
+  const columnShown = () => sidebarAutoHide ? peeking : columnOpen;
+  /** Whether the column shows beside `/main` (not auto-hidden): what `/main`'s hash says. */
+  const columnPinned = () => columnOpen && !sidebarAutoHide;
 
   // ---- host tiles: state (the code is under "host tiles" below) ---------------------------------
 
@@ -648,6 +662,8 @@ async function main(): Promise<void> {
       for (const key of [keys.spread, keys.reveal]) {
         if (key) void view.webContents.removeInsertedCSS(key);
       }
+      // `/main` was raised over a shown auto-hide column.
+      if (peeking) raiseColumn();
     }
     relayout();
   }
@@ -694,7 +710,8 @@ async function main(): Promise<void> {
       width,
       height,
       sidebarWidth,
-      column: columnOpen,
+      column: columnShown(),
+      overlay: sidebarAutoHide,
       containers: !paneShown()
         ? null
         : containersFolded === null
@@ -759,6 +776,9 @@ async function main(): Promise<void> {
       drawerHeight = num(s?.drawerHeight);
       sidebarWidth = num(s?.sidebarWidth);
       if (typeof s?.columnOpen === 'boolean') columnOpen = s.columnOpen;
+      if (typeof s?.sidebarAutoHide === 'boolean') {
+        sidebarAutoHide = s.sidebarAutoHide;
+      }
       containersHeight = num(s?.containersHeight);
       if (typeof s?.containersOpen === 'boolean') {
         containersOpen = s.containersOpen;
@@ -787,6 +807,7 @@ async function main(): Promise<void> {
             drawerHeight,
             sidebarWidth,
             columnOpen,
+            sidebarAutoHide,
             containersHeight,
             containersOpen,
             hostColor: hostColor.value,
@@ -918,7 +939,9 @@ async function main(): Promise<void> {
   function mainPage(): string | null {
     return devcPage(
       '/main',
-      `&status=external&sidebar=${columnOpen ? 'shown' : 'hidden'}&windows=1`,
+      `&status=external&sidebar=${
+        columnPinned() ? 'shown' : 'hidden'
+      }&windows=1`,
     );
   }
 
@@ -933,7 +956,7 @@ async function main(): Promise<void> {
     if (!now.startsWith(`${origin}/`)) return;
     const url = new URL(now);
     const hash = new URLSearchParams(url.hash.slice(1));
-    const want = columnOpen ? 'shown' : 'hidden';
+    const want = columnPinned() ? 'shown' : 'hidden';
     if (hash.get('sidebar') === want) return;
     hash.set('sidebar', want);
     url.hash = hash.toString();
@@ -1365,10 +1388,19 @@ async function main(): Promise<void> {
    * window, as devc web's own page hides its sidebar: the rail goes too.
    */
   function setColumn(open: boolean): void {
-    if (open === columnOpen) return;
+    // Hidden while auto-hiding: a shown column hides. Shown: it stays, and auto-hide is off.
+    if (sidebarAutoHide && !open) {
+      setPeek(false);
+      return;
+    }
+    if (open === columnPinned()) return;
     columnOpen = open;
-    const item = Menu.getApplicationMenu()?.getMenuItemById('sidebar');
-    if (item) item.checked = open;
+    if (sidebarAutoHide) {
+      sidebarAutoHide = false;
+      peeking = false;
+      stopAutoHideWatch();
+    }
+    checkColumnItems();
     hideMenu();
     // The keys go to /main rather than to a view that is no longer on screen.
     const focused = [sidebarView, containersView].some((v) =>
@@ -1384,13 +1416,124 @@ async function main(): Promise<void> {
   function toggleContainers(): void {
     containersOpen = !containersOpen;
     hideMenu();
-    // Shown into a hidden column, the column shows too.
-    if (containersOpen) setColumn(true);
+    // Shown into a hidden column, the column shows too (an auto-hide one stays hidden).
+    if (containersOpen && !sidebarAutoHide) setColumn(true);
     relayout();
     saveState();
     loadSidebar();
-    if (containersOpen && showingDevc) containersView.webContents.focus();
+    if (containersOpen && paneShown()) containersView.webContents.focus();
   }
+
+  /** Layout → Sidebar and Layout → Auto-Hide Sidebar, checked as the column is now. */
+  function checkColumnItems(): void {
+    const menu = Menu.getApplicationMenu();
+    const pinned = menu?.getMenuItemById('sidebar');
+    if (pinned) pinned.checked = columnPinned();
+    const auto = menu?.getMenuItemById('sidebar-auto-hide');
+    if (auto) auto.checked = sidebarAutoHide;
+  }
+
+  // ---- auto-hide sidebar ---------------------------------------------------------------------------
+  // While Layout → Auto-Hide Sidebar is on, `/main` keeps the window's full width and the column is
+  // hidden. The pointer at the window's left edge shows the column (and its rail) over `/main`;
+  // it hides again once the pointer has been off it for AUTOHIDE_GRACE. The views report no
+  // pointer leaving them, nor the pointer outside the window, so the app polls the cursor while
+  // the window is focused. A dialog or overlay menu open from the column, or a rail or pane
+  // drag under way, keeps it shown.
+
+  const AUTOHIDE_POLL = 50;
+  let autoHideTimer: ReturnType<typeof setInterval> | null = null;
+  /** When the pointer was last on the shown column, or a drag in it last moved, in ms. */
+  let autoHideKeptAt = 0;
+
+  /** Layout → Auto-Hide Sidebar. */
+  function setAutoHide(on: boolean): void {
+    if (on === sidebarAutoHide) return;
+    sidebarAutoHide = on;
+    peeking = false;
+    // Off: the column shows beside `/main` again.
+    if (!on) columnOpen = true;
+    const focused = [sidebarView, containersView].some((v) =>
+      v.webContents.isFocused()
+    );
+    checkColumnItems();
+    hideMenu();
+    relayout();
+    saveState();
+    loadMainHash();
+    if (on) {
+      if (win.isFocused()) startAutoHideWatch();
+      if (focused && showingDevc) devcView.webContents.focus();
+    } else {
+      stopAutoHideWatch();
+    }
+  }
+
+  /** Shows or hides an auto-hide column over `/main`. */
+  function setPeek(show: boolean): void {
+    if (!sidebarAutoHide || show === peeking) return;
+    // Never over a dialog of `/main`'s.
+    if (show && (!showingDevc || devcDialogs.has(devcView))) return;
+    const focused = !show &&
+      [sidebarView, containersView].some((v) => v.webContents.isFocused());
+    peeking = show;
+    hideMenu();
+    if (show) {
+      autoHideKeptAt = Date.now();
+      raiseColumn();
+    }
+    relayout();
+    if (focused && showingDevc) devcView.webContents.focus();
+  }
+
+  /** Raises the column over `/main` and the drawer, under the dimming and the overlay menu. */
+  function raiseColumn(): void {
+    for (
+      const v of [sidebarView, containersView, railView, dimView, menuView]
+    ) {
+      win.contentView.addChildView(v);
+    }
+  }
+
+  /** Whether something in the column must keep it shown, wherever the pointer is. */
+  const columnBusy = () =>
+    devcDialogs.has(sidebarView) || paneDialog || menuOpen !== null;
+
+  function autoHideTick(): void {
+    if (!sidebarAutoHide || !showingDevc || !win.isFocused()) return;
+    const cursor = screen.getCursorScreenPoint();
+    const content = win.getContentBounds();
+    const at = autoHideAt(
+      { x: cursor.x - content.x, y: cursor.y - content.y },
+      laid,
+    );
+    const now = Date.now();
+    if (at === 'peek' || at === 'keep' || columnBusy()) {
+      autoHideKeptAt = now;
+      if (at === 'peek') setPeek(true);
+      return;
+    }
+    if (peeking && now - autoHideKeptAt >= AUTOHIDE_GRACE) setPeek(false);
+  }
+
+  function startAutoHideWatch(): void {
+    if (autoHideTimer !== null || !sidebarAutoHide) return;
+    autoHideTimer = setInterval(autoHideTick, AUTOHIDE_POLL);
+  }
+
+  function stopAutoHideWatch(): void {
+    if (autoHideTimer === null) return;
+    clearInterval(autoHideTimer);
+    autoHideTimer = null;
+  }
+
+  win.on('focus', startAutoHideWatch);
+  win.on('blur', () => {
+    stopAutoHideWatch();
+    // The pointer is wherever the other window is: the column hides, unless it is busy.
+    if (!columnBusy()) setPeek(false);
+  });
+  win.on('closed', stopAutoHideWatch);
 
   /** Every host-terminal message must come from the host page itself. */
   const fromHost = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) =>
@@ -2978,6 +3121,7 @@ async function main(): Promise<void> {
       typeof dy !== 'number' || !Number.isFinite(dy)
     ) return;
     hideMenu();
+    autoHideKeptAt = Date.now();
     containersHeight = dragContainers(
       containersHeight ?? laid.containers.height,
       dy,
@@ -3125,6 +3269,7 @@ async function main(): Promise<void> {
       !Number.isFinite(dx)
     ) return;
     hideMenu();
+    autoHideKeptAt = Date.now();
     sidebarWidth = dragColumn(
       sidebarWidth ?? laid.sidebar?.width ?? null,
       dx,
@@ -3479,9 +3624,16 @@ async function main(): Promise<void> {
             id: 'sidebar',
             label: 'Sidebar',
             type: 'checkbox',
-            checked: columnOpen,
+            checked: columnPinned(),
             accelerator: key('Cmd+B', 'Ctrl+Shift+B'),
             click: (item) => setColumn(item.checked),
+          },
+          {
+            id: 'sidebar-auto-hide',
+            label: 'Auto-Hide Sidebar',
+            type: 'checkbox',
+            checked: sidebarAutoHide,
+            click: (item) => setAutoHide(item.checked),
           },
           {
             label: 'Containers Pane',
@@ -3575,6 +3727,8 @@ async function main(): Promise<void> {
   nativeTheme.themeSource = appearance;
   nativeTheme.on('updated', retheme);
   setMenu();
+  // The window may have been focused before the state said to auto-hide.
+  if (win.isFocused()) startAutoHideWatch();
   nativeColors();
   for (
     const v of [

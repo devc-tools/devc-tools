@@ -5,6 +5,8 @@ import {
   type ActionState,
   appArgs,
   armed,
+  AUTOHIDE_EDGE,
+  autoHideAt,
   badgeText,
   canPush,
   cdTarget,
@@ -333,6 +335,40 @@ test("layout: the column hidden: no rail, /main from the window's edge", () => {
       .containers,
     null,
   );
+});
+
+test('layout: an auto-hide column lies over /main, which keeps the whole width', () => {
+  const l = layout({ ...open, overlay: true });
+  assertEquals(l.sidebar, { x: 0, y: 32, width: 340, height: 500 });
+  assertEquals(l.containers, { x: 0, y: 532, width: 340, height: 400 });
+  assertEquals(l.rail, { x: 340, y: 32, width: RAIL, height: 900 });
+  assertEquals(l.main, { x: 0, y: 32, width: 1400, height: 600 });
+  assertEquals(l.host, { x: 0, y: 632, width: 1400, height: 300 });
+  // Hidden, as a hidden column.
+  const hidden = layout({ ...open, overlay: true, column: false });
+  assertEquals(hidden, layout({ ...open, column: false }));
+});
+
+test('autoHideAt: the left edge beside /main shows the column, the column keeps it', () => {
+  const hidden = layout({
+    ...open,
+    footer: true,
+    overlay: true,
+    column: false,
+  });
+  assertEquals(autoHideAt({ x: 0, y: 100 }, hidden), 'peek');
+  assertEquals(autoHideAt({ x: AUTOHIDE_EDGE - 1, y: 900 }, hidden), 'peek');
+  assertEquals(autoHideAt({ x: AUTOHIDE_EDGE, y: 100 }, hidden), 'leave');
+  // Not from the title bar, the status strip, or outside the window.
+  assertEquals(autoHideAt({ x: 0, y: 10 }, hidden), 'leave');
+  assertEquals(autoHideAt({ x: 0, y: 932 - 5 }, hidden), 'leave');
+  assertEquals(autoHideAt({ x: -1, y: 100 }, hidden), 'leave');
+  const shown = layout({ ...open, footer: true, overlay: true });
+  assertEquals(autoHideAt({ x: 200, y: 100 }, shown), 'keep');
+  assertEquals(autoHideAt({ x: 200, y: 800 }, shown), 'keep');
+  assertEquals(autoHideAt({ x: 340 + RAIL - 1, y: 400 }, shown), 'keep');
+  assertEquals(autoHideAt({ x: 340 + RAIL, y: 400 }, shown), 'leave');
+  assertEquals(autoHideAt({ x: 0, y: 100 }, shown), 'keep');
 });
 
 test('layout: the drawer closed, or only its strip while requests wait', () => {

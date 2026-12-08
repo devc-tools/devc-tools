@@ -369,6 +369,11 @@ export interface LayoutInput {
   peek: boolean;
   /** devc web's host status strip shows across the foot of the window. */
   footer: boolean;
+  /**
+   * Layout → Auto-Hide Sidebar: `/main` and the drawer start at the window's left edge whether or
+   * not the column shows, and a shown column (with its rail) lies over them.
+   */
+  overlay?: boolean;
 }
 
 /** Where each view goes: see {@link layout}. */
@@ -397,6 +402,8 @@ export interface Layout {
  * app view. A window too small for every minimum gives `/main` its width first, then the column
  * (the rail last); the column gives `/sidebar` its height before Containers. A hidden column
  * (`column` false) has no rectangles, nor a rail: `/main` starts at the window's left edge.
+ * With `overlay`, `/main` and the drawer start there anyway, and the column and the rail lie over
+ * them: the one layout where views overlap.
  */
 export function layout(i: LayoutInput): Layout {
   const width = Math.max(0, i.width);
@@ -416,7 +423,7 @@ export function layout(i: LayoutInput): Layout {
       ),
     )
     : 0;
-  const mx = col + railW;
+  const mx = i.overlay ? 0 : col + railW;
   const mw = width - mx;
   const hostH = i.drawer !== null
     ? Math.min(area, clampDrawer(i.drawer, area))
@@ -447,6 +454,37 @@ export function layout(i: LayoutInput): Layout {
     host,
     footer: i.footer ? { x: 0, y: top + area, width, height: footH } : null,
   };
+}
+
+/**
+ * Layout → Auto-Hide Sidebar's trigger: a pointer this close to the window's left edge (in px)
+ * shows the hidden column.
+ */
+export const AUTOHIDE_EDGE = 4;
+/** How long (in ms) the pointer may be off a shown auto-hide column before it hides again. */
+export const AUTOHIDE_GRACE = 250;
+
+/**
+ * Where the pointer at `p` (window content coordinates) leaves an auto-hide column: `peek` when
+ * it is at the window's left edge, beside `/main` (not over the title bar or the status strip);
+ * `keep` when it is over the shown column or its rail; `leave` anywhere else.
+ */
+export function autoHideAt(
+  p: { x: number; y: number },
+  l: Layout,
+): 'peek' | 'keep' | 'leave' {
+  const inside = (r: Rect | null) =>
+    r !== null && r.width > 0 && p.x >= r.x && p.x < r.x + r.width &&
+    p.y >= r.y && p.y < r.y + r.height;
+  if (inside(l.sidebar) || inside(l.containers) || inside(l.rail)) {
+    return 'keep';
+  }
+  const bottom = l.footer?.y ?? l.main.y + l.main.height +
+      (l.host?.height ?? 0);
+  if (
+    p.x >= 0 && p.x < AUTOHIDE_EDGE && p.y >= l.main.y && p.y < bottom
+  ) return 'peek';
+  return 'leave';
 }
 
 /** The left column's width after dragging the rail by `dx`, as {@link layout} will keep it. */
