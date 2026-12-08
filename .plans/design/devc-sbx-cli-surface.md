@@ -191,7 +191,7 @@ Starting the sandbox…                                                # stderr
 Up: acme
   bind ~/code/acme at /workspaces · 2 repos, 1 worktree frozen
   mount ~/work/web at /workspaces/web · 1 repo frozen
-  services: github (2 repos), claude, jira (read-only)
+  services: github (2 repos), claude, jira (issue.read, comment.add)
   herdr: added as devc-sbx-acme
 
   devc-sbx exec acme    open a shell

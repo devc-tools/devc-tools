@@ -3,7 +3,8 @@
 **Not ready: the operation catalog (Contracts → Operations) needs a capture pass first, and the
 user picks the groups.**
 
-Opens api.github.com (refused in devc-sbx-proxy-git) under per-repo `api` rules, so the real
+Opens api.github.com (refused in devc-sbx-proxy-git) under per-repo and account-level `allow`
+groups ([devc-sbx-services.md](design/devc-sbx-services.md), 2026-12-08), so the real
 `gh` CLI works in the sandbox with the placeholder `GH_TOKEN`. REST is matched by method and path;
 GraphQL (`POST /graphql`, which most `gh pr` commands use) by parsing the document. Unknown
 requests are refused. After devc-sbx-proxy-git; usable before or after the CLI plans.
@@ -17,7 +18,7 @@ rule is listed as a step 0 finding before it is built.
 - [ ] Step 0: capture the requests `gh` makes for each command in the candidate groups (run `gh`
       through the proxy in a log-only mode against a test repo); write the catalog into this plan;
       the user picks the groups to ship
-- [ ] Policy: `api` per repo (schema version 2, Contracts)
+- [ ] Policy: `allow` per repo and at the top of `github` (policy version 4, Contracts)
 - [ ] REST matcher
 - [ ] GraphQL matcher (`github.com/vektah/gqlparser/v2`), with node-ID → repo resolution
 - [ ] Response handling: none (responses pass through)
@@ -28,7 +29,7 @@ rule is listed as a step 0 finding before it is built.
 
 - `devc-sbx/proxy/` — the host table, the injection step and the 403 refusal from
   devc-sbx-proxy-git.
-- `devc-sbx/schema/policy.schema.json` — bump to version 2; the proxy accepts 1 and 2.
+- `devc-sbx/schema/policy.schema.json` — version 4 (devc-sbx-services); greenfield, no older versions.
 - `devc-bridge/builtin/gh-pr-*`, `docs/bridge-github.md` — the PR-review behaviors to cover or
   deliberately drop.
 
@@ -37,16 +38,22 @@ rule is listed as a step 0 finding before it is built.
 ### Policy addition
 
 ```json
-"emeraldwalk/devc-tools": { "api": ["repo.read", "pr.read", "pr.create", "pr.comment"] }
+"github": {
+  "allow": ["user.read"],
+  "repos": { "emeraldwalk/devc-tools": { "allow": ["repo.read", "pr.read", "pr.create", "pr.comment"] } }
+}
 ```
 
-`api` lists **operation groups**. A request is allowed iff it is in a group listed for the repo it
-targets. A request whose repo cannot be determined is refused.
+`allow` lists **operation groups** (`noun.verb`). A request is allowed iff it is in a group listed
+for the repo it targets, or, when it names no repo (`GET /user`, GraphQL `viewer`,
+`rate_limit`), in a group of the top-level `allow`. Both default to none. A request whose repo
+cannot be determined and that is in no account-level group is refused.
 
 ### Operations (draft, to be replaced by step 0's catalog)
 
 | Group          | Examples                                                        |
 | -------------- | --------------------------------------------------------------- |
+| `user.read`    | account-level: `gh auth status`, `viewer`                       |
 | `repo.read`    | `gh repo view`, contents, branches, commits                     |
 | `pr.read`      | `gh pr view/list/diff/checks`, review threads                   |
 | `pr.create`    | `gh pr create`, `gh pr edit` (title/body/base)                  |
@@ -55,8 +62,10 @@ targets. A request whose repo cannot be determined is refused.
 | `issue.read`   | `gh issue view/list`                                            |
 | `actions.read` | `gh run list/view`, logs                                        |
 
-Never in any group: merge, close/reopen by default, repo settings, secrets, deploy keys, webhooks,
-workflow dispatch, branch protection, collaborators, deletes.
+No "never" list (decided 2026-12-08): destructive operations (`pr.merge`, `pr.close`,
+`release.delete`, `actions.dispatch`, …) are groups like any other, off until listed. Operations
+with no concrete need yet (repo settings, secrets, deploy keys, webhooks, branch protection,
+collaborators) get no group for now; that is a gap to fill on demand, not a rule.
 
 ### Matching
 

@@ -11,8 +11,14 @@ Principles:
 - **Sandbox settings, then services.** Sandbox settings first, alphabetical. Then `services`: one
   block per service whose credential the proxy holds, `github` first, the rest alphabetical.
   Inside a block, keys in the order a user sets them.
-- **Each service: provide a credential, plus that service's rules.** How the credential is used
-  (sandbox env names, headers, hosts) is devc-sbx's business and never appears in the config.
+- **Each service: a credential, plus what it may do.** `credential.source` says where the
+  credential comes from. For a built-in service (`github`, `claude`, `jira`), how it is used
+  (sandbox env names, headers, hosts) is devc-sbx's business and never appears in the config; a
+  custom service (any other name) says it in `credential.target` and `hosts`. The model:
+  [devc-sbx-services.md](devc-sbx-services.md).
+- **Nothing allowed until named.** `allow` is opt-in everywhere: a service without it has no
+  access. No wildcard groups and no "never" lists; destructive operations are groups like any
+  other, off until listed.
 - **No secrets in the file.** It names where a credential comes from, never the credential.
 - **The file is host-only.** The sandbox cannot read or change it; nothing in the sandboxed
   folder is read as configuration.
@@ -32,7 +38,8 @@ Principles:
 
   "services": {
     "github": {
-      "credential": { "command": ["gh", "auth", "token"] },
+      "credential": { "source": { "command": ["gh", "auth", "token"] } },
+      "allow": ["user.read"],
       "repos": {
         "owner/repo": {
           "push": [
@@ -40,19 +47,28 @@ Principles:
             { "branch": "main", "default": true }
           ],
           "tags": [{ "tag": "v*" }],
-          "workflows": false
+          "workflows": false,
+          "allow": ["repo.read", "pr.read", "pr.create", "pr.comment"]
         },
         "owner/other": {}
       }
     },
     "claude": {
-      "credential": { "file": "~/.config/devc-sbx/claude-token" }
+      "credential": { "source": { "file": "~/.config/devc-sbx/claude-token" } }
     },
     "jira": {
-      "credential": { "file": "~/.config/devc-sbx/jira-token" },
+      "credential": { "source": { "file": "~/.config/devc-sbx/jira-token" } },
       "site": "yourcompany.atlassian.net",
       "email": "you@example.com",
-      "write": false
+      "allow": ["issue.read", "comment.add", "worklog.add"]
+    },
+    "sentry": {
+      "credential": {
+        "source": { "env": "SENTRY_AUTH_TOKEN" },
+        "target": { "env": "SENTRY_AUTH_TOKEN", "auth": "bearer" }
+      },
+      "hosts": ["sentry.io"],
+      "allow": [{ "methods": ["GET"], "paths": ["/api/0/**"] }]
     }
   }
 }
@@ -115,9 +131,15 @@ own, filled by cloning inside, and nothing the agent writes reaches your machine
 
 ## Services
 
-Every service block has the same `credential`, then its own rules.
+Every service block has the same `credential`, then what it may do. `github`, `claude` and
+`jira` are built-ins; any other name is a custom service (see "Custom services").
 
 ### `credential` (every service)
+
+- `source`: required (except GitHub's, which has a default).
+- `target`: custom services only; a built-in's is refused (exit 2, devc-sbx sets it).
+
+#### `credential.source`
 
 Where `up` reads the credential, on your machine (also on a running sandbox, where a changed
 value reaches the running proxy). Exactly one of:
@@ -135,9 +157,23 @@ The value must be a single token (no whitespace after trimming). It is never wri
 config, never printed, and reaches only the proxy; the sandbox gets a placeholder. The kind of
 credential, where a service has more than one, is detected from the value (see `claude`).
 
+#### `credential.target` (custom services)
+
+- `env`: a name or a list of names of sandbox environment variables set to the placeholder.
+  Optional. Valid names, each used by one service; never one devc-sbx sets (`GH_TOKEN`,
+  `GITHUB_TOKEN`, the Claude variables, `HTTP(S)_PROXY`, `NO_PROXY`, the CA variables) or one
+  that changes how processes run (`PATH`, `HOME`, `LD_*`, `NODE_OPTIONS`, `BASH_ENV`, …). The
+  placeholder is also always in `/run/devc-sbx/services/<name>` in the sandbox.
+- `auth`: how the client sends the placeholder, and the only place the proxy swaps it:
+  `"bearer"` (default; `Authorization: Bearer`), `{ "header": "<Name>" }` (that header, the
+  whole value) or `{ "basic": "<user>" }` (`Authorization: Basic`, the placeholder as the
+  password). The placeholder anywhere else is refused.
+
 ### `services.github`
 
-- `credential`: default `{ "command": ["gh", "auth", "token"] }`.
+- `credential.source`: default `{ "command": ["gh", "auth", "token"] }`.
+- `allow`: account-level groups, for requests that name no repo (`gh auth status`'s `GET /user`,
+  GraphQL `viewer`): `user.read`. Default none.
 - `repos`: the repos the sandbox may use, `"owner/repo": { … }`. A listed repo can be fetched
   with your credential. Per repo:
   - `push`: rules; none means no pushes. `{ "branch": "<glob>", "force"?, "delete"? }`. `"*"`
@@ -147,7 +183,9 @@ credential, where a service has more than one, is detected from the value (see `
     `force` moving, `delete` removing.
   - `workflows`: `false` (default) refuses a push bringing a new version of anything under
     `.github/workflows/` or `.github/actions/`; `true` allows it.
-  - Later (devc-sbx-gh-api): `api` rules for the GitHub API.
+  - `allow`: the GitHub API groups for the repo (`repo.read`, `pr.read`, `pr.create`,
+    `pr.comment`, `pr.merge`, `issue.read`, `actions.read`, `release.delete`, …; the catalog is
+    devc-sbx-gh-api's). Default none: `gh` gets nothing for the repo until a group is listed.
 - **Repos not listed** (no setting; cut 2026-12-07): follow `egress`. With `"*"` in
   `egress.allow`, public ones can be cloned and fetched without your credential, as any public
   site can be reached (their archives on `codeload.github.com` already can); with an allowlist,
@@ -155,37 +193,52 @@ credential, where a service has more than one, is detected from the value (see `
 
 ### `services.claude`
 
-- `credential`: no default; without it each sandbox keeps its own Claude login. A long-lived
+- `credential.source`: no default; without it each sandbox keeps its own Claude login. A long-lived
   token from `claude setup-token` or a Console API key; devc-sbx tells which
   from its prefix (`sk-ant-oat01-` / `sk-ant-api03-`, confirmed by the
   devc-sbx-claude-credential capture pass; anything else is refused, exit 2). Used by every
   configured agent that talks to Anthropic and can take it: Claude Code and pi for a setup token,
   Claude Code, pi and opencode for an API key. Needs one of them in `agents`. Its host
   (`api.anthropic.com`) is always reachable and cannot be covered by `egress.deny`.
-- Rules: none yet.
+- No `allow`: the token is for model calls only, so setting the credential is the opt-in.
 
 ### `services.jira`
 
 Built ([devc-sbx-jira](../archived/devc-sbx-jira.md)). Jira Cloud through Atlassian's own CLI, `acli`,
 installed in the sandbox image when this block is set and logged in at `up` with a placeholder.
 
-- `credential`: no default; required in the block. A classic Atlassian API token (not `--web`
+- `credential.source`: no default; required in the block. A classic Atlassian API token (not `--web`
   OAuth; scoped tokens are reported to fail with acli). No prefix check; like every credential
   source, a value of more than one word is refused (exit 3, never echoed).
 - `site`: required; `"<name>.atlassian.net"`, lower case, no scheme, port or path. Its cloud id
   is read from `https://<site>/_edge/tenant_info` at `up` (a failure is exit 1).
 - `email`: required; the Atlassian account's email (no default from `git`).
-- `write`: `false` (default) lets only reads through the proxy; `true` lets everything the token
-  can do.
+- `allow`: groups, `noun.verb`; default none. `issue` (`read`: view, search, JQL; `create`,
+  `edit`, `transition`, `delete`), `comment` (`add`, `edit`, `delete`), `worklog` (`add`, `edit`,
+  `delete`), `link` (`add`, `delete`), `attachment` (`add`, `delete`). Draft until a capture pass
+  of acli's endpoints confirms each group's paths.
 - Its hosts (`api.atlassian.com`, where the token is used on the site's Jira paths only, and the
   site) are always reachable and cannot be covered by `egress.deny`.
-- `up` on a running sandbox re-reads the token, the cloud id and `write`, applies them to the
+- `up` on a running sandbox re-reads the token, the cloud id and `allow`, applies them to the
   running proxy, and logs acli in again when `site` or `email` changed; adding or removing the
   block takes `devc-sbx build` (acli is in the image), and `up` lists it under `needs build:`.
 
-### Later
+### Custom services
 
-Other services: a block with `credential` and that service's rules.
+Any name other than a built-in's, e.g. `services.sentry`:
+
+- `credential`: `source` and `target`, both as above.
+- `hosts`: required. Exact lower-case names, port 443, no wildcards; never a host a built-in or
+  another service intercepts, never covered by `egress.deny`; refused when it resolves to a
+  private address.
+- `allow`: rules `{ "methods": [...], "paths": [...] }`; a request passes when one rule matches
+  its method and one of its paths. Default none: no access. `methods` are upper-case names or
+  `["*"]`. In `paths`, `*` is one non-empty segment and a trailing `/**` is that path and
+  everything below; the rest is literal, case-sensitive, a trailing slash counting, the query
+  ignored. `..`, `.`, `//` and an encoded `/` are refused before matching.
+- Every request on its hosts is checked against `allow`, with or without the placeholder.
+- `up` on a running sandbox applies `source`, `hosts` and `allow` live; adding or removing the
+  block, or changing `target`, takes `devc-sbx build`.
 
 ## Refused keys
 
@@ -196,7 +249,14 @@ parse is `config.jsonc line <N>: unexpected "<character>"` (`unexpected end of f
 
 ## Gaps (today's code vs this contract)
 
-None.
+From [devc-sbx-services.md](devc-sbx-services.md) (2026-12-08), none built yet:
+
+- `credential` is flat today (`env` / `file` / `command`); `credential.source` and
+  `credential.target` are not built.
+- Custom services are not built (an unknown service name is `unknown key`).
+- Jira's `allow` groups are not built; today it has `write`.
+- GitHub's `allow` (account-level and per repo) waits on devc-sbx-gh-api; api.github.com is
+  refused today.
 
 Earlier: devc-sbx-jira (2026-12-07) built `services.jira`; devc-sbx-config-contract
 (2026-12-07) closed the egress, `read`, GitHub-credential and starter config gaps; devc-sbx-claude-credential (2026-12-07) built `services.claude` (its

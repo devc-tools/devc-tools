@@ -48,7 +48,8 @@ craft any HTTP request.
 2. **The proxy injects a credential only on requests its rules allow**, and only toward that
    credential's own hosts: the GitHub token toward GitHub's hosts, the Claude credential toward
    `api.anthropic.com`, the Jira API token toward `api.atlassian.com`, under the site's Jira
-   paths only (reads only, unless `services.jira.write`). The host decides first; each credential
+   paths only (the groups in `services.jira.allow`; custom services: their own `hosts` and
+   `allow`, see [devc-sbx-services.md](devc-sbx-services.md)). The host decides first; each credential
    has its own placeholder. A placeholder sent anywhere else is just a string.
 3. **The host should not run anything from a bind-mounted folder without checking it.** In
    bind mode the folder's contents, git metadata included, are writable by the agent: new
@@ -211,6 +212,15 @@ host
   removed: no concrete use case, each value defeated the sandbox's purpose; podman-as-docker
   covers nested containers and `egress.allow` with `host.docker.internal:<port>` covers host
   services. Those refusals are permanent; an `unsafe` key is an unknown key (exit 2).
+- **The service model** (decided with the user 2026-12-08;
+  [devc-sbx-services.md](devc-sbx-services.md); not built). Built-ins by name (`github`,
+  `claude`, `jira`), any other name a custom service with its own `hosts`. `credential` is
+  `{ source, target }`: `source` where `up` reads it, `target` (custom only) the sandbox env
+  name and `auth` form. `allow` is opt-in everywhere and empty by default: group names
+  (`noun.verb`) for built-ins, method and path rules for custom services; no wildcard groups,
+  no "never" lists (destructive groups exist, off until named). Jira's `write` becomes groups;
+  GitHub gets account-level and per-repo `allow`. The policy gets a generic `credentials` list
+  (Claude, Jira, custom); GitHub stays its own block.
 - **`up` converges; no `reload`** (devc-sbx-cli-output, decided with the user 2026-12-07). `up` on
   a running sandbox never restarts it: it applies the live keys (`egress`, `services.github`, the
   Claude and Jira credentials, Jira's `site`, `email` and `write`, and changed credential values)

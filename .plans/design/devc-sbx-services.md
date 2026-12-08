@@ -1,0 +1,260 @@
+# devc-sbx services — the service model
+
+How a service is configured in `config.jsonc` and what the proxy reads for it. Decided with the
+user 2026-12-08. The config shape is in the contract, [devc-sbx-config.md](devc-sbx-config.md);
+this file is the model behind it and the policy it compiles to. Design for the proxy as a
+**service proxy**: it holds credentials on the host side and applies the user's rules to every
+request on a service's hosts.
+
+## Decisions
+
+- **Built-in services by name, custom services by any other name.** `github`, `claude` and `jira`
+  are built-ins: devc-sbx knows their hosts, how their clients send the credential and what
+  setup they need (acli and its login, the cloud id, the agents' env vars, git smart-HTTP). Any
+  other name under `services` is a **custom service**: a credential, the hosts it is used on and
+  rules. No `kind` key (one Jira site, one GitHub, until a concrete need for two).
+- **`credential` is the credential end to end: `source` and `target`.** `source` is where `up`
+  reads it on the host (exactly one of `env`, `file`, `command`, as before). `target` is how the
+  sandbox gets and sends its placeholder (`env`, `auth`): custom services only; a built-in's
+  `target` is refused, devc-sbx sets it. The rest of a block is the credential's scope.
+- **`allow` is opt-in, and nothing is allowed by default.** A service with no `allow` (or `[]`)
+  has no access: `up` still accepts it and its `services:` entry says `(no access)`. Built-ins
+  take **group names** (`noun.verb`), custom services take **method and path rules**. No
+  wildcard groups (`issue.*`); every group is written out.
+- **No "never" lists.** Anything a service can do may be offered as a group, destructive ones
+  included (`issue.delete`, `pr.merge`, `release.delete`), off until named; the threat model is
+  about the credential's scope, and what the user allows inside it is theirs to choose. What has
+  no group yet (admin, permissions, user management, bulk operations) is missing for lack of a
+  concrete need, not forbidden; it can be added as groups later.
+- **Every request on a service's hosts is checked against `allow`**, with or without the
+  placeholder (as Jira's `write: false` already did). A service's hosts are governed by its
+  rules only, never by `egress`.
+- **The policy gets a generic `credentials` list.** Claude, Jira and custom services compile to
+  entries of one shape (placeholder, hosts, auth form, rules); the proxy has no Jira- or
+  Claude-specific code. GitHub stays its own policy block: git smart-HTTP, push rules and the
+  gh API's GraphQL parsing do not reduce to method and path rules. This keeps the policy a plain
+  input for a proxy run elsewhere (topic #8, not designed here).
+
+## Example
+
+```jsonc
+"services": {
+  "github": {
+    "credential": { "source": { "command": ["gh", "auth", "token"] } },
+    "allow": ["user.read"],                                 // account-level: requests naming no repo
+    "repos": {
+      "owner/repo": {
+        "push": [{ "branch": "*" }],
+        "tags": [{ "tag": "v*" }],
+        "workflows": false,
+        "allow": ["repo.read", "pr.read", "pr.create", "pr.comment", "actions.read"]
+      },
+      "owner/other": {}                                     // fetch only: no push, no API
+    }
+  },
+  "claude": {
+    "credential": { "source": { "file": "~/.config/devc-sbx/claude-token" } }
+  },
+  "jira": {
+    "credential": { "source": { "file": "~/.config/devc-sbx/jira-token" } },
+    "site": "yourcompany.atlassian.net",
+    "email": "you@example.com",
+    "allow": ["issue.read", "issue.create", "issue.edit", "issue.transition", "comment.add", "worklog.add"]
+  },
+  "sentry": {                                               // custom: not a built-in name
+    "credential": {
+      "source": { "env": "SENTRY_AUTH_TOKEN" },
+      "target": { "env": "SENTRY_AUTH_TOKEN", "auth": "bearer" }
+    },
+    "hosts": ["sentry.io", "us.sentry.io"],
+    "allow": [
+      { "methods": ["GET", "HEAD"], "paths": ["/api/0/**"] },
+      { "methods": ["POST", "PUT"], "paths": ["/api/0/organizations/acme/releases/**"] },
+      { "methods": ["DELETE"], "paths": ["/api/0/projects/acme/*/files/dsyms/"] }
+    ]
+  }
+}
+```
+
+## `credential`
+
+### `source` (every service)
+
+Exactly one of `env` (a variable of the terminal `up` runs in), `file` (`~` expands; refused when
+group- or other-accessible) or `command` (argv, no shell). Unchanged from the flat
+`credential.env` / `file` / `command` of before, one level down. The value is one token, read on
+the host, reaching only the proxy.
+
+### `target` (custom services only)
+
+- `env`: the name of a sandbox environment variable set to the placeholder, or a list of names
+  (for clients that read several). Each a valid name (`[A-Za-z_][A-Za-z0-9_]*`), used by one
+  service only; never a name devc-sbx sets (`GH_TOKEN`, `GITHUB_TOKEN`, the Claude variables,
+  `HTTP(S)_PROXY`, `NO_PROXY`, the CA variables) and never one that changes how processes run
+  (`PATH`, `HOME`, `LD_*`, `NODE_OPTIONS`, `BASH_ENV`, …). Optional.
+- The placeholder is always also in `/run/devc-sbx/services/<name>`, for clients that read a
+  config file rather than env (pointed at it from `devc.jsonc` or dotfiles).
+- `auth`: where the client sends the placeholder, and the only place the proxy swaps it.
+
+  | `auth`                            | The client sends                                   | The proxy forwards                       |
+  | --------------------------------- | -------------------------------------------------- | ---------------------------------------- |
+  | `"bearer"` (default)              | `Authorization: Bearer <placeholder>`              | `Authorization: Bearer <token>`          |
+  | `{ "header": "X-Api-Key" }`       | `X-Api-Key: <placeholder>`                         | `X-Api-Key: <token>`                     |
+  | `{ "basic": "user@example.com" }` | `Authorization: Basic base64(user:<placeholder>)`  | the same with the token as the password  |
+
+  The placeholder anywhere else (another header, the query, another form) is refused (403). A
+  token in the query string (`?api_key=`) is not offered: it lands in logs, and is later if a
+  real service needs it.
+
+The placeholder is not secret: it works only through the proxy, on the service's hosts, for
+requests `allow` lets through.
+
+## Custom services
+
+- `hosts`: required. Exact lower-case names, port 443 only, no wildcards (each is intercepted with
+  its own certificate). Never a host a built-in or another service intercepts, never covered by
+  `egress.deny`. Classed by the address dialed like any host: a name resolving to a private
+  address is refused (a self-hosted service on the LAN is later).
+- `allow`: rules `{ "methods": [...], "paths": [...] }`. A request passes when one rule matches
+  its method and one of the rule's paths. None: no access.
+  - `methods`: upper-case names, or `["*"]` for any.
+  - `paths`, segment-aware: `*` is exactly one non-empty segment; `/**` at the end is that path
+    and everything below (`/a/**` matches `/a`, `/a/`, `/a/b/c`); everything else is literal.
+    Matched on the decoded path, case-sensitively; a trailing slash counts (`/a/b` ≠ `/a/b/`);
+    the query is ignored. `*` here is not the ref-pattern `*` of push rules (which crosses `/`).
+  - Checked after the unsafe-path refusal: `..`, `.`, empty segments (`//`) and an encoded `/`
+    are refused before matching.
+
+## On a service's hosts
+
+| Request                                   | Result                       |
+| ----------------------------------------- | ---------------------------- |
+| matches `allow`, carries the placeholder  | the token swapped in; sent   |
+| matches `allow`, no placeholder           | sent untouched               |
+| matches no `allow` rule                   | 403 `devc-sbx: <reason>`     |
+| the placeholder in a form other than auth | 403                          |
+| another service's placeholder             | stripped                     |
+| `Host` header naming another host         | 400                          |
+
+## Built-ins
+
+### `jira`
+
+`write` is replaced by groups. Draft, to be confirmed by a capture pass (acli's own
+`/cli/<cloudId>/…` endpoints are undocumented, so each group's exact paths come from running
+every acli command through the proxy in log-only mode, as devc-sbx-jira did for the reads):
+
+| Noun         | Verbs                                                                |
+| ------------ | -------------------------------------------------------------------- |
+| `issue`      | `read` (view, search, JQL; today's `write: false`), `create`, `edit`, `transition`, `delete` |
+| `comment`    | `add`, `edit`, `delete`                                              |
+| `worklog`    | `add`, `edit`, `delete`                                              |
+| `link`       | `add`, `delete`                                                      |
+| `attachment` | `add`, `delete`                                                      |
+
+A group covers acli's endpoints for the operation and the documented REST ones
+(`/ex/jira/<cloudId>/rest/api/3/…`), so curl works too; where acli has no command for one (it may
+have none for worklogs), the group is the REST paths only. Reads sent as POST (acli's three
+search POSTs) are exact-path rules in `issue.read`, never a prefix. A group allows a kind of
+operation, not its content: `issue.edit` can blank a description (Jira's history keeps it).
+
+`up` compiles the groups to rules with the cloud id filled in; the Jira catalog lives in the CLI.
+
+### `github`
+
+- `allow` at the top: account-level groups, for requests that name no repo (`GET /user` for
+  `gh auth status`, GraphQL `viewer`, `rate_limit`): `user.read` now, others (`search.read`) when
+  needed. Empty by default: `gh auth status` is refused until `user.read` is listed.
+- `allow` per repo: next to `push`, `tags` and `workflows`. Draft (devc-sbx-gh-api's step 0
+  capture replaces it):
+
+  | Noun      | Verbs                                                           |
+  | --------- | --------------------------------------------------------------- |
+  | `repo`    | `read`                                                          |
+  | `pr`      | `read`, `create`, `edit`, `comment`, `review`, `merge`, `close` |
+  | `issue`   | `read`, `create`, `edit`, `comment`, `close`                    |
+  | `actions` | `read`, `rerun`, `dispatch`, `cancel`                           |
+  | `release` | `read`, `create`, `edit`, `delete`                              |
+
+- The placeholder is the one git uses (`GH_TOKEN`); swapped on `api.github.com` only for a
+  request a listed group allows. `workflows` (pushes bringing workflow files) and
+  `actions.dispatch` (triggering runs) are separate opt-ins.
+- The group catalog lives in the proxy (GraphQL needs it there); the policy carries group names.
+
+### `claude`
+
+No `allow`: the token is for model calls and nothing else, so setting `credential.source` is the
+opt-in. Compiles to one credentials entry allowing everything on `api.anthropic.com`.
+
+## Policy (what the proxy reads)
+
+Version 4; the proxy reads only 4 (greenfield). `anthropic` and `jira` go, into `credentials`:
+
+```json
+{
+  "version": 4,
+  "placeholder": "DEVCSBX_…",
+  "github": {
+    "allow": ["user.read"],
+    "repos": { "owner/repo": { "push": [], "tags": [], "workflows": false, "allow": ["repo.read", "pr.read"] } },
+    "unlisted": "anonymous"
+  },
+  "egress": { "mode": "open", "private": "deny", "allow": [], "deny": [] },
+  "credentials": [
+    { "service": "claude", "placeholder": "sk-ant-oat01-DEVCSBX_…", "hosts": ["api.anthropic.com"],
+      "auth": "bearer", "allow": [{ "methods": ["*"], "paths": ["/**"] }] },
+    { "service": "jira", "placeholder": "DEVCSBX_…", "hosts": ["api.atlassian.com"],
+      "auth": { "basic": "you@example.com" },
+      "allow": [
+        { "methods": ["GET", "HEAD", "OPTIONS"],
+          "paths": ["/ex/jira/<cloudId>/**", "/cli/<cloudId>/api/v1/jira/**"] },
+        { "methods": ["POST"],
+          "paths": ["/ex/jira/<cloudId>/rest/api/3/jql/parse",
+                    "/cli/<cloudId>/api/v1/jira/issue/search/jql",
+                    "/cli/<cloudId>/api/v1/jira/issue/search/approximate-count"] }
+      ] },
+    { "service": "sentry", "placeholder": "DEVCSBX_…", "hosts": ["sentry.io", "us.sentry.io"],
+      "auth": "bearer", "allow": [ "… as in config …" ] }
+  ]
+}
+```
+
+The secrets file holds one token per `service`. Each entry's placeholder is its own (never
+another's); hosts are disjoint across entries and GitHub's. The entry's `service` name is for
+logs and refusals only. The site Jira needs admitted (acli reads the cloud id there) is an
+`egress` allowance the CLI adds, not a credentials host.
+
+## Threat model check
+
+- **Placeholder-only in the sandbox**: unchanged; `target.env` and the services file carry only
+  placeholders; `source` is read on the host and reaches only the proxy.
+- **No credential outside its service's scope**: each token is swapped only on its entry's hosts,
+  only in its `auth` form, only on a request `allow` passes; the unsafe-path, mangled-placeholder
+  and `Host` checks Jira has today apply to every entry; other placeholders are stripped. A
+  custom service cannot claim a built-in's or another service's host.
+- **New exposure from custom services**: the user chooses the hosts and rules, and so the scope;
+  a too-broad `allow` is the user's choice as `egress.allow: ["*"]` is. Opt-in by default keeps a
+  block that only names a credential from doing anything.
+
+## Live and build
+
+On a running sandbox `up` applies live: `source` values, `hosts`, `allow` (every service, GitHub's
+included), Jira's `site` and `email`. Needs build: a service added or removed, a changed
+`target` (the sandbox's env), the Claude credential's kind.
+
+## Later
+
+- Tokens in the query string; custom services on private addresses (`host:port`); wildcard
+  hosts.
+- Jira admin, permission and bulk groups; GitHub groups beyond the table.
+- Two services of one built-in kind (a `kind` key), if a concrete need comes.
+
+## Follow-up plans
+
+- **devc-sbx-services** (not written): `credential.source` / `target` for every service, custom
+  services, policy version 4 with `credentials`, the generic handler replacing the Anthropic and
+  Jira ones, the `services:` line's `(no access)`.
+- **devc-sbx-jira-groups** (not written): the acli capture pass for every group, then `allow`
+  replacing `write`. Until it lands, `issue.read` is the only group (today's reads).
+- **[devc-sbx-gh-api](../devc-sbx-gh-api.md)**: per-repo and account-level `allow`; its
+  "never in any group" list is dropped for opt-in groups.
