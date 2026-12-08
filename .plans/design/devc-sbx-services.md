@@ -130,12 +130,17 @@ requests `allow` lets through.
 
 | Request                                   | Result                       |
 | ----------------------------------------- | ---------------------------- |
+| `Host` header naming another host         | 400                          |
+| another service's placeholder             | stripped (every header)      |
+| an unsafe path, placeholder or not        | 403                          |
+| the placeholder in a form other than auth | 403                          |
+| matches no `allow` rule (nor `public`)    | 403 `devc-sbx: <reason>`     |
+| matches only `public`, with placeholder   | 403                          |
 | matches `allow`, carries the placeholder  | the token swapped in; sent   |
 | matches `allow`, no placeholder           | sent untouched               |
-| matches no `allow` rule                   | 403 `devc-sbx: <reason>`     |
-| the placeholder in a form other than auth | 403                          |
-| another service's placeholder             | stripped                     |
-| `Host` header naming another host         | 400                          |
+
+Checked in this order. Refusals are JSON, `{"message":"devc-sbx: <reason>"}`, for every entry
+(Claude's included; the earlier Anthropic and Jira error shapes are gone).
 
 ## Built-ins
 
@@ -264,8 +269,7 @@ Already up: acme
 
 ## Later
 
-- Tokens in the query string; custom services on private addresses (`host:port`); wildcard
-  hosts.
+- Tokens in the query string; custom services on a port other than 443; wildcard hosts.
 - Jira admin, permission and bulk groups; GitHub groups beyond the table.
 - Two services of one built-in kind (a `kind` key), if a concrete need comes.
 
@@ -273,7 +277,7 @@ Already up: acme
 
 In this order (Jira last: it is built on a machine with Jira access):
 
-1. [devc-sbx-services](../devc-sbx-services.md) (ready): `credential.source` / `target`, custom
+1. [devc-sbx-services](../devc-sbx-services.md) (done 2026-12-08; see "As built" below): `credential.source` / `target`, custom
    services, the catalog and matcher, policy `credentials` at version 1, one credentials handler
    replacing the Anthropic and Jira ones, Jira on the catalog with `issue.read` only,
    `(no access)`, `target` under `needs build:`.
@@ -281,3 +285,30 @@ In this order (Jira last: it is built on a machine with Jira access):
    account-level and per-repo `allow`, REST and GraphQL.
 3. [devc-sbx-jira-groups](../devc-sbx-jira-groups.md) (not ready: capture pass on a Jira
    machine): the rest of Jira's groups, as catalog data.
+
+## As built (devc-sbx-services, 2026-12-08)
+
+Where the build settled something this doc left open, or differs from it (none weakens the threat
+model; the plan's Implementation notes have the detail):
+
+- **Credential upstreams get the private-address check.** An entry's host is dialed through the
+  same address classing as tunnels: one that resolves to a private address is refused, unless an
+  exact `host:443` entry in `egress.allow` opens it, as for any host. (Before, the Anthropic and
+  Jira upstreams were dialed without it.)
+- **The unsafe-path refusal covers every request on an entry's hosts**, with or without the
+  placeholder, and the "placeholder in another form" check covers every header, the path and
+  the query; other placeholders are stripped from every header, not only `Authorization` and
+  `x-api-key`. Placeholders in logged paths are shown as `<placeholder>`.
+- **The proxy no longer checks a Claude value's prefix**: Claude is an ordinary entry; the CLI
+  picks its `auth` (bearer or `x-api-key`) from the prefix, and refuses anything else.
+- **Jira with no group is not logged in at `up`** (acli's login checks `GET …/myself`, which
+  would be refused); `up` on a running sandbox logs it in when the first group is listed, or
+  when `site` or `email` change.
+- **Placeholders** of `credentials` entries are `DEVCSBX_` and 40 base62 with an optional
+  lower-case prefix ending `-` (Claude's `sk-ant-oat01-`); each contains no other placeholder.
+- **Hosts** are names with a dot and a last label starting with a letter (no IP literals).
+- **A service that is a build item** (added, removed, `target` changed, Claude's kind) keeps its
+  running entry, placeholder and secret file until `build`; the services placeholder folder is
+  always mounted, so it is never a build item itself.
+- The CLI also checks catalog `params` by hand (Jira's `cloudId` a UUID), mirroring the proxy.
+

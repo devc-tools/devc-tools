@@ -50,10 +50,10 @@ it).
 - [x] Tests: CLI (config, refusals, compile, needs-build, summary), Go (matcher, catalog, handler,
       strip, Basic, header, bearer, `public`, host-first), shared fixtures; the gated Claude and
       Jira e2e updated to the new config
-- [ ] README: "Services" (built-ins, custom services, `credential.source`/`target`, `allow`,
+- [x] README: "Services" (built-ins, custom services, `credential.source`/`target`, `allow`,
       path patterns, nothing allowed by default), Jira section (`allow`, `issue.read`), proxy README
       (`--service-credentials-dir`, log ops)
-- [ ] Design docs: services doc and config contract Gaps (first three closed), devc-sbx.md
+- [x] Design docs: services doc and config contract Gaps (first three closed), devc-sbx.md
       Sub-plans row and threat model item 2
 
 ## Existing touchpoints
@@ -242,3 +242,65 @@ rules in full.
 - By hand on a host: Claude through the proxy unchanged; Jira reads with `allow: ["issue.read"]`,
   everything refused with no `allow`; a custom service (any bearer-token API) with one GET rule
   passing and another path refused; changing `target.env` lists `needs build:`.
+
+## Implementation notes
+
+Built 2026-12-08 on `main`. Checks: `deno task check`, `deno task test` (208 passed, 5 ignored:
+the gated e2e), `deno fmt --check` and `deno lint` in `devc-sbx/cli`; `gofmt -l .` (empty),
+`go vet ./...` and `go test ./...` in `devc-sbx/proxy` (Go 1.27 in the dev container, not the
+`golang:1.27-alpine` the Validation section names).
+
+Not verified (no Docker or `gh` here):
+
+- The gated e2e tests (bind, volume, Claude, Jira) were updated to the new config and policy and
+  type-check, but were not run.
+- The by-hand host checks under Validation: Claude through the proxy; Jira reads with
+  `allow: ["issue.read"]` and everything refused with none; a custom bearer-token service with one
+  GET rule passing and another path refused; a `target.env` change under `needs build:`.
+
+Deviations and choices (the design doc's "As built" section has the user-facing ones):
+
+- **No acli login while Jira has no group.** acli's login checks `GET …/myself`, which no rule
+  would allow, so `up` would fail. `up` skips the login then; on a running sandbox it logs in
+  when `site` or `email` changed (compared against `applied.json`, since the site is no longer in
+  the policy) or when the groups go from none to some.
+- **The Jira site is added to `egress.allow` by the CLI** under an allowlist (open egress
+  reaches it already); it is not a credentials host. The policy's `credentials` entries' hosts
+  are exempt from the allowlist in the proxy.
+- **The proxy has no Claude-specific code.** The old prefix check on the Claude value (a key
+  never sent as a bearer) moved to the CLI, which picks `auth` from the prefix and refuses
+  anything else; the proxy swaps whatever is in the file in the entry's form.
+- **Credential upstreams get the egress address check** (they had none): a private address is
+  refused unless an exact `host:port` `egress.allow` entry opens it, as for any host. The
+  config contract's "refused when it resolves to a private address" now says so.
+- **Stricter than the table:** the unsafe-path refusal applies to every request on an entry's
+  hosts, placeholder or not; other placeholders are stripped from every header (not only
+  `Authorization` / `x-api-key`), on GitHub's hosts and plain HTTP too; the mangled check covers
+  every header, a second auth value, the path and the query (raw and decoded); paths in the log
+  and in refusal reasons have placeholders replaced by `<placeholder>`. Basic with no `:` is a
+  user with no password (so never the placeholder).
+- **Refusals are `{"message":"devc-sbx: …"}` for every entry**, Claude's included (the Anthropic
+  `permission_error` shape and Jira's `errorMessages` shape are gone).
+- **Placeholders:** entries' placeholders are `DEVCSBX_` only (the GitHub top-level one still
+  accepts `devcsbx_`), with an optional lower-case prefix ending `-`; Go and the CLI check that
+  none contains another. Custom services get a plain `DEVCSBX_…`, generated distinct from every
+  other.
+- **Hosts:** a dot and a last label starting with a letter (no IP literals), checked the same in
+  the schema, Go and the CLI.
+- **Build items keep their running entry.** A service added, removed, with a changed `target`
+  or Claude's kind changed keeps its old entry, placeholder and secret file (or has none) until
+  `build`; `applied.json` keeps the old block. The services placeholder folder is always
+  mounted, so it is never a build item itself. On `build` the files of services no longer in the
+  policy are removed.
+- **`credentials` is always written** (`[]` when no service besides GitHub).
+- **`policy updated:` lines** for entries: `services.<name> added (…)`, `removed`,
+  `hosts: …`, `auth: …`, `now allows …` and a changed catalog param (`services.jira cloudId: …`).
+- **`status`** prints a `services:` block per entry (hosts, auth form, env names from the config
+  the sandbox was built with, groups or every rule), replacing the old `claude:` / `jira:` lines;
+  the CLI surface doc's example follows.
+- **GitHub's `credential: {}`** means the default source (its `source` has a default; the
+  contract's "missing source" row names Claude, Jira and custom services only).
+- **The CLI checks catalog params by hand** (an unknown or missing param, Jira's `cloudId` not a
+  UUID) as well as group names, mirroring the proxy.
+- `schema.ts` gained `oneOf` and `dependentRequired` for the new schema.
+

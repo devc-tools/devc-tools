@@ -67,7 +67,7 @@ devc-sbx ls            # every sandbox: name, mode, state, workspace
 every sandbox. Comments are allowed.
 
 The file has two parts: the **sandbox** settings first (alphabetical), then **`services`**, one block per service
-whose credential the proxy holds (`github` first). `devc-sbx init` writes a commented starter in
+whose credential the proxy holds (`github` first; see [Services](#services)). `devc-sbx init` writes a commented starter in
 this order.
 
 ```jsonc
@@ -86,7 +86,7 @@ this order.
   // ---- Services ----
   "services": {
     "github": {
-      "credential": { "command": ["gh", "auth", "token"] }, // the default; or "env" / "file"
+      "credential": { "source": { "command": ["gh", "auth", "token"] } }, // the default
       "repos": {
         "your-name/your-repo": {
           "push": [
@@ -100,13 +100,21 @@ this order.
       } // repos not listed follow "egress" (see "services.github" below)
     },
     "claude": { // optional; see "Claude without a login"
-      "credential": { "file": "~/.config/devc-sbx/claude-token" } // or "env" / "command"
+      "credential": { "source": { "file": "~/.config/devc-sbx/claude-token" } }
     },
     "jira": { // optional; see "Jira"
-      "credential": { "file": "~/.config/devc-sbx/jira-token" }, // or "env" / "command"
+      "credential": { "source": { "file": "~/.config/devc-sbx/jira-token" } },
       "site": "yourcompany.atlassian.net",
       "email": "you@example.com",
-      "write": false // default: reads only
+      "allow": ["issue.read"] // groups; none listed: no access
+    },
+    "sentry": { // any other name: your own service; see "Your own services"
+      "credential": {
+        "source": { "env": "SENTRY_AUTH_TOKEN" },
+        "target": { "env": "SENTRY_AUTH_TOKEN", "auth": "bearer" }
+      },
+      "hosts": ["sentry.io"],
+      "allow": [{ "methods": ["GET"], "paths": ["/api/0/**"] }]
     }
   }
 }
@@ -161,9 +169,9 @@ this order.
     proxy's container that is the proxy itself), `0.0.0.0`, multicast and broadcast.
   - **`"deny"`** refuses its entries whatever `"allow"` says, before anything else. It cannot
     name `github.com`, `api.github.com` or `uploads.github.com` (the repo rules govern those), or
-    be `"*"`. With `services.claude` set it cannot cover `api.anthropic.com` either, which is
-    always reachable then (an allowlist need not list it); with `services.jira` set, neither
-    `api.atlassian.com` nor the Jira site.
+    be `"*"`. Nor can it cover a configured service's hosts (`api.anthropic.com` with
+    `services.claude`, `api.atlassian.com` and the site with `services.jira`, a custom service's
+    `hosts`): the service's own rules govern those, and an allowlist need not list them.
 - **`workspace`**: where the workspace is in the sandbox (`target`), and the most repos and
   worktrees `up PATH` freezes in a folder (`maxRepos`, default 500); see
   [the workspace](#the-workspace-bind-or-volume). Whether a sandbox mounts a folder is not a
@@ -173,9 +181,35 @@ this order.
 
 A mistake in the file stops `up` with a message naming the setting.
 
+## Services
+
+Each block under `services` is a service whose credential the proxy holds; the sandbox only ever
+gets a stand-in (a placeholder), which the proxy swaps for the real value on that service's own
+hosts, in the form the service expects, on requests its `allow` lets through. Everything else on
+those hosts is refused by the proxy (`{"message":"devc-sbx: services.<name>: GET /… is not
+allowed"}`), with or without the stand-in.
+
+- **Built-ins** are named: `github` (always present), `claude` and `jira`. devc-sbx knows their
+  hosts and how their credential is sent; their `credential` has only a `source`.
+- **Any other name** (lower-case letters, digits and `-`) is **your own service**: you give its
+  `hosts`, how its credential is sent (`credential.target`) and what it may do (`allow` rules).
+  See [your own services](#your-own-services).
+- **`credential.source`** says where `up` reads the value on your machine, as for
+  [the GitHub credential](#the-github-credential): exactly one of `command`, `env` or `file`. The
+  file never holds the value itself.
+- **`allow` is opt-in.** Nothing is allowed until named: GitHub repos are listed, Jira takes
+  groups (`issue.read`), your own services take method and path rules. Claude is the exception:
+  every request to `api.anthropic.com` is allowed.
+- **`up` on a running sandbox** applies `source` values, `hosts` and `allow` live. Adding or
+  removing a service, or changing a `target`, takes `devc-sbx build` (the sandbox's environment is
+  set when it is built).
+
+Inside the sandbox each service's stand-in is also in `/run/devc-sbx/services/<name>` (one
+read-only file per service), for tools that read a token from a file.
+
 ### The GitHub credential
 
-`services.github.credential` says where `up` reads your GitHub token, on your
+`services.github.credential.source` says where `up` reads your GitHub token, on your
 machine. The file never holds the token itself. Exactly one of:
 
 - `{ "command": ["gh", "auth", "token"] }` — the default: a command run without a shell (no `~`
@@ -198,7 +232,7 @@ rebuild.
 ### Claude without a login
 
 By default Claude Code logs in inside each sandbox (`/login`), and its token sits in
-`~/.claude/.credentials.json` there, where the agent can read it and send it anywhere. With `services.claude.credential` set, the proxy holds your Claude token instead, as it does your
+`~/.claude/.credentials.json` there, where the agent can read it and send it anywhere. With `services.claude` set, the proxy holds your Claude token instead, as it does your
 GitHub token: the sandbox gets a stand-in, and the proxy swaps it for the real token on
 `api.anthropic.com` only. `/login` is not needed in the sandbox, and the agent can use Claude
 through the proxy but cannot take the token.
@@ -218,16 +252,16 @@ through the proxy but cannot take the token.
 
    or an environment variable of the terminal you run `devc-sbx` in.
 
-3. Point `services.claude.credential` at it, in `~/.config/devc-sbx/config.jsonc`:
+3. Point `services.claude.credential.source` at it, in `~/.config/devc-sbx/config.jsonc`:
 
    ```jsonc
    "services": {
      "github": { … },
      "claude": {
-       "credential": { "file": "~/.config/devc-sbx/claude-token" }
-       // or { "env": "CLAUDE_SBX_TOKEN" }
+       "credential": { "source": { "file": "~/.config/devc-sbx/claude-token" } }
+       // or "source": { "env": "CLAUDE_SBX_TOKEN" }
        // or a keychain or password manager, run without a shell:
-       // { "command": ["security", "find-generic-password", "-s", "devc-sbx-claude", "-w"] }
+       // "source": { "command": ["security", "find-generic-password", "-s", "devc-sbx-claude", "-w"] }
      }
    }
    ```
@@ -237,7 +271,9 @@ through the proxy but cannot take the token.
    a token and never reads Claude Code's own login on your computer (it refreshes and rotates).
 
 4. `devc-sbx build` (or `up`, if it is not running). The summary's `services:` line lists
-   `claude`, and `devc-sbx status` shows `claude: setup token held by the proxy`.
+   `claude`, and `devc-sbx status` lists it under `services:` with its host, how the token is
+   sent (`Authorization: Bearer`, or the `x-api-key` header for an API key) and the sandbox's
+   variable names.
 
 - **A Console API key** (`sk-ant-api03-…`) works the same way. devc-sbx tells the two apart by
   their prefix (`sk-ant-oat01-` is a setup token); anything else stops `up` (exit 2, the value
@@ -264,8 +300,8 @@ through the proxy but cannot take the token.
 
 With `services.jira` set, the sandbox gets Atlassian's own CLI, `acli`, logged in to your Jira
 Cloud site, and the proxy holds your Atlassian API token: acli is logged in with a stand-in, and
-the proxy swaps it for the real token on `api.atlassian.com`, only under your site's Jira paths.
-By default only reads get through.
+the proxy swaps it for the real token on `api.atlassian.com`, only on the requests the groups in
+`allow` name. With no group, nothing gets through.
 
 1. Create an API token at
    [id.atlassian.com/manage-profile/security/api-tokens](https://id.atlassian.com/manage-profile/security/api-tokens):
@@ -284,47 +320,97 @@ By default only reads get through.
    "services": {
      "github": { … },
      "jira": {
-       "credential": { "file": "~/.config/devc-sbx/jira-token" }, // or { "env": … }, { "command": [...] }
+       "credential": { "source": { "file": "~/.config/devc-sbx/jira-token" } },
        "site": "yourcompany.atlassian.net",
        "email": "you@example.com", // your Atlassian account's email (often not your git email)
-       "write": false // the default: reads only; true lets everything the token can do through
+       "allow": ["issue.read"] // the groups; none (the default): no access
      }
    }
    ```
 
    The credential forms and their checks are those of
    [the GitHub credential](#the-github-credential). `site` is the host only (no `https://`).
-   `egress.deny` may not cover `api.atlassian.com` or the site.
+   `egress.deny` may not cover `api.atlassian.com` or the site; under an `egress` allowlist the
+   site is added for you (acli reads the cloud id there).
 
 4. `devc-sbx build` (or `up`, if it is not running). `up` reads the site's cloud id from
    `https://<site>/_edge/tenant_info`, installs acli in the image (from Atlassian's apt
    repository: the image needs `apt-get`, as the default Ubuntu image has), and runs
-   `acli jira auth login` in the sandbox with the stand-in. The summary's `services:` line lists
-   `jira (read-only)`, and `devc-sbx status` shows
-   `jira: API token held by the proxy for <site>; read-only`.
+   `acli jira auth login` in the sandbox with the stand-in (not while `allow` is empty: the
+   login's own check would be refused). The summary's `services:` line lists
+   `jira (issue.read)`, and `devc-sbx status` lists it under `services:` with the site, the host,
+   `Authorization: Basic (user <email>)` and its groups.
 
 Then, in the sandbox: `acli jira workitem search --jql 'project = AB' --limit 10`,
 `acli jira workitem view AB-123`, and so on.
 
-- **Read-only** (`"write": false`): on the Jira paths, `GET`, `HEAD` and `OPTIONS` pass, and three
-  `POST`s acli's searches send (`…/rest/api/3/jql/parse`, `…/api/v1/jira/issue/search/jql` and
-  `…/issue/search/approximate-count`); every other request there is refused. With
-  `"write": true` everything the token can do passes.
+- **`issue.read`**, the one group so far: on your site's Jira paths (`/ex/jira/<cloud id>/…` and
+  acli's `/cli/<cloud id>/api/v1/jira/…`), `GET`, `HEAD` and `OPTIONS` pass, and three `POST`s
+  acli's searches send (`…/rest/api/3/jql/parse`, `…/api/v1/jira/issue/search/jql` and
+  `…/issue/search/approximate-count`); every other request there is refused. More groups
+  (writes among them) are to come. The groups are defined in
+  [proxy/catalog/jira.json](proxy/catalog/jira.json), built into the proxy.
 - **A refusal shows only acli's own message**, such as `✗ Error: failed to fetch work item
   details`: acli does not print the proxy's reason. The proxy's log has it
   (`docker logs devc-sbx-<name>-proxy`, a line with `"op":"jira"`, the method, path and reason,
-  e.g. `services.jira.write is false; POST /ex/jira/…/rest/api/3/issue is a write`).
+  e.g. `services.jira: POST /ex/jira/…/rest/api/3/issue is not allowed`).
 - **Only an API token.** acli's browser login (`acli jira auth login --web`) refreshes and
   rotates its tokens, which the proxy cannot follow; it is not supported.
-- **`up` on a running sandbox** reads the token, the cloud id and `write` again; a new `site` or
-  `email` logs acli in again. Adding or removing `services.jira` takes `devc-sbx build` (acli is
+- **`up` on a running sandbox** reads the token, the cloud id and `allow` again; a new `site` or
+  `email`, or a first group, logs acli in again. Adding or removing `services.jira` takes `devc-sbx build` (acli is
   part of the image); `up` lists it under `needs build:`.
-- **acli's own traffic**: it checks for updates on `api.atlassian.com` (no token), sends usage
+- **acli's own traffic**: it checks for updates on `api.atlassian.com` (no token; the proxy lets
+  that one request through without a credential, whatever `allow` says), sends usage
   analytics to `as.atlassian.com` on every command and error reports to Sentry. These are
   ordinary hosts: with an allowlist they are refused unless you list them (reads work without
   them); `as.atlassian.com` was not tried refused.
 - The stand-in is a plain `DEVCSBX_…` string; acli's stored login
   (`~/.config/acli/jira_config.yaml` in the sandbox) holds only it.
+
+### Your own services
+
+Any name under `services` other than `github`, `claude` and `jira` is a service of your own: an
+HTTPS API on hosts you name, whose token the proxy holds.
+
+```jsonc
+"services": {
+  "github": { … },
+  "sentry": {
+    "credential": {
+      "source": { "env": "SENTRY_AUTH_TOKEN" }, // where up reads it, as for GitHub
+      "target": {
+        "env": "SENTRY_AUTH_TOKEN", // the sandbox's variable(s) holding the stand-in
+        "auth": "bearer" // the default; or { "header": "X-Api-Key" }, { "basic": "user" }
+      }
+    },
+    "hosts": ["sentry.io", "us.sentry.io"], // exact names, port 443
+    "allow": [
+      { "methods": ["GET", "HEAD"], "paths": ["/api/0/**"] },
+      { "methods": ["POST"], "paths": ["/api/0/projects/*/*/releases/"] }
+    ]
+  }
+}
+```
+
+- **`credential.target`** is required (`{}` is enough): `env` is a name or a list of names the
+  sandbox gets with the stand-in (none: only the file in `/run/devc-sbx/services/<name>`). A name
+  devc-sbx sets (`GH_TOKEN`, the proxy and certificate variables, …), one that changes how
+  programs run (`PATH`, `LD_*`, `NODE_OPTIONS`, …) or another service's is refused.
+- **`auth`** is how the token is sent: `"bearer"` (`Authorization: Bearer <token>`),
+  `{ "header": "X-Api-Key" }` (the token as that header's value), or `{ "basic": "user" }`
+  (`Authorization: Basic` with that user and the token as the password). The sandbox sends the
+  stand-in the same way; the proxy swaps it only there, and refuses a request with the stand-in
+  anywhere else (another header, the URL).
+- **`hosts`** are exact lower-case names (no port, no `*.`; port 443). GitHub's, Claude's and
+  Jira's hosts, and another service's, are refused.
+- **`allow`** lists rules; a request passes when its method and path match one. No `allow`: no
+  access (`sentry (no access)`). `methods` are upper-case (`"*"` for any); `paths` start with `/`
+  and are matched by segment, decoded, case-sensitive, without the query: `*` is exactly one
+  segment, a final `/**` is the path, the path with a trailing `/`, and anything below it.
+  `/a/b` does not match `/a/b/`. A path with `..`, `.`, `//`, an encoded `/` or `\` is refused
+  on these hosts whatever the rules.
+- The summary's `services:` line shows `sentry (2 rules)`; `devc-sbx status` lists the hosts, the
+  auth form (never a value), the variable names and every rule.
 
 ## Your own devcontainer settings: `devc.jsonc`
 
@@ -564,7 +650,7 @@ $ devc-sbx up ~/code/acme
 Starting the sandbox…                                   # stderr
 Up: acme
   bind ~/code/acme at /workspaces · 2 repos, 1 worktree frozen
-  services: github (2 repos), claude, jira (read-only)
+  services: github (2 repos), claude, jira (issue.read)
   herdr: added as devc-sbx-acme
 
   devc-sbx exec acme    open a shell
@@ -580,15 +666,18 @@ Up: acme
 it changed:
 
 - **Applied to the running proxy:** `egress`, `services.github` (repos and their rules, the
-  credential), `services.claude.credential` and `services.jira`'s `credential`, `site`, `email`
-  and `write`, and any credential whose value changed. `policy.json` and the credential files are
-  rewritten in place and the proxy reloads them (`policy updated: acme/api now pushes feature/*`,
-  `credential updated: jira`); a new Jira `site` or `email` logs acli in again.
+  credential), every service's `credential.source`, Jira's `site`, `email` and `allow`, your own
+  services' `hosts` and `allow`, and any credential whose value changed. `policy.json` and the
+  credential files are rewritten in place and the proxy reloads them (`policy updated: acme/api
+  now pushes feature/*`, `policy updated: services.sentry now allows 2 rules`,
+  `credential updated: jira`); a new Jira `site` or `email`, or a first group, logs acli in
+  again.
 - **A missing Herdr machine** is added again (see [Herdr](#herdr)).
 - **Changes that need a new container** are listed under `needs build:`, with
-  `devc-sbx build` as the hint: `agents`, `git`, `image`, `workspace.target`, `services.claude`
-  or `services.jira` added or removed, the Claude credential switched between a setup token and
-  an API key, `devc.jsonc`, and repos or worktrees added to or removed from a mounted folder.
+  `devc-sbx build` as the hint: `agents`, `git`, `image`, `workspace.target`, a service added or
+  removed, a service's `credential.target` changed, the Claude credential switched between a
+  setup token and an API key, `devc.jsonc`, and repos or worktrees added to or removed from a
+  mounted folder. Until then the running proxy keeps that service as it was.
 
 `build` is `up` that replaces a running sandbox: it reads your tokens first, then removes the
 containers and starts new ones, so a token that cannot be read leaves the running sandbox as it
@@ -749,9 +838,9 @@ skips it.
 - `~/.cache/devc-sbx/<name>/` — one sandbox's state: its record (`sandbox.json`: its name, mode
   and, in bind mode, its folder; written once, when `up` creates it), the resolved rules
   (`policy.json`), your
-  token (`secrets/github-token`, readable only by you, seen only by the proxy) and, with
-  `services.claude`, your Claude token (`secrets/anthropic-credential`, the same), with
-  `services.jira`, your Atlassian API token (`secrets/jira-token`, the same), the proxy's
+  token (`secrets/github-token`, readable only by you, seen only by the proxy), every other
+  service's credential (`secrets/services/<name>`, the same), their stand-ins
+  (`services/<name>`, mounted read-only in the sandbox at `/run/devc-sbx/services`), the proxy's
   certificate, the risky settings found at the last `up` (`warnings.json`), what the running
   sandbox was built and last brought in line with (`applied.json`, no secrets),
   the workspace it mounted (`workspace.json`), the sandbox's environment for login shells
@@ -784,7 +873,8 @@ DEVC_SBX_E2E=1 DEVC_SBX_E2E_REPO=<owner>/<repo> deno task test
 ```
 
 The `services.jira` end-to-end test also needs a real Atlassian API token and runs only when all
-four variables are set (it reads, and checks a write is refused; it creates nothing):
+four variables are set (with `allow: ["issue.read"]`, it reads, and checks a write is refused;
+it creates nothing):
 
 ```sh
 DEVC_SBX_E2E=1 DEVC_SBX_E2E_REPO=<owner>/<repo> \

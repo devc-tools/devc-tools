@@ -421,7 +421,12 @@ Status: acme
   workspace: /Users/ana/code/acme mounted at /workspaces (files agents write land on this machine)
   repos: 2 repos, 1 worktree (git settings read-only)
   devc.jsonc: /Users/ana/.config/devc-sbx/devc.jsonc
-  claude: setup token held by the proxy
+  services:
+    claude (a "claude setup-token" token):
+      hosts: api.anthropic.com
+      auth:  Authorization: Bearer
+      env:   CLAUDE_CODE_OAUTH_TOKEN
+      allow: * /**
   herdr: devc-sbx-acme
   policy:
     acme/api: fetch; push feature/*

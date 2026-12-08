@@ -4,10 +4,10 @@ The credential-injecting GitHub proxy of devc-sbx (design:
 [.plans/design/devc-sbx.md](../../.plans/design/devc-sbx.md)). One runs as a sidecar
 container beside each sandbox. The sandbox holds only a **placeholder token**; the proxy
 intercepts GitHub's hosts, applies per-repo rules, and swaps the placeholder for the real token
-on the requests the rules allow. When the policy has an `anthropic` block it holds the Claude
-credential too, with its own placeholder, swapped only on `api.anthropic.com`; with a `jira`
-block the Jira API token, its placeholder swapped inside Basic auth on `api.atlassian.com`, under
-the site's Jira paths only. No real credential ever enters the sandbox.
+on the requests the rules allow. The policy's `credentials` list adds other services (Claude,
+Jira, the user's own): each entry's token is swapped for its own placeholder only on the entry's
+hosts, in the entry's auth form, on requests its groups or rules allow. No real credential ever
+enters the sandbox.
 
 `devc-sbx up` (the CLI, a separate plan) starts it and writes its policy; nothing else
 configures it.
@@ -21,8 +21,7 @@ when the config's `egress.allow` holds `"*"` (else `"allowlist"`, with `"*"` lef
 
 ```
 devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]]
-               [--credential-file <file>] [--anthropic-credential-file <file>]
-               [--jira-credential-file <file>]
+               [--credential-file <file>] [--service-credentials-dir <dir>]
 devc-sbx-proxy ca-cert --state-dir <dir>   # print the CA's public PEM, creating the CA if missing
 devc-sbx-proxy version
 ```
@@ -38,19 +37,15 @@ devc-sbx-proxy version
 - `--credential-file` (default `/run/devc-sbx/github-token`): the real token, first line.
   Never logged. Missing or empty: the proxy runs, and requests that would need the token are
   refused.
-- `--anthropic-credential-file` (default `/run/devc-sbx/anthropic-credential`): the real Claude
-  credential, first line; read only when the policy has an `anthropic` block. It must start with
-  the prefix the block's `header` needs (`sk-ant-oat01-` for `authorization-bearer`,
-  `sk-ant-api03-` for `x-api-key`), so a key is never sent as a bearer token or the reverse.
-  Never logged. Missing, empty or the wrong prefix: the proxy runs, and requests carrying the
-  Claude placeholder are refused (503).
-- `--jira-credential-file` (default `/run/devc-sbx/jira-token`): the real Atlassian API token,
-  first line; read only when the policy has a `jira` block. Never logged. Missing or empty: the
-  proxy runs, and requests carrying the Jira placeholder are refused (503).
+- `--service-credentials-dir` (default `/run/devc-sbx/services`): one file per `credentials`
+  entry, named by its `service`, holding the real value on its first line. Only the entries'
+  files are read. Never logged. A missing or empty file: the proxy runs, the problem is logged,
+  and requests carrying that entry's placeholder are refused (503). Which prefix a Claude value
+  has is the CLI's check, not the proxy's (it picks the entry's auth from it).
 - `--state-dir` (default `/var/lib/devc-sbx`, the shared `devc-sbx-proxy-cache` volume):
   `ca/ca.key` (0600), `ca/ca.crt`, `clones/<owner>/<repo>.git` (check clones), `tmp/`.
-- The policy and the credential files are re-read on `SIGHUP` and when any of them changes
-  (polled every 2 s). `SIGTERM` waits up to 30 s for in-flight requests, then exits 0.
+- The policy, the credential file and the services directory are re-read on `SIGHUP` and when
+  any of them changes (polled every 2 s). `SIGTERM` waits up to 30 s for in-flight requests, then exits 0.
 
 ## What it does
 
@@ -58,9 +53,7 @@ devc-sbx-proxy version
 | ----------------------------------------- | ---------------------------------------------------------- |
 | `github.com`                              | intercepted (TLS from the proxy's CA); git rules below     |
 | `api.github.com`, `uploads.github.com`    | intercepted, refused (403 JSON) until devc-sbx-gh-api      |
-| `anthropic.hosts` (`api.anthropic.com`)   | with an `anthropic` block: intercepted; Claude swap below  |
-| `jira.hosts` (`api.atlassian.com`)        | with a `jira` block: intercepted; Jira swap below          |
-| `jira.site` (`<name>.atlassian.net`)      | with a `jira` block: tunnel, admitted by an allowlist      |
+| a `credentials` entry's `hosts`           | intercepted, admitted by an allowlist; credentials below   |
 | anything else, `egress.mode: "open"`      | CONNECT tunnel, not intercepted, no credential             |
 | anything else, `egress.mode: "allowlist"` | tunnel only for `egress.allow` and GitHub's download hosts |
 | anything in `egress.deny`                 | refused (403), in any mode                                 |
@@ -108,61 +101,52 @@ On github.com, the placeholder is recognized in `Authorization: Basic` (as user 
 A request carrying some other credential is forwarded with it unchanged. A placeholder is never
 forwarded anywhere: it is replaced or stripped.
 
-### The Claude credential
+### Service credentials
 
-The policy's `anthropic` block (policy version 2) holds the Claude credential's own placeholder
-(`sk-ant-oat01-DEVCSBX_…` or `sk-ant-api03-DEVCSBX_…`: the real prefix, since Claude Code and pi
-branch on it), its `header` and its `hosts` (anthropic.com names only; none in `egress.deny`).
+The policy's `credentials` list holds one entry per service besides GitHub:
+
+- `service`: its name (`claude`, `jira`, or the user's own), the log's `op` and its file's name;
+- `placeholder`: `DEVCSBX_` and 40 base62 characters, with an optional lower-case prefix ending
+  `-` (Claude's carry the real prefix, `sk-ant-oat01-DEVCSBX_…`, since Claude Code and pi branch
+  on it); different from every other placeholder and containing none of them;
+- `hosts`: exact names, port 443; unique across entries, never GitHub's, never in `egress.deny`;
+- `auth`: `"bearer"` (`Authorization: Bearer`), `{"header": "<name>"}` (the token as that
+  header's value; never `Authorization`, `Proxy-Authorization`, `Cookie`, `Host` or a hop-by-hop
+  header) or `{"basic": "<user>"}` (`Authorization: Basic base64(<user>:<token>)`);
+- what it may do: `rules` (`[{"methods": [...], "paths": [...]}]`), or `catalog` with `params`
+  and `groups`, expanded by the proxy from the catalog built into it
+  ([catalog/](catalog/), e.g. `jira.json`: `issue.read`, with `{cloudId}` filled from `params`;
+  a catalog also has `public` rules, allowed without the credential).
+
 The host decides first which credential may be injected (`CredentialFor`): GitHub's token only
-on GitHub's hosts, the Claude credential only on its own hosts, nothing anywhere else.
+on GitHub's hosts, an entry's only on its own hosts, nothing anywhere else.
 
-On the Claude credential's hosts (port 443 only; an allowlist admits them):
+Paths are matched by segment, decoded and case-sensitive, the query ignored: `*` is exactly one
+non-empty segment; a final `/**` matches the base, the base with a trailing `/` and anything
+below; a trailing slash counts. Methods are upper-case, `*` for any.
 
-| Request                                                                   | Handling                                   |
-| ------------------------------------------------------------------------- | ------------------------------------------ |
-| `Authorization: Bearer <placeholder>` (`authorization-bearer`), one value | the real token injected                    |
-| `x-api-key: <placeholder>` (`x-api-key`), one value                       | the real key injected                      |
-| the placeholder in any other form, or in the other header                 | 403 `permission_error` (Anthropic's shape) |
-| some other credential, or none                                            | forwarded unchanged                        |
-| the GitHub placeholder                                                    | stripped                                   |
+On an entry's hosts (CONNECT to port 443, intercepted), in this order:
 
-Nothing else is filtered there: the sandbox may use Claude through the proxy. On GitHub's hosts
-and plain HTTP the Claude placeholder is stripped from `Authorization` and `x-api-key`; on
-tunnelled hosts nothing is seen. Refusals are
-`{"type":"error","error":{"type":"permission_error","message":"devc-sbx: …"}}`, which Claude
-Code prints.
-
-### The Jira credential
-
-The policy's `jira` block (policy version 3) holds the Jira credential's own placeholder
-(`DEVCSBX_…`, never the GitHub one), the Atlassian account's `email`, the `site`, its `cloudId`,
-`hosts` (exactly `["api.atlassian.com"]`; neither it nor the site in `egress.deny`) and `write`.
-acli sends the API token as `Authorization: Basic base64(<email>:<token>)`; the Jira paths are
-`/ex/jira/<cloudId>/` and `/cli/<cloudId>/api/v1/jira/`, the block's cloud id exactly.
-
-On `api.atlassian.com` (port 443 only; an allowlist admits it and the site):
-
-| Request                                                                                     | Handling                    |
-| ------------------------------------------------------------------------------------------- | --------------------------- |
-| one `Authorization: Basic base64(<email>:<placeholder>)`, the block's email, on a Jira path | the real token injected     |
-| the placeholder with another user part, in another header or in the query                   | 403                         |
-| the placeholder on any other path (another cloud id, Confluence, `/acli/…`)                 | 403                         |
-| the placeholder on a path with `%2F`/`%2f`, a `.` or `..` segment, or an empty one          | 403, before any other check |
-| `write: false`, a Jira path, not a read (below)                                             | 403, credential or not      |
-| the placeholder, no real token                                                              | 503                         |
-| some other credential, or none                                                              | forwarded unchanged         |
-| the GitHub or Claude placeholder                                                            | stripped                    |
+| Request                                                                              | Handling                    |
+| ------------------------------------------------------------------------------------ | --------------------------- |
+| a `Host` header naming another host                                                  | 400                         |
+| every other placeholder (GitHub's, the other entries'), in any header                | stripped                    |
+| a path with `..`, `.` or empty segments, `%2F`, `%5C` or `\`, credential or not       | 403                         |
+| the entry's placeholder anywhere but its auth form (another header, a second value, another Basic user, the path or the query) | 403 |
+| method and path matched by no group or rule, credential or not (catalog `public` aside) | 403                      |
+| matched only by a catalog `public` rule, with the placeholder                        | 403; without it, forwarded  |
+| allowed, the placeholder in its auth form, no real value                             | 503                         |
+| allowed, the placeholder in its auth form                                            | the real value injected     |
+| allowed, no placeholder                                                              | forwarded unchanged         |
 
 Basic is parsed with the scheme case-insensitive, the credential base64 (padded, else unpadded),
-split at the first `:`; a value that does not decode is not the placeholder. Paths are matched
-decoded; the query is ignored. Reads, under `write: false`: `GET`, `HEAD`, `OPTIONS`, and `POST`
-to exactly `/ex/jira/<cloudId>/rest/api/3/jql/parse`, `/cli/<cloudId>/api/v1/jira/issue/search/jql`
-and `/cli/<cloudId>/api/v1/jira/issue/search/approximate-count` (acli's searches). Refusals are
-Jira's error shape, `{"errorMessages":["devc-sbx: …"]}`, e.g. `devc-sbx: services.jira.write is
-false; POST /ex/jira/<cloudId>/rest/api/3/issue is a write`; acli prints only its own message, so
-the log line is where the reason is. Bodies are not looked at. On GitHub's and Anthropic's hosts
-and plain HTTP the Jira placeholder is stripped from `Authorization` (raw or inside Basic) and
-`x-api-key`. Other Atlassian hosts (`as.atlassian.com`, the site) are not intercepted.
+split at the first `:` (no `:`: the whole value is the user); a value that does not decode is
+not the placeholder. Bodies are not looked at. Refusals are
+`{"message":"devc-sbx: <reason>"}` (JSON), e.g. `devc-sbx: services.jira: POST
+/ex/jira/<cloudId>/rest/api/3/issue is not allowed`. The upstream is dialed through the egress
+address check: an entry's host that resolves to a private address is refused unless an exact
+`host:port` `egress.allow` entry opens it. On GitHub's hosts and plain HTTP every entry's
+placeholder is stripped from all headers; on tunnelled hosts nothing is seen.
 
 ### Push rules
 
@@ -239,9 +223,9 @@ One JSON line per decision on stderr, with no headers, bodies or tokens:
 A push refused for workflow files also has a top-level `"workflows": ["<path>", …]` field
 (paths only, never contents).
 
-`op` is `fetch`, `push`, `web` (other github.com paths), `api`, `anthropic` (the Claude
-credential's hosts; `reason` `credential injected` when swapped), `jira` (`api.atlassian.com`
-with a `jira` block; with `method` and `path`, never the query or the Basic header; `reason`
+`op` is `fetch`, `push`, `web` (other github.com paths), `api`, a `credentials` entry's
+`service` (`claude`, `jira`, `sentry`, …; on its hosts, with `method` and `path`, never the
+query or a header, placeholders in the path shown as `<placeholder>`; `reason`
 `credential injected` when swapped), `tunnel` or `http` (plain HTTP).
 Start, reload and stop are logged as `{"t":…,"event":…,"msg":…}`.
 

@@ -204,7 +204,7 @@ credential, where a service has more than one, is detected from the value (see `
 
 ### `services.jira`
 
-Built ([devc-sbx-jira](../archived/devc-sbx-jira.md)). Jira Cloud through Atlassian's own CLI, `acli`,
+Built ([devc-sbx-jira](../archived/devc-sbx-jira.md); `allow` by devc-sbx-services). Jira Cloud through Atlassian's own CLI, `acli`,
 installed in the sandbox image when this block is set and logged in at `up` with a placeholder.
 
 - `credential.source`: no default; required in the block. A classic Atlassian API token (not `--web`
@@ -215,12 +215,16 @@ installed in the sandbox image when this block is set and logged in at `up` with
 - `email`: required; the Atlassian account's email (no default from `git`).
 - `allow`: groups, `noun.verb`; default none. `issue` (`read`: view, search, JQL; `create`,
   `edit`, `transition`, `delete`), `comment` (`add`, `edit`, `delete`), `worklog` (`add`, `edit`,
-  `delete`), `link` (`add`, `delete`), `attachment` (`add`, `delete`). Draft until a capture pass
-  of acli's endpoints confirms each group's paths.
-- Its hosts (`api.atlassian.com`, where the token is used on the site's Jira paths only, and the
-  site) are always reachable and cannot be covered by `egress.deny`.
+  `delete`), `link` (`add`, `delete`), `attachment` (`add`, `delete`). Only `issue.read` is
+  built (`proxy/catalog/jira.json`); the rest are a draft until a capture pass of acli's
+  endpoints confirms each group's paths (devc-sbx-jira-groups). An unknown group is refused
+  (exit 2). With no group acli is not logged in at `up` (its login check would be refused).
+- Its hosts (`api.atlassian.com`, where the token is used on the requests the groups name, and the
+  site) are always reachable and cannot be covered by `egress.deny`; under an `egress` allowlist
+  the CLI adds the site to it.
 - `up` on a running sandbox re-reads the token, the cloud id and `allow`, applies them to the
-  running proxy, and logs acli in again when `site` or `email` changed; adding or removing the
+  running proxy, and logs acli in again when `site` or `email` changed or the first group is
+  listed; adding or removing the
   block takes `devc-sbx build` (acli is in the image), and `up` lists it under `needs build:`.
 
 ### Custom services
@@ -230,7 +234,7 @@ Any name other than a built-in's, e.g. `services.sentry`:
 - `credential`: `source` and `target`, both as above.
 - `hosts`: required. Exact lower-case names, port 443, no wildcards; never a host a built-in or
   another service intercepts, never covered by `egress.deny`; refused when it resolves to a
-  private address.
+  private address, unless an exact `host:443` entry in `egress.allow` opens it (as for any host).
 - `allow`: rules `{ "methods": [...], "paths": [...] }`; a request passes when one rule matches
   its method and one of its paths. Default none: no access. `methods` are upper-case names or
   `["*"]`. In `paths`, `*` is one non-empty segment and a trailing `/**` is that path and
@@ -249,16 +253,13 @@ parse is `config.jsonc line <N>: unexpected "<character>"` (`unexpected end of f
 
 ## Gaps (today's code vs this contract)
 
-From [devc-sbx-services.md](devc-sbx-services.md) (2026-12-08), none built yet:
-
-- `credential` is flat today (`env` / `file` / `command`); `credential.source` and
-  `credential.target` are not built.
-- Custom services are not built (an unknown service name is `unknown key`).
-- Jira's `allow` groups are not built; today it has `write`.
 - GitHub's `allow` (account-level and per repo) waits on devc-sbx-gh-api; api.github.com is
   refused today.
+- Jira's only group is `issue.read` until devc-sbx-jira-groups.
 
-Earlier: devc-sbx-jira (2026-12-07) built `services.jira`; devc-sbx-config-contract
+Earlier: devc-sbx-services (2026-12-08) built `credential.source` / `credential.target`, custom
+services (`hosts`, `allow` rules) and Jira's `allow` groups (`write` removed), from
+[devc-sbx-services.md](devc-sbx-services.md). Before that: devc-sbx-jira (2026-12-07) built `services.jira`; devc-sbx-config-contract
 (2026-12-07) closed the egress, `read`, GitHub-credential and starter config gaps; devc-sbx-claude-credential (2026-12-07) built `services.claude` (its
 `credential` through the shared credential-source module, the kind from the prefix); the
 `services.github.unlisted` cut (2026-12-07) made repos not listed follow `egress` (the policy's

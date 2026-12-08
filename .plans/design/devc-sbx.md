@@ -32,7 +32,7 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | —     | [devc-sbx-names](../archived/devc-sbx-names.md)                | A sandbox is a name: `up [PATH] [--name NAME]` (no PATH: volume `default`), record `sandbox.json`, `[NAME]` elsewhere, `ls`; `workspace.mode` gone, `workspace.maxRepos` added                                             |
 | —     | [devc-sbx-cli-output](../archived/devc-sbx-cli-output.md)      | Help per command, one output convention (stdout results, stderr progress), `up` converging a running sandbox (`reload` removed), `herdr` key, `rm`/`status` layout, old-layout refusals removed                            |
 | —     | [devc-sbx-jira](../archived/devc-sbx-jira.md)                  | `services.jira`: Atlassian's `acli` in the sandbox with a placeholder API token; the proxy swaps it inside Basic auth on `api.atlassian.com`, the site's Jira paths only; `write: false` (default) lets only reads through |
-| —     | [devc-sbx-services](../devc-sbx-services.md)                   | The service model ([devc-sbx-services.md](devc-sbx-services.md)): `credential.source`/`target`, custom services, group catalogs, one credentials handler; Jira `write` → `allow: ["issue.read"]` |
+| —     | [devc-sbx-services](../devc-sbx-services.md)                   | The service model ([devc-sbx-services.md](devc-sbx-services.md)): `credential.source`/`target`, custom services, group catalogs, one credentials handler (policy `credentials`, version 1); Jira `write` → `allow: ["issue.read"]` (done 2026-12-08) |
 | —     | [devc-sbx-jira-groups](../devc-sbx-jira-groups.md)             | Jira groups beyond `issue.read` from an acli capture pass (built on a machine with Jira access)                                                                                                                             |
 | later | (not written)                                                  | GitHub App tokens, release publishing of the image                                                                                                                                                                         |
 
@@ -48,11 +48,14 @@ craft any HTTP request.
    token too, when `services.jira` is set (devc-sbx-jira): acli in the sandbox holds a
    placeholder only.
 2. **The proxy injects a credential only on requests its rules allow**, and only toward that
-   credential's own hosts: the GitHub token toward GitHub's hosts, the Claude credential toward
-   `api.anthropic.com`, the Jira API token toward `api.atlassian.com`, under the site's Jira
-   paths only (the groups in `services.jira.allow`; custom services: their own `hosts` and
-   `allow`, see [devc-sbx-services.md](devc-sbx-services.md)). The host decides first; each credential
-   has its own placeholder. A placeholder sent anywhere else is just a string.
+   credential's own hosts, in its own auth form: the GitHub token toward GitHub's hosts, every
+   other service's (the policy's `credentials`: Claude toward `api.anthropic.com`, the Jira API
+   token toward `api.atlassian.com` on the requests the groups in `services.jira.allow` name, a
+   custom service toward its own `hosts` on the requests its `allow` rules name; see
+   [devc-sbx-services.md](devc-sbx-services.md)). The host decides first; each credential has
+   its own placeholder, and every other placeholder is stripped. On a credential's hosts every
+   request is checked, with or without the placeholder; a placeholder in another form is
+   refused. A placeholder sent anywhere else is just a string.
 3. **The host should not run anything from a bind-mounted folder without checking it.** In
    bind mode the folder's contents, git metadata included, are writable by the agent: new
    repos, worktrees, `.gitmodules`, ignored files, `.git/info/`. The host should not run
@@ -247,7 +250,8 @@ host
 ## User config — `~/.config/devc-sbx/config.jsonc`
 
 The shape is the contract in [devc-sbx-config.md](devc-sbx-config.md) (2026-12-07); it wins
-where this section differs. Built in full (`services.claude` by devc-sbx-claude-credential).
+where this section differs. Built in full (`services.claude` by devc-sbx-claude-credential;
+`credential.source`/`target`, custom services and Jira's `allow` by devc-sbx-services).
 
 ```jsonc
 {
@@ -265,7 +269,7 @@ where this section differs. Built in full (`services.claude` by devc-sbx-claude-
   // ---- Services ----
   "services": {
     "github": {
-      "credential": { "command": ["gh", "auth", "token"] }, // default; or { "env" } / { "file" }
+      "credential": { "source": { "command": ["gh", "auth", "token"] } }, // default
       "repos": {
         "emeraldwalk/devc-tools": {
           "push": [
@@ -280,7 +284,7 @@ where this section differs. Built in full (`services.claude` by devc-sbx-claude-
     },
     "claude": {
       // no default; a "claude setup-token" token or a Console API key (kind from the prefix)
-      "credential": { "file": "~/.config/devc-sbx/claude-token" }
+      "credential": { "source": { "file": "~/.config/devc-sbx/claude-token" } }
     }
   }
 }
