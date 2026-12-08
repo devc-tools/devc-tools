@@ -87,6 +87,7 @@ this order.
   "services": {
     "github": {
       "credential": { "source": { "command": ["gh", "auth", "token"] } }, // the default
+      "allow": ["user.read"], // GitHub API groups naming no repo; see "GitHub API groups"
       "repos": {
         "your-name/your-repo": {
           "push": [
@@ -94,7 +95,8 @@ this order.
             { "branch": "main", "default": true } // the default branch needs its own rule
           ],
           "tags": [{ "tag": "v*" }], // create tags; "force"/"delete" to move/remove
-          "workflows": false // true: allow pushing new workflow and local action files
+          "workflows": false, // true: allow pushing new workflow and local action files
+          "allow": ["repo.read", "pr.create", "pr.comment"] // what gh may do; none: no API
         },
         "your-name/other-repo": {} // listed: fetch with your token, no pushes
       } // repos not listed follow "egress" (see "services.github" below)
@@ -125,10 +127,10 @@ this order.
   as "dubious ownership". It protects nothing here: everything in the sandbox is the agent's, and
   your machine is protected by the read-only `.git/config` and `.git/hooks`.
 - **Always installed:** git and the GitHub CLI (`gh`). `gh` is given the stand-in token, so its
-  calls go through the proxy too. The GitHub API is refused for now, so `gh` commands that use it
-  (nearly all of them, `gh pr` and `gh issue` among them) fail with a `devc-sbx:` message. That
-  includes `gh repo clone`, which looks the repo up through the API before cloning: until the API
-  opens, clone with `git clone https://github.com/<owner>/<repo>`.
+  calls go through the proxy too. What `gh` (the GitHub API) may do is opt-in, per repo, by
+  group (see [GitHub API groups](#github-api-groups)); anything else fails with a `devc-sbx:`
+  message. `gh repo clone` looks the repo up through the API first, so it needs `repo.read`;
+  `git clone https://github.com/<owner>/<repo>` needs only the repo listed.
 - **`services.github`**: where your GitHub token comes from (`"credential"`, below), the GitHub
   repos the sandbox may use, with their rules. A listed repo can always be fetched with your
   token; with no other keys (`{}`) it is fetch only.
@@ -197,8 +199,8 @@ allowed"}`), with or without the stand-in.
 - **`credential.source`** says where `up` reads the value on your machine, as for
   [the GitHub credential](#the-github-credential): exactly one of `command`, `env` or `file`. The
   file never holds the value itself.
-- **`allow` is opt-in.** Nothing is allowed until named: GitHub repos are listed, Jira takes
-  groups (`issue.read`), your own services take method and path rules. Claude is the exception:
+- **`allow` is opt-in.** Nothing is allowed until named: GitHub repos are listed and take API
+  groups ([GitHub API groups](#github-api-groups)), Jira takes groups (`issue.read`), your own services take method and path rules. Claude is the exception:
   every request to `api.anthropic.com` is allowed.
 - **`up` on a running sandbox** applies `source` values, `hosts` and `allow` live. Adding or
   removing a service, or changing a `target`, takes `devc-sbx build` (the sandbox's environment is
@@ -228,6 +230,69 @@ The value must be one word (surrounding whitespace and the final newline are tri
 only to the proxy (`secrets/github-token`); the sandbox gets the stand-in. `up` on a running
 sandbox reads it again (`credential updated: github`), so a rotated token reaches it without a
 rebuild.
+
+### GitHub API groups
+
+`gh` and anything else using `api.github.com` (and `uploads.github.com` for release assets) gets
+only what a listed group allows; nothing passes by default. A repo not listed under `repos` gets
+no API access at all, whatever `egress` says. Each request is judged by the proxy:
+- **REST**: by method and path.
+- **GraphQL**: by parsing the document. It must hold one operation, and the proxy resolves every
+  object id with your token to the repo and type it belongs to.
+
+Account-level groups, in `services.github.allow` (they name no repo):
+
+| Group         | Allows                                                                                       |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| `user.read`   | who you are: `GET /user`, `GET /`, `rate_limit`, GraphQL `viewer` (login, name, id, url, avatar only). `gh auth status` and `gh api user` need it |
+| `search.read` | a search not scoped by `repo:` to listed repos (`gh status`, `gh search …` without `--repo`): it sees everything your token can, private repos included |
+
+Per-repo groups, in `services.github.repos."<owner>/<repo>".allow`:
+
+| Group              | `gh` commands                                                                     |
+| ------------------ | --------------------------------------------------------------------------------- |
+| `repo.read`        | every read of the repo: `repo view`, `pr list/view/diff/checks/status`, `issue list/view/status`, `run list/view` and logs, `workflow list/view`, `release list/view/download`, labels, a search scoped by `repo:` |
+| `pr.create`        | `pr create`                                                                       |
+| `pr.edit`          | `pr edit` (title, body, base, labels), `pr ready` and `--undo`                    |
+| `pr.comment`       | `pr comment` (and `--edit-last`), replies to review threads                       |
+| `pr.review`        | `pr review`, pending reviews and their threads, resolve/unresolve, files viewed   |
+| `pr.merge`         | `pr merge` (also `--auto`, `--disable-auto`, `--delete-branch`)                   |
+| `pr.close`         | `pr close` (also `--comment`, `--delete-branch`), `pr reopen`                     |
+| `issue.create`     | `issue create`                                                                    |
+| `issue.edit`       | `issue edit` (title, body, labels, assignees)                                     |
+| `issue.comment`    | `issue comment` (and `--edit-last`)                                               |
+| `issue.close`      | `issue close` (also `--comment`, `--reason`), `issue reopen`                      |
+| `issue.delete`     | `issue delete`                                                                    |
+| `actions.rerun`    | `run rerun` (also `--failed`, `--job`)                                            |
+| `actions.cancel`   | `run cancel`                                                                      |
+| `actions.dispatch` | `workflow run`                                                                    |
+| `actions.delete`   | `run delete`                                                                      |
+| `release.create`   | `release create`, `release upload`                                                |
+| `release.edit`     | `release edit`                                                                    |
+| `release.delete`   | `release delete` (also `--cleanup-tag`), `release delete-asset`                   |
+
+- **List `repo.read` alongside write groups.** A write group does not include reads, and `gh`
+  reads before nearly every write (it looks the PR up before commenting on it).
+- **A write that changes a ref needs the git rule a push would:**
+  - **Merges** (`gh pr merge`, also `--auto`) push to the PR's base branch. They need a `push`
+    rule for the base (`"default": true` for the default branch). With `"workflows": false`, a
+    PR that brings new workflow or local action files is refused.
+  - **`--delete-branch`** needs a push rule for the branch with `"delete": true`.
+  - **Releases:** a release whose tag does not exist yet creates it, so it needs a `tags` rule
+    (and, with `"workflows": false`, a target that brings no new workflow files).
+    `--cleanup-tag` needs a tag rule with `"delete": true`.
+- **No group, so refused** (ask for one if you need it):
+  - Writing files or refs through the API: contents, git data, the merges API,
+    `update-branch`, and GraphQL `createRef` or `createCommitOnBranch`. Push with git instead.
+  - Repo settings, secrets, deploy keys, webhooks, branch protection, collaborators.
+  - Notifications and events, so `gh status` shows only its search part.
+  - The viewer's own repos and organizations (`gh repo list`).
+- **Linked objects in other repos.** Below a listed repo's PR or issue, links to objects in
+  other repos (a cross-referenced issue, a parent issue, an author) show only identity fields:
+  number, title, state, url, name, login. Never their body or comments.
+- **Refusals** are GitHub's own error shape, so `gh` prints them:
+  `devc-sbx: addComment on an issue in acme/api needs issue.close or issue.comment (groups:
+  repo.read, pr.comment)`.
 
 ### Claude without a login
 
@@ -666,7 +731,7 @@ Up: acme
 it changed:
 
 - **Applied to the running proxy:** `egress`, `services.github` (repos and their rules, the
-  credential), every service's `credential.source`, Jira's `site`, `email` and `allow`, your own
+  credential, both `allow`s), every service's `credential.source`, Jira's `site`, `email` and `allow`, your own
   services' `hosts` and `allow`, and any credential whose value changed. `policy.json` and the
   credential files are rewritten in place and the proxy reloads them (`policy updated: acme/api
   now pushes feature/*`, `policy updated: services.sentry now allows 2 rules`,

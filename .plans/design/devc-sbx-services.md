@@ -171,8 +171,8 @@ The groups are in `catalog/jira.json`; the policy names them with the cloud id a
 - `allow` at the top: account-level groups, for requests that name no repo: `user.read`
   (`GET /`, `GET /user`, GraphQL `viewer` identity fields) and `search.read` (search not scoped
   to listed repos). Empty by default: `gh auth status` is refused until `user.read` is listed.
-- `allow` per repo: next to `push`, `tags` and `workflows`. Final after devc-sbx-gh-api's capture
-  (2026-12-08; the plan has the command table):
+- `allow` per repo: next to `push`, `tags` and `workflows`. Final (built 2026-12-08; the
+  [plan](../archived/devc-sbx-gh-api.md) has the command table, the README the user's):
 
   | Noun      | Verbs                                                           |
   | --------- | --------------------------------------------------------------- |
@@ -289,8 +289,9 @@ In this order (Jira last: it is built on a machine with Jira access):
    services, the catalog and matcher, policy `credentials` at version 1, one credentials handler
    replacing the Anthropic and Jira ones, Jira on the catalog with `issue.read` only,
    `(no access)`, `target` under `needs build:`.
-2. [devc-sbx-gh-api](../devc-sbx-gh-api.md) (not ready: capture pass): `catalog/github.json`,
-   account-level and per-repo `allow`, REST and GraphQL.
+2. [devc-sbx-gh-api](../archived/devc-sbx-gh-api.md) (done 2026-12-08; see "As built
+   (devc-sbx-gh-api)" below): `catalog/github.json`, account-level and per-repo `allow`, REST and
+   GraphQL.
 3. [devc-sbx-jira-groups](../devc-sbx-jira-groups.md) (not ready: capture pass on a Jira
    machine): the rest of Jira's groups, as catalog data.
 
@@ -320,3 +321,39 @@ model; the plan's Implementation notes have the detail):
   always mounted, so it is never a build item itself.
 - The CLI also checks catalog `params` by hand (Jira's `cloudId` a UUID), mirroring the proxy.
 
+## As built (devc-sbx-gh-api, 2026-12-08)
+
+The `github` section above is final. Where the build settled something or differs (none weakens
+the threat model; the [plan's Implementation notes](../archived/devc-sbx-gh-api.md#implementation-notes)
+have the detail):
+
+- **Nested GraphQL selections** are walked by field name, not only by refusing
+  repository-typed fields:
+  - Below a listed repo's objects, an in-repo edge (PRs, issues, comments, reviews, commits,
+    checks, releases, …; checked against GitHub's schema) keeps reading that repo.
+  - Past any other edge, only identity fields are read: number, title, state, url, name,
+    login, description, color.
+  - A fragment on an account, repository or project type below the top counts as such an edge.
+  - So a linked issue in an unlisted repo shows its title and state, never its body.
+- **Node ids** are cached 10 minutes, not for the proxy's life: an issue transfer changes its
+  repo.
+- **Every id argument of a mutation** must resolve to the same listed repo, except user, team
+  and bot ids. `createPullRequest`'s `headRepositoryId` included: a fork's id is refused.
+- **Auto-merge is checked when it is enabled**: the merge GitHub does later is not seen by the
+  proxy. A head that moves between the check and the merge is merged as it is, unless the client
+  sends `expectedHeadOid`, which must equal the checked head.
+- **A merge's workflow check** refuses a guarded file that the PR changes and that differs
+  between head and base. It is refused when it either differs from the default branch or was
+  changed on the base too; the second case is refused rather than merged in the proxy.
+- **GraphQL mutations that write refs**, other than merge and auto-merge, are refused by name.
+  The catalog loader refuses a group listing one.
+- **Search counts as unscoped** with `org:`/`user:`/`owner:`, `-repo:`, `OR`/`NOT`,
+  parentheses, or a search type that is not repo-scoped.
+- **Request hygiene:**
+  - Method overrides are refused.
+  - An encoded slash is allowed only inside a ref name (`gh` sends `feature%2Fa`).
+  - GraphQL bodies are one JSON object with no duplicate keys, at most 1 MiB, identity encoding.
+- **The capture switch** (`--capture-github-api`) is kept as a hidden dev switch for later
+  capture passes; it never applies rules.
+- **Same-command analogs beyond the capture** (`run rerun --failed`/`--job`,
+  `pr merge --disable-auto`, removing an issue's labels) are in the captured command's group.

@@ -191,7 +191,8 @@ credential, where a service has more than one, is detected from the value (see `
     (devc-sbx-gh-api's catalog). Default none: `gh` gets nothing for the repo until a group is
     listed. An API operation that changes a ref (a merge, `--delete-branch`, a release's tag)
     also needs the `push`/`tags` rule a push would, and a merge bringing workflow files needs
-    `workflows: true`.
+    `workflows: true`. A group of the other level is refused naming where it goes; a repo not
+    listed gets no API access.
 - **Repos not listed** (no setting; cut 2026-12-07): follow `egress`. With `"*"` in
   `egress.allow`, public ones can be cloned and fetched without your credential, as any public
   site can be reached (their archives on `codeload.github.com` already can); with an allowlist,
@@ -259,11 +260,11 @@ parse is `config.jsonc line <N>: unexpected "<character>"` (`unexpected end of f
 
 ## Gaps (today's code vs this contract)
 
-- GitHub's `allow` (account-level and per repo) waits on devc-sbx-gh-api; api.github.com is
-  refused today.
 - Jira's only group is `issue.read` until devc-sbx-jira-groups.
 
-Earlier: devc-sbx-services (2026-12-08) built `credential.source` / `credential.target`, custom
+Earlier: devc-sbx-gh-api (2026-12-08) built GitHub's `allow` (account-level and per repo)
+and opened api.github.com and uploads.github.com under the groups
+([archived/devc-sbx-gh-api.md](../archived/devc-sbx-gh-api.md)). devc-sbx-services (2026-12-08) built `credential.source` / `credential.target`, custom
 services (`hosts`, `allow` rules) and Jira's `allow` groups (`write` removed), from
 [devc-sbx-services.md](devc-sbx-services.md). Before that: devc-sbx-jira (2026-12-07) built `services.jira`; devc-sbx-config-contract
 (2026-12-07) closed the egress, `read`, GitHub-credential and starter config gaps; devc-sbx-claude-credential (2026-12-07) built `services.claude` (its

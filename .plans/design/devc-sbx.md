@@ -22,7 +22,7 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | ----- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | [devc-sbx-proxy-git](../devc-sbx-proxy-git.md)                 | Go proxy: MITM, placeholder auth, git push/fetch rules                                                                                                                                                                     |
 | 2     | [devc-sbx-cli](../devc-sbx-cli.md)                             | Deno CLI: sidecar, network, CA, folder mount with git freezes and audit (audit removed 2026-12-07), clones volume (removed by workspace-modes)                                                                             |
-| 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)                       | `gh` / REST / GraphQL rules on api.github.com                                                                                                                                                                              |
+| 3     | [devc-sbx-gh-api](../archived/devc-sbx-gh-api.md)              | `gh` / REST / GraphQL on api.github.com and uploads.github.com under account-level and per-repo `allow` groups; node ids resolved proxy-side; API ref changes checked as pushes (done 2026-12-08)                         |
 | —     | [devc-sbx-user-devcontainer](../devc-sbx-user-devcontainer.md) | A user devcontainer layer in `~/.config/devc-sbx/`, guarded                                                                                                                                                                |
 | —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md)     | `paths.target`: host paths, or the folder at a target (`/workspaces`)                                                                                                                                                      |
 | —     | [devc-sbx-config-layout](../devc-sbx-config-layout.md)         | Config layout: sandbox settings, then `services` (`services.github`); `workspace.target` (default `/workspaces`, or `"host"`) replaces `paths`; old keys refused                                                           |
@@ -48,7 +48,10 @@ craft any HTTP request.
    token too, when `services.jira` is set (devc-sbx-jira): acli in the sandbox holds a
    placeholder only.
 2. **The proxy injects a credential only on requests its rules allow**, and only toward that
-   credential's own hosts, in its own auth form: the GitHub token toward GitHub's hosts, every
+   credential's own hosts, in its own auth form: the GitHub token toward GitHub's hosts (on
+   api.github.com and uploads.github.com only for a request a listed group allows, for a listed
+   repo; an API write that changes a ref only where the push and tag rules would allow it),
+   every
    other service's (the policy's `credentials`: Claude toward `api.anthropic.com`, the Jira API
    token toward `api.atlassian.com` on the requests the groups in `services.jira.allow` name, a
    custom service toward its own `hosts` on the requests its `allow` rules name; see

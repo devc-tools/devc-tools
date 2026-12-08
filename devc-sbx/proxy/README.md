@@ -44,8 +44,8 @@ devc-sbx-proxy version
   has is the CLI's check, not the proxy's (it picks the entry's auth from it).
 - `--state-dir` (default `/var/lib/devc-sbx`, the shared `devc-sbx-proxy-cache` volume):
   `ca/ca.key` (0600), `ca/ca.crt`, `clones/<owner>/<repo>.git` (check clones), `tmp/`.
-- `--capture-github-api` (off by default): **the GitHub API capture pass only** (devc-sbx-gh-api's
-  step 0, [../capture/github/capture.sh](../capture/github/capture.sh)). Every request to
+- `--capture-github-api` (off by default; a hidden dev switch, kept for later capture passes):
+  **the GitHub API capture pass only** (devc-sbx-gh-api's step 0, [../capture/github/capture.sh](../capture/github/capture.sh)). Every request to
   `api.github.com` and `uploads.github.com` is forwarded with the real token swapped in for the
   placeholder (`token <real>`), no rule applied, and logged as a `capture` line (see Log). A
   `capture` event at start says so. The CLI passes it only when `up` starts a sandbox with
@@ -60,7 +60,7 @@ devc-sbx-proxy version
 | Host                                      | Handling                                                   |
 | ----------------------------------------- | ---------------------------------------------------------- |
 | `github.com`                              | intercepted (TLS from the proxy's CA); git rules below     |
-| `api.github.com`, `uploads.github.com`    | intercepted, refused (403 JSON) until devc-sbx-gh-api      |
+| `api.github.com`, `uploads.github.com`    | intercepted; the GitHub API groups below (403 JSON)        |
 | a `credentials` entry's `hosts`           | intercepted, admitted by an allowlist; credentials below   |
 | anything else, `egress.mode: "open"`      | CONNECT tunnel, not intercepted, no credential             |
 | anything else, `egress.mode: "allowlist"` | tunnel only for `egress.allow` and GitHub's download hosts |
@@ -108,6 +108,55 @@ On github.com, the placeholder is recognized in `Authorization: Basic` (as user 
 
 A request carrying some other credential is forwarded with it unchanged. A placeholder is never
 forwarded anywhere: it is replaced or stripped.
+
+### The GitHub API
+
+Requests to `api.github.com` and `uploads.github.com` are judged by `internal/ghapi` against
+`catalog/github.json`'s groups. The groups come from the policy's `github.allow` (account-level:
+`user.read`, `search.read`) and each listed repo's `allow`. Nothing passes that no listed group
+allows, and a repo not listed gets no API access. An allowed request gets the real token
+(`token <real>`) in place of the placeholder and is forwarded; responses pass through untouched.
+
+- **REST**:
+  - A `/repos/{owner}/{repo}/…` path must name a listed repo, and match a rule of one of its
+    groups. `{owner}`/`{repo}` are bound to the request's own repo.
+  - Other paths must match an account-level group.
+  - The proxy refuses dot segments, encoded slashes (except inside a `git/refs/heads|tags/`
+    ref name, where the decoded name must be a valid ref) and method overrides.
+- **GraphQL** (`POST /graphql`, body at most 1 MiB, identity encoding):
+  - **The body**: one JSON object with no key twice, holding one operation. Subscriptions are
+    refused.
+  - **Top-level fields**:
+    - `repository(owner:, name:)` needs a listed repo with `repo.read`.
+    - `node`/`nodes`: each id is resolved and must belong to a listed repo with `repo.read`.
+    - `search`: see the search rule below.
+    - `viewer`: identity fields only; it needs `user.read` or a group on any listed repo.
+    - `rateLimit`, `__type` and `__schema` always pass.
+    - Any other field is refused.
+  - **Below the top**, the selection is walked by field name. In-repo edges keep reading the
+    same repo's objects. Past any other edge, only identity fields are read (`ghapi/graphql.go`).
+  - **A mutation** passes when it is in a group listed for the repo that all its id arguments
+    resolve to, and its subject's resolved type is one the group names. User, team and bot ids
+    are exempt from resolution. GraphQL mutations that write refs, except merge and auto-merge,
+    are refused by name.
+- **Node ids** are resolved by the proxy (`nodes(ids:)`, with the real token) to their type and
+  repo, cached 10 minutes. A comment, review or thread counts as its PR or issue.
+- **Search** (REST `/search/*?q=`, GraphQL `search`) passes when it is scoped by `repo:` only to
+  listed repos with `repo.read`. Anything else (no `repo:`, `org:`/`user:`/`owner:`, `-repo:`,
+  `OR`, `NOT`, parentheses) needs `search.read`.
+- **Ref changes** are checked as the push they amount to:
+  - **`mergePullRequest` and `enablePullRequestAutoMerge`**: a push rule for the PR's base
+    (looked up fresh, by node id), `"default": true` for the default branch. With
+    `workflows: false`, the workflow check runs on the check clone: `refs/pull/<n>/head` is
+    fetched into a quarantine, and guarded files changed by the PR must not differ from the
+    default branch. An `expectedHeadOid` must equal the head that was checked.
+  - **`DELETE git/refs/heads|tags/<name>`** needs a matching rule with `"delete": true`, and
+    never deletes the default branch.
+  - **A release create or edit** whose tag does not exist needs a tag rule. With
+    `workflows: false`, its target must bring no guarded file that differs from the default
+    branch.
+  - **Other ref-writing REST**: contents, git data, merges, `update-branch` and the REST merge
+    are in no group.
 
 ### Service credentials
 
@@ -201,10 +250,8 @@ remote: devc-sbx: not a fast-forward and the rule for feat does not allow force
 Other refusals on github.com are HTTP 403 with a `text/plain` body `devc-sbx: <reason>`. On
 api.github.com and uploads.github.com every refusal is HTTP 403 with
 `Content-Type: application/json` and GitHub's own error shape,
-`{"message":"devc-sbx: <reason>"}`, which `gh` prints. Until devc-sbx-gh-api the API is refused
-whole, so `gh` commands that use it fail with that message; `gh repo clone` is one of them (it
-looks the repo up through the API first), and `git clone https://github.com/<owner>/<repo>` is the
-way to clone.
+`{"message":"devc-sbx: <reason>"}`, which `gh` prints (`devc-sbx: merging #2 pushes to main,
+the default branch of o/r; a push rule needs "default": true`).
 
 ### Log
 
@@ -231,7 +278,9 @@ One JSON line per decision on stderr, with no headers, bodies or tokens:
 A push refused for workflow files also has a top-level `"workflows": ["<path>", …]` field
 (paths only, never contents).
 
-`op` is `fetch`, `push`, `web` (other github.com paths), `api`, a `credentials` entry's
+`op` is `fetch`, `push`, `web` (other github.com paths), `api` (api.github.com and
+uploads.github.com: `method`, `path`, the `repo` judged for, and for GraphQL a `graphql` field,
+`"mutation addComment"`: the operation type and top-level fields, never the document), a `credentials` entry's
 `service` (`claude`, `jira`, `sentry`, …; on its hosts, with `method` and `path`, never the
 query or a header, placeholders in the path shown as `<placeholder>`; `reason`
 `credential injected` when swapped), `tunnel` or `http` (plain HTTP).
