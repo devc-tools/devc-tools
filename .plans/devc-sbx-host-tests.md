@@ -2,8 +2,7 @@
 
 Checks that need a real host (Docker, a logged-in `gh`, real services) and so were not run where
 the code was built. Tick them as you get to them while using the tool; note the date and anything
-odd beside a case. Plans that leave host checks add them here (Jira's groups:
-[devc-sbx-jira-groups](devc-sbx-jira-groups.md)).
+odd beside a case. Plans that leave host checks add them here.
 
 Run devc-sbx from the checkout (`deno run -A devc-sbx/cli/main.ts …`, written `devc-sbx` below)
 unless an installed one is current. `~/.config/devc-sbx/config.jsonc` is "the config".
@@ -82,4 +81,35 @@ Needs a machine with Jira access.
       `issue.read` and `up` logs it in
 - [ ] A write (`acli jira workitem comment create`) refused with `issue.read` only (acli prints a
       generic error; the proxy log has the reason)
-- [ ] Groups from devc-sbx-jira-groups: added here when that plan is built
+
+Groups ([devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md), README § Jira groups). Use a
+test project and throwaway work items (`acli jira workitem create --project <KEY> --type Task
+--summary 'devc-sbx test'`). For each case: with `allow: ["issue.read", "<group>"]` the command
+works; with `allow: ["issue.read"]` alone it is refused (acli's generic error; the proxy log
+names the method and path). `up` applies a changed `allow` to a running sandbox.
+
+- [ ] The plan's own check: `allow: ["issue.read", "comment.add"]`: `workitem comment create`
+      works, `workitem edit --summary …` is refused; with `issue.delete` absent, `workitem
+      delete` is refused
+- [ ] `issue.create`: `workitem create`, a sub-task (`--parent`), `create-bulk --from-json`,
+      `clone`
+- [ ] `issue.edit`: `workitem edit` (summary, `--labels`, `--remove-labels`), `assign`,
+      `assign --remove-assignee`; `edit --jql …` refused without `issue.read`
+- [ ] `issue.transition`: `workitem transition --status 'In Progress'`
+- [ ] `issue.delete`: `workitem delete`, `delete --jql …`
+- [ ] `issue.archive`: `workitem archive`, `unarchive`
+- [ ] `comment.add`: `workitem comment create`, `comment create --jql …`
+- [ ] `comment.edit`: `workitem comment update`, `comment create --edit-last`
+- [ ] `comment.delete`: `workitem comment delete`
+- [ ] `worklog.add`: `curl` with the stand-in (Basic, user your email), `POST
+      …/rest/api/3/issue/<key>/worklog` with `{"timeSpentSeconds": 60}`
+- [ ] `worklog.edit`: the same, `PUT …/rest/api/3/issue/<key>/worklog/<id>`
+- [ ] `worklog.delete`: the same, `DELETE …/rest/api/3/issue/<key>/worklog/<id>`
+- [ ] `attachment.add`: `curl -F file=@x.txt -H 'X-Atlassian-Token: no-check'` to
+      `…/rest/api/3/issue/<key>/attachments`
+- [ ] `attachment.delete`: `workitem attachment delete`
+- [ ] `watcher.delete`: `workitem watcher remove`
+- [ ] `link.add`: `workitem link create --out <key> --in <key> --type Blocks`
+- [ ] `link.delete`: `workitem link delete --id <id>`
+- [ ] A company site (the capture ran on a free personal site): the same paths, no other
+      request refused

@@ -21,11 +21,7 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
   with the same refusals. This replaces the "git repo, no freezes" warning. A Feature's mount that
   reaches a repo is refused.
 
-- [devc-sbx-jira-groups](devc-sbx-jira-groups.md) — **ready (capture pass run, groups confirmed
-  2026-12-08); last.** Jira groups beyond `issue.read` (comment, worklog, create, edit,
-  transition, archive, link, attachment, watcher, deletes opt-in) as `catalog/jira.json` data.
-
-- [devc-sbx-service-cmd](devc-sbx-service-cmd.md) — **ready, after devc-sbx-jira-groups.**
+- [devc-sbx-service-cmd](devc-sbx-service-cmd.md) — **ready** (devc-sbx-jira-groups is done).
   `devc-sbx service [NAME]`: a service's settings from the config and every group its `allow` can
   hold (the allowed ones marked); no NAME lists the services. Catalogs gain one-line group
   `descriptions`.
@@ -249,6 +245,19 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md) (2026-12-08): Jira's `allow` groups
+  beyond `issue.read`, as `proxy/catalog/jira.json` data from a capture pass of acli
+  1.3.42-stable: `issue.create` (also `create-bulk`, `clone`), `issue.edit` (also `assign`),
+  `issue.transition`, `issue.delete`, `issue.archive`, `comment.add`, `comment.edit` (also
+  `--edit-last`), `comment.delete`, `worklog.add`/`edit`/`delete` and `attachment.add` (REST
+  only), `attachment.delete`, `watcher.delete`, `link.add`, `link.delete`. Catalog tests check
+  each group's captured requests pass with it and with no other; the CLI accepts the names (its
+  starter config lists them). README § Jira groups, the config contract (Gap closed) and the
+  services design updated. Verified: `gofmt -l`, `go vet`, `go test ./...` in `devc-sbx/proxy`;
+  `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` in `devc-sbx/cli`. Not
+  run: the by-hand checks on a Jira machine, now under Jira in
+  [devc-sbx-host-tests.md](devc-sbx-host-tests.md).
 
 - [devc-sbx-gh-api](archived/devc-sbx-gh-api.md) (2026-12-08): `gh` and the GitHub API through
   the proxy. api.github.com and uploads.github.com are judged per request by
@@ -3227,5 +3236,5 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc-sbx Jira — `services.jira`: acli with a placeholder token swapped on `api.atlassian.com`; read-only by default | [devc-sbx-jira](archived/devc-sbx-jira.md)                                         | complete    |
 | devc-sbx services — `credential.source`/`target`, custom services, catalog groups, one credentials handler          | [devc-sbx-services](archived/devc-sbx-services.md)                                 | complete    |
 | devc-sbx GitHub API — `gh` through the proxy under account-level and per-repo `allow` groups                        | [devc-sbx-gh-api](archived/devc-sbx-gh-api.md)                                     | complete    |
-| devc-sbx Jira groups — the rest of Jira's `allow` groups as `catalog/jira.json` data                                | [devc-sbx-jira-groups](devc-sbx-jira-groups.md)                                    |             |
+| devc-sbx Jira groups — the rest of Jira's `allow` groups as `catalog/jira.json` data                                | [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md)                           | complete    |
 | devc-sbx `service` command — a service's settings and the groups it may be allowed                                  | [devc-sbx-service-cmd](devc-sbx-service-cmd.md)                                    |             |

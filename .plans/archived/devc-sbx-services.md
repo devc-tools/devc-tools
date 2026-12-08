@@ -3,7 +3,7 @@
 **Done (2026-12-08; see Implementation notes).** Builds the model in [design/devc-sbx-services.md](../design/devc-sbx-services.md)
 (decided with the user 2026-12-08) and closes the first three Gaps of
 [design/devc-sbx-config.md](../design/devc-sbx-config.md). First of three: then
-[devc-sbx-gh-api](devc-sbx-gh-api.md), then [devc-sbx-jira-groups](../devc-sbx-jira-groups.md) (last:
+[devc-sbx-gh-api](devc-sbx-gh-api.md), then [devc-sbx-jira-groups](devc-sbx-jira-groups.md) (last:
 it needs a machine with Jira access).
 
 What changes for the user:

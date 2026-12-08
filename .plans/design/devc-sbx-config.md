@@ -220,11 +220,14 @@ installed in the sandbox image when this block is set and logged in at `up` with
 - `site`: required; `"<name>.atlassian.net"`, lower case, no scheme, port or path. Its cloud id
   is read from `https://<site>/_edge/tenant_info` at `up` (a failure is exit 1).
 - `email`: required; the Atlassian account's email (no default from `git`).
-- `allow`: groups, `noun.verb`; default none. `issue` (`read`: view, search, JQL; `create`,
-  `edit`, `transition`, `delete`), `comment` (`add`, `edit`, `delete`), `worklog` (`add`, `edit`,
-  `delete`), `link` (`add`, `delete`), `attachment` (`add`, `delete`). Only `issue.read` is
-  built (`proxy/catalog/jira.json`); the rest are a draft until a capture pass of acli's
-  endpoints confirms each group's paths (devc-sbx-jira-groups). An unknown group is refused
+- `allow`: groups, `noun.verb`; default none. `issue` (`read`: view, search, JQL; `create`
+  (also `create-bulk`, `clone`), `edit` (also `assign`), `transition`, `delete`, `archive`
+  (and unarchive)), `comment` (`add`, `edit` (also `comment create --edit-last`), `delete`),
+  `worklog` (`add`, `edit`, `delete`; REST only), `link` (`add`, `delete`), `attachment`
+  (`add`, REST only; `delete`), `watcher` (`delete`). Their paths are in
+  `proxy/catalog/jira.json`, from devc-sbx-jira-groups' capture pass of acli 1.3.42; README §
+  Jira groups lists each group's acli commands. A `--jql` form also needs `issue.read` (it
+  searches first). An unknown group is refused
   (exit 2). With no group acli is not logged in at `up` (its login check would be refused).
 - Its hosts (`api.atlassian.com`, where the token is used on the requests the groups name, and the
   site) are always reachable and cannot be covered by `egress.deny`; under an `egress` allowlist
@@ -260,9 +263,11 @@ parse is `config.jsonc line <N>: unexpected "<character>"` (`unexpected end of f
 
 ## Gaps (today's code vs this contract)
 
-- Jira's only group is `issue.read` until devc-sbx-jira-groups.
+None.
 
-Earlier: devc-sbx-gh-api (2026-12-08) built GitHub's `allow` (account-level and per repo)
+Earlier: devc-sbx-jira-groups (2026-12-08) built the rest of Jira's `allow` groups as
+catalog data ([archived/devc-sbx-jira-groups.md](../archived/devc-sbx-jira-groups.md)).
+devc-sbx-gh-api (2026-12-08) built GitHub's `allow` (account-level and per repo)
 and opened api.github.com and uploads.github.com under the groups
 ([archived/devc-sbx-gh-api.md](../archived/devc-sbx-gh-api.md)). devc-sbx-services (2026-12-08) built `credential.source` / `credential.target`, custom
 services (`hosts`, `allow` rules) and Jira's `allow` groups (`write` removed), from

@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/devc-tools/devc-tools/devc-sbx/proxy/internal/pathmatch"
@@ -51,6 +52,124 @@ func TestJiraIssueRead(t *testing.T) {
 	}
 	if _, err := c.Expand([]string{"issue.write"}, params); err == nil {
 		t.Error("unknown group expanded")
+	}
+}
+
+// jiraWrites are the requests acli 1.3.42 (and REST, where acli has none) made for each write
+// group in devc-sbx-jira-groups' capture pass, ids made up. Each passes with its group and with
+// no other: /cli/…/issue and /cli/…/issue/comment are shared paths, told apart by method.
+var jiraWrites = map[string][][2]string{
+	"issue.create": {
+		{"POST", "/cli/{cloud}/api/v1/jira/issue"},
+		{"POST", "/cli/{cloud}/api/v1/jira/issue/bulk-create"},
+		{"POST", "/cli/{cloud}/api/v1/jira/issue/clone"},
+	},
+	"issue.edit": {
+		{"PUT", "/cli/{cloud}/api/v1/jira/issue"},
+		{"PUT", "/cli/{cloud}/api/v1/jira/issue/assign"},
+	},
+	"issue.transition": {{"POST", "/cli/{cloud}/api/v1/jira/issue/transition"}},
+	"issue.delete":     {{"DELETE", "/cli/{cloud}/api/v1/jira/issue"}},
+	"issue.archive": {
+		{"PUT", "/cli/{cloud}/api/v1/jira/issue/archive"},
+		{"PUT", "/cli/{cloud}/api/v1/jira/issue/unarchive"},
+	},
+	"comment.add": {{"POST", "/cli/{cloud}/api/v1/jira/issue/comment"}},
+	"comment.edit": {
+		{"PUT", "/cli/{cloud}/api/v1/jira/issue/DEV-12/comment/10042"},
+		{"PUT", "/cli/{cloud}/api/v1/jira/issue/comment"},
+	},
+	"comment.delete":    {{"DELETE", "/cli/{cloud}/api/v1/jira/issue/DEV-12/comment/10042"}},
+	"worklog.add":       {{"POST", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/worklog"}},
+	"worklog.edit":      {{"PUT", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/worklog/10107"}},
+	"worklog.delete":    {{"DELETE", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/worklog/10107"}},
+	"attachment.add":    {{"POST", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/attachments"}},
+	"attachment.delete": {{"DELETE", "/cli/{cloud}/api/v1/jira/issue/attachment/delete/10230"}},
+	"watcher.delete":    {{"DELETE", "/cli/{cloud}/api/v1/jira/issue/DEV-12/watcher"}},
+	"link.add":          {{"POST", "/cli/{cloud}/api/v1/jira/issue/link"}},
+	"link.delete":       {{"DELETE", "/cli/{cloud}/api/v1/jira/issue/link/delete/10311"}},
+}
+
+// jiraReads are the reads the capture pass met on the way (issue.read's, in no write group):
+// --jql writes' search first, then lookups of comments, links, attachments and watchers.
+var jiraReads = [][2]string{
+	{"POST", "/ex/jira/{cloud}/rest/api/3/jql/parse"},
+	{"POST", "/cli/{cloud}/api/v1/jira/issue/search/jql"},
+	{"GET", "/cli/{cloud}/api/v1/jira/issue/DEV-12/comment"},
+	{"GET", "/cli/{cloud}/api/v1/jira/groups/picker"},
+	{"GET", "/cli/{cloud}/api/v1/jira/project/DEV/role"},
+	{"GET", "/cli/{cloud}/api/v1/jira/issue/link-types"},
+	{"GET", "/cli/{cloud}/api/v1/jira/issue/DEV-12/link/list"},
+	{"GET", "/cli/{cloud}/api/v1/jira/issue/attachment/list/DEV-12"},
+	{"GET", "/cli/{cloud}/api/v1/jira/issue/DEV-12/watcher"},
+}
+
+func TestJiraGroups(t *testing.T) {
+	c := Get("jira")
+	params := map[string]string{"cloudId": cloud}
+	expand := func(groups []string) []pathmatch.Rule {
+		t.Helper()
+		rules, err := c.Expand(groups, params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rules
+	}
+	req := func(r [2]string) (string, string) { return r[0], strings.ReplaceAll(r[1], "{cloud}", cloud) }
+	for _, g := range c.GroupNames() {
+		if _, ok := jiraWrites[g]; !ok && g != "issue.read" {
+			t.Errorf("group %s has no captured requests in the test", g)
+		}
+	}
+	for g, reqs := range jiraWrites {
+		with := expand([]string{g})
+		var others []string
+		for _, o := range c.GroupNames() {
+			if o != g {
+				others = append(others, o)
+			}
+		}
+		without := expand(others)
+		for _, r := range reqs {
+			m, p := req(r)
+			if !pathmatch.Match(with, m, p) {
+				t.Errorf("%s: %s %s refused", g, m, p)
+			}
+			if pathmatch.Match(without, m, p) {
+				t.Errorf("every group but %s: %s %s passes", g, m, p)
+			}
+			if other := "11111111-2222-3333-4444-555555555555"; pathmatch.Match(with, m, strings.ReplaceAll(p, cloud, other)) {
+				t.Errorf("%s: %s %s passes on another site", g, m, p)
+			}
+		}
+	}
+	read := expand([]string{"issue.read"})
+	for _, r := range jiraReads {
+		m, p := req(r)
+		if !pathmatch.Match(read, m, p) {
+			t.Errorf("issue.read: %s %s refused", m, p)
+		}
+		for g := range jiraWrites {
+			if pathmatch.Match(expand([]string{g}), m, p) {
+				t.Errorf("%s: read %s %s passes", g, m, p)
+			}
+		}
+	}
+	// Methods a group does not have, on its own paths.
+	for _, tc := range []struct{ group, method, path string }{
+		{"issue.create", "DELETE", "/cli/{cloud}/api/v1/jira/issue"},
+		{"issue.delete", "PUT", "/cli/{cloud}/api/v1/jira/issue"},
+		{"comment.add", "PUT", "/cli/{cloud}/api/v1/jira/issue/comment"},
+		{"comment.edit", "POST", "/cli/{cloud}/api/v1/jira/issue/comment"},
+		{"comment.edit", "DELETE", "/cli/{cloud}/api/v1/jira/issue/DEV-12/comment/10042"},
+		{"worklog.add", "DELETE", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/worklog/10107"},
+		{"watcher.delete", "POST", "/cli/{cloud}/api/v1/jira/issue/DEV-12/watcher"},
+		{"issue.create", "POST", "/ex/jira/{cloud}/rest/api/3/issue"},
+	} {
+		m, p := req([2]string{tc.method, tc.path})
+		if pathmatch.Match(expand([]string{tc.group}), m, p) {
+			t.Errorf("%s: %s %s passes", tc.group, m, p)
+		}
 	}
 }
 

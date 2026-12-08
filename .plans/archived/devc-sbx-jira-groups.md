@@ -1,11 +1,11 @@
 # devc-sbx-jira-groups — Jira `allow` groups beyond `issue.read`
 
-**Ready to implement: step 0 has run and the groups are confirmed (2026-12-08).** Last of three, after [devc-sbx-services](archived/devc-sbx-services.md) (the catalog, the
-matcher, `allow` replacing `write`) and [devc-sbx-gh-api](archived/devc-sbx-gh-api.md). Built on a machine
+**Done 2026-12-08** (the by-hand check on a Jira machine not run; it is in devc-sbx-host-tests.md). Last of three, after [devc-sbx-services](devc-sbx-services.md) (the catalog, the
+matcher, `allow` replacing `write`) and [devc-sbx-gh-api](devc-sbx-gh-api.md). Built on a machine
 that can reach a real Jira Cloud site with a classic API token.
 
 Fills `devc-sbx/proxy/catalog/jira.json` with the groups in
-[design/devc-sbx-services.md](design/devc-sbx-services.md) § `jira`, so an agent can comment, log
+[design/devc-sbx-services.md](../design/devc-sbx-services.md) § `jira`, so an agent can comment, log
 time, create, edit and transition issues, and, only when listed, delete. Data only, plus tests and
 docs: no proxy or CLI code changes unless step 0 finds a request the catalog format cannot express
 (stop and report it).
@@ -14,13 +14,13 @@ docs: no proxy or CLI code changes unless step 0 finds a request the catalog for
 
 - [x] Step 0: capture pass (below); write the catalog of requests per group into this plan
 - [x] User confirms the group list (adds, drops or renames) from step 0's table
-- [ ] `catalog/jira.json`: every confirmed group; `public` re-checked
-- [ ] Tests: per group, the captured requests pass with the group and fail without it; no group's
+- [x] `catalog/jira.json`: every confirmed group; `public` re-checked
+- [x] Tests: per group, the captured requests pass with the group and fail without it; no group's
       rules match another group's captured requests unless step 0 found them shared
-- [ ] README: the Jira groups table, what each acli command needs
-- [ ] Config contract: `services.jira.allow` group list final ("draft" removed); Gaps line closed
-- [ ] Design doc: services doc's Jira table final
-- [ ] Host test cases: one case per group in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) § Jira
+- [x] README: the Jira groups table, what each acli command needs
+- [x] Config contract: `services.jira.allow` group list final ("draft" removed); Gaps line closed
+- [x] Design doc: services doc's Jira table final
+- [x] Host test cases: one case per group in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md) § Jira
 
 ## Step 0: capture pass
 
@@ -153,8 +153,9 @@ Also record:
 
 ## Validation
 
-- `go test ./...` in `devc-sbx/proxy` (catalog tests with step 0's recorded requests);
-  `deno task test` in `devc-sbx/cli` (group names accepted).
-- By hand on the Jira machine: with `allow: ["issue.read", "comment.add"]`, `acli jira workitem
+- [x] `go test ./...` in `devc-sbx/proxy` (catalog tests with step 0's recorded requests);
+      `deno task test` in `devc-sbx/cli` (group names accepted).
+- [ ] By hand on the Jira machine (not run here: no Jira site or Docker in the build container;
+      it is the first case under Jira groups in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md)): with `allow: ["issue.read", "comment.add"]`, `acli jira workitem
   comment create` works and `workitem edit` is refused (the proxy log has the reason; acli prints
-  a generic error); with `issue.delete` absent, `workitem delete` is refused.
+      a generic error); with `issue.delete` absent, `workitem delete` is refused.

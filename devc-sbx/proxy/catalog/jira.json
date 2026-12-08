@@ -19,6 +19,112 @@
           "/cli/{cloudId}/api/v1/jira/issue/search/approximate-count"
         ]
       }
+    ],
+    "issue.create": [
+      {
+        "methods": ["POST"],
+        "paths": [
+          "/cli/{cloudId}/api/v1/jira/issue",
+          "/cli/{cloudId}/api/v1/jira/issue/bulk-create",
+          "/cli/{cloudId}/api/v1/jira/issue/clone"
+        ]
+      }
+    ],
+    "issue.edit": [
+      {
+        "methods": ["PUT"],
+        "paths": [
+          "/cli/{cloudId}/api/v1/jira/issue",
+          "/cli/{cloudId}/api/v1/jira/issue/assign"
+        ]
+      }
+    ],
+    "issue.transition": [
+      {
+        "methods": ["POST"],
+        "paths": ["/cli/{cloudId}/api/v1/jira/issue/transition"]
+      }
+    ],
+    "issue.delete": [
+      { "methods": ["DELETE"], "paths": ["/cli/{cloudId}/api/v1/jira/issue"] }
+    ],
+    "issue.archive": [
+      {
+        "methods": ["PUT"],
+        "paths": [
+          "/cli/{cloudId}/api/v1/jira/issue/archive",
+          "/cli/{cloudId}/api/v1/jira/issue/unarchive"
+        ]
+      }
+    ],
+    "comment.add": [
+      {
+        "methods": ["POST"],
+        "paths": ["/cli/{cloudId}/api/v1/jira/issue/comment"]
+      }
+    ],
+    "comment.edit": [
+      {
+        "methods": ["PUT"],
+        "paths": [
+          "/cli/{cloudId}/api/v1/jira/issue/*/comment/*",
+          "/cli/{cloudId}/api/v1/jira/issue/comment"
+        ]
+      }
+    ],
+    "comment.delete": [
+      {
+        "methods": ["DELETE"],
+        "paths": ["/cli/{cloudId}/api/v1/jira/issue/*/comment/*"]
+      }
+    ],
+    "worklog.add": [
+      {
+        "methods": ["POST"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/*/worklog"]
+      }
+    ],
+    "worklog.edit": [
+      {
+        "methods": ["PUT"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/*/worklog/*"]
+      }
+    ],
+    "worklog.delete": [
+      {
+        "methods": ["DELETE"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/*/worklog/*"]
+      }
+    ],
+    "attachment.add": [
+      {
+        "methods": ["POST"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/*/attachments"]
+      }
+    ],
+    "attachment.delete": [
+      {
+        "methods": ["DELETE"],
+        "paths": ["/cli/{cloudId}/api/v1/jira/issue/attachment/delete/*"]
+      }
+    ],
+    "watcher.delete": [
+      {
+        "methods": ["DELETE"],
+        "paths": ["/cli/{cloudId}/api/v1/jira/issue/*/watcher"]
+      }
+    ],
+    "link.add": [
+      {
+        "methods": ["POST"],
+        "paths": ["/cli/{cloudId}/api/v1/jira/issue/link"]
+      }
+    ],
+    "link.delete": [
+      {
+        "methods": ["DELETE"],
+        "paths": ["/cli/{cloudId}/api/v1/jira/issue/link/delete/*"]
+      }
     ]
   }
 }

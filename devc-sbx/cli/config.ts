@@ -857,8 +857,12 @@ export const STARTER_CONFIG =
     //   "site": "yourcompany.atlassian.net",
     //   // Your Atlassian account's email (often not your git email).
     //   "email": "you@example.com",
-    //   // What acli (and curl) may do: "issue.read" views and searches issues. Without
-    //   // "allow", nothing passes.
+    //   // What acli (and curl) may do; without "allow", nothing passes. "issue.read" views
+    //   // and searches issues; writes add their group: issue.create, issue.edit,
+    //   // issue.transition, issue.delete, issue.archive, comment.add, comment.edit,
+    //   // comment.delete, worklog.add, worklog.edit, worklog.delete, attachment.add,
+    //   // attachment.delete, watcher.delete, link.add, link.delete. A --jql form also needs
+    //   // issue.read.
     //   "allow": ["issue.read"]
     // },
     // Any other name is a custom service: a token the proxy holds, the hosts it is sent to,

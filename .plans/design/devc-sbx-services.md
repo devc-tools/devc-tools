@@ -97,11 +97,11 @@ the host, reaching only the proxy.
   config file rather than env (pointed at it from `devc.jsonc` or dotfiles).
 - `auth`: where the client sends the placeholder, and the only place the proxy swaps it.
 
-  | `auth`                            | The client sends                                   | The proxy forwards                       |
-  | --------------------------------- | -------------------------------------------------- | ---------------------------------------- |
-  | `"bearer"` (default)              | `Authorization: Bearer <placeholder>`              | `Authorization: Bearer <token>`          |
-  | `{ "header": "X-Api-Key" }`       | `X-Api-Key: <placeholder>`                         | `X-Api-Key: <token>`                     |
-  | `{ "basic": "user@example.com" }` | `Authorization: Basic base64(user:<placeholder>)`  | the same with the token as the password  |
+  | `auth`                            | The client sends                                  | The proxy forwards                      |
+  | --------------------------------- | ------------------------------------------------- | --------------------------------------- |
+  | `"bearer"` (default)              | `Authorization: Bearer <placeholder>`             | `Authorization: Bearer <token>`         |
+  | `{ "header": "X-Api-Key" }`       | `X-Api-Key: <placeholder>`                        | `X-Api-Key: <token>`                    |
+  | `{ "basic": "user@example.com" }` | `Authorization: Basic base64(user:<placeholder>)` | the same with the token as the password |
 
   The placeholder anywhere else (another header, the query, another form) is refused (403). A
   token in the query string (`?api_key=`) is not offered: it lands in logs, and is later if a
@@ -128,16 +128,16 @@ requests `allow` lets through.
 
 ## On a service's hosts
 
-| Request                                   | Result                       |
-| ----------------------------------------- | ---------------------------- |
-| `Host` header naming another host         | 400                          |
-| another service's placeholder             | stripped (every header)      |
-| an unsafe path, placeholder or not        | 403                          |
-| the placeholder in a form other than auth | 403                          |
-| matches no `allow` rule (nor `public`)    | 403 `devc-sbx: <reason>`     |
-| matches only `public`, with placeholder   | 403                          |
-| matches `allow`, carries the placeholder  | the token swapped in; sent   |
-| matches `allow`, no placeholder           | sent untouched               |
+| Request                                   | Result                     |
+| ----------------------------------------- | -------------------------- |
+| `Host` header naming another host         | 400                        |
+| another service's placeholder             | stripped (every header)    |
+| an unsafe path, placeholder or not        | 403                        |
+| the placeholder in a form other than auth | 403                        |
+| matches no `allow` rule (nor `public`)    | 403 `devc-sbx: <reason>`   |
+| matches only `public`, with placeholder   | 403                        |
+| matches `allow`, carries the placeholder  | the token swapped in; sent |
+| matches `allow`, no placeholder           | sent untouched             |
 
 Checked in this order. Refusals are JSON, `{"message":"devc-sbx: <reason>"}`, for every entry
 (Claude's included; the earlier Anthropic and Jira error shapes are gone).
@@ -146,23 +146,41 @@ Checked in this order. Refusals are JSON, `{"message":"devc-sbx: <reason>"}`, fo
 
 ### `jira`
 
-`write` is replaced by groups. Draft, to be confirmed by a capture pass (acli's own
-`/cli/<cloudId>/…` endpoints are undocumented, so each group's exact paths come from running
-every acli command through the proxy in log-only mode, as devc-sbx-jira did for the reads):
+`write` is replaced by groups, confirmed by devc-sbx-jira-groups' capture pass (acli
+1.3.42-stable, 2026-12-08: every acli command run through a logging proxy, and the REST call
+where acli has none). Paths below drop the prefixes: `/cli/…` is `/cli/{cloudId}/api/v1/jira`,
+`/ex/…` is `/ex/jira/{cloudId}/rest/api/3`.
 
-| Noun         | Verbs                                                                |
-| ------------ | -------------------------------------------------------------------- |
-| `issue`      | `read` (view, search, JQL; today's `write: false`), `create`, `edit`, `transition`, `delete` |
-| `comment`    | `add`, `edit`, `delete`                                              |
-| `worklog`    | `add`, `edit`, `delete`                                              |
-| `link`       | `add`, `delete`                                                      |
-| `attachment` | `add`, `delete`                                                      |
+| Group               | Requests (acli command, or REST where acli has none)                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `issue.read`        | `GET`, `HEAD`, `OPTIONS` on `/ex/**` and `/cli/**`; `POST /ex/…/jql/parse`, `/cli/…/issue/search/jql`, `/cli/…/issue/search/approximate-count` |
+| `issue.create`      | `POST /cli/…/issue` (`create`, sub-tasks), `/cli/…/issue/bulk-create` (`create-bulk`), `/cli/…/issue/clone` (`clone`)                          |
+| `issue.edit`        | `PUT /cli/…/issue` (`edit`), `/cli/…/issue/assign` (`assign`)                                                                                  |
+| `issue.transition`  | `POST /cli/…/issue/transition`                                                                                                                 |
+| `issue.delete`      | `DELETE /cli/…/issue`                                                                                                                          |
+| `issue.archive`     | `PUT /cli/…/issue/archive`, `/cli/…/issue/unarchive`                                                                                           |
+| `comment.add`       | `POST /cli/…/issue/comment` (`comment create`)                                                                                                 |
+| `comment.edit`      | `PUT /cli/…/issue/*/comment/*` (`comment update`), `/cli/…/issue/comment` (`comment create --edit-last`)                                       |
+| `comment.delete`    | `DELETE /cli/…/issue/*/comment/*`                                                                                                              |
+| `worklog.add`       | REST `POST /ex/…/issue/*/worklog`                                                                                                              |
+| `worklog.edit`      | REST `PUT /ex/…/issue/*/worklog/*`                                                                                                             |
+| `worklog.delete`    | REST `DELETE /ex/…/issue/*/worklog/*`                                                                                                          |
+| `attachment.add`    | REST `POST /ex/…/issue/*/attachments`                                                                                                          |
+| `attachment.delete` | `DELETE /cli/…/issue/attachment/delete/*`                                                                                                      |
+| `watcher.delete`    | `DELETE /cli/…/issue/*/watcher` (`watcher remove`; acli has no watcher add)                                                                    |
+| `link.add`          | `POST /cli/…/issue/link` (`link create`)                                                                                                       |
+| `link.delete`       | `DELETE /cli/…/issue/link/delete/*` (`link delete`)                                                                                            |
 
-A group covers acli's endpoints for the operation and the documented REST ones
-(`/ex/jira/<cloudId>/rest/api/3/…`), so curl works too; where acli has no command for one (it may
-have none for worklogs), the group is the REST paths only. Reads sent as POST (acli's three
-search POSTs) are exact-path rules in `issue.read`, never a prefix. A group allows a kind of
-operation, not its content: `issue.edit` can blank a description (Jira's history keeps it).
+A group covers acli's endpoints for the operation; acli sends no write through the documented
+REST paths, so only the worklog and attachment-add groups (which acli has no command for) name
+REST paths. `/cli/…/issue` (create, edit, delete) and `/cli/…/issue/comment` (add, edit-last)
+are shared paths told apart by method. Bulk is not a separate endpoint: acli sends every key
+(a `--jql` form's too) in one request to the single-key path, so a group allows multi-issue
+changes; only `create-bulk` has its own path, in `issue.create`. `--jql` forms search first
+(`issue.read`). Reads sent as POST (acli's three search POSTs) are exact-path rules in
+`issue.read`, never a prefix. A group allows a kind of operation, not its content: `issue.edit`
+can blank a description (Jira's history keeps it). Comment edits and deletes cannot be limited
+to the user's own comments by path; Jira's permissions decide.
 
 The groups are in `catalog/jira.json`; the policy names them with the cloud id as a param.
 
@@ -174,13 +192,13 @@ The groups are in `catalog/jira.json`; the policy names them with the cloud id a
 - `allow` per repo: next to `push`, `tags` and `workflows`. Final (built 2026-12-08; the
   [plan](../archived/devc-sbx-gh-api.md) has the command table, the README the user's):
 
-  | Noun      | Verbs                                                           |
-  | --------- | --------------------------------------------------------------- |
-  | `repo`    | `read` (every read: GraphQL queries cannot be split by type)    |
-  | `pr`      | `create`, `edit`, `comment`, `review`, `merge`, `close`         |
-  | `issue`   | `create`, `edit`, `comment`, `close`, `delete`                  |
-  | `actions` | `rerun`, `cancel`, `dispatch`, `delete`                         |
-  | `release` | `create`, `edit`, `delete`                                      |
+  | Noun      | Verbs                                                        |
+  | --------- | ------------------------------------------------------------ |
+  | `repo`    | `read` (every read: GraphQL queries cannot be split by type) |
+  | `pr`      | `create`, `edit`, `comment`, `review`, `merge`, `close`      |
+  | `issue`   | `create`, `edit`, `comment`, `close`, `delete`               |
+  | `actions` | `rerun`, `cancel`, `dispatch`, `delete`                      |
+  | `release` | `create`, `edit`, `delete`                                   |
 
 - **An API write never reaches past the git rules** (decided 2026-12-08): a merge (into any base)
   is checked as a push to the base branch, `workflows` included; `--delete-branch` and a
@@ -213,18 +231,41 @@ fold back into it). `anthropic` and `jira` go, into `credentials`. Every entry e
   "placeholder": "DEVCSBX_…",
   "github": {
     "allow": ["user.read"],
-    "repos": { "owner/repo": { "push": [], "tags": [], "workflows": false, "allow": ["repo.read", "pr.create"] } },
+    "repos": {
+      "owner/repo": {
+        "push": [],
+        "tags": [],
+        "workflows": false,
+        "allow": ["repo.read", "pr.create"]
+      }
+    },
     "unlisted": "anonymous"
   },
   "egress": { "mode": "open", "private": "deny", "allow": [], "deny": [] },
   "credentials": [
-    { "service": "claude", "placeholder": "sk-ant-oat01-DEVCSBX_…", "hosts": ["api.anthropic.com"],
-      "auth": "bearer", "rules": [{ "methods": ["*"], "paths": ["/**"] }] },
-    { "service": "jira", "placeholder": "DEVCSBX_…", "hosts": ["api.atlassian.com"],
+    {
+      "service": "claude",
+      "placeholder": "sk-ant-oat01-DEVCSBX_…",
+      "hosts": ["api.anthropic.com"],
+      "auth": "bearer",
+      "rules": [{ "methods": ["*"], "paths": ["/**"] }]
+    },
+    {
+      "service": "jira",
+      "placeholder": "DEVCSBX_…",
+      "hosts": ["api.atlassian.com"],
       "auth": { "basic": "you@example.com" },
-      "catalog": "jira", "params": { "cloudId": "…" }, "groups": ["issue.read", "comment.add"] },
-    { "service": "sentry", "placeholder": "DEVCSBX_…", "hosts": ["sentry.io", "us.sentry.io"],
-      "auth": "bearer", "rules": [{ "methods": ["GET"], "paths": ["/api/0/**"] }] }
+      "catalog": "jira",
+      "params": { "cloudId": "…" },
+      "groups": ["issue.read", "comment.add"]
+    },
+    {
+      "service": "sentry",
+      "placeholder": "DEVCSBX_…",
+      "hosts": ["sentry.io", "us.sentry.io"],
+      "auth": "bearer",
+      "rules": [{ "methods": ["GET"], "paths": ["/api/0/**"] }]
+    }
   ]
 }
 ```
@@ -278,7 +319,7 @@ Already up: acme
 ## Later
 
 - Tokens in the query string; custom services on a port other than 443; wildcard hosts.
-- Jira admin, permission and bulk groups; GitHub groups beyond the table.
+- Jira admin and permission groups; GitHub groups beyond the table.
 - Two services of one built-in kind (a `kind` key), if a concrete need comes.
 
 ## Follow-up plans
@@ -292,8 +333,8 @@ In this order (Jira last: it is built on a machine with Jira access):
 2. [devc-sbx-gh-api](../archived/devc-sbx-gh-api.md) (done 2026-12-08; see "As built
    (devc-sbx-gh-api)" below): `catalog/github.json`, account-level and per-repo `allow`, REST and
    GraphQL.
-3. [devc-sbx-jira-groups](../devc-sbx-jira-groups.md) (not ready: capture pass on a Jira
-   machine): the rest of Jira's groups, as catalog data.
+3. [devc-sbx-jira-groups](../archived/devc-sbx-jira-groups.md) (done 2026-12-08): the rest of
+   Jira's groups, as catalog data, from a capture pass of acli 1.3.42.
 
 ## As built (devc-sbx-services, 2026-12-08)
 

@@ -5,7 +5,7 @@ by the proxy's and CLI's tests; the host checks (Validation) are left for the us
 capture ran (`gh-capture-20261208105945/`, local and git-ignored) and the user confirmed the
 groups and rules below.
 Second of three: after [devc-sbx-services](devc-sbx-services.md) (the catalog format, the path
-matcher, policy version 1), before [devc-sbx-jira-groups](../devc-sbx-jira-groups.md).
+matcher, policy version 1), before [devc-sbx-jira-groups](devc-sbx-jira-groups.md).
 
 Opens api.github.com (refused since devc-sbx-proxy-git) under account-level and per-repo `allow`
 groups ([design/devc-sbx-services.md](../design/devc-sbx-services.md) § `github`, decided

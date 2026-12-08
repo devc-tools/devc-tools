@@ -1,6 +1,6 @@
 # devc-sbx-service-cmd — `devc-sbx service [NAME]`: a service's settings and what it may be allowed
 
-**Ready, after [devc-sbx-jira-groups](devc-sbx-jira-groups.md)** (so every Jira group exists when
+**Ready, after [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md)** (so every Jira group exists when
 the descriptions are written). Shape agreed with the user 2026-12-08 as a starting point; they may
 tweak it in use.
 

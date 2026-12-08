@@ -551,6 +551,27 @@ Deno.test('services.jira: credential, site and email required; allow is catalog 
     ...ok,
     allow: ['issue.read'],
   });
+  // Every group of the catalog (devc-sbx-jira-groups' capture pass) is accepted.
+  const all = [
+    'attachment.add',
+    'attachment.delete',
+    'comment.add',
+    'comment.delete',
+    'comment.edit',
+    'issue.archive',
+    'issue.create',
+    'issue.delete',
+    'issue.edit',
+    'issue.read',
+    'issue.transition',
+    'link.add',
+    'link.delete',
+    'watcher.delete',
+    'worklog.add',
+    'worklog.delete',
+    'worklog.edit',
+  ];
+  assertEquals(jira({ ...ok, allow: all }), { ...ok, allow: all });
   assertEquals(
     parseConfig(
       `{ "services": { "jira": {
@@ -596,7 +617,7 @@ Deno.test('services.jira: credential, site and email required; allow is catalog 
   }
   refuses(
     { services: { jira: { ...ok, allow: ['issue.write'] } } },
-    'unknown group issue.write (groups: issue.read)',
+    `unknown group issue.write (groups: ${all.join(', ')})`,
   );
   for (const allow of ['issue.read', [3], [{ methods: ['GET'] }]]) {
     refuses({ services: { jira: { ...ok, allow } } }, `${k}.allow`);

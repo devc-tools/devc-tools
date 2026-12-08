@@ -108,7 +108,7 @@ this order.
       "credential": { "source": { "file": "~/.config/devc-sbx/jira-token" } },
       "site": "yourcompany.atlassian.net",
       "email": "you@example.com",
-      "allow": ["issue.read"] // groups; none listed: no access
+      "allow": ["issue.read"] // groups; none listed: no access; see "Jira groups"
     },
     "sentry": { // any other name: your own service; see "Your own services"
       "credential": {
@@ -200,7 +200,7 @@ allowed"}`), with or without the stand-in.
   [the GitHub credential](#the-github-credential): exactly one of `command`, `env` or `file`. The
   file never holds the value itself.
 - **`allow` is opt-in.** Nothing is allowed until named: GitHub repos are listed and take API
-  groups ([GitHub API groups](#github-api-groups)), Jira takes groups (`issue.read`), your own services take method and path rules. Claude is the exception:
+  groups ([GitHub API groups](#github-api-groups)), Jira takes groups ([Jira groups](#jira-groups)), your own services take method and path rules. Claude is the exception:
   every request to `api.anthropic.com` is allowed.
 - **`up` on a running sandbox** applies `source` values, `hosts` and `allow` live. Adding or
   removing a service, or changing a `target`, takes `devc-sbx build` (the sandbox's environment is
@@ -236,40 +236,41 @@ rebuild.
 `gh` and anything else using `api.github.com` (and `uploads.github.com` for release assets) gets
 only what a listed group allows; nothing passes by default. A repo not listed under `repos` gets
 no API access at all, whatever `egress` says. Each request is judged by the proxy:
+
 - **REST**: by method and path.
 - **GraphQL**: by parsing the document. It must hold one operation, and the proxy resolves every
   object id with your token to the repo and type it belongs to.
 
 Account-level groups, in `services.github.allow` (they name no repo):
 
-| Group         | Allows                                                                                       |
-| ------------- | -------------------------------------------------------------------------------------------- |
-| `user.read`   | who you are: `GET /user`, `GET /`, `rate_limit`, GraphQL `viewer` (login, name, id, url, avatar only). `gh auth status` and `gh api user` need it |
+| Group         | Allows                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user.read`   | who you are: `GET /user`, `GET /`, `rate_limit`, GraphQL `viewer` (login, name, id, url, avatar only). `gh auth status` and `gh api user` need it       |
 | `search.read` | a search not scoped by `repo:` to listed repos (`gh status`, `gh search …` without `--repo`): it sees everything your token can, private repos included |
 
 Per-repo groups, in `services.github.repos."<owner>/<repo>".allow`:
 
-| Group              | `gh` commands                                                                     |
-| ------------------ | --------------------------------------------------------------------------------- |
+| Group              | `gh` commands                                                                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `repo.read`        | every read of the repo: `repo view`, `pr list/view/diff/checks/status`, `issue list/view/status`, `run list/view` and logs, `workflow list/view`, `release list/view/download`, labels, a search scoped by `repo:` |
-| `pr.create`        | `pr create`                                                                       |
-| `pr.edit`          | `pr edit` (title, body, base, labels), `pr ready` and `--undo`                    |
-| `pr.comment`       | `pr comment` (and `--edit-last`), replies to review threads                       |
-| `pr.review`        | `pr review`, pending reviews and their threads, resolve/unresolve, files viewed   |
-| `pr.merge`         | `pr merge` (also `--auto`, `--disable-auto`, `--delete-branch`)                   |
-| `pr.close`         | `pr close` (also `--comment`, `--delete-branch`), `pr reopen`                     |
-| `issue.create`     | `issue create`                                                                    |
-| `issue.edit`       | `issue edit` (title, body, labels, assignees)                                     |
-| `issue.comment`    | `issue comment` (and `--edit-last`)                                               |
-| `issue.close`      | `issue close` (also `--comment`, `--reason`), `issue reopen`                      |
-| `issue.delete`     | `issue delete`                                                                    |
-| `actions.rerun`    | `run rerun` (also `--failed`, `--job`)                                            |
-| `actions.cancel`   | `run cancel`                                                                      |
-| `actions.dispatch` | `workflow run`                                                                    |
-| `actions.delete`   | `run delete`                                                                      |
-| `release.create`   | `release create`, `release upload`                                                |
-| `release.edit`     | `release edit`                                                                    |
-| `release.delete`   | `release delete` (also `--cleanup-tag`), `release delete-asset`                   |
+| `pr.create`        | `pr create`                                                                                                                                                                                                        |
+| `pr.edit`          | `pr edit` (title, body, base, labels), `pr ready` and `--undo`                                                                                                                                                     |
+| `pr.comment`       | `pr comment` (and `--edit-last`), replies to review threads                                                                                                                                                        |
+| `pr.review`        | `pr review`, pending reviews and their threads, resolve/unresolve, files viewed                                                                                                                                    |
+| `pr.merge`         | `pr merge` (also `--auto`, `--disable-auto`, `--delete-branch`)                                                                                                                                                    |
+| `pr.close`         | `pr close` (also `--comment`, `--delete-branch`), `pr reopen`                                                                                                                                                      |
+| `issue.create`     | `issue create`                                                                                                                                                                                                     |
+| `issue.edit`       | `issue edit` (title, body, labels, assignees)                                                                                                                                                                      |
+| `issue.comment`    | `issue comment` (and `--edit-last`)                                                                                                                                                                                |
+| `issue.close`      | `issue close` (also `--comment`, `--reason`), `issue reopen`                                                                                                                                                       |
+| `issue.delete`     | `issue delete`                                                                                                                                                                                                     |
+| `actions.rerun`    | `run rerun` (also `--failed`, `--job`)                                                                                                                                                                             |
+| `actions.cancel`   | `run cancel`                                                                                                                                                                                                       |
+| `actions.dispatch` | `workflow run`                                                                                                                                                                                                     |
+| `actions.delete`   | `run delete`                                                                                                                                                                                                       |
+| `release.create`   | `release create`, `release upload`                                                                                                                                                                                 |
+| `release.edit`     | `release edit`                                                                                                                                                                                                     |
+| `release.delete`   | `release delete` (also `--cleanup-tag`), `release delete-asset`                                                                                                                                                    |
 
 - **List `repo.read` alongside write groups.** A write group does not include reads, and `gh`
   reads before nearly every write (it looks the PR up before commenting on it).
@@ -388,7 +389,7 @@ the proxy swaps it for the real token on `api.atlassian.com`, only on the reques
        "credential": { "source": { "file": "~/.config/devc-sbx/jira-token" } },
        "site": "yourcompany.atlassian.net",
        "email": "you@example.com", // your Atlassian account's email (often not your git email)
-       "allow": ["issue.read"] // the groups; none (the default): no access
+       "allow": ["issue.read"] // the groups (see "Jira groups"); none (the default): no access
      }
    }
    ```
@@ -409,12 +410,7 @@ the proxy swaps it for the real token on `api.atlassian.com`, only on the reques
 Then, in the sandbox: `acli jira workitem search --jql 'project = AB' --limit 10`,
 `acli jira workitem view AB-123`, and so on.
 
-- **`issue.read`**, the one group so far: on your site's Jira paths (`/ex/jira/<cloud id>/…` and
-  acli's `/cli/<cloud id>/api/v1/jira/…`), `GET`, `HEAD` and `OPTIONS` pass, and three `POST`s
-  acli's searches send (`…/rest/api/3/jql/parse`, `…/api/v1/jira/issue/search/jql` and
-  `…/issue/search/approximate-count`); every other request there is refused. More groups
-  (writes among them) are to come. The groups are defined in
-  [proxy/catalog/jira.json](proxy/catalog/jira.json), built into the proxy.
+- **What may pass** is the groups in `allow`: see [Jira groups](#jira-groups).
 - **A refusal shows only acli's own message**, such as `✗ Error: failed to fetch work item
   details`: acli does not print the proxy's reason. The proxy's log has it
   (`docker logs devc-sbx-<name>-proxy`, a line with `"op":"jira"`, the method, path and reason,
@@ -431,6 +427,53 @@ Then, in the sandbox: `acli jira workitem search --jql 'project = AB' --limit 10
   them); `as.atlassian.com` was not tried refused.
 - The stand-in is a plain `DEVCSBX_…` string; acli's stored login
   (`~/.config/acli/jira_config.yaml` in the sandbox) holds only it.
+
+### Jira groups
+
+`acli` (and `curl` with the stand-in) gets only what a listed group allows on your site's Jira
+paths: `/ex/jira/<cloud id>/rest/api/3/…` (Jira's REST API) and acli's own
+`/cli/<cloud id>/api/v1/jira/…`, both on `api.atlassian.com`. Each request is judged by method
+and path. The groups are defined in [proxy/catalog/jira.json](proxy/catalog/jira.json), built
+into the proxy; the paths are those acli 1.3.42 was seen to use.
+
+| Group               | `acli jira workitem …` commands (REST where acli has none)                                                |
+| ------------------- | --------------------------------------------------------------------------------------------------------- |
+| `issue.read`        | every read: `view`, `search`, the `list` commands, … (see below)                                          |
+| `issue.create`      | `create` (also a sub-task, `--parent`), `create-bulk`, `clone`                                            |
+| `issue.edit`        | `edit` (summary, description, labels added and removed), `assign` (also `--remove-assignee`)              |
+| `issue.transition`  | `transition`                                                                                              |
+| `issue.delete`      | `delete`                                                                                                  |
+| `issue.archive`     | `archive`, `unarchive`                                                                                    |
+| `comment.add`       | `comment create`                                                                                          |
+| `comment.edit`      | `comment update`, `comment create --edit-last`                                                            |
+| `comment.delete`    | `comment delete`                                                                                          |
+| `worklog.add`       | none in acli: REST `POST …/rest/api/3/issue/<key>/worklog`                                                |
+| `worklog.edit`      | none in acli: REST `PUT …/rest/api/3/issue/<key>/worklog/<id>`                                            |
+| `worklog.delete`    | none in acli: REST `DELETE …/rest/api/3/issue/<key>/worklog/<id>`                                         |
+| `attachment.add`    | none in acli: REST `POST …/rest/api/3/issue/<key>/attachments` (multipart, `X-Atlassian-Token: no-check`) |
+| `attachment.delete` | `attachment delete`                                                                                       |
+| `watcher.delete`    | `watcher remove` (acli has no command to add a watcher)                                                   |
+| `link.add`          | `link create` (`--type` takes the link type's name, e.g. `Blocks`)                                        |
+| `link.delete`       | `link delete`                                                                                             |
+
+- **`issue.read`** passes `GET`, `HEAD` and `OPTIONS` on both prefixes, and the three `POST`s a
+  search sends (`…/rest/api/3/jql/parse`, `…/issue/search/jql`,
+  `…/issue/search/approximate-count`).
+- **List `issue.read` alongside write groups** when a command looks issues up first: every
+  `--jql` or `--filter` form (`edit`, `assign`, `transition`, `delete`, `archive`, `clone`,
+  `comment create`) searches before it writes. A command on given keys makes no read first.
+- **A group allows many issues at once.** acli sends one request with every key (a `--jql`
+  form included) to the same path as for one key, so a group cannot keep bulk changes out.
+- **Deletes are ordinary groups**, off until listed: `issue.delete`, `comment.delete`,
+  `worklog.delete`, `attachment.delete`, `watcher.delete`, `link.delete`.
+- **Comment edits and deletes are not limited to your own comments** by the proxy (the path
+  names only the issue and the comment); Jira's permissions decide.
+- **Jira still decides.** A group lets a request through the proxy; your project permissions
+  may still refuse it. A group covers a kind of operation, not content (`issue.edit` can blank
+  a field).
+- **Refused:** anything in no group, such as Jira's REST writes other than worklogs and
+  attachments (`POST …/rest/api/3/issue` and the like; use acli), and every request on another
+  site's cloud id.
 
 ### Your own services
 
