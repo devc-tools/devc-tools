@@ -52,6 +52,12 @@ Deno.test('commands, PATH, NAME and flags', () => {
     flags: new Set<string>(),
     cmd: [],
   });
+  assertEquals(parseArgs(['service']), {
+    command: 'service',
+    flags: new Set<string>(),
+    cmd: [],
+  });
+  assertEquals(parseArgs(['service', 'jira']).name, 'jira');
 });
 
 Deno.test('bad arguments are exit 2; -p/--profile is not taken', () => {
@@ -79,6 +85,9 @@ Deno.test('bad arguments are exit 2; -p/--profile is not taken', () => {
       ['version', 'x'],
       ['rm', '--accept'],
       ['rm', '--yes=1'],
+      ['service', 'jira', 'github'],
+      ['service', '--yes'],
+      ['service', '--name', 'jira'],
     ]
   ) {
     const err = assertThrows(() => parseArgs(argv), SandboxError);
@@ -118,6 +127,7 @@ Commands:
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
   status  [NAME]                      show a sandbox, its workspace and its policy
   ls                                  list sandboxes
+  service [NAME]                      show a service's settings and what it may be allowed
   exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
   version                             print the version (also --version)
 
@@ -147,6 +157,17 @@ Deno.test("help: each command's block with <cmd> --help, -h and help <cmd>; --he
     'Usage: devc-sbx exec [NAME] [-- cmd…]\n\nOpens a login shell in a sandbox. With "-- cmd…", runs cmd and exits with its exit code.',
   );
   assertEquals(
+    COMMAND_HELP.service,
+    `Usage: devc-sbx service [NAME]
+
+Shows a service's settings in config.jsonc and every group its "allow" can hold, each
+with what it lets the agent do, the allowed ones marked ✓. NAME is github, claude, jira or
+one of your own services; without NAME, one line per service.
+
+Reads only config.jsonc (the defaults when there is none): needs no sandbox or Docker,
+and reads no credential. Changes apply at "devc-sbx up".`,
+  );
+  assertEquals(
     COMMAND_HELP.version,
     'Usage: devc-sbx version\n\nPrints the version (also devc-sbx --version).',
   );
@@ -159,6 +180,7 @@ Deno.test("help: each command's block with <cmd> --help, -h and help <cmd>; --he
       'rm',
       'status',
       'ls',
+      'service',
       'exec',
       'version',
     ]

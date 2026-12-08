@@ -62,6 +62,8 @@ export interface Catalog {
   params?: Record<string, string>;
   public?: PathRule[];
   groups: Record<string, PathRule[]>;
+  /** Each group's one line for people (`devc-sbx service`); the proxy only checks them. */
+  descriptions: Record<string, string>;
 }
 
 /** The proxy's catalogs, by name: the very files it embeds. */
@@ -91,7 +93,38 @@ export interface GitHubGroup {
 export const GITHUB_CATALOG: {
   params?: Record<string, string>;
   groups: Record<string, GitHubGroup>;
+  descriptions: Record<string, string>;
 } = githubCatalog;
+
+/** The built-ins with a group catalog: the catalog's name is the service's. */
+export type CatalogService = 'github' | 'jira';
+
+/** A catalog's groups in the file's order (`groups` key order); GitHub's of one level only. */
+export function catalogGroups(
+  catalog: CatalogService,
+  level?: GitHubLevel,
+): string[] {
+  if (catalog === 'jira') return Object.keys(CATALOGS.jira.groups);
+  return Object.entries(GITHUB_CATALOG.groups)
+    .filter(([, g]) =>
+      level === undefined || (g.account === true) === (level === 'account')
+    )
+    .map(([n]) => n);
+}
+
+/** A group's one-line description (`descriptions` in the catalog), or "" when it has none. */
+export function groupDescription(
+  catalog: CatalogService,
+  group: string,
+): string {
+  const c = catalog === 'jira' ? CATALOGS.jira : GITHUB_CATALOG;
+  return c.descriptions[group] ?? '';
+}
+
+/** The unknown-group error's last line: where each group's meaning is. */
+export function groupsPointer(catalog: CatalogService): string {
+  return `Run "devc-sbx service ${catalog}" for each group's meaning.`;
+}
 
 /** Where a GitHub group is named: `services.github.allow` or a repo's `allow`. */
 export type GitHubLevel = 'account' | 'repo';
@@ -117,7 +150,14 @@ export function parseGitHubGroups(
   if (!Array.isArray(v)) fail(key, 'must be a list of group names');
   const out = v.map((g, i) => {
     const why = githubGroupProblem(g, level);
-    if (why !== null) fail(`${key}[${i}]`, why);
+    if (why !== null) {
+      fail(
+        `${key}[${i}]`,
+        why.startsWith('unknown group')
+          ? `${why}\n${groupsPointer('github')}`
+          : why,
+      );
+    }
     return g as string;
   });
   if (new Set(out).size !== out.length) fail(key, 'lists a group twice');
@@ -457,7 +497,7 @@ export function parseRules(v: unknown, key: string): PathRule[] {
 export function parseGroups(
   v: unknown,
   key: string,
-  catalog: string,
+  catalog: 'jira',
 ): string[] {
   if (v === undefined) return [];
   if (!Array.isArray(v)) fail(key, 'must be a list of group names');
@@ -468,7 +508,7 @@ export function parseGroups(
         `${key}[${i}]`,
         `unknown group ${
           typeof g === 'string' ? g : JSON.stringify(g)
-        } (groups: ${known.join(', ')})`,
+        } (groups: ${known.join(', ')})\n${groupsPointer(catalog)}`,
       );
     }
     return g;

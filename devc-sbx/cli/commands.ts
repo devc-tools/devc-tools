@@ -1,4 +1,4 @@
-// The commands: up, build, down, rm, status, ls, exec, init. Every host effect goes through
+// The commands: up, build, down, rm, status, ls, service, exec, init. Every host effect goes through
 // `Deps`, so tests drive them with a fake runner and a temp home.
 
 import { basename, fromFileUrl, resolve } from '@std/path';
@@ -17,13 +17,19 @@ import { resolveRemoteEnv } from '@devc-tools/core/default_config.ts';
 import { mountSpecProblems, shellQuote } from '@devc-tools/core/mount_check.ts';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import {
+  type BranchRule,
+  type ClaudeService,
   CONFIG_FILE,
   DEFAULT_TARGET,
+  type GitHubService,
   type HerdrMode,
   HOST_TARGET,
   initConfig,
+  type JiraService,
   loadConfig,
+  loadConfigOrDefaults,
   type SandboxConfig,
+  type TagRule,
   writeNewFile,
 } from './config.ts';
 import {
@@ -158,13 +164,19 @@ import {
   readJiraCredential,
   resolveCloudId,
 } from './jira.ts';
-import { readCredential } from './credential.ts';
+import { type CredentialSource, readCredential } from './credential.ts';
 import {
   accessText,
   authText,
+  BUILTIN_SERVICES,
+  catalogGroups,
+  type CatalogService,
   customEntry,
+  type CustomService,
+  groupDescription,
   type PolicyCredential,
   SERVICE_PLACEHOLDER_RE,
+  type ServiceAuth,
 } from './services.ts';
 import { enableRelativeWorktreesAtUp } from './relative_worktrees.ts';
 
@@ -1654,6 +1666,253 @@ export async function ls(deps: Deps): Promise<number> {
         .join(''),
     );
   }
+  return EXIT.ok;
+}
+
+/** `service`'s usage line (also in `devc-sbx service --help`). */
+export const SERVICE_USAGE_LINE = 'Usage: devc-sbx service [NAME]';
+
+/** The last line of every one-service view. */
+const SERVICE_CHANGES =
+  'Changes apply at "devc-sbx up"; "devc-sbx status" shows a running sandbox\'s policy.';
+
+/** A credential source as written (never a value): `env NAME`, `file PATH`, `command ARGV`. */
+export function sourceText(s: CredentialSource): string {
+  if ('env' in s) return `env ${s.env}`;
+  if ('file' in s) return `file ${s.file}`;
+  return `command ${s.command.join(' ')}`;
+}
+
+/** A custom target's auth form as configured: `bearer`, `header X-Api-Key`, `basic user`. */
+function targetAuthText(a: ServiceAuth): string {
+  if (a === 'bearer') return 'bearer';
+  if ('header' in a) return `header ${a.header}`;
+  return `basic ${a.basic}`;
+}
+
+/** `label  value` rows, indented `indent`, labels padded to the widest + 2. */
+function settingRows(rows: [string, string][], indent: number): string[] {
+  const width = Math.max(...rows.map(([l]) => l.length)) + 2;
+  return rows.map(([l, v]) => `${' '.repeat(indent)}${l.padEnd(width)}${v}`);
+}
+
+/**
+ * A catalog's groups, one line each in the catalog's order: `✓ name` when allowed (two spaces
+ * otherwise), names padded to the longest + 2, then the description.
+ */
+function groupRows(
+  catalog: CatalogService,
+  groups: string[],
+  allowed: string[],
+  indent: number,
+): string[] {
+  const width = Math.max(...groups.map((g) => g.length)) + 2;
+  return groups.map((g) =>
+    `${' '.repeat(indent)}${allowed.includes(g) ? '✓' : ' '} ${
+      g.padEnd(width)
+    }${groupDescription(catalog, g)}`.trimEnd()
+  );
+}
+
+/** `* (force), main (default)`: each rule's ref, then its flags that are true. */
+function refRulesText(rules: Array<BranchRule | TagRule>): string {
+  return rules.map((r) => {
+    const ref = 'branch' in r ? r.branch : r.tag;
+    const flags = (['force', 'default', 'delete'] as const).filter((f) =>
+      (r as { [k in typeof f]?: boolean })[f] === true
+    );
+    return flags.length === 0 ? ref : `${ref} (${flags.join(', ')})`;
+  }).join(', ');
+}
+
+/** The service names a NAME may be: the built-ins, then your own (by name, as the config has them). */
+function serviceNamesOf(config: SandboxConfig): string[] {
+  return [...BUILTIN_SERVICES, ...Object.keys(config.services.custom)];
+}
+
+/** `service` without NAME: one line per service. */
+function serviceListLines(config: SandboxConfig): string[] {
+  const s = config.services;
+  const gh = s.github;
+  const repos = Object.keys(gh.repos).length;
+  const groups = gh.allow.length +
+    Object.values(gh.repos).reduce((n, r) => n + (r.allow?.length ?? 0), 0);
+  const rows: [string, string][] = [
+    [
+      'github',
+      [
+        'configured',
+        repos === 0 ? 'no repos' : plural(repos, 'repo'),
+        ...(groups === 0 ? [] : [plural(groups, 'group')]),
+      ].join(' · '),
+    ],
+    ['claude', s.claude === undefined ? 'not configured' : 'configured'],
+    [
+      'jira',
+      s.jira === undefined
+        ? 'not configured'
+        : `configured · ${accessText(s.jira.allow)}`,
+    ],
+    ...Object.entries(s.custom).map(([name, c]): [string, string] => [
+      name,
+      `your own service · ${accessText(c.allow)}`,
+    ]),
+  ];
+  return [
+    ...settingRows(rows, 0),
+    '',
+    'Run "devc-sbx service NAME" for one service\'s settings and what it may be allowed.',
+  ];
+}
+
+/** `service github`: the credential, the account groups, each repo's rules and groups. */
+function githubServiceLines(gh: GitHubService): string[] {
+  const out = [
+    'github (configured)',
+    ...settingRows([['credential', sourceText(gh.credential.source)]], 2),
+    '',
+    'account allow (services.github.allow):',
+    ...groupRows('github', catalogGroups('github', 'account'), gh.allow, 2),
+    '',
+  ];
+  const repos = Object.entries(gh.repos);
+  if (repos.length === 0) {
+    out.push('repos (services.github.repos): none');
+    return out;
+  }
+  out.push('repos (services.github.repos):');
+  for (const [name, r] of repos) {
+    out.push(`  ${name}`);
+    const push = r.push ?? [];
+    const tags = r.tags ?? [];
+    const allow = r.allow ?? [];
+    if (push.length === 0 && tags.length === 0 && allow.length === 0) {
+      out.push('    fetch only · allow: none');
+      continue;
+    }
+    const rows: [string, string][] = [];
+    if (push.length > 0) rows.push(['push', refRulesText(push)]);
+    if (tags.length > 0) rows.push(['tags', refRulesText(tags)]);
+    if (r.workflows !== undefined || push.length > 0) {
+      rows.push(['workflows', r.workflows === true ? 'yes' : 'no']);
+    }
+    if (rows.length > 0) out.push(...settingRows(rows, 4));
+    if (allow.length === 0) {
+      out.push('    allow: none');
+    } else {
+      out.push(
+        '    allow:',
+        ...groupRows('github', catalogGroups('github', 'repo'), allow, 6),
+      );
+    }
+  }
+  return out;
+}
+
+/** `service jira`: the site, email and credential, and every group, the allowed ones marked. */
+function jiraServiceLines(jira: JiraService | undefined): string[] {
+  const groups = catalogGroups('jira');
+  if (jira === undefined) {
+    return [
+      'jira (not configured)',
+      '',
+      'allow (services.jira.allow):',
+      ...groupRows('jira', groups, [], 2),
+      '',
+      'Add "services.jira" to config.jsonc (site, email, credential, allow); see the README\'s "Jira".',
+    ];
+  }
+  return [
+    'jira (configured)',
+    ...settingRows([
+      ['site', jira.site],
+      ['email', jira.email],
+      ['credential', sourceText(jira.credential.source)],
+    ], 2),
+    '',
+    'allow (services.jira.allow):',
+    ...groupRows('jira', groups, jira.allow, 2),
+    '',
+    'Writes on many issues at once (--jql) also need issue.read.',
+  ];
+}
+
+/** `service claude`: its credential, or how to add it. */
+function claudeServiceLines(claude: ClaudeService | undefined): string[] {
+  if (claude === undefined) {
+    return [
+      'claude (not configured)',
+      '',
+      'Add "services.claude" to config.jsonc to hold your Claude token in the proxy; see the README\'s "Claude without a login".',
+    ];
+  }
+  return [
+    'claude (configured)',
+    ...settingRows([['credential', sourceText(claude.credential.source)]], 2),
+    '',
+    'No groups: the whole Anthropic API with your token.',
+  ];
+}
+
+/** `service NAME` for a custom service: its credential, target, hosts and rules. */
+function customServiceLines(name: string, c: CustomService): string[] {
+  const t = c.credential.target;
+  return [
+    `${name} (your own service)`,
+    ...settingRows([
+      ['credential', sourceText(c.credential.source)],
+      [
+        'target',
+        `${t.env.length === 0 ? 'no env' : `env ${t.env.join(', ')}`} · auth ${
+          targetAuthText(t.auth)
+        }`,
+      ],
+      ['hosts', c.hosts.join(', ')],
+    ], 2),
+    '',
+    `allow (services.${name}.allow):`,
+    ...(c.allow.length === 0
+      ? ['  none']
+      : c.allow.map((r) => `  ${r.methods.join(', ')}  ${r.paths.join(', ')}`)),
+    '',
+    'No groups: your own services take method-and-path rules.',
+  ];
+}
+
+/**
+ * `service [NAME]`: from the config alone (the defaults when there is none), one service's
+ * settings and every group its `allow` can hold, the allowed ones marked; without NAME, one line
+ * per service. Starts nothing, needs no Docker and reads no credential.
+ */
+export async function service(
+  deps: Deps,
+  nameArg: string | undefined,
+): Promise<number> {
+  const config = await loadConfigOrDefaults(deps.home, DEFAULT_PROFILE);
+  let lines: string[];
+  if (nameArg === undefined) {
+    lines = serviceListLines(config);
+  } else {
+    const s = config.services;
+    if (nameArg === 'github') lines = githubServiceLines(s.github);
+    else if (nameArg === 'jira') lines = jiraServiceLines(s.jira);
+    else if (nameArg === 'claude') lines = claudeServiceLines(s.claude);
+    else if (Object.hasOwn(s.custom, nameArg)) {
+      lines = customServiceLines(nameArg, s.custom[nameArg]);
+    } else {
+      throw usageError(
+        [
+          `unknown service "${nameArg}" (services: ${
+            serviceNamesOf(config).join(', ')
+          })`,
+          SERVICE_USAGE_LINE,
+          'Run "devc-sbx service --help" for details.',
+        ].join('\n'),
+      );
+    }
+    lines.push('', SERVICE_CHANGES);
+  }
+  for (const l of lines) deps.out(l);
   return EXIT.ok;
 }
 

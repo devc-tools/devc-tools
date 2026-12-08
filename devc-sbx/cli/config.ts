@@ -750,6 +750,25 @@ export async function loadConfig(
   return { config: parseConfig(text, path), path };
 }
 
+/**
+ * The config for `profile`, or, with no file, the defaults (as an empty config). Invalid: exit 2,
+ * as {@link loadConfig}.
+ */
+export async function loadConfigOrDefaults(
+  home: string,
+  profile: string = DEFAULT_PROFILE,
+): Promise<SandboxConfig> {
+  const path = configPathForProfile(profile, home);
+  let text: string;
+  try {
+    text = await Deno.readTextFile(path);
+  } catch (err) {
+    if (isNotFound(err)) return validateConfig({});
+    throw err;
+  }
+  return parseConfig(text, path);
+}
+
 /** The commented starter `devc-sbx init` writes. It validates as is and equals the defaults. */
 export const STARTER_CONFIG =
   `// devc-sbx config: the only file devc-sbx reads. Every sandbox uses it.
@@ -808,6 +827,7 @@ export const STARTER_CONFIG =
       // GitHub API (gh, api.github.com) groups that name no repo: "user.read" (who you are:
       // gh auth status, gh api user) and "search.read" (a search not scoped by repo: to listed
       // repos, such as gh status). Without them, nothing account-level passes.
+      // "devc-sbx service github" shows them and each repo's, the allowed ones marked.
       // "allow": ["user.read"],
       // The GitHub repos the sandbox may use. A listed repo can be fetched with your token.
       // A repo not listed here follows "egress": with "*", public ones can be cloned without
@@ -836,7 +856,8 @@ export const STARTER_CONFIG =
         //   // issue.edit, issue.comment, issue.close, issue.delete, actions.rerun,
         //   // actions.cancel, actions.dispatch, actions.delete, release.create, release.edit,
         //   // release.delete. A write that changes a ref (a merge, --delete-branch, a release's
-        //   // new tag) also needs the push or tag rule a push would.
+        //   // new tag) also needs the push or tag rule a push would. "devc-sbx service
+        //   // github" lists every group with what it allows.
         //   "allow": ["repo.read", "pr.create", "pr.comment"]
         // }
       }
@@ -862,7 +883,7 @@ export const STARTER_CONFIG =
     //   // issue.transition, issue.delete, issue.archive, comment.add, comment.edit,
     //   // comment.delete, worklog.add, worklog.edit, worklog.delete, attachment.add,
     //   // attachment.delete, watcher.delete, link.add, link.delete. A --jql form also needs
-    //   // issue.read.
+    //   // issue.read. "devc-sbx service jira" lists every group with what it allows.
     //   "allow": ["issue.read"]
     // },
     // Any other name is a custom service: a token the proxy holds, the hosts it is sent to,

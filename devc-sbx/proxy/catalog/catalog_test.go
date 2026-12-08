@@ -200,11 +200,11 @@ func TestParseRefuses(t *testing.T) {
 		"bad method":       `{"groups":{"a.b":[{"methods":["get"],"paths":["/"]}]}}`,
 		"bad public":       `{"public":[{"methods":["GET"],"paths":["a"]}],"groups":{"a.b":[{"methods":["GET"],"paths":["/"]}]}}`,
 	} {
-		if _, err := Parse("test", []byte(doc)); err == nil {
+		if _, err := Parse("test", []byte(described(doc))); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := Parse("test", []byte(`{"params":{"x":"^[a-z]+$"},"groups":{"a.b":[{"methods":["*"],"paths":["/{x}/**"]}]}}`)); err != nil {
+	if _, err := Parse("test", []byte(described(`{"params":{"x":"^[a-z]+$"},"groups":{"a.b":[{"methods":["*"],"paths":["/{x}/**"]}]}}`))); err != nil {
 		t.Error(err)
 	}
 }
@@ -270,7 +270,7 @@ func TestParseGitHubForms(t *testing.T) {
 		"checked merge": `{` + params + `"groups":{"a.b":{"graphql":{"mutation":{"mergePullRequest":["PullRequest"]}}}}}`,
 	}
 	for name, doc := range ok {
-		if _, err := Parse(GitHubCatalog, []byte(doc)); err != nil {
+		if _, err := Parse(GitHubCatalog, []byte(described(doc))); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -290,18 +290,50 @@ func TestParseGitHubForms(t *testing.T) {
 		"builtin segment as a param": `{"params":{"n":"^[0-9]+$"},"groups":{"a.b":[{"methods":["GET"],"paths":["/repos/{owner}"]}]}}`,
 	}
 	for name, doc := range bad {
-		if _, err := Parse(GitHubCatalog, []byte(doc)); err == nil {
+		if _, err := Parse(GitHubCatalog, []byte(described(doc))); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := Parse("jira", []byte(`{"groups":{"a.b":{"rest":[{"methods":["GET"],"paths":["/"]}]}}}`)); err == nil {
+	if _, err := Parse("jira", []byte(described(`{"groups":{"a.b":{"rest":[{"methods":["GET"],"paths":["/"]}]}}}`))); err == nil {
 		t.Error("an object group outside the github catalog: accepted")
 	}
-	c, err := Parse("jira", []byte(`{"groups":{"a.b":[{"methods":["GET"],"paths":["/a/{n}/{path}"]}]}}`))
+	c, err := Parse("jira", []byte(described(`{"groups":{"a.b":[{"methods":["GET"],"paths":["/a/{n}/{path}"]}]}}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := c.Groups["a.b"][0].Paths[0]; got != "/a/*/**" {
 		t.Errorf("mapped path: %s", got)
+	}
+}
+
+// described adds a description of the group a.b, which every test catalog here names.
+func described(doc string) string {
+	return `{"descriptions":{"a.b":"do a thing"},` + doc[1:]
+}
+
+// TestDescriptions: a catalog loads only with exactly its groups described, each one line of at
+// most 70 characters, lower-case first, no final period (the embedded ones: TestEmbeddedCatalogsLoad).
+func TestDescriptions(t *testing.T) {
+	const groups = `"groups":{"a.b":[{"methods":["GET"],"paths":["/"]}],"c.d":[{"methods":["GET"],"paths":["/"]}]}`
+	if _, err := Parse("test", []byte(`{`+groups+`,"descriptions":{"a.b":"read things","c.d":"do (also --that)"}}`)); err != nil {
+		t.Errorf("both described: %v", err)
+	}
+	for name, desc := range map[string]string{
+		"no descriptions":           ``,
+		"a group with none":         `,"descriptions":{"a.b":"read things"}`,
+		"one for a missing group":   `,"descriptions":{"a.b":"read things","c.d":"do","e.f":"other"}`,
+		"empty":                     `,"descriptions":{"a.b":"read things","c.d":""}`,
+		"two lines":                 `,"descriptions":{"a.b":"read things","c.d":"do\nmore"}`,
+		"upper-case first letter":   `,"descriptions":{"a.b":"read things","c.d":"Do"}`,
+		"final period":              `,"descriptions":{"a.b":"read things","c.d":"do."}`,
+		"longer than 70 characters": `,"descriptions":{"a.b":"read things","c.d":"` + strings.Repeat("x", 71) + `"}`,
+		"not a string":              `,"descriptions":{"a.b":"read things","c.d":1}`,
+	} {
+		if _, err := Parse("test", []byte(`{`+groups+desc+`}`)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := Parse("test", []byte(`{`+groups+`,"descriptions":{"a.b":"read things","c.d":"`+strings.Repeat("é", 70)+`"}}`)); err != nil {
+		t.Errorf("70 characters: %v", err)
 	}
 }

@@ -209,6 +209,47 @@ allowed"}`), with or without the stand-in.
 Inside the sandbox each service's stand-in is also in `/run/devc-sbx/services/<name>` (one
 read-only file per service), for tools that read a token from a file.
 
+### Seeing a service's options
+
+`devc-sbx service NAME` shows a service's settings in `config.jsonc` and every group its `allow`
+can hold, one line each with what it lets the agent do, the allowed ones marked `✓`; without
+NAME, one line per service. It reads only the config (the defaults when there is none): no
+sandbox or Docker, and no credential is read (a `command` source is shown, never run). Changes
+apply at `devc-sbx up`; `devc-sbx status` shows a running sandbox's policy.
+
+```
+$ devc-sbx service
+github  configured · 2 repos · 4 groups
+claude  not configured
+jira    configured · issue.read, comment.add
+sentry  your own service · 1 rule
+
+Run "devc-sbx service NAME" for one service's settings and what it may be allowed.
+
+$ devc-sbx service jira
+jira (configured)
+  site        yourcompany.atlassian.net
+  email       you@example.com
+  credential  file ~/.config/devc-sbx/jira-token
+
+allow (services.jira.allow):
+  ✓ issue.read         view and search issues, comments, boards, filters, dashboards
+    issue.create       create issues and sub-tasks (also create-bulk, clone)
+    …
+  ✓ comment.add        add comments (comment create)
+    …
+
+Writes on many issues at once (--jql) also need issue.read.
+
+Changes apply at "devc-sbx up"; "devc-sbx status" shows a running sandbox's policy.
+```
+
+`service github` lists the account groups, then each repo with its push and tag rules and its
+groups; `service claude` and your own services show their credential source (and a custom
+service's target, hosts and rules). Your own services are listed by name. The one-line
+descriptions are the catalogs' (`descriptions` in [proxy/catalog/](proxy/catalog/)); an unknown
+group in `allow` ends with the `devc-sbx service` command that lists them.
+
 ### The GitHub credential
 
 `services.github.credential.source` says where `up` reads your GitHub token, on your
@@ -271,6 +312,9 @@ Per-repo groups, in `services.github.repos."<owner>/<repo>".allow`:
 | `release.create`   | `release create`, `release upload`                                                                                                                                                                                 |
 | `release.edit`     | `release edit`                                                                                                                                                                                                     |
 | `release.delete`   | `release delete` (also `--cleanup-tag`), `release delete-asset`                                                                                                                                                    |
+
+`devc-sbx service github` lists these groups with a line each, the ones your config allows
+marked (see [Seeing a service's options](#seeing-a-services-options)).
 
 - **List `repo.read` alongside write groups.** A write group does not include reads, and `gh`
   reads before nearly every write (it looks the PR up before commenting on it).
@@ -455,6 +499,9 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
 | `watcher.delete`    | `watcher remove` (acli has no command to add a watcher)                                                   |
 | `link.add`          | `link create` (`--type` takes the link type's name, e.g. `Blocks`)                                        |
 | `link.delete`       | `link delete`                                                                                             |
+
+`devc-sbx service jira` lists these groups with a line each, the ones your config allows marked
+(see [Seeing a service's options](#seeing-a-services-options)).
 
 - **`issue.read`** passes `GET`, `HEAD` and `OPTIONS` on both prefixes, and the three `POST`s a
   search sends (`…/rest/api/3/jql/parse`, `…/issue/search/jql`,
@@ -715,6 +762,7 @@ devc-sbx down [NAME]                stop a sandbox (its volumes and state are ke
 devc-sbx rm [NAME] [--yes]          remove a sandbox with its volumes and state (asks first)
 devc-sbx status [NAME]              a sandbox, its workspace, its policy and what it does not match yet
 devc-sbx ls                         every sandbox: name, mode, state, workspace
+devc-sbx service [NAME]             a service's settings and what it may be allowed (no sandbox needed)
 devc-sbx exec [NAME] [-- cmd…]      a shell (or a command) in a sandbox
 devc-sbx version                    the version (also --version)
 ```

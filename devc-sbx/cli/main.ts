@@ -10,6 +10,8 @@ import {
   init,
   ls,
   rm,
+  service,
+  SERVICE_USAGE_LINE,
   status,
   up,
   VERSION,
@@ -38,6 +40,7 @@ Commands:
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
   status  [NAME]                      show a sandbox, its workspace and its policy
   ls                                  list sandboxes
+  service [NAME]                      show a service's settings and what it may be allowed
   exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
   version                             print the version (also --version)
 
@@ -59,6 +62,7 @@ const USAGE_LINE: Record<string, string> = {
   rm: 'Usage: devc-sbx rm [NAME] [--yes]',
   status: 'Usage: devc-sbx status [NAME]',
   ls: 'Usage: devc-sbx ls',
+  service: SERVICE_USAGE_LINE,
   exec: 'Usage: devc-sbx exec [NAME] [-- cmd…]',
   version: 'Usage: devc-sbx version',
 };
@@ -110,6 +114,14 @@ does not match yet.`,
   ls: `${USAGE_LINE.ls}
 
 Lists every sandbox on this machine: name, mode, state and workspace.`,
+  service: `${USAGE_LINE.service}
+
+Shows a service's settings in config.jsonc and every group its "allow" can hold, each
+with what it lets the agent do, the allowed ones marked ✓. NAME is github, claude, jira or
+one of your own services; without NAME, one line per service.
+
+Reads only config.jsonc (the defaults when there is none): needs no sandbox or Docker,
+and reads no credential. Changes apply at "devc-sbx up".`,
   exec: `${USAGE_LINE.exec}
 
 Opens a login shell in a sandbox. With "-- cmd…", runs cmd and exits with its exit code.`,
@@ -144,13 +156,14 @@ const FLAGS: Record<string, string[]> = {
   rm: ['--yes'],
   status: [],
   ls: [],
+  service: [],
   exec: [],
   version: [],
 };
 
 /** Commands whose one argument is a PATH, and those whose one argument is a NAME. */
 const TAKES_PATH = ['up', 'build'];
-const TAKES_NAME = ['down', 'rm', 'status', 'exec'];
+const TAKES_NAME = ['down', 'rm', 'status', 'service', 'exec'];
 
 /** Exit 2: `devc-sbx: <message>`, the command's usage line, and where its help is. */
 function commandUsageError(command: string, message: string): SandboxError {
@@ -281,6 +294,8 @@ export async function run(
       return await status(d, p.name);
     case 'ls':
       return await ls(d);
+    case 'service':
+      return await service(d, p.name);
     case 'exec':
       return await exec(d, p.name, p.cmd);
   }

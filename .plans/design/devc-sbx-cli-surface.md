@@ -47,6 +47,7 @@ Commands:
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
   status  [NAME]                      show a sandbox, its workspace and its policy
   ls                                  list sandboxes
+  service [NAME]                      show a service's settings and what it may be allowed
   exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
   version                             print the version (also --version)
 
@@ -132,6 +133,16 @@ $ devc-sbx ls --help
 Usage: devc-sbx ls
 
 Lists every sandbox on this machine: name, mode, state and workspace.
+
+$ devc-sbx service --help
+Usage: devc-sbx service [NAME]
+
+Shows a service's settings in config.jsonc and every group its "allow" can hold, each
+with what it lets the agent do, the allowed ones marked ✓. NAME is github, claude, jira or
+one of your own services; without NAME, one line per service.
+
+Reads only config.jsonc (the defaults when there is none): needs no sandbox or Docker,
+and reads no credential. Changes apply at "devc-sbx up".
 
 $ devc-sbx exec --help
 Usage: devc-sbx exec [NAME] [-- cmd…]
@@ -410,6 +421,35 @@ No sandboxes.
 
   devc-sbx up           start one
 ```
+
+## service
+
+```
+$ devc-sbx service
+github  configured · 2 repos · 4 groups
+claude  configured
+jira    configured · issue.read, comment.add
+sentry  your own service · 1 rule
+
+Run "devc-sbx service NAME" for one service's settings and what it may be allowed.
+
+$ devc-sbx service claude
+claude (configured)
+  credential  file ~/.config/devc-sbx/claude-token
+
+No groups: the whole Anthropic API with your token.
+
+Changes apply at "devc-sbx up"; "devc-sbx status" shows a running sandbox's policy.
+
+$ devc-sbx service linear
+devc-sbx: unknown service "linear" (services: github, claude, jira, sentry)      # stderr
+Usage: devc-sbx service [NAME]                                       # stderr
+Run "devc-sbx service --help" for details.                           # stderr
+                                                                     # exit 2
+```
+
+`service jira`, `service github` and a custom service's view: the README's "Seeing a service's
+options" and [archived/devc-sbx-service-cmd.md](../archived/devc-sbx-service-cmd.md).
 
 ## status
 

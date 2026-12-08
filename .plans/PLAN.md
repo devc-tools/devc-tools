@@ -21,11 +21,6 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
   with the same refusals. This replaces the "git repo, no freezes" warning. A Feature's mount that
   reaches a repo is refused.
 
-- [devc-sbx-service-cmd](devc-sbx-service-cmd.md) — **ready** (devc-sbx-jira-groups is done).
-  `devc-sbx service [NAME]`: a service's settings from the config and every group its `allow` can
-  hold (the allowed ones marked); no NAME lists the services. Catalogs gain one-line group
-  `descriptions`.
-
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
   only) and a media view with frame playback, tags and layer toggles. Normal blend only at first;
@@ -245,6 +240,20 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md) (2026-12-08): `devc-sbx service
+  [NAME]` shows, from the config alone (the defaults with none; no Docker, no credential read),
+  one service's settings and every group its `allow` can hold, one line each with what it allows,
+  the allowed ones marked `✓`; no NAME lists the services. Both catalogs gain `descriptions` (one
+  line per group), which the proxy's loader checks (exactly the groups, one line, at most 70
+  characters, lower-case first, no final period) and matching ignores. An unknown group in
+  `allow` ends with `Run "devc-sbx service jira" for each group's meaning.` (`github` for GitHub);
+  the starter config points at the command beside the `allow` keys. README § Seeing a service's
+  options, the config contract, the services and CLI surface designs updated. Verified:
+  `gofmt -l`, `go vet`, `go test ./...` in `devc-sbx/proxy`; `deno fmt --check`, `deno lint`,
+  `deno task check`, `deno task test` in `devc-sbx/cli`. Not run: the by-hand check against the
+  real config, now under Credentials and `services` in
+  [devc-sbx-host-tests.md](devc-sbx-host-tests.md).
 
 - [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md) (2026-12-08): Jira's `allow` groups
   beyond `issue.read`, as `proxy/catalog/jira.json` data from a capture pass of acli
@@ -3237,4 +3246,4 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc-sbx services — `credential.source`/`target`, custom services, catalog groups, one credentials handler          | [devc-sbx-services](archived/devc-sbx-services.md)                                 | complete    |
 | devc-sbx GitHub API — `gh` through the proxy under account-level and per-repo `allow` groups                        | [devc-sbx-gh-api](archived/devc-sbx-gh-api.md)                                     | complete    |
 | devc-sbx Jira groups — the rest of Jira's `allow` groups as `catalog/jira.json` data                                | [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md)                           | complete    |
-| devc-sbx `service` command — a service's settings and the groups it may be allowed                                  | [devc-sbx-service-cmd](devc-sbx-service-cmd.md)                                    |             |
+| devc-sbx `service` command — a service's settings and the groups it may be allowed                                  | [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md)                           | complete    |

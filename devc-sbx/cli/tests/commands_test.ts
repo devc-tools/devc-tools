@@ -18,6 +18,7 @@ import {
   ls,
   rm,
   selfCommand,
+  service,
   status,
   unpushedLines,
   up,
@@ -4134,5 +4135,317 @@ Deno.test('capture: any other value is exit 2; a running sandbox is never switch
       '  capture: GitHub API, log-only (every API request forwarded with your token)',
     ));
     assert(st.errs.some((l) => l.includes('GITHUB API CAPTURE IS ON')));
+  });
+});
+
+/** `service [NAME]` over a temp home with `config` (none: no config file); the lines it printed. */
+async function serviceLines(
+  config: string | null,
+  name?: string,
+): Promise<string[]> {
+  return await withTemp(async (home) => {
+    if (config !== null) {
+      await Deno.mkdir(`${home}/.config/devc-sbx`, { recursive: true });
+      await Deno.writeTextFile(`${home}/.config/devc-sbx/config.jsonc`, config);
+    }
+    const runner = new FakeRunner();
+    const deps = fakeDeps(home, runner);
+    assertEquals(await service(deps, name), 0);
+    // Reads no credential: no command run (gh auth token included), nothing fetched.
+    assertEquals(runner.calls, []);
+    assertEquals(deps.fetches.urls, []);
+    assertEquals(deps.errs, []);
+    return deps.lines;
+  });
+}
+
+const SERVICE_CHANGES =
+  'Changes apply at "devc-sbx up"; "devc-sbx status" shows a running sandbox\'s policy.';
+
+/** A config with every kind of service; credentials of every source kind, none of them read. */
+const SERVICE_CONFIG = `{
+  "services": {
+    "github": {
+      "allow": ["user.read"],
+      "repos": {
+        "your-name/your-repo": {
+          "push": [{ "branch": "*", "force": true }, { "branch": "main", "default": true }],
+          "tags": [{ "tag": "v*" }, { "tag": "x*", "force": true, "delete": true }],
+          "allow": ["repo.read", "pr.create"]
+        },
+        "your-name/rules-only": { "push": [{ "branch": "dev*" }], "workflows": true },
+        "your-name/other-repo": {}
+      }
+    },
+    "claude": { "credential": { "source": { "command": ["security", "find-generic-password", "-w"] } } },
+    "jira": {
+      "credential": { "source": { "file": "~/.config/devc-sbx/jira-token" } },
+      "site": "yourcompany.atlassian.net",
+      "email": "you@example.com",
+      "allow": ["issue.read", "comment.add"]
+    },
+    "sentry": {
+      "credential": {
+        "source": { "env": "SENTRY_AUTH_TOKEN" },
+        "target": { "env": ["SENTRY_AUTH_TOKEN", "SENTRY_TOKEN"], "auth": { "header": "X-Api-Key" } }
+      },
+      "hosts": ["sentry.io", "us.sentry.io"],
+      "allow": [
+        { "methods": ["GET"], "paths": ["/api/0/**"] },
+        { "methods": ["GET", "POST"], "paths": ["/a/*", "/b/**"] }
+      ]
+    },
+    "linear": {
+      "credential": { "source": { "env": "LINEAR_TOKEN" }, "target": {} },
+      "hosts": ["api.linear.app"],
+      "allow": [{ "methods": ["POST"], "paths": ["/graphql"] }]
+    },
+    "empty": {
+      "credential": { "source": { "env": "E" }, "target": { "auth": { "basic": "me" } } },
+      "hosts": ["e.example.com"]
+    }
+  }
+}`;
+
+const JIRA_GROUP_LINES = [
+  'issue.read         view and search issues, comments, boards, filters, dashboards',
+  'issue.create       create issues and sub-tasks (also create-bulk, clone)',
+  'issue.edit         edit issues (summary, description, labels) and assign them',
+  'issue.transition   move issues through their workflow (transition)',
+  'issue.delete       delete issues',
+  'issue.archive      archive and unarchive issues',
+  'comment.add        add comments (comment create)',
+  'comment.edit       edit comments (comment update, comment create --edit-last)',
+  'comment.delete     delete comments',
+  'worklog.add        log work on issues (REST only: acli has no command)',
+  'worklog.edit       edit worklogs (REST only)',
+  'worklog.delete     delete worklogs (REST only)',
+  'attachment.add     attach files to issues (REST only: acli has no command)',
+  'attachment.delete  delete attachments',
+  'watcher.delete     remove watchers from issues (watcher remove)',
+  'link.add           link issues to each other (link create)',
+  'link.delete        remove links between issues (link delete)',
+];
+
+Deno.test('service: no NAME lists the services (your own by name); no config file is the defaults', async () => {
+  const pointer =
+    'Run "devc-sbx service NAME" for one service\'s settings and what it may be allowed.';
+  assertEquals(await serviceLines(null), [
+    'github  configured · no repos',
+    'claude  not configured',
+    'jira    not configured',
+    '',
+    pointer,
+  ]);
+  assertEquals(await serviceLines(SERVICE_CONFIG), [
+    'github  configured · 3 repos · 3 groups',
+    'claude  configured',
+    'jira    configured · issue.read, comment.add',
+    'empty   your own service · no access',
+    'linear  your own service · 1 rule',
+    'sentry  your own service · 2 rules',
+    '',
+    pointer,
+  ]);
+  assertEquals(
+    (await serviceLines(
+      '{ "services": { "github": { "repos": { "o/r": {} } }, "jira": { "credential": { "source": { "env": "J" } }, "site": "a.atlassian.net", "email": "e@x" } } }',
+    )).slice(0, 3),
+    [
+      'github  configured · 1 repo',
+      'claude  not configured',
+      'jira    configured · no access',
+    ],
+  );
+});
+
+Deno.test('service jira: configured, every group in catalog order, the allowed ones marked', async () => {
+  assertEquals(await serviceLines(SERVICE_CONFIG, 'jira'), [
+    'jira (configured)',
+    '  site        yourcompany.atlassian.net',
+    '  email       you@example.com',
+    '  credential  file ~/.config/devc-sbx/jira-token',
+    '',
+    'allow (services.jira.allow):',
+    ...JIRA_GROUP_LINES.map((l) =>
+      ['issue.read ', 'comment.add '].some((g) => l.startsWith(g))
+        ? `  ✓ ${l}`
+        : `    ${l}`
+    ),
+    '',
+    'Writes on many issues at once (--jql) also need issue.read.',
+    '',
+    SERVICE_CHANGES,
+  ]);
+});
+
+Deno.test('service jira: not configured, nothing marked, how to add it', async () => {
+  assertEquals(await serviceLines(null, 'jira'), [
+    'jira (not configured)',
+    '',
+    'allow (services.jira.allow):',
+    ...JIRA_GROUP_LINES.map((l) => `    ${l}`),
+    '',
+    'Add "services.jira" to config.jsonc (site, email, credential, allow); see the README\'s "Jira".',
+    '',
+    SERVICE_CHANGES,
+  ]);
+});
+
+Deno.test('service github: credential, account groups, each repo (rules, groups, fetch only)', async () => {
+  const repoGroups = [
+    'repo.read         read the repo: code, issues, PRs, runs, releases (every gh read)',
+    'pr.create         open pull requests',
+    'pr.edit           edit pull requests (title, body, base, labels), mark them ready',
+    'pr.comment        comment on pull requests, reply to review threads',
+    'pr.review         review pull requests, resolve review threads',
+    'pr.merge          merge pull requests, also --auto (needs a push rule for the base)',
+    'pr.close          close and reopen pull requests',
+    'issue.create      open issues',
+    'issue.edit        edit issues (title, body, labels, assignees)',
+    'issue.comment     comment on issues',
+    'issue.close       close and reopen issues',
+    'issue.delete      delete issues',
+    'actions.rerun     re-run workflow runs (also only the failed jobs, or one job)',
+    'actions.cancel    cancel workflow runs',
+    'actions.dispatch  start a workflow (gh workflow run)',
+    'actions.delete    delete workflow runs',
+    'release.create    create releases and upload assets (a new tag needs a tag rule)',
+    'release.edit      edit releases',
+    'release.delete    delete releases and their assets',
+  ];
+  assertEquals(await serviceLines(SERVICE_CONFIG, 'github'), [
+    'github (configured)',
+    '  credential  command gh auth token',
+    '',
+    'account allow (services.github.allow):',
+    '  ✓ user.read    your profile and rate limit (gh auth status, gh api user)',
+    '    search.read  search beyond the listed repos: all your token can see',
+    '',
+    'repos (services.github.repos):',
+    '  your-name/your-repo',
+    '    push       * (force), main (default)',
+    '    tags       v*, x* (force, delete)',
+    '    workflows  no',
+    '    allow:',
+    ...repoGroups.map((l) =>
+      ['repo.read ', 'pr.create '].some((g) => l.startsWith(g))
+        ? `      ✓ ${l}`
+        : `        ${l}`
+    ),
+    '  your-name/rules-only',
+    '    push       dev*',
+    '    workflows  yes',
+    '    allow: none',
+    '  your-name/other-repo',
+    '    fetch only · allow: none',
+    '',
+    SERVICE_CHANGES,
+  ]);
+  assertEquals(
+    await serviceLines(
+      '{ "services": { "github": { "credential": { "source": { "env": "GH_SBX_TOKEN" } } } } }',
+      'github',
+    ),
+    [
+      'github (configured)',
+      '  credential  env GH_SBX_TOKEN',
+      '',
+      'account allow (services.github.allow):',
+      '    user.read    your profile and rate limit (gh auth status, gh api user)',
+      '    search.read  search beyond the listed repos: all your token can see',
+      '',
+      'repos (services.github.repos): none',
+      '',
+      SERVICE_CHANGES,
+    ],
+  );
+});
+
+Deno.test('service claude: its credential source, or how to add it', async () => {
+  assertEquals(await serviceLines(SERVICE_CONFIG, 'claude'), [
+    'claude (configured)',
+    '  credential  command security find-generic-password -w',
+    '',
+    'No groups: the whole Anthropic API with your token.',
+    '',
+    SERVICE_CHANGES,
+  ]);
+  assertEquals(await serviceLines(null, 'claude'), [
+    'claude (not configured)',
+    '',
+    'Add "services.claude" to config.jsonc to hold your Claude token in the proxy; see the README\'s "Claude without a login".',
+    '',
+    SERVICE_CHANGES,
+  ]);
+});
+
+Deno.test('service NAME for your own service: credential, target, hosts, rules', async () => {
+  assertEquals(await serviceLines(SERVICE_CONFIG, 'sentry'), [
+    'sentry (your own service)',
+    '  credential  env SENTRY_AUTH_TOKEN',
+    '  target      env SENTRY_AUTH_TOKEN, SENTRY_TOKEN · auth header X-Api-Key',
+    '  hosts       sentry.io, us.sentry.io',
+    '',
+    'allow (services.sentry.allow):',
+    '  GET  /api/0/**',
+    '  GET, POST  /a/*, /b/**',
+    '',
+    'No groups: your own services take method-and-path rules.',
+    '',
+    SERVICE_CHANGES,
+  ]);
+  assertEquals((await serviceLines(SERVICE_CONFIG, 'linear')).slice(2, 3), [
+    '  target      no env · auth bearer',
+  ]);
+  assertEquals(
+    (await serviceLines(SERVICE_CONFIG, 'empty')).slice(2, 7),
+    [
+      '  target      no env · auth basic me',
+      '  hosts       e.example.com',
+      '',
+      'allow (services.empty.allow):',
+      '  none',
+    ],
+  );
+});
+
+Deno.test('service: an unknown NAME or an invalid config is exit 2', async () => {
+  await withTemp(async (home) => {
+    const deps = fakeDeps(home, new FakeRunner());
+    await Deno.mkdir(`${home}/.config/devc-sbx`, { recursive: true });
+    const path = `${home}/.config/devc-sbx/config.jsonc`;
+    await Deno.writeTextFile(path, SERVICE_CONFIG);
+    for (const name of ['nope', 'GitHub', 'constructor']) {
+      const err = await assertRejects(
+        () => service(deps, name),
+        SandboxError,
+      );
+      assertEquals(err.code, 2);
+      assertEquals(
+        err.message,
+        [
+          `unknown service "${name}" (services: github, claude, jira, empty, linear, sentry)`,
+          'Usage: devc-sbx service [NAME]',
+          'Run "devc-sbx service --help" for details.',
+        ].join('\n'),
+      );
+    }
+    await Deno.writeTextFile(path, '{ "agents": ["vim"] }');
+    for (const name of [undefined, 'github']) {
+      const err = await assertRejects(
+        () => service(deps, name),
+        SandboxError,
+      );
+      assertEquals(err.code, 2);
+      assertStringIncludes(err.message, 'config.jsonc: agents');
+    }
+    await Deno.writeTextFile(path, '{ "agents": [ }');
+    const err = await assertRejects(
+      () => service(deps, undefined),
+      SandboxError,
+    );
+    assertEquals(err.message, 'config.jsonc line 1: unexpected "}"');
+    assertEquals(deps.lines, []);
   });
 });

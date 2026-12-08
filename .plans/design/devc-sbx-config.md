@@ -254,6 +254,20 @@ Any name other than a built-in's, e.g. `services.sentry`:
 - `up` on a running sandbox applies `source`, `hosts` and `allow` live; adding or removing the
   block, or changing `target`, takes `devc-sbx build`.
 
+## Seeing it: `devc-sbx service [NAME]`
+
+A read-only view of the `services` part of this file (devc-sbx-service-cmd, 2026-12-08):
+`devc-sbx service NAME` prints one service's settings (credential sources as written, never a
+value; the site and email; a custom service's target, hosts and rules; each GitHub repo's push,
+tag and workflow rules) and every group its `allow` can hold, one line each with the catalog's
+description, the allowed ones marked `✓`. Without NAME, one line per service: the built-ins,
+then custom services in the file's (alphabetical) order. It reads only this file (the defaults
+when there is none), validates it as every command does (exit 2 when invalid), starts nothing,
+needs no Docker and reads no credential (a `command` source is shown, not run). Output and exit
+codes: [archived/devc-sbx-service-cmd.md](../archived/devc-sbx-service-cmd.md) § Contracts and
+the README's "Seeing a service's options". An unknown group in `allow` ends with
+`Run "devc-sbx service jira" for each group's meaning.` (`github` for a GitHub key).
+
 ## Refused keys
 
 Exit 2, `config.jsonc: <key path>: <why>`; key paths quote map keys
@@ -265,7 +279,9 @@ parse is `config.jsonc line <N>: unexpected "<character>"` (`unexpected end of f
 
 None.
 
-Earlier: devc-sbx-jira-groups (2026-12-08) built the rest of Jira's `allow` groups as
+Earlier: devc-sbx-service-cmd (2026-12-08) added `devc-sbx service [NAME]`, the read-only view
+above ([archived/devc-sbx-service-cmd.md](../archived/devc-sbx-service-cmd.md)).
+devc-sbx-jira-groups (2026-12-08) built the rest of Jira's `allow` groups as
 catalog data ([archived/devc-sbx-jira-groups.md](../archived/devc-sbx-jira-groups.md)).
 devc-sbx-gh-api (2026-12-08) built GitHub's `allow` (account-level and per repo)
 and opened api.github.com and uploads.github.com under the groups

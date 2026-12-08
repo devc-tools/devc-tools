@@ -15,6 +15,12 @@ import {
 } from '../config.ts';
 import { SandboxError } from '../errors.ts';
 import { configPathForProfile } from '../paths.ts';
+import {
+  catalogGroups,
+  CATALOGS,
+  GITHUB_CATALOG,
+  groupDescription,
+} from '../services.ts';
 import { withTemp } from './helpers.ts';
 
 function refuses(raw: unknown, key: string) {
@@ -859,4 +865,72 @@ Deno.test('GitHub API groups: account-level in services.github.allow, the rest i
     `${k}.repos."o/r".allow: lists a group twice`,
   );
   refuses({ services: { github: { allow: 'user.read' } } }, `${k}.allow`);
+});
+
+Deno.test('an unknown group ends with where the groups are explained', () => {
+  const jira = {
+    credential: { source: { env: 'J' } },
+    site: 'a.atlassian.net',
+    email: 'e@example.com',
+  };
+  const cases: [unknown, string][] = [
+    [{ services: { jira: { ...jira, allow: ['issue.write'] } } }, 'jira'],
+    [{ services: { github: { allow: ['user.write'] } } }, 'github'],
+    [
+      { services: { github: { repos: { 'o/r': { allow: ['pr.fly'] } } } } },
+      'github',
+    ],
+  ];
+  for (const [raw, service] of cases) {
+    const err = assertThrows(() => validateConfig(raw), SandboxError);
+    assertEquals(err.code, 2);
+    const lines = err.message.split('\n');
+    assertEquals(lines.length, 2);
+    assertStringIncludes(lines[0], 'unknown group');
+    assertEquals(
+      lines[1],
+      `Run "devc-sbx service ${service}" for each group's meaning.`,
+    );
+  }
+  // A group of the other GitHub level says where it goes, with no pointer.
+  const err = assertThrows(
+    () => validateConfig({ services: { github: { allow: ['repo.read'] } } }),
+    SandboxError,
+  );
+  assertEquals(err.message.includes('\n'), false);
+});
+
+Deno.test('every group of both catalogs has a description, and only they do', () => {
+  for (
+    const [name, c] of [['jira', CATALOGS.jira], [
+      'github',
+      GITHUB_CATALOG,
+    ]] as const
+  ) {
+    assertEquals(
+      Object.keys(c.descriptions).sort(),
+      Object.keys(c.groups).sort(),
+      name,
+    );
+    for (const g of catalogGroups(name)) {
+      const d = groupDescription(name, g);
+      assertEquals(
+        d !== '' && d.length <= 70 && !d.includes('\n') &&
+          /^[a-z]/.test(d) && !d.endsWith('.'),
+        true,
+        `${name} ${g}: "${d}"`,
+      );
+    }
+  }
+  // Catalog order (the file's), GitHub's by level.
+  assertEquals(catalogGroups('jira')[0], 'issue.read');
+  assertEquals(catalogGroups('github', 'account'), [
+    'user.read',
+    'search.read',
+  ]);
+  assertEquals(catalogGroups('github', 'repo')[0], 'repo.read');
+  assertEquals(
+    catalogGroups('github').length,
+    Object.keys(GITHUB_CATALOG.groups).length,
+  );
 });

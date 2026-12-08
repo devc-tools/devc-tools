@@ -279,7 +279,7 @@ logs, refusals and file names. The site Jira needs admitted (acli reads the clou
 
 **One group catalog per built-in, as data, expanded by the proxy** (decided 2026-12-08):
 `devc-sbx/proxy/catalog/jira.json` and `github.json`, embedded in the proxy and read by the CLI
-only to refuse an unknown group name (exit 2). A group is a list of method and path rules (the
+to refuse an unknown group name (exit 2) and to list the groups (`devc-sbx service`). A group is a list of method and path rules (the
 custom-rule shape), with `{param}` segments filled from the entry (`{cloudId}` for Jira;
 `{owner}`/`{repo}` bound per listed repo for GitHub); GitHub's groups also list GraphQL fields.
 Adding a group or applying a capture pass is a data edit in one file; one matcher serves groups
@@ -290,6 +290,13 @@ never with the credential (one carrying the placeholder is refused). Jira's is a
 check, `GET /acli/api/v1/version` on `api.atlassian.com`, which passes today because it is off
 the Jira paths and carries no token; without it, "every request on a service's hosts is checked"
 would refuse it.
+
+Every catalog also has **`descriptions`** (devc-sbx-service-cmd, 2026-12-08): one line per group,
+for people, written as what the agent can do (naming acli or gh commands where clearer):
+exactly the catalog's group names as keys, each a non-empty single line of at most 70
+characters, lower-case first, no final period. The proxy's loader refuses a catalog whose
+descriptions do not match its groups (both directions) or break those rules; matching never
+reads them. The CLI shows them in `devc-sbx service NAME`, in the `groups` key order of the file.
 
 ## Threat model check
 

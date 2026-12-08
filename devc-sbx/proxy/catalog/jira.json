@@ -126,5 +126,24 @@
         "paths": ["/cli/{cloudId}/api/v1/jira/issue/link/delete/*"]
       }
     ]
+  },
+  "descriptions": {
+    "issue.read": "view and search issues, comments, boards, filters, dashboards",
+    "issue.create": "create issues and sub-tasks (also create-bulk, clone)",
+    "issue.edit": "edit issues (summary, description, labels) and assign them",
+    "issue.transition": "move issues through their workflow (transition)",
+    "issue.delete": "delete issues",
+    "issue.archive": "archive and unarchive issues",
+    "comment.add": "add comments (comment create)",
+    "comment.edit": "edit comments (comment update, comment create --edit-last)",
+    "comment.delete": "delete comments",
+    "worklog.add": "log work on issues (REST only: acli has no command)",
+    "worklog.edit": "edit worklogs (REST only)",
+    "worklog.delete": "delete worklogs (REST only)",
+    "attachment.add": "attach files to issues (REST only: acli has no command)",
+    "attachment.delete": "delete attachments",
+    "watcher.delete": "remove watchers from issues (watcher remove)",
+    "link.add": "link issues to each other (link create)",
+    "link.delete": "remove links between issues (link delete)"
   }
 }

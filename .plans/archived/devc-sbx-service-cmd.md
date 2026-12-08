@@ -1,6 +1,6 @@
 # devc-sbx-service-cmd — `devc-sbx service [NAME]`: a service's settings and what it may be allowed
 
-**Ready, after [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md)** (so every Jira group exists when
+**Ready, after [devc-sbx-jira-groups](devc-sbx-jira-groups.md)** (so every Jira group exists when
 the descriptions are written). Shape agreed with the user 2026-12-08 as a starting point; they may
 tweak it in use.
 
@@ -11,24 +11,24 @@ ignores them) and the CLI.
 
 ## Checklist
 
-- [ ] Catalogs: a top-level `"descriptions"` map in `proxy/catalog/jira.json` and `github.json`,
+- [x] Catalogs: a top-level `"descriptions"` map in `proxy/catalog/jira.json` and `github.json`,
       one line per group
-- [ ] Proxy catalog loader accepts `descriptions` (ignored by matching); loading fails if a group
+- [x] Proxy catalog loader accepts `descriptions` (ignored by matching); loading fails if a group
       has no description or a description names no group
-- [ ] CLI: catalog types carry `descriptions`; a helper returns a group's description
-- [ ] CLI: `service [NAME]` command (dispatch, `--help`, the `USAGE` command list, `USAGE_LINE`)
-- [ ] CLI: no-NAME listing
-- [ ] CLI: per-service views: `github`, `jira`, `claude`, a custom service, a built-in not
+- [x] CLI: catalog types carry `descriptions`; a helper returns a group's description
+- [x] CLI: `service [NAME]` command (dispatch, `--help`, the `USAGE` command list, `USAGE_LINE`)
+- [x] CLI: no-NAME listing
+- [x] CLI: per-service views: `github`, `jira`, `claude`, a custom service, a built-in not
       configured
-- [ ] CLI: the unknown-group error (`services.ts`, both GitHub levels and Jira) ends with the
+- [x] CLI: the unknown-group error (`services.ts`, both GitHub levels and Jira) ends with the
       pointer line
-- [ ] `init`'s starter config: a comment beside the `allow` keys pointing at `devc-sbx service`
-- [ ] Tests (Go and Deno), below
-- [ ] README: the command in the command list and a "Seeing a service's options" paragraph; the
+- [x] `init`'s starter config: a comment beside the `allow` keys pointing at `devc-sbx service`
+- [x] Tests (Go and Deno), below
+- [x] README: the command in the command list and a "Seeing a service's options" paragraph; the
       GitHub and Jira group sections point at it
-- [ ] Design docs: `.plans/design/devc-sbx-config.md` (the command, read-only view of the config);
+- [x] Design docs: `.plans/design/devc-sbx-config.md` (the command, read-only view of the config);
       `.plans/design/devc-sbx-services.md` § The catalog (`descriptions`)
-- [ ] Host test case in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) § Credentials and
+- [x] Host test case in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md) § Credentials and
       `services`
 
 ## Contracts
@@ -208,17 +208,35 @@ jira" (or "service github") for each group's meaning.`, naming the service the k
 
 ## Validation
 
-- [ ] `go test ./...` in `devc-sbx/proxy`: catalogs load; a catalog with a group lacking a
+- [x] `go test ./...` in `devc-sbx/proxy`: catalogs load; a catalog with a group lacking a
       description, or a description for a missing group, fails to load (table test on modified
       copies)
-- [ ] `deno task test` in `devc-sbx/cli`, with cases for: the no-NAME listing (defaults only; a
+- [x] `deno task test` in `devc-sbx/cli`, with cases for: the no-NAME listing (defaults only; a
       config with jira, claude and a custom service); `service jira` configured and not;
       `service github` with an account group, a repo with push/tags/allow and a fetch-only repo;
       `service claude` both ways; a custom service; unknown NAME (exit 2, message); invalid config
       (exit 2); `service --help`; the unknown-group error's last line; that no `command` source
       is run (fake runner records no call)
-- [ ] `deno task test` checks every group in both catalogs has a description and the starter
+- [x] `deno task test` checks every group in both catalogs has a description and the starter
       config still parses to the defaults
-- [ ] `deno fmt --check` and `deno lint` on touched files; `gofmt -l` empty
+- [x] `deno fmt --check` and `deno lint` on touched files; `gofmt -l` empty
 - [ ] By hand (host case): `devc-sbx service` and `devc-sbx service jira` against the user's real
       config read as above
+      — **not run** (no host here); in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md)
+      § Credentials and `services`
+
+## As built (2026-12-08)
+
+- Custom services are listed (and named in the unknown-NAME error) by name, not in the file's
+  order: the validated config keeps them sorted, as the config contract orders `services`.
+- The unknown-group pointer names only the key's service:
+  `Run "devc-sbx service jira" for each group's meaning.` (`github` for a GitHub key, either
+  level). A GitHub group named at the wrong level keeps its one-line message.
+- Group names are padded to the longest name of the groups shown in that block (GitHub: of its
+  level), so the account and repo blocks each align on their own.
+- A custom target with no env names reads `no env · auth bearer`; auth forms as configured
+  (`bearer`, `header X-Api-Key`, `basic <user>`).
+- An unknown NAME prints the help pointer line after the usage line, like every other usage
+  error.
+- `.plans/design/devc-sbx-cli-surface.md` (the `--help` block the tests copy) gained the command
+  too. Running `deno fmt` on `github.json` rewrapped its long rule lines.

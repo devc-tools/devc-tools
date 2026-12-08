@@ -2,7 +2,8 @@
 // (jira.json, github.json), embedded in the proxy and read by the CLI too (to refuse an unknown
 // group name). A catalog names its params (each with the pattern a value must match), its groups
 // (a name, noun.verb, and its method and path rules, with {param} segments) and its public rules
-// (passing on the entry's hosts whatever the groups, never with the credential).
+// (passing on the entry's hosts whatever the groups, never with the credential), and a one-line
+// description of every group (shown by devc-sbx service; never read by matching).
 //
 // GitHub's catalog (and only it) writes a group as an object: { "account"?: true, "rest"?:
 // [rules], "graphql"?: { "query"?: [fields], "mutation"?: { field: [node types] } } }. An
@@ -24,6 +25,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/devc-tools/devc-tools/devc-sbx/proxy/internal/pathmatch"
 )
@@ -64,6 +67,9 @@ type raw struct {
 	Params map[string]string          `json:"params"`
 	Public []pathmatch.Rule           `json:"public"`
 	Groups map[string]json.RawMessage `json:"groups"`
+	// Descriptions are each group's one line for people (devc-sbx service); matching never
+	// reads them, Parse only checks them.
+	Descriptions map[string]string `json:"descriptions"`
 }
 
 // GitHubCatalog is the one catalog whose groups may be objects (REST and GraphQL).
@@ -195,7 +201,38 @@ func Parse(name string, b []byte) (*Catalog, error) {
 			return nil, fmt.Errorf("catalog %s: group %s: %w", name, g, err)
 		}
 	}
+	if err := checkDescriptions(r.Groups, r.Descriptions); err != nil {
+		return nil, fmt.Errorf("catalog %s: %w", name, err)
+	}
 	return c, nil
+}
+
+// maxDescription is the longest a group's description may be, in characters.
+const maxDescription = 70
+
+// checkDescriptions: exactly the catalog's groups have a description, each one line of at most
+// maxDescription characters, starting with a lower-case letter, with no final period.
+func checkDescriptions(groups map[string]json.RawMessage, desc map[string]string) error {
+	for g := range groups {
+		if _, ok := desc[g]; !ok {
+			return fmt.Errorf("group %s has no description", g)
+		}
+	}
+	for g, d := range desc {
+		switch {
+		case groups[g] == nil:
+			return fmt.Errorf("description %q names no group", g)
+		case d == "" || strings.ContainsAny(d, "\r\n"):
+			return fmt.Errorf("description of %s: must be one non-empty line", g)
+		case utf8.RuneCountInString(d) > maxDescription:
+			return fmt.Errorf("description of %s: longer than %d characters", g, maxDescription)
+		case !unicode.IsLower([]rune(d)[0]):
+			return fmt.Errorf("description of %s: must start with a lower-case letter", g)
+		case strings.HasSuffix(d, "."):
+			return fmt.Errorf("description of %s: no final period", g)
+		}
+	}
+	return nil
 }
 
 // parseGroup reads one group: a rule list, or (github only) the object form.

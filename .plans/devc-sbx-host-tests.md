@@ -32,6 +32,10 @@ unless an installed one is current. `~/.config/devc-sbx/config.jsonc` is "the co
 - [ ] A `file` source with mode 0644: refused with the `chmod 600` command
 - [ ] Inside the sandbox, `env`, `/run/devc-sbx/services/*` and `docker inspect` of the sandbox
       show only placeholders (`DEVCSBX_…`), never a real token
+- [ ] `devc-sbx service` and `devc-sbx service jira` (also `github`) against the config
+      ([devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md), README § Seeing a service's
+      options): every service listed as configured; each group's line reads well, the allowed
+      ones marked `✓`; credential sources shown as written; no prompt, no keychain or `gh` run
 
 ## Claude (`services.claude`)
 
