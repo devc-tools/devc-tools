@@ -15,6 +15,12 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
+- [devc-sbx-user-mount-freezes](devc-sbx-user-mount-freezes.md) — **ready.** Bind mounts in
+  devc-sbx's `devc.jsonc` whose source is (or holds) a git repo are frozen like the workspace
+  folder: `planFolder` runs on each writable bind source at its target, in both workspace modes,
+  with the same refusals. This replaces the "git repo, no freezes" warning. A Feature's mount that
+  reaches a repo is refused.
+
 - [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
   then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
