@@ -1,7 +1,8 @@
-// Command devc-sbx-proxy is devc-sbx's credential-injecting GitHub proxy.
+// Command devc-sbx-proxy is devc-sbx's credential-injecting proxy (GitHub and the policy's
+// service credentials).
 //
 //	devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>]
-//	  [--anthropic-credential-file <file>] [--jira-credential-file <file>]
+//	  [--service-credentials-dir <dir>]
 //	devc-sbx-proxy ca-cert --state-dir <dir>
 //	devc-sbx-proxy version
 package main
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -32,8 +34,7 @@ var version = "dev"
 const (
 	defaultStateDir   = "/var/lib/devc-sbx"
 	defaultCredential = "/run/devc-sbx/github-token"
-	defaultAnthropic  = "/run/devc-sbx/anthropic-credential"
-	defaultJira       = "/run/devc-sbx/jira-token"
+	defaultServices   = "/run/devc-sbx/services"
 	shutdownGrace     = 30 * time.Second
 	pollInterval      = 2 * time.Second
 	// How long --listen-net waits for an address in its subnets to appear.
@@ -80,13 +81,12 @@ func serve(args []string) int {
 	listen := fs.String("listen", ":3128", "listen address")
 	listenNet := fs.String("listen-net", "", "comma-separated subnets: listen only on this host's addresses in them, on --listen's port")
 	credPath := fs.String("credential-file", defaultCredential, "file holding the GitHub token")
-	anPath := fs.String("anthropic-credential-file", defaultAnthropic, "file holding the Claude credential (read when the policy has \"anthropic\")")
-	jiraPath := fs.String("jira-credential-file", defaultJira, "file holding the Jira API token (read when the policy has \"jira\")")
+	svcDir := fs.String("service-credentials-dir", defaultServices, "dir holding one file per credentials entry, named by its service")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *policyPath == "" || fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>] [--anthropic-credential-file <file>] [--jira-credential-file <file>]")
+		fmt.Fprintln(os.Stderr, "usage: devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>] [--service-credentials-dir <dir>]")
 		return 2
 	}
 	subnets, err := parseSubnets(*listenNet)
@@ -101,14 +101,13 @@ func serve(args []string) int {
 		return 2
 	}
 	token, terr := readCredential(*credPath)
-	an, aerr := readAnthropic(pol, *anPath)
-	jira, jerr := readJira(pol, *jiraPath)
+	creds, cerrs := readServiceCredentials(pol, *svcDir)
 	c, err := ca.LoadOrCreate(*stateDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "devc-sbx-proxy: CA:", err)
 		return 1
 	}
-	srv, err := proxy.New(proxy.Options{Policy: pol, Token: token, Anthropic: an, Jira: jira, CA: c, StateDir: *stateDir})
+	srv, err := proxy.New(proxy.Options{Policy: pol, Token: token, Credentials: creds, CA: c, StateDir: *stateDir})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "devc-sbx-proxy:", err)
 		return 1
@@ -116,11 +115,8 @@ func serve(args []string) int {
 	if terr != nil {
 		srv.LogEvent("credential", terr.Error())
 	}
-	if aerr != nil {
-		srv.LogEvent("credential", aerr.Error())
-	}
-	if jerr != nil {
-		srv.LogEvent("credential", jerr.Error())
+	for _, err := range cerrs {
+		srv.LogEvent("credential", err.Error())
 	}
 
 	addrs := []string{*listen}
@@ -159,21 +155,17 @@ func serve(args []string) int {
 		if err != nil {
 			srv.LogEvent("reload", why+": "+err.Error())
 		}
-		an, err := readAnthropic(p, *anPath)
-		if err != nil {
+		creds, errs := readServiceCredentials(p, *svcDir)
+		for _, err := range errs {
 			srv.LogEvent("reload", why+": "+err.Error())
 		}
-		jira, err := readJira(p, *jiraPath)
-		if err != nil {
-			srv.LogEvent("reload", why+": "+err.Error())
-		}
-		srv.SetPolicy(p, tok, an, jira)
+		srv.SetPolicy(p, tok, creds)
 		srv.LogEvent("reload", why+": policy loaded")
 	}
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	go watch(ctx, []string{*policyPath, *credPath, *anPath, *jiraPath}, func() { reload("file changed") })
+	go watch(ctx, []string{*policyPath, *credPath}, *svcDir, func() { reload("file changed") })
 
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
@@ -283,41 +275,42 @@ func readCredential(path string) (string, error) {
 	return tok, nil
 }
 
-// readAnthropic reads the Claude credential when the policy has an "anthropic" block (else
-// nothing, and no file is needed). A value without the prefix the block's header needs is refused
-// (injection is then refused), so a Console key is never sent as a bearer token or the reverse.
-func readAnthropic(p *policy.Policy, path string) (string, error) {
-	if p.Anthropic == nil {
-		return "", nil
+// readServiceCredentials reads each credentials entry's token from dir/<service> (no file is
+// needed for a service the policy does not list). A missing or unreadable file is that entry's
+// error (its injection is refused), not a failure to start. Tokens never appear in an error.
+func readServiceCredentials(p *policy.Policy, dir string) (map[string]string, []error) {
+	out := map[string]string{}
+	var errs []error
+	for _, c := range p.Credentials {
+		v, err := readCredential(filepath.Join(dir, c.Service))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("services.%s: %w", c.Service, err))
+			continue
+		}
+		out[c.Service] = v
 	}
-	v, err := readCredential(path)
-	if err != nil {
-		return "", err
-	}
-	if want := p.Anthropic.CredentialPrefix(); !strings.HasPrefix(v, want) {
-		return "", fmt.Errorf("the Claude credential in %s does not start %s, as anthropic.header %q needs; injection is refused", path, want, p.Anthropic.Header)
-	}
-	return v, nil
+	return out, errs
 }
 
-// readJira reads the Jira API token when the policy has a "jira" block (else nothing, and no
-// file is needed). The token never appears in an error.
-func readJira(p *policy.Policy, path string) (string, error) {
-	if p.Jira == nil {
-		return "", nil
-	}
-	return readCredential(path)
-}
-
-// watch calls changed when any of the files' size, mode or modification time changes.
-func watch(ctx context.Context, paths []string, changed func()) {
+// watch calls changed when any of the files' size, mode or modification time changes, or a
+// file in dir is added, removed or changed.
+func watch(ctx context.Context, paths []string, dir string, changed func()) {
 	stamp := func() string {
 		var b strings.Builder
-		for _, p := range paths {
+		one := func(p string) {
 			if fi, err := os.Stat(p); err == nil {
 				fmt.Fprintf(&b, "%d %d %v|", fi.Size(), fi.ModTime().UnixNano(), fi.Mode())
 			} else {
 				b.WriteString("-|")
+			}
+		}
+		for _, p := range paths {
+			one(p)
+		}
+		if es, err := os.ReadDir(dir); err == nil {
+			for _, e := range es {
+				b.WriteString(e.Name() + "=")
+				one(filepath.Join(dir, e.Name()))
 			}
 		}
 		return b.String()

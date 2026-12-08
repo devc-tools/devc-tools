@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "placeholder": "DEVCSBX_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {}
+  },
+  "egress": {
+    "mode": "allowlist",
+    "private": "deny",
+    "allow": [],
+    "deny": []
+  },
+  "credentials": [
+    {
+      "service": "sentry",
+      "placeholder": "DEVCSBX_Se6Se6Se6Se6Se6Se6Se6Se6Se6Se6Se6Se6Se6x",
+      "hosts": [
+        "sentry.io",
+        "us.sentry.io"
+      ],
+      "auth": "bearer",
+      "rules": [
+        {
+          "methods": ["GET", "HEAD"],
+          "paths": ["/api/0/**"]
+        },
+        {
+          "methods": ["POST", "PUT"],
+          "paths": ["/api/0/organizations/acme/releases/**"]
+        },
+        {
+          "methods": ["DELETE"],
+          "paths": ["/api/0/projects/acme/*/files/dsyms/"]
+        }
+      ]
+    },
+    {
+      "service": "registry",
+      "placeholder": "DEVCSBX_Rg7Rg7Rg7Rg7Rg7Rg7Rg7Rg7Rg7Rg7Rg7Rg7Rg7x",
+      "hosts": [
+        "registry.example.com"
+      ],
+      "auth": {
+        "header": "X-Registry-Token"
+      },
+      "rules": []
+    },
+    {
+      "service": "wiki",
+      "placeholder": "DEVCSBX_Wk8Wk8Wk8Wk8Wk8Wk8Wk8Wk8Wk8Wk8Wk8Wk8Wk8x",
+      "hosts": [
+        "wiki.example.org"
+      ],
+      "auth": {
+        "basic": "me"
+      }
+    }
+  ]
+}

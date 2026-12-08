@@ -32,8 +32,8 @@ const realToken = "ghs_REALtokenREALtokenREALtoken0123"
 
 // The Claude credential's placeholders and real values, for both kinds.
 const (
-	testClaudePH    = "sk-ant-oat01-devcsbx_ClaudeClaudeClaudeClaudeClaudeClaude0123"
-	testClaudeKeyPH = "sk-ant-api03-devcsbx_KeyKeyKeyKeyKeyKeyKeyKeyKeyKeyKeyKey0123"
+	testClaudePH    = "sk-ant-oat01-DEVCSBX_ClaudeClaudeClaudeClaudeClaudeClaude0123"
+	testClaudeKeyPH = "sk-ant-api03-DEVCSBX_KeyKeyKeyKeyKeyKeyKeyKeyKeyKeyKeyKey0123"
 	realClaude      = "sk-ant-oat01-REALclaudeREALclaudeREALclaude"
 	realClaude2     = "sk-ant-oat01-SECONDclaudeSECONDclaude"
 	realClaudeKey   = "sk-ant-api03-REALkeyREALkeyREALkey"
@@ -155,8 +155,7 @@ type harness struct {
 	proxyCA    string // PEM file the client trusts
 	policyPath string
 	logs       *syncBuffer
-	claude     string // the real Claude credential setPolicy passes
-	jira       string // the real Jira token setPolicy passes
+	creds      map[string]string // the credentials entries' real tokens setPolicy passes
 	pool       *x509.CertPool
 	net        *fakeNet
 }
@@ -314,7 +313,7 @@ func (h *harness) writePolicy(s string) *policy.Policy {
 }
 
 func (h *harness) setPolicy(s string) {
-	h.srv.SetPolicy(h.writePolicy(s), realToken, h.claude, h.jira)
+	h.srv.SetPolicy(h.writePolicy(s), realToken, h.creds)
 }
 
 // upstreamRepo makes a bare repo on the fake GitHub with one commit on main.
@@ -946,13 +945,20 @@ func TestWorkflowsThroughProxy(t *testing.T) {
 	h.checkLogs()
 }
 
-// anthropicPolicy is a version 2 policy with the Claude credential's block and an allowlist that
-// lists nothing: the credential's hosts are reachable anyway.
-func anthropicPolicy(ph, header string) string {
-	return fmt.Sprintf(`{"version":2,"placeholder":%q,"github":{"repos":{"o/r":{}}},`+
+// anthropicPolicy is a policy with the Claude credentials entry (auth: "bearer" or
+// {"header":"x-api-key"}, every request allowed) and an allowlist that lists nothing: the
+// entry's hosts are reachable anyway.
+func anthropicPolicy(ph, auth string) string {
+	return fmt.Sprintf(`{"version":1,"placeholder":%q,"github":{"repos":{"o/r":{}}},`+
 		`"egress":{"mode":"allowlist","allow":[]},`+
-		`"anthropic":{"placeholder":%q,"header":%q,"hosts":["api.anthropic.com"]}}`, testPH, ph, header)
+		`"credentials":[{"service":"claude","placeholder":%q,"hosts":["api.anthropic.com"],"auth":%s,`+
+		`"rules":[{"methods":["*"],"paths":["/**"]}]}]}`, testPH, ph, auth)
 }
+
+const (
+	authBearer = `"bearer"`
+	authAPIKey = `{"header":"x-api-key"}`
+)
 
 func TestAnthropicThroughProxy(t *testing.T) {
 	h := newHarness(t, policyJSON(`{"o/r":{}}`, "refuse", `{"mode":"allowlist","allow":[]}`))
@@ -990,9 +996,11 @@ func TestAnthropicThroughProxy(t *testing.T) {
 		conn.Close()
 	}
 
-	// With it (setup token kind): intercepted, and the allowlist admits it.
-	h.claude = realClaude
-	h.setPolicy(anthropicPolicy(testClaudePH, policy.HeaderBearer))
+	// With it (setup token kind): intercepted, and the allowlist admits it. Its address is
+	// classed like any host's: a public one.
+	h.net.name("api.anthropic.com", "203.0.113.20")
+	h.creds = map[string]string{"claude": realClaude}
+	h.setPolicy(anthropicPolicy(testClaudePH, authBearer))
 	if code, _ := do(msgs, map[string]string{"Authorization": "Bearer " + testClaudePH}); code != 200 ||
 		last() != "/v1/messages authorization=Bearer "+realClaude+" x-api-key=" {
 		t.Errorf("bearer swap: %d %q", code, last())
@@ -1007,7 +1015,7 @@ func TestAnthropicThroughProxy(t *testing.T) {
 		last() != "/v1/messages authorization= x-api-key=" {
 		t.Errorf("GitHub placeholder on Anthropic: %d %q", code, last())
 	}
-	// The Claude placeholder in any other form is refused, in Anthropic's error shape.
+	// The Claude placeholder in any other form is refused, as {"message":"devc-sbx: …"}.
 	for name, hdr := range map[string]map[string]string{
 		"x-api-key in bearer mode": {"X-Api-Key": testClaudePH},
 		"token scheme":             {"Authorization": "token " + testClaudePH},
@@ -1016,14 +1024,10 @@ func TestAnthropicThroughProxy(t *testing.T) {
 	} {
 		code, body := do(msgs, hdr)
 		var e struct {
-			Type  string `json:"type"`
-			Error struct {
-				Type    string `json:"type"`
-				Message string `json:"message"`
-			} `json:"error"`
+			Message string `json:"message"`
 		}
-		if err := json.Unmarshal([]byte(body), &e); code != 403 || err != nil || e.Type != "error" ||
-			e.Error.Type != "permission_error" || !strings.HasPrefix(e.Error.Message, "devc-sbx: the Claude placeholder") {
+		if err := json.Unmarshal([]byte(body), &e); code != 403 || err != nil ||
+			!strings.HasPrefix(e.Message, "devc-sbx: services.claude: its placeholder is swapped only as") {
 			t.Errorf("%s: %d %q", name, code, body)
 		}
 	}
@@ -1063,7 +1067,7 @@ func TestAnthropicThroughProxy(t *testing.T) {
 	go echo.Serve(el)
 	defer echo.Close()
 	_, eport, _ := net.SplitHostPort(el.Addr().String())
-	h.setPolicy(strings.Replace(anthropicPolicy(testClaudePH, policy.HeaderBearer), `"allow":[]`, `"allow":["echo.test"]`, 1))
+	h.setPolicy(strings.Replace(anthropicPolicy(testClaudePH, authBearer), `"allow":[]`, `"allow":["echo.test"]`, 1))
 	h.net.name("echo.test", "93.184.216.34")
 	h.net.route("93.184.216.34:"+eport, el.Addr().String())
 	req, _ := http.NewRequest(http.MethodGet, "http://echo.test:"+eport+"/", nil)
@@ -1080,23 +1084,23 @@ func TestAnthropicThroughProxy(t *testing.T) {
 	}
 
 	// Reload with a new credential: the next swap uses it.
-	h.claude = realClaude2
-	h.setPolicy(anthropicPolicy(testClaudePH, policy.HeaderBearer))
+	h.creds = map[string]string{"claude": realClaude2}
+	h.setPolicy(anthropicPolicy(testClaudePH, authBearer))
 	if code, _ := do(msgs, map[string]string{"Authorization": "Bearer " + testClaudePH}); code != 200 ||
 		last() != "/v1/messages authorization=Bearer "+realClaude2+" x-api-key=" {
 		t.Errorf("after reload: %d %q", code, last())
 	}
 	// No credential: refused, never forwarded with the placeholder.
-	h.claude = ""
-	h.setPolicy(anthropicPolicy(testClaudePH, policy.HeaderBearer))
+	h.creds = nil
+	h.setPolicy(anthropicPolicy(testClaudePH, authBearer))
 	if code, body := do(msgs, map[string]string{"Authorization": "Bearer " + testClaudePH}); code != 503 ||
-		!strings.Contains(body, "no Claude credential") {
+		!strings.Contains(body, "services.claude: the proxy has no credential") {
 		t.Errorf("no credential: %d %q", code, body)
 	}
 
 	// The API-key kind: x-api-key swapped; the placeholder as a bearer is refused.
-	h.claude = realClaudeKey
-	h.setPolicy(anthropicPolicy(testClaudeKeyPH, policy.HeaderAPIKey))
+	h.creds = map[string]string{"claude": realClaudeKey}
+	h.setPolicy(anthropicPolicy(testClaudeKeyPH, authAPIKey))
 	if code, _ := do(msgs, map[string]string{"X-Api-Key": testClaudeKeyPH}); code != 200 ||
 		last() != "/v1/messages authorization= x-api-key="+realClaudeKey {
 		t.Errorf("x-api-key swap: %d %q", code, last())
@@ -1106,7 +1110,7 @@ func TestAnthropicThroughProxy(t *testing.T) {
 	}
 
 	h.checkLogs()
-	if !strings.Contains(h.logs.String(), `"op":"anthropic","verdict":"allow","reason":"credential injected"`) {
-		t.Error("no anthropic injection log line")
+	if !strings.Contains(h.logs.String(), `"op":"claude","method":"POST","path":"/v1/messages","verdict":"allow","reason":"credential injected"`) {
+		t.Error("no claude injection log line")
 	}
 }

@@ -23,6 +23,10 @@ export const PROXY_PORT = 3128;
 /** Where the proxy container sees the policy and the credential directory. */
 export const PROXY_POLICY_PATH = '/etc/devc-sbx/policy.json';
 export const PROXY_SECRETS_DIR = '/run/devc-sbx';
+/** The service credentials inside {@link PROXY_SECRETS_DIR}: the proxy's `--service-credentials-dir`. */
+export const PROXY_SERVICES_DIR = `${PROXY_SECRETS_DIR}/services`;
+/** Where the sandbox sees each service's placeholder: a read-only file per service. */
+export const SANDBOX_SERVICES_DIR = '/run/devc-sbx/services';
 /** Where the sandbox sees the proxy's CA certificate. */
 export const SANDBOX_CA_PATH = '/etc/devc-sbx/ca.crt';
 

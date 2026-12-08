@@ -5,21 +5,27 @@
   "description": "The file devc-sbx's CLI writes and devc-sbx-proxy reads. JSON, no comments; unknown keys are an error.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "placeholder", "github"],
+  "required": [
+    "version",
+    "placeholder",
+    "github"
+  ],
   "properties": {
     "version": {
-      "description": "1, 2 (which added \"anthropic\") or 3 (which added \"jira\"). The CLI writes 3 with a jira block (with or without anthropic), else 2 with an anthropic block, else 1; the proxy reads all three.",
-      "enum": [1, 2, 3]
+      "description": "The policy version: 1 until devc-sbx's first release (nothing has shipped, so changes fold into it).",
+      "const": 1
     },
     "placeholder": {
-      "description": "The sandbox's placeholder token: DEVCSBX_ (devcsbx_ before 2026-12-07) and 40 base62 characters.",
+      "description": "The sandbox's GitHub placeholder token: DEVCSBX_ (devcsbx_ before 2026-12-07) and 40 base62 characters.",
       "type": "string",
       "pattern": "^(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$"
     },
     "github": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["repos"],
+      "required": [
+        "repos"
+      ],
       "properties": {
         "repos": {
           "description": "Listed repos, keyed owner/repo (compared case-insensitively; a name listed twice in different case is an error).",
@@ -27,11 +33,16 @@
           "propertyNames": {
             "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$"
           },
-          "additionalProperties": { "$ref": "#/$defs/repo" }
+          "additionalProperties": {
+            "$ref": "#/$defs/repo"
+          }
         },
         "unlisted": {
           "description": "What happens to a request for a repo with no entry.",
-          "enum": ["refuse", "anonymous"],
+          "enum": [
+            "refuse",
+            "anonymous"
+          ],
           "default": "refuse"
         }
       }
@@ -39,20 +50,37 @@
     "egress": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mode"],
-      "default": { "mode": "open", "private": "deny", "allow": [], "deny": [] },
+      "required": [
+        "mode"
+      ],
+      "default": {
+        "mode": "open",
+        "private": "deny",
+        "allow": [],
+        "deny": []
+      },
       "properties": {
-        "mode": { "enum": ["open", "allowlist"] },
+        "mode": {
+          "enum": [
+            "open",
+            "allowlist"
+          ]
+        },
         "private": {
           "description": "\"deny\": tunnels and plain HTTP never reach this machine, the Docker host or the local network (private, link-local, CGNAT and the proxy's own subnets, decided on the address dialed), except for an exact host:port entry in allow. Loopback, unspecified, multicast and broadcast are refused either way.",
-          "enum": ["deny", "allow"],
+          "enum": [
+            "deny",
+            "allow"
+          ],
           "default": "deny"
         },
         "allow": {
-          "description": "Under allowlist, the hosts the sandbox may reach (the GitHub hosts always are). An entry with an exact host and a port is also a private-address exception under private: deny.",
+          "description": "Under allowlist, the hosts the sandbox may reach (the GitHub hosts and the credentials entries' hosts always are). An entry with an exact host and a port is also a private-address exception under private: deny.",
           "type": "array",
           "default": [],
-          "items": { "$ref": "#/$defs/egressEntry" }
+          "items": {
+            "$ref": "#/$defs/egressEntry"
+          }
         },
         "deny": {
           "description": "Hosts always refused, in any mode. Never the intercepted GitHub hosts.",
@@ -67,86 +95,14 @@
         }
       }
     },
-    "anthropic": {
-      "description": "The Claude credential (devc-sbx-claude-credential): its own placeholder, the header it travels in, and the only hosts it is swapped on. Absent: the proxy holds no Claude credential and intercepts no Anthropic host. Needs version 2 (3 with a jira block).",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["placeholder", "header", "hosts"],
-      "properties": {
-        "placeholder": {
-          "description": "The sandbox's Claude placeholder: the real credential's prefix, then DEVCSBX_ (or devcsbx_) and 40 base62 characters. Never the GitHub placeholder.",
-          "type": "string",
-          "pattern": "^sk-ant-(?:oat01|api03)-(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$"
-        },
-        "header": {
-          "description": "authorization-bearer: \"Authorization: Bearer\" (a claude setup-token, sk-ant-oat01-). x-api-key: the x-api-key header (a Console API key, sk-ant-api03-).",
-          "enum": ["authorization-bearer", "x-api-key"]
-        },
-        "hosts": {
-          "description": "The hosts the placeholder is swapped on: exact, lower-case anthropic.com names, each once, none in egress.deny.",
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)*anthropic\\.com$"
-          }
-        }
-      },
-      "if": {
-        "properties": { "header": { "const": "x-api-key" } },
-        "required": ["header"]
-      },
-      "then": {
-        "properties": { "placeholder": { "pattern": "^sk-ant-api03-" } }
-      },
-      "else": {
-        "properties": { "placeholder": { "pattern": "^sk-ant-oat01-" } }
-      }
-    },
-    "jira": {
-      "description": "The Jira credential (devc-sbx-jira): an Atlassian API token sent by acli as HTTP Basic auth (email:token). Its own placeholder, the account's email (the Basic user part), the site and its cloud id, and the only host it is swapped on, under the site's Jira paths only (/ex/jira/<cloudId>/ and /cli/<cloudId>/api/v1/jira/). Absent: the proxy holds no Jira credential and intercepts no Atlassian host. Needs version 3.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["placeholder", "email", "site", "cloudId", "hosts", "write"],
-      "properties": {
-        "placeholder": {
-          "description": "The sandbox's Jira placeholder: DEVCSBX_ and 40 base62 characters. Never the GitHub placeholder (a rule the loaders check by hand).",
-          "type": "string",
-          "pattern": "^DEVCSBX_[0-9A-Za-z]{40}$"
-        },
-        "email": {
-          "description": "The Atlassian account's email: the Basic user part, compared exactly. No colon, no whitespace.",
-          "type": "string",
-          "pattern": "^[^\\s:]+$"
-        },
-        "site": {
-          "description": "The Jira Cloud site, <name>.atlassian.net, lower case. Admitted by an allowlist (acli reads its cloud id there at login); never intercepted.",
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9-]*\\.atlassian\\.net$"
-        },
-        "cloudId": {
-          "description": "The site's cloud id (from https://<site>/_edge/tenant_info), a lower-case UUID.",
-          "type": "string",
-          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-        },
-        "hosts": {
-          "description": "The only host the placeholder is swapped on. Neither it nor the site may be in egress.deny (a rule the loaders check by hand).",
-          "const": ["api.atlassian.com"]
-        },
-        "write": {
-          "description": "false: on the Jira paths only GET, HEAD, OPTIONS and acli's three search POSTs pass; true: everything the token can do.",
-          "type": "boolean"
-        }
+    "credentials": {
+      "description": "The service credentials the proxy holds besides GitHub's (Claude, Jira, custom services): one entry each, with its own placeholder, the only hosts its token is swapped on, the form it travels in, and what it may do (catalog groups and/or rules; neither: nothing passes). Absent or empty: none. Hand-checked rules: service names, placeholders and hosts unique across entries; placeholders differ from the GitHub one; no host is a GitHub host or covered by egress.deny; catalog, params and groups exist in the proxy's catalog.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/credential"
       }
     }
-  },
-  "if": { "required": ["jira"] },
-  "then": { "properties": { "version": { "const": 3 } } },
-  "else": {
-    "properties": { "version": { "enum": [1, 2] } },
-    "if": { "required": ["anthropic"] },
-    "then": { "properties": { "version": { "const": 2 } } }
   },
   "$defs": {
     "egressEntry": {
@@ -164,16 +120,23 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "read": { "type": "boolean", "default": true },
+        "read": {
+          "type": "boolean",
+          "default": true
+        },
         "push": {
           "type": "array",
           "default": [],
-          "items": { "$ref": "#/$defs/branchRule" }
+          "items": {
+            "$ref": "#/$defs/branchRule"
+          }
         },
         "tags": {
           "type": "array",
           "default": [],
-          "items": { "$ref": "#/$defs/tagRule" }
+          "items": {
+            "$ref": "#/$defs/tagRule"
+          }
         },
         "workflows": {
           "description": "Allows pushes that bring a new version of anything under .github/workflows or .github/actions. Off: such a push is refused unless the ref already carries that version on GitHub or it matches the default branch.",
@@ -185,35 +148,203 @@
     "branchRule": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["branch"],
+      "required": [
+        "branch"
+      ],
       "properties": {
-        "branch": { "$ref": "#/$defs/pattern" },
+        "branch": {
+          "$ref": "#/$defs/pattern"
+        },
         "default": {
           "description": "Only a rule with default: true, naming the default branch exactly, matches the default branch.",
           "type": "boolean",
           "default": false
         },
-        "force": { "type": "boolean", "default": false },
-        "delete": { "type": "boolean", "default": false }
+        "force": {
+          "type": "boolean",
+          "default": false
+        },
+        "delete": {
+          "type": "boolean",
+          "default": false
+        }
       },
       "if": {
-        "properties": { "default": { "const": true } },
-        "required": ["default"]
+        "properties": {
+          "default": {
+            "const": true
+          }
+        },
+        "required": [
+          "default"
+        ]
       },
-      "then": { "properties": { "branch": { "not": { "pattern": "\\*" } } } }
+      "then": {
+        "properties": {
+          "branch": {
+            "not": {
+              "pattern": "\\*"
+            }
+          }
+        }
+      }
     },
     "tagRule": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["tag"],
+      "required": [
+        "tag"
+      ],
       "properties": {
-        "tag": { "$ref": "#/$defs/pattern" },
+        "tag": {
+          "$ref": "#/$defs/pattern"
+        },
         "force": {
           "description": "Allows moving an existing tag.",
           "type": "boolean",
           "default": false
         },
-        "delete": { "type": "boolean", "default": false }
+        "delete": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "credential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "service",
+        "placeholder",
+        "hosts",
+        "auth"
+      ],
+      "properties": {
+        "service": {
+          "description": "The service's name in config.jsonc: the secret file's name (<dir>/<service>) and the log op.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "placeholder": {
+          "description": "The sandbox's placeholder for this credential: an optional prefix (Claude's sk-ant-oat01- or sk-ant-api03-), then DEVCSBX_ and 40 base62 characters.",
+          "type": "string",
+          "pattern": "^(?:[a-z0-9][a-z0-9-]{0,30}-)?DEVCSBX_[0-9A-Za-z]{40}$"
+        },
+        "hosts": {
+          "description": "The only hosts the token is swapped on: exact lower-case names (port 443), each once.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/serviceHost"
+          }
+        },
+        "auth": {
+          "description": "How the client sends the placeholder, and the only place the proxy swaps it: \"bearer\" (Authorization: Bearer), {\"header\": name} (that header's whole value) or {\"basic\": user} (Authorization: Basic, the placeholder as the password).",
+          "oneOf": [
+            {
+              "const": "bearer"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "header"
+              ],
+              "properties": {
+                "header": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "basic"
+              ],
+              "properties": {
+                "basic": {
+                  "type": "string",
+                  "pattern": "^[^\\s:]+$"
+                }
+              }
+            }
+          ]
+        },
+        "catalog": {
+          "description": "The proxy's catalog the groups come from (catalog/<name>.json).",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "params": {
+          "description": "The catalog's params: name to value (a value never contains /, *, { or }).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[^/*{}]+$"
+          }
+        },
+        "groups": {
+          "description": "Catalog group names (noun.verb), expanded by the proxy.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]+\\.[a-z]+$"
+          }
+        },
+        "rules": {
+          "description": "Method and path rules (custom services, Claude).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rule"
+          }
+        }
+      },
+      "dependentRequired": {
+        "catalog": [
+          "groups"
+        ],
+        "groups": [
+          "catalog"
+        ],
+        "params": [
+          "catalog"
+        ]
+      }
+    },
+    "serviceHost": {
+      "description": "An exact lower-case host name with at least one dot whose last label starts with a letter (no IP literal, port or wildcard).",
+      "type": "string",
+      "pattern": "^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?$"
+    },
+    "rule": {
+      "description": "A request matches when its method is one of methods and its decoded path matches one of paths. In a path, * is one non-empty segment and a final /** that path and everything below; the rest is literal (a trailing / counting). Further path checks (no ., .. or empty segment, ** last) are by hand.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "methods",
+        "paths"
+      ],
+      "properties": {
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[A-Z]+|\\*)$"
+          }
+        },
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        }
       }
     }
   }

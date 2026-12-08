@@ -32,6 +32,8 @@ const KNOWN = new Set([
   'not',
   'minItems',
   'uniqueItems',
+  'oneOf',
+  'dependentRequired',
 ]);
 
 function typeOf(v: unknown): string {
@@ -137,6 +139,31 @@ export function validateSchema(root: Schema, value: unknown): string[] {
         new Set(v.map((x) => JSON.stringify(x))).size !== v.length
       ) {
         out.push(`${at}: lists an item twice`);
+      }
+    }
+    if (typeOf(v) === 'object' && schema.dependentRequired !== undefined) {
+      const o = v as Record<string, unknown>;
+      for (
+        const [k, needs] of Object.entries(
+          schema.dependentRequired as Record<string, string[]>,
+        )
+      ) {
+        if (!(k in o)) continue;
+        for (const n of needs) {
+          if (!(n in o)) out.push(`${at}: "${k}" needs "${n}"`);
+        }
+      }
+    }
+    if (Array.isArray(schema.oneOf)) {
+      const matching = (schema.oneOf as Schema[]).filter((sub) => {
+        const errs: string[] = [];
+        check(sub, v, at, errs);
+        return errs.length === 0;
+      }).length;
+      if (matching !== 1) {
+        out.push(
+          `${at}: must match exactly one of ${schema.oneOf.length} forms (matches ${matching})`,
+        );
       }
     }
     if (schema.not !== undefined) {

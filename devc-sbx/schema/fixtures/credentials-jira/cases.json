@@ -1,0 +1,49 @@
+[
+  {
+    "name": "the Jira credential's host: issue.read and the public update check",
+    "host": "api.atlassian.com",
+    "credential": "service",
+    "service": "jira",
+    "egress": "allow",
+    "requests": [
+      { "method": "GET", "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/myself", "want": "allow" },
+      { "method": "GET", "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/search?jql=a%2Fb", "want": "allow" },
+      { "method": "OPTIONS", "path": "/cli/0a1b2c3d-4e5f-6789-abcd-ef0123456789/api/v1/jira/issue/X-1", "want": "allow" },
+      { "method": "POST", "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/jql/parse", "want": "allow" },
+      { "method": "POST", "path": "/cli/0a1b2c3d-4e5f-6789-abcd-ef0123456789/api/v1/jira/issue/search/jql", "want": "allow" },
+      { "method": "POST", "path": "/cli/0a1b2c3d-4e5f-6789-abcd-ef0123456789/api/v1/jira/issue/search/approximate-count", "want": "allow" },
+      { "method": "POST", "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/jql/parse/", "want": "refuse", "reason_prefix": "services.jira: POST" },
+      { "method": "POST", "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/issue", "want": "refuse", "reason_prefix": "services.jira: POST /ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/issue is not allowed" },
+      { "method": "PUT", "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/issue/X-1", "want": "refuse" },
+      { "method": "GET", "path": "/ex/jira/11111111-2222-3333-4444-555555555555/rest/api/3/myself", "want": "refuse" },
+      { "method": "GET", "path": "/ex/confluence/0a1b2c3d-4e5f-6789-abcd-ef0123456789/wiki", "want": "refuse" },
+      { "method": "GET", "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789//rest", "want": "refuse", "reason_prefix": "services.jira: a path with an empty segment" },
+      { "method": "GET", "path": "/acli/api/v1/version", "want": "public" },
+      { "method": "POST", "path": "/acli/api/v1/version", "want": "refuse" }
+    ]
+  },
+  {
+    "name": "the site is admitted by the allowlist (the CLI adds it) and not intercepted",
+    "host": "yourcompany.atlassian.net",
+    "credential": "none",
+    "egress": "allow"
+  },
+  {
+    "name": "another site is not",
+    "host": "other.atlassian.net",
+    "credential": "none",
+    "egress": "refuse"
+  },
+  {
+    "name": "acli's analytics host is an ordinary host",
+    "host": "as.atlassian.com",
+    "credential": "none",
+    "egress": "refuse"
+  },
+  {
+    "name": "an Anthropic host without its entry is an ordinary host",
+    "host": "api.anthropic.com",
+    "credential": "none",
+    "egress": "refuse"
+  }
+]

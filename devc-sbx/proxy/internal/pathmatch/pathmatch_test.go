@@ -1,0 +1,131 @@
+package pathmatch
+
+import (
+	"net/url"
+	"testing"
+)
+
+func TestMatchPath(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, path string
+		want          bool
+	}{
+		{"/a/**", "/a", true},
+		{"/a/**", "/a/", true},
+		{"/a/**", "/a/b/c", true},
+		{"/a/**", "/ab", false},
+		{"/a/**", "/", false},
+		{"/**", "/", true},
+		{"/**", "/x/y", true},
+		{"/a/*", "/a/b", true},
+		{"/a/*", "/a/", false},
+		{"/a/*", "/a/b/c", false},
+		{"/a/*/c", "/a/b/c", true},
+		{"/a/*/c", "/a//c", false},
+		{"/a/b", "/a/b", true},
+		{"/a/b", "/a/b/", false},
+		{"/a/b/", "/a/b", false},
+		{"/a/b/", "/a/b/", true},
+		{"/A/b", "/a/b", false},
+		{"/", "/", true},
+		{"/", "/a", false},
+		{"/api/0/projects/acme/*/files/dsyms/", "/api/0/projects/acme/web/files/dsyms/", true},
+		{"/a/x*", "/a/xy", false},
+	} {
+		if got := MatchPath(tc.pattern, tc.path); got != tc.want {
+			t.Errorf("MatchPath(%q, %q) = %v, want %v", tc.pattern, tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestMatchMethods(t *testing.T) {
+	rules := []Rule{{Methods: []string{"GET", "HEAD"}, Paths: []string{"/r/**"}}, {Methods: []string{"*"}, Paths: []string{"/any"}}}
+	for _, tc := range []struct {
+		method, path string
+		want         bool
+	}{
+		{"GET", "/r/x", true},
+		{"HEAD", "/r", true},
+		{"POST", "/r/x", false},
+		{"get", "/r/x", false},
+		{"DELETE", "/any", true},
+		{"DELETE", "/any/", false},
+	} {
+		if got := Match(rules, tc.method, tc.path); got != tc.want {
+			t.Errorf("%s %s: %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+	if Match(nil, "GET", "/") {
+		t.Error("no rules matched")
+	}
+}
+
+func TestCheckRule(t *testing.T) {
+	ok := []Rule{
+		{Methods: []string{"GET"}, Paths: []string{"/"}},
+		{Methods: []string{"*"}, Paths: []string{"/**"}},
+		{Methods: []string{"POST"}, Paths: []string{"/a/*/b/", "/c/**"}},
+		{Methods: []string{"GET"}, Paths: []string{"/{literal}"}},
+	}
+	for _, r := range ok {
+		if err := CheckRule(r, nil); err != nil {
+			t.Errorf("%v: %v", r, err)
+		}
+	}
+	bad := []Rule{
+		{Paths: []string{"/"}},
+		{Methods: []string{"GET"}},
+		{Methods: []string{"get"}, Paths: []string{"/"}},
+		{Methods: []string{"GET1"}, Paths: []string{"/"}},
+		{Methods: []string{"GET"}, Paths: []string{"a"}},
+		{Methods: []string{"GET"}, Paths: []string{"/a*"}},
+		{Methods: []string{"GET"}, Paths: []string{"/**/a"}},
+		{Methods: []string{"GET"}, Paths: []string{"/a/../b"}},
+		{Methods: []string{"GET"}, Paths: []string{"/a/./b"}},
+		{Methods: []string{"GET"}, Paths: []string{"/a//b"}},
+		{Methods: []string{"GET"}, Paths: []string{"/a b"}},
+		{Methods: []string{"GET"}, Paths: []string{"/a?b"}},
+	}
+	for _, r := range bad {
+		if err := CheckRule(r, nil); err == nil {
+			t.Errorf("%v: accepted", r)
+		}
+	}
+	if err := CheckRule(Rule{Methods: []string{"GET"}, Paths: []string{"/{x}"}}, map[string]bool{"y": true}); err == nil {
+		t.Error("an undeclared param accepted")
+	}
+}
+
+func TestUnsafePath(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"/a/b":      false,
+		"/a/b/":     false,
+		"/":         false,
+		"/a%2Fb":    true,
+		"/a%2fb":    true,
+		"/a%5Cb":    true,
+		"/a/../b":   true,
+		"/a/./b":    true,
+		"/a//b":     true,
+		"/a/b?x=..": false,
+		"/a%20b/c":  false,
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := UnsafePath(u) != ""; got != want {
+			t.Errorf("UnsafePath(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func TestFill(t *testing.T) {
+	got, err := Fill("/ex/jira/{cloudId}/**", map[string]string{"cloudId": "abc"})
+	if err != nil || got != "/ex/jira/abc/**" {
+		t.Errorf("%q %v", got, err)
+	}
+	if _, err := Fill("/{x}", nil); err == nil {
+		t.Error("missing value filled")
+	}
+}

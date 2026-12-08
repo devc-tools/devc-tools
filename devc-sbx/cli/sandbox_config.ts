@@ -13,6 +13,7 @@ import {
   PROXY_ALIAS,
   PROXY_PORT,
   SANDBOX_CA_PATH,
+  SANDBOX_SERVICES_DIR,
 } from './resources.ts';
 import { CLAUDE_CONFIG_DIR, claudeEnv, placeholderKind } from './claude.ts';
 
@@ -96,6 +97,10 @@ export interface SandboxSpec {
   userLayer?: ConfigObject;
   /** The Claude placeholder, when `services.claude` is configured. */
   claudePlaceholder?: string;
+  /** Each custom service's placeholder, by name: its `credential.target.env` names get it. */
+  customPlaceholders?: Record<string, string>;
+  /** The host dir of the services' placeholder files, mounted at {@link SANDBOX_SERVICES_DIR}. */
+  servicePlaceholdersPath: string;
   /** The herdr-core state volume. */
   herdrVolume: string;
 }
@@ -121,15 +126,22 @@ export function baseEnv(): Record<string, string> {
 
 /**
  * The sandbox's credentials, its `remoteEnv`: the placeholders are the only tokens in it,
- * GitHub's and the Claude one (when configured) in the env names the configured agents read for
- * its kind. Not `containerEnv`: the devcontainer CLI writes that into the image as `ENV` lines,
- * which the build's linter flags as secrets (`SecretsUsedInArgOrEnv`).
+ * GitHub's, the Claude one (when configured) in the env names the configured agents read for its
+ * kind, and each custom service's in its `credential.target.env` names (`custom`: name → env
+ * names and placeholder). Not `containerEnv`: the devcontainer CLI writes that into the image as
+ * `ENV` lines, which the build's linter flags as secrets (`SecretsUsedInArgOrEnv`).
  */
 export function credentialEnv(
   placeholder: string,
   claude?: { placeholder: string; agents: readonly string[] },
+  custom: Array<{ env: string[]; placeholder: string }> = [],
 ): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const c of custom) {
+    for (const n of c.env) env[n] = c.placeholder;
+  }
   return {
+    ...env,
     GH_TOKEN: placeholder,
     DEVC_SBX_TOKEN: placeholder,
     ...(claude === undefined ? {} : claudeEnv(
@@ -142,12 +154,21 @@ export function credentialEnv(
 
 /** {@link credentialEnv} for `spec`. */
 export function credentialEnvFor(spec: SandboxSpec): Record<string, string> {
+  const custom = Object.entries(spec.customPlaceholders ?? {}).flatMap((
+    [name, placeholder],
+  ) => {
+    const svc = spec.config.services.custom[name];
+    return svc === undefined
+      ? []
+      : [{ env: svc.credential.target.env, placeholder }];
+  });
   return credentialEnv(
     spec.placeholder,
     spec.claudePlaceholder === undefined ? undefined : {
       placeholder: spec.claudePlaceholder,
       agents: spec.config.agents,
     },
+    custom,
   );
 }
 
@@ -192,7 +213,7 @@ export function featuresFor(config: SandboxConfig): Record<string, unknown> {
 /**
  * The merged devcontainer config. Layers: devc-sbx's defaults (the build, Features), then the
  * user devcontainer file, then the sandbox layer (the workspace and its mounts, CA, gitconfig,
- * the agent note, env, network, name and labels). A user mount on a Feature's target (the agents
+ * the services' placeholder files, the agent note, env, network, name and labels). A user mount on a Feature's target (the agents
  * Feature's `~/.claude` volume) replaces it; the sandbox layer's settings always win. Pure.
  */
 export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
@@ -207,6 +228,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
     `type=bind,source=${spec.caCertPath},target=${SANDBOX_CA_PATH},readonly`,
     `type=bind,source=${spec.gitconfigPath},target=/etc/gitconfig,readonly`,
     `type=bind,source=${spec.loginEnvPath},target=${LOGIN_ENV_TARGET},readonly`,
+    `type=bind,source=${spec.servicePlaceholdersPath},target=${SANDBOX_SERVICES_DIR},readonly`,
   ];
   if (config.agents.includes('claude')) {
     mounts.push(

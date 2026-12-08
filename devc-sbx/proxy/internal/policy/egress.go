@@ -153,8 +153,9 @@ type EgressVerdict struct {
 }
 
 // DecideEgress decides a request to host (lower-case, no trailing dot, IPv6 without brackets) on port.
-// CONNECTs to the hosts the proxy intercepts (GitHub's, and the Claude credential's when the
-// policy has one) never come here; plain HTTP to them does, and an allowlist lets it through.
+// CONNECTs to the hosts the proxy intercepts (GitHub's, and the credentials entries') are not
+// judged here; plain HTTP to them is, and an allowlist lets it through. The credentials handler
+// asks it for an entry's host too, for the address check of its upstream dial.
 func (p *Policy) DecideEgress(host string, port int) EgressVerdict {
 	v := EgressVerdict{host: host, port: port}
 	eg := &p.Egress
@@ -180,8 +181,7 @@ func (p *Policy) DecideEgress(host string, port int) EgressVerdict {
 	if exception {
 		v.near = false
 	}
-	if eg.Mode == EgressAllowlist && !listed && !gitHubDownloadHosts[host] && !interceptedHosts[host] && !p.IsAnthropicHost(host) &&
-		!p.IsJiraHost(host) && !p.isJiraSite(host) {
+	if eg.Mode == EgressAllowlist && !listed && !gitHubDownloadHosts[host] && !interceptedHosts[host] && !p.isCredentialHost(host) {
 		v.Reason = host + " is not in the sandbox's egress allowlist"
 		return v
 	}

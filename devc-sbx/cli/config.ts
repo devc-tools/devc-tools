@@ -7,7 +7,18 @@ import { isNotFound } from '@devc-tools/core/errors.ts';
 import { configPathForProfile, DEFAULT_PROFILE } from './paths.ts';
 import { usageError } from './errors.ts';
 import { DEFAULT_MAX_REPOS } from './folder.ts';
-import { type CredentialSource, parseCredentialSource } from './credential.ts';
+import type { CredentialSource } from './credential.ts';
+import {
+  BUILTIN_HOSTS,
+  BUILTIN_SERVICES,
+  type BuiltinCredential,
+  type CustomService,
+  parseGroups,
+  parseRules,
+  parseServiceCredential,
+  SERVICE_HOST_RE,
+  SERVICE_NAME_RE,
+} from './services.ts';
 
 export interface BranchRule {
   branch: string;
@@ -86,7 +97,7 @@ export const DEFAULT_GITHUB_CREDENTIAL: CredentialSource = {
 /** The Claude service block (`services.claude`). */
 export interface ClaudeService {
   /** Where `up` reads the Claude credential (no default). */
-  credential: CredentialSource;
+  credential: BuiltinCredential;
 }
 
 /** The agents that can use `services.claude`. */
@@ -100,13 +111,13 @@ export const ANTHROPIC_HOSTS: readonly string[] = ['api.anthropic.com'];
 /** The Jira service block (`services.jira`). */
 export interface JiraService {
   /** Where `up` reads the Atlassian API token (no default). */
-  credential: CredentialSource;
+  credential: BuiltinCredential;
   /** The Jira Cloud site, `<name>.atlassian.net`. */
   site: string;
   /** The Atlassian account's email: the Basic auth user name. */
   email: string;
-  /** Whether writes pass (default false: reads only). */
-  write: boolean;
+  /** Group names of `catalog/jira.json` (default none: no access). */
+  allow: string[];
 }
 
 /**
@@ -123,8 +134,8 @@ export const HERDR_MODES: readonly HerdrMode[] = ['prompt', 'auto', 'off'];
 
 /** The GitHub service block (`services.github`). */
 export interface GitHubService {
-  /** Where `up` reads the GitHub token (default {@link DEFAULT_GITHUB_CREDENTIAL}). */
-  credential: CredentialSource;
+  /** Where `up` reads the GitHub token (source default {@link DEFAULT_GITHUB_CREDENTIAL}). */
+  credential: BuiltinCredential;
   repos: Record<string, RepoEntry>;
 }
 
@@ -158,11 +169,15 @@ export interface SandboxConfig {
    * sandbox). `maxRepos`: how many repos and worktrees `up PATH` freezes in a folder at most.
    */
   workspace: { target: string; maxRepos: number };
-  /** The services the proxy holds credentials for. */
+  /**
+   * The services the proxy holds credentials for: the built-ins, and the custom services (any
+   * other name under `services`) by name.
+   */
   services: {
     github: GitHubService;
     claude?: ClaudeService;
     jira?: JiraService;
+    custom: Record<string, CustomService>;
   };
 }
 
@@ -365,8 +380,15 @@ function readGitHub(v: unknown, where: string): GitHubService {
   const github = obj(v, where);
   onlyKeys(github, ['credential', 'repos'], where);
   const credential = github.credential === undefined
-    ? DEFAULT_GITHUB_CREDENTIAL
-    : parseCredentialSource(github.credential, `${where}.credential`);
+    ? { source: DEFAULT_GITHUB_CREDENTIAL }
+    : isObj(github.credential) && github.credential.source === undefined &&
+        Object.keys(github.credential).length === 0
+    ? { source: DEFAULT_GITHUB_CREDENTIAL }
+    : parseServiceCredential(
+      github.credential,
+      `${where}.credential`,
+      'github',
+    );
   const reposRaw = obj(github.repos, `${where}.repos`);
   const repos: Record<string, RepoEntry> = {};
   const seen = new Map<string, string>();
@@ -388,33 +410,23 @@ function readGitHub(v: unknown, where: string): GitHubService {
 function readClaude(v: unknown, where: string): ClaudeService {
   const claude = obj(v, where);
   onlyKeys(claude, ['credential'], where);
-  if (claude.credential === undefined) {
-    fail(
-      `${where}.credential`,
-      'missing; e.g. { "file": "~/.config/devc-sbx/claude-token" } holding a "claude setup-token" token (or remove "claude")',
-    );
-  }
   return {
-    credential: parseCredentialSource(claude.credential, `${where}.credential`),
+    credential: parseServiceCredential(
+      claude.credential,
+      `${where}.credential`,
+      'claude',
+    ),
   };
 }
 
-/**
- * The Jira service block: its credential (no default), the site, the account's email and the
- * read-only switch.
- */
+/** The Jira service block: its credential (no default), the site, the account's email, groups. */
 function readJira(v: unknown, where: string): JiraService {
   const jira = obj(v, where);
-  onlyKeys(jira, ['credential', 'site', 'email', 'write'], where);
-  if (jira.credential === undefined) {
-    fail(
-      `${where}.credential`,
-      'missing; e.g. { "file": "~/.config/devc-sbx/jira-token" } holding an Atlassian API token (or remove "jira")',
-    );
-  }
-  const credential = parseCredentialSource(
+  onlyKeys(jira, ['credential', 'site', 'email', 'allow'], where);
+  const credential = parseServiceCredential(
     jira.credential,
     `${where}.credential`,
+    'jira',
   );
   if (jira.site === undefined) {
     fail(`${where}.site`, 'missing; e.g. "yourcompany.atlassian.net"');
@@ -436,8 +448,72 @@ function readJira(v: unknown, where: string): JiraService {
   if (/[\s:]/.test(email)) {
     fail(`${where}.email`, 'must be an email address (no spaces or colons)');
   }
-  const write = bool(jira.write, `${where}.write`) ?? false;
-  return { credential, site, email, write };
+  const allow = parseGroups(jira.allow, `${where}.allow`, 'jira');
+  return { credential, site, email, allow };
+}
+
+/**
+ * A custom service block: its credential (`source` and `target`), the hosts it is used on and
+ * its rules. A block without hosts is refused first, so a misspelled built-in is named as such.
+ */
+function readCustom(v: unknown, where: string): CustomService {
+  const o = obj(v, where);
+  if (
+    o.hosts === undefined || (Array.isArray(o.hosts) && o.hosts.length === 0)
+  ) {
+    fail(
+      where,
+      `not a built-in service (${
+        BUILTIN_SERVICES.join(', ')
+      }); a custom service needs hosts`,
+    );
+  }
+  onlyKeys(o, ['credential', 'hosts', 'allow'], where);
+  const credential = parseServiceCredential(
+    o.credential,
+    `${where}.credential`,
+    null,
+  );
+  const hosts = arr(o.hosts, `${where}.hosts`).map((h, i) => {
+    const k = `${where}.hosts[${i}]`;
+    if (typeof h !== 'string' || !SERVICE_HOST_RE.test(h)) {
+      fail(k, 'hosts are exact names (port 443)');
+    }
+    const owner = BUILTIN_HOSTS[h];
+    if (owner !== undefined) fail(k, `${h} belongs to services.${owner}`);
+    return h;
+  });
+  if (new Set(hosts).size !== hosts.length) {
+    fail(`${where}.hosts`, 'lists a host twice');
+  }
+  return { credential, hosts, allow: parseRules(o.allow, `${where}.allow`) };
+}
+
+/** A service name in a key path: as is when valid, quoted otherwise. */
+function serviceKey(name: string): string {
+  return SERVICE_NAME_RE.test(name)
+    ? `services.${name}`
+    : `services.${JSON.stringify(name)}`;
+}
+
+/** The hosts each configured service's credential is used on (Jira: its site too). */
+export function serviceHosts(
+  services: SandboxConfig['services'],
+): Array<[name: string, hosts: string[]]> {
+  const out: Array<[string, string[]]> = [];
+  if (services.claude !== undefined) out.push(['claude', [...ANTHROPIC_HOSTS]]);
+  if (services.jira !== undefined) {
+    out.push(['jira', [...JIRA_HOSTS, services.jira.site]]);
+  }
+  for (const [name, c] of Object.entries(services.custom)) {
+    out.push([name, c.hosts]);
+  }
+  return out;
+}
+
+/** What the credential is called in messages: `the Claude credential`, `the sentry credential`. */
+function credentialLabel(name: string): string {
+  return name === 'claude' ? 'Claude' : name === 'jira' ? 'Jira' : name;
 }
 
 /**
@@ -535,7 +611,14 @@ export function validateConfig(raw: unknown): SandboxConfig {
   }
 
   const servicesRaw = obj(raw.services, 'services');
-  onlyKeys(servicesRaw, ['github', 'claude', 'jira'], 'services');
+  for (const name of Object.keys(servicesRaw)) {
+    if (!SERVICE_NAME_RE.test(name)) {
+      fail(
+        serviceKey(name),
+        'service names are lower-case letters, digits and -',
+      );
+    }
+  }
   const github = readGitHub(servicesRaw.github, 'services.github');
   const claude = servicesRaw.claude === undefined
     ? undefined
@@ -549,26 +632,61 @@ export function validateConfig(raw: unknown): SandboxConfig {
         }`,
       );
     }
-    deny.forEach((d, i) => {
-      const host = ANTHROPIC_HOSTS.find((h) => denyCovers(d, h));
-      if (host !== undefined) {
-        fail(
-          `egress.deny[${i}]`,
-          `"${d}" covers ${host}, which carries the Claude credential (services.claude); remove it, or remove "claude" from services`,
-        );
-      }
-    });
   }
   const jira = servicesRaw.jira === undefined
     ? undefined
     : readJira(servicesRaw.jira, 'services.jira');
-  if (jira !== undefined) {
+  const custom: Record<string, CustomService> = {};
+  for (
+    const [name, v] of Object.entries(servicesRaw).sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0
+    )
+  ) {
+    if ((BUILTIN_SERVICES as readonly string[]).includes(name)) continue;
+    custom[name] = readCustom(v, serviceKey(name));
+  }
+  const services: SandboxConfig['services'] = {
+    github,
+    ...(claude === undefined ? {} : { claude }),
+    ...(jira === undefined ? {} : { jira }),
+    custom,
+  };
+  // Hosts and env names are each one service's.
+  const hostOwner = new Map<string, string>();
+  if (jira !== undefined) hostOwner.set(jira.site, 'jira');
+  const envOwner = new Map<string, string>();
+  for (const [name, c] of Object.entries(custom)) {
+    c.hosts.forEach((h, i) => {
+      const other = hostOwner.get(h);
+      if (other !== undefined) {
+        fail(
+          `services.${name}.hosts[${i}]`,
+          `${h} belongs to services.${other}`,
+        );
+      }
+      hostOwner.set(h, name);
+    });
+    c.credential.target.env.forEach((n) => {
+      const other = envOwner.get(n);
+      if (other !== undefined) {
+        fail(
+          `services.${name}.credential.target.env`,
+          `${n} is used by services.${other}`,
+        );
+      }
+      envOwner.set(n, name);
+    });
+  }
+  // A service's hosts are governed by its rules, never refused by egress.
+  for (const [name, hosts] of serviceHosts(services)) {
     deny.forEach((d, i) => {
-      const host = [...JIRA_HOSTS, jira.site].find((h) => denyCovers(d, h));
+      const host = hosts.find((h) => denyCovers(d, h));
       if (host !== undefined) {
         fail(
           `egress.deny[${i}]`,
-          `"${d}" covers ${host}, which carries the Jira credential (services.jira); remove it, or remove "jira" from services`,
+          `"${d}" covers ${host}, which carries the ${
+            credentialLabel(name)
+          } credential (services.${name}); remove it, or remove "${name}" from services`,
         );
       }
     });
@@ -581,11 +699,7 @@ export function validateConfig(raw: unknown): SandboxConfig {
     herdr: herdr as HerdrMode,
     image,
     workspace: { target, maxRepos },
-    services: {
-      github,
-      ...(claude === undefined ? {} : { claude }),
-      ...(jira === undefined ? {} : { jira }),
-    },
+    services,
   };
 }
 
@@ -674,12 +788,14 @@ export const STARTER_CONFIG =
 
   // ---- Services --------------------------------------------------------------------------
   // The services whose credentials the proxy holds. The sandbox only ever gets a stand-in.
+  // Every service has a "credential" whose "source" says where "up" reads it on this machine:
+  // exactly one of { "command": [...] } (run without a shell; it prints the credential),
+  // { "env": "NAME" } (a variable of the terminal you run devc-sbx in) or { "file": "~/path" }
+  // (chmod 600). "allow" says what the sandbox may do with it: nothing until named.
   "services": {
     "github": {
-      // Where "up" reads your GitHub token, on this machine. Exactly one of:
-      // { "command": [...] } (run without a shell; it prints the token), { "env": "NAME" } (a
-      // variable of the terminal you run devc-sbx in) or { "file": "~/path" } (chmod 600).
-      // "credential": { "command": ["gh", "auth", "token"] },
+      // Where "up" reads your GitHub token.
+      // "credential": { "source": { "command": ["gh", "auth", "token"] } },
       // The GitHub repos the sandbox may use. A listed repo can be fetched with your token.
       // A repo not listed here follows "egress": with "*", public ones can be cloned without
       // your token; with an allowlist, it is refused. Pushes to it are always refused.
@@ -708,19 +824,34 @@ export const STARTER_CONFIG =
     // sandbox gets a stand-in; without this block each sandbox keeps its own Claude login.
     // A Console API key (sk-ant-api03-…) works the same way.
     // "claude": {
-    //   "credential": { "file": "~/.config/devc-sbx/claude-token" }
+    //   "credential": { "source": { "file": "~/.config/devc-sbx/claude-token" } }
     //   // or { "env": "NAME" }, or { "command": [...] } (a keychain or password manager)
     // },
     // Jira with Atlassian's CLI (acli) in the sandbox: create an API token (no scopes) at
     // id.atlassian.com/manage-profile/security/api-tokens, save it in a file only you can read
     // (chmod 600), and point at it. The proxy holds it and acli is logged in with a stand-in.
     // "jira": {
-    //   "credential": { "file": "~/.config/devc-sbx/jira-token" },
+    //   "credential": { "source": { "file": "~/.config/devc-sbx/jira-token" } },
     //   "site": "yourcompany.atlassian.net",
     //   // Your Atlassian account's email (often not your git email).
     //   "email": "you@example.com",
-    //   // false: acli can only read; true: everything the token can do.
-    //   "write": false
+    //   // What acli (and curl) may do: "issue.read" views and searches issues. Without
+    //   // "allow", nothing passes.
+    //   "allow": ["issue.read"]
+    // },
+    // Any other name is a custom service: a token the proxy holds, the hosts it is sent to,
+    // and the requests it may make there ("methods"; "paths", where * is one segment and a
+    // final /** everything below). "target" is how the sandbox gets and sends its stand-in:
+    // "env" names the variables set to it (it is also in /run/devc-sbx/services/<name>);
+    // "auth" is how the client sends it: "bearer" (the default), { "header": "X-Api-Key" } or
+    // { "basic": "<user>" }.
+    // "sentry": {
+    //   "credential": {
+    //     "source": { "env": "SENTRY_AUTH_TOKEN" },
+    //     "target": { "env": "SENTRY_AUTH_TOKEN", "auth": "bearer" }
+    //   },
+    //   "hosts": ["sentry.io"],
+    //   "allow": [{ "methods": ["GET"], "paths": ["/api/0/**"] }]
     // }
   }
 }

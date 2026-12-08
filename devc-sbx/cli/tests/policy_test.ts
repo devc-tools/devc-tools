@@ -104,6 +104,7 @@ Deno.test('resolution fills every default and validates', () => {
       allow: ['example.com'],
       deny: [],
     },
+    credentials: [],
   });
   assertEquals(policyProblems(policy), []);
 });

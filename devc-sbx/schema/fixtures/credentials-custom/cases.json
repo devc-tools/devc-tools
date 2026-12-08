@@ -1,0 +1,60 @@
+[
+  {
+    "name": "a custom service's rules",
+    "host": "sentry.io",
+    "credential": "service",
+    "service": "sentry",
+    "egress": "allow",
+    "requests": [
+      { "method": "GET", "path": "/api/0", "want": "allow" },
+      { "method": "GET", "path": "/api/0/", "want": "allow" },
+      { "method": "HEAD", "path": "/api/0/projects/acme/web/", "want": "allow" },
+      { "method": "GET", "path": "/api/1/projects", "want": "refuse", "reason_prefix": "services.sentry: GET /api/1/projects is not allowed" },
+      { "method": "GET", "path": "/API/0/projects", "want": "refuse" },
+      { "method": "POST", "path": "/api/0/projects/acme/web/", "want": "refuse" },
+      { "method": "POST", "path": "/api/0/organizations/acme/releases/", "want": "allow" },
+      { "method": "PUT", "path": "/api/0/organizations/acme/releases/1.0/files", "want": "allow" },
+      { "method": "DELETE", "path": "/api/0/projects/acme/web/files/dsyms/", "want": "allow" },
+      { "method": "DELETE", "path": "/api/0/projects/acme/web/files/dsyms", "want": "refuse" },
+      { "method": "DELETE", "path": "/api/0/projects/acme//files/dsyms/", "want": "refuse", "reason_prefix": "services.sentry: a path with an empty segment" },
+      { "method": "DELETE", "path": "/api/0/projects/acme/a/b/files/dsyms/", "want": "refuse" },
+      { "method": "GET", "path": "/api/0/x%2F..%2Fy", "want": "refuse", "reason_prefix": "services.sentry: a path with an encoded slash" }
+    ]
+  },
+  {
+    "name": "its second host is its own too",
+    "host": "us.sentry.io",
+    "credential": "service",
+    "service": "sentry",
+    "egress": "allow",
+    "requests": [
+      { "method": "GET", "path": "/api/0/x", "want": "allow" }
+    ]
+  },
+  {
+    "name": "an empty rules list: nothing passes",
+    "host": "registry.example.com",
+    "credential": "service",
+    "service": "registry",
+    "egress": "allow",
+    "requests": [
+      { "method": "GET", "path": "/", "want": "refuse", "reason_prefix": "services.registry: GET / is not allowed" }
+    ]
+  },
+  {
+    "name": "no rules at all: nothing passes",
+    "host": "wiki.example.org",
+    "credential": "service",
+    "service": "wiki",
+    "egress": "allow",
+    "requests": [
+      { "method": "GET", "path": "/page", "want": "refuse" }
+    ]
+  },
+  {
+    "name": "a subdomain of a custom host is not it",
+    "host": "eu.sentry.io",
+    "credential": "none",
+    "egress": "refuse"
+  }
+]

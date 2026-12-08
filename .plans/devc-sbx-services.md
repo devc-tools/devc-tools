@@ -23,31 +23,31 @@ it).
 
 ## Checklist
 
-- [ ] Catalog: `proxy/catalog/` (format below), `jira.json` with `issue.read` and `public`; a Go
+- [x] Catalog: `proxy/catalog/` (format below), `jira.json` with `issue.read` and `public`; a Go
       package embedding it, its loader and its checks; the CLI reads the same files
-- [ ] Policy: version 1 only; `anthropic` and `jira` removed; `credentials` (Contracts); schema,
+- [x] Policy: version 1 only; `anthropic` and `jira` removed; `credentials` (Contracts); schema,
       Go types and loader, CLI types; fixtures rewritten (`anthropic*`, `jira*` become
       `credentials-*`), new fixtures for custom services, catalog groups, params and `public`
-- [ ] Proxy: path matcher (segment-aware, Contracts) shared by catalog groups and custom rules;
+- [x] Proxy: path matcher (segment-aware, Contracts) shared by catalog groups and custom rules;
       the credentials handler (Contracts → "On a credential's hosts") replacing `anthropic.go`
       and `jira.go`; `CredentialFor(host)` returns GitHub, a credentials entry or none; each
       handler strips every other placeholder; log op = the entry's `service`
-- [ ] Proxy: `--service-credentials-dir` (one file per service) replaces
+- [x] Proxy: `--service-credentials-dir` (one file per service) replaces
       `--anthropic-credential-file` and `--jira-credential-file`; SIGHUP re-reads it
-- [ ] Config: `credential.source` / `credential.target` in every service; custom services
+- [x] Config: `credential.source` / `credential.target` in every service; custom services
       (`hosts`, `allow` rules); Jira `allow` groups checked against the catalog; refusals (Contracts)
-- [ ] CLI: compile Claude, Jira and custom services to `credentials` entries; secrets as
+- [x] CLI: compile Claude, Jira and custom services to `credentials` entries; secrets as
       `secrets/services/<service>`; a placeholder per service kept across `up` (as Claude's and
       Jira's are now); custom services' hosts admitted under an egress allowlist and refused in
       `egress.deny`, like the built-ins'
-- [ ] Sandbox: `target.env` names in the sandbox's env; `/run/devc-sbx/services/<service>` (one
+- [x] Sandbox: `target.env` names in the sandbox's env; `/run/devc-sbx/services/<service>` (one
       read-only file per service holding its placeholder; built-ins included)
-- [ ] `up` on a running sandbox: `source` values, `hosts`, `allow`, Jira `site`/`email` live; a
+- [x] `up` on a running sandbox: `source` values, `hosts`, `allow`, Jira `site`/`email` live; a
       service added or removed and a changed `target` under `needs build:` (config_diff.ts)
-- [ ] Output: the `services:` line and `status` (Contracts)
-- [ ] Starter config (`init`): `credential.source`, Jira `allow: ["issue.read"]`, a commented
+- [x] Output: the `services:` line and `status` (Contracts)
+- [x] Starter config (`init`): `credential.source`, Jira `allow: ["issue.read"]`, a commented
       custom-service example
-- [ ] Tests: CLI (config, refusals, compile, needs-build, summary), Go (matcher, catalog, handler,
+- [x] Tests: CLI (config, refusals, compile, needs-build, summary), Go (matcher, catalog, handler,
       strip, Basic, header, bearer, `public`, host-first), shared fixtures; the gated Claude and
       Jira e2e updated to the new config
 - [ ] README: "Services" (built-ins, custom services, `credential.source`/`target`, `allow`,

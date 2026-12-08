@@ -106,6 +106,11 @@ func (a *attachedSubnets) get() []netip.Prefix {
 // refuses the request. Then the addresses are dialed in order, by IP, so nothing re-resolves.
 // A dial without a verdict, or with one for another host or port, is refused.
 func (s *Server) guardedDial(ctx context.Context, network, addr string) (net.Conn, error) {
+	return s.checkedDial(ctx, network, addr, s.netDial)
+}
+
+// checkedDial is guardedDial with the dial of a checked "ip:port" given.
+func (s *Server) checkedDial(ctx context.Context, network, addr string, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (net.Conn, error) {
 	v, ok := verdictFrom(ctx)
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -142,7 +147,7 @@ func (s *Server) guardedDial(ctx context.Context, network, addr string) (net.Con
 			dctx, cancel = context.WithTimeout(ctx, share)
 			defer cancel()
 		}
-		conn, err := s.netDial(dctx, network, net.JoinHostPort(ip.String(), portStr))
+		conn, err := dial(dctx, network, net.JoinHostPort(ip.String(), portStr))
 		if err == nil {
 			return conn, nil
 		}

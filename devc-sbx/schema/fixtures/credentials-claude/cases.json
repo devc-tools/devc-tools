@@ -1,0 +1,46 @@
+[
+  {
+    "name": "the Claude credential's host",
+    "host": "api.anthropic.com",
+    "credential": "service",
+    "service": "claude",
+    "egress": "allow",
+    "requests": [
+      { "method": "POST", "path": "/v1/messages", "want": "allow" },
+      { "method": "GET", "path": "/", "want": "allow" },
+      { "method": "DELETE", "path": "/v1/files/f?x=1", "want": "allow" },
+      { "method": "POST", "path": "/v1/../messages", "want": "refuse", "reason_prefix": "services.claude: a path with a .. segment" },
+      { "method": "POST", "path": "/v1%2Fmessages", "want": "refuse", "reason_prefix": "services.claude: a path with an encoded slash" }
+    ]
+  },
+  {
+    "name": "another Anthropic name is not one of its hosts",
+    "host": "console.anthropic.com",
+    "credential": "none",
+    "egress": "refuse"
+  },
+  {
+    "name": "github.com stays GitHub's",
+    "host": "github.com",
+    "credential": "github",
+    "egress": "allow"
+  },
+  {
+    "name": "api.github.com stays GitHub's",
+    "host": "api.github.com",
+    "credential": "github",
+    "egress": "allow"
+  },
+  {
+    "name": "an ordinary host gets no credential",
+    "host": "registry.npmjs.org",
+    "credential": "none",
+    "egress": "allow"
+  },
+  {
+    "name": "a look-alike gets nothing",
+    "host": "api.anthropic.com.example.net",
+    "credential": "none",
+    "egress": "refuse"
+  }
+]

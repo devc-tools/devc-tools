@@ -4,8 +4,6 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strings"
-
-	"github.com/devc-tools/devc-tools/devc-sbx/proxy/internal/policy"
 )
 
 type authKind int
@@ -16,8 +14,9 @@ const (
 	authMangled                     // mentions the placeholder some other way
 )
 
-// carriesPlaceholder reports whether one Authorization value carries the placeholder: Basic
-// with the placeholder as password or username, "token <placeholder>", "Bearer <placeholder>".
+// carriesPlaceholder reports whether one Authorization value carries the GitHub placeholder:
+// Basic with the placeholder as password or username, "token <placeholder>", "Bearer
+// <placeholder>".
 func carriesPlaceholder(v, ph string) bool {
 	scheme, cred, ok := strings.Cut(strings.TrimSpace(v), " ")
 	if !ok {
@@ -26,12 +25,8 @@ func carriesPlaceholder(v, ph string) bool {
 	cred = strings.TrimSpace(cred)
 	switch strings.ToLower(scheme) {
 	case "basic":
-		b, err := base64.StdEncoding.DecodeString(cred)
-		if err != nil {
-			return false
-		}
-		user, pass, _ := strings.Cut(string(b), ":")
-		return user == ph || pass == ph
+		user, pass, ok := decodeBasic(v)
+		return ok && (user == ph || pass == ph)
 	case "token", "bearer":
 		return cred == ph
 	}
@@ -47,15 +42,32 @@ func mentionsPlaceholder(v, ph string) bool {
 	if strings.Contains(v, ph) {
 		return true
 	}
-	if scheme, cred, ok := strings.Cut(strings.TrimSpace(v), " "); ok && strings.EqualFold(scheme, "basic") {
-		if b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(cred)); err == nil {
-			return strings.Contains(string(b), ph)
-		}
+	if user, pass, ok := decodeBasic(v); ok {
+		return strings.Contains(user+":"+pass, ph)
 	}
 	return false
 }
 
-// authState classifies a request's Authorization headers.
+// decodeBasic decodes "Basic <base64(user:pass)>": the scheme case-insensitively, the credential
+// with StdEncoding, else RawStdEncoding, split at the first ':' (none: all of it is the user).
+// ok is false for anything else.
+func decodeBasic(v string) (user, pass string, ok bool) {
+	scheme, cred, found := strings.Cut(strings.TrimSpace(v), " ")
+	if !found || !strings.EqualFold(scheme, "basic") {
+		return "", "", false
+	}
+	cred = strings.TrimSpace(cred)
+	b, err := base64.StdEncoding.DecodeString(cred)
+	if err != nil {
+		if b, err = base64.RawStdEncoding.DecodeString(cred); err != nil {
+			return "", "", false
+		}
+	}
+	user, pass, _ = strings.Cut(string(b), ":")
+	return user, pass, true
+}
+
+// authState classifies a request's Authorization headers for the GitHub placeholder.
 func authState(h http.Header, ph string) authKind {
 	vals := h.Values("Authorization")
 	kind := authNone
@@ -94,17 +106,15 @@ func stripFrom(h http.Header, name, ph string) {
 	}
 }
 
-// credentialHeaders are the headers a placeholder is looked for (and stripped from) when it is
-// not swapped: Authorization (GitHub's forms, Bearer) and x-api-key.
-var credentialHeaders = []string{"Authorization", "X-Api-Key"}
-
-// stripAnthropicPlaceholder removes the Claude placeholder from the credential headers, on a host
-// where it is never swapped. Nothing when the policy has no Claude credential.
-func stripAnthropicPlaceholder(h http.Header, p *policy.Policy) {
-	if p.Anthropic == nil {
-		return
-	}
-	for _, name := range credentialHeaders {
-		stripFrom(h, name, p.Anthropic.Placeholder)
+// stripAll removes, from every header, each value that mentions one of phs (raw or inside a
+// Basic credential): placeholders that are never swapped on the request's host.
+func stripAll(h http.Header, phs []string) {
+	for name := range h {
+		for _, ph := range phs {
+			stripFrom(h, name, ph)
+		}
+		if len(h.Values(name)) == 0 {
+			delete(h, name)
+		}
 	}
 }

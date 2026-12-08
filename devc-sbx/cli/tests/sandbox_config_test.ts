@@ -35,6 +35,7 @@ async function spec(f: string, raw: unknown = {}): Promise<SandboxSpec> {
     gitconfigPath: '/h/.cache/devc-sbx/abc/gitconfig',
     agentNotePath: '/h/.cache/devc-sbx/abc/agent-note.md',
     loginEnvPath: '/h/.cache/devc-sbx/abc/login-env.sh',
+    servicePlaceholdersPath: '/h/.cache/devc-sbx/abc/services',
     herdrVolume: 'devc-sbx-abc-herdr-core',
   };
 }
@@ -342,15 +343,15 @@ Deno.test('layering: defaults, then the user file, then the sandbox layer', asyn
   });
 });
 
-const OAUTH_PH = 'sk-ant-oat01-devcsbx_' + 'B'.repeat(40);
-const KEY_PH = 'sk-ant-api03-devcsbx_' + 'C'.repeat(40);
+const OAUTH_PH = 'sk-ant-oat01-DEVCSBX_' + 'B'.repeat(40);
+const KEY_PH = 'sk-ant-api03-DEVCSBX_' + 'C'.repeat(40);
 
 Deno.test('the Claude placeholder: env names per kind and per agent', async () => {
   await withTemp(async (f) => {
     const claudeEnv = async (agents: string[], ph: string) => {
       const s = await spec(f, {
         agents,
-        services: { claude: { credential: { env: 'X' } } },
+        services: { claude: { credential: { source: { env: 'X' } } } },
       });
       const env = buildDevcontainerConfig({ ...s, claudePlaceholder: ph })
         .remoteEnv as Record<string, string>;
@@ -373,6 +374,46 @@ Deno.test('the Claude placeholder: env names per kind and per agent', async () =
     assertEquals(await claudeEnv(['claude', 'copilot'], KEY_PH), {
       ANTHROPIC_API_KEY: KEY_PH,
     });
+  });
+});
+
+Deno.test('a custom service: its placeholder in its target.env names; the services dir mounted read-only', async () => {
+  await withTemp(async (f) => {
+    const ph = 'DEVCSBX_' + 'S'.repeat(40);
+    const s = await spec(f, {
+      services: {
+        sentry: {
+          credential: {
+            source: { env: 'X' },
+            target: { env: ['SENTRY_AUTH_TOKEN', 'SENTRY_TOKEN'] },
+          },
+          hosts: ['sentry.io'],
+        },
+        other: {
+          credential: { source: { env: 'Y' }, target: {} },
+          hosts: ['other.example.com'],
+        },
+      },
+    });
+    const c = buildDevcontainerConfig({
+      ...s,
+      customPlaceholders: { sentry: ph, other: 'DEVCSBX_' + 'O'.repeat(40) },
+    });
+    const env = c.remoteEnv as Record<string, string>;
+    assertEquals(env.SENTRY_AUTH_TOKEN, ph);
+    assertEquals(env.SENTRY_TOKEN, ph);
+    // No target.env: the placeholder only in its file.
+    assertEquals(
+      Object.values(env).includes('DEVCSBX_' + 'O'.repeat(40)),
+      false,
+    );
+    assertEquals(env.GH_TOKEN, PLACEHOLDER);
+    assertEquals(
+      (c.mounts as string[]).includes(
+        'type=bind,source=/h/.cache/devc-sbx/abc/services,target=/run/devc-sbx/services,readonly',
+      ),
+      true,
+    );
   });
 });
 

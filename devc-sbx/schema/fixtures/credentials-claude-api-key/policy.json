@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "placeholder": "DEVCSBX_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {}
+  },
+  "egress": {
+    "mode": "open",
+    "private": "deny",
+    "allow": [],
+    "deny": []
+  },
+  "credentials": [
+    {
+      "service": "claude",
+      "placeholder": "sk-ant-api03-DEVCSBX_Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5Ef5x",
+      "hosts": [
+        "api.anthropic.com"
+      ],
+      "auth": {
+        "header": "x-api-key"
+      },
+      "rules": [
+        {
+          "methods": ["*"],
+          "paths": ["/**"]
+        }
+      ]
+    }
+  ]
+}

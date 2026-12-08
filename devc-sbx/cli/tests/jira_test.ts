@@ -1,27 +1,23 @@
 import {
   assert,
   assertEquals,
-  assertMatch,
   assertNotEquals,
   assertRejects,
   assertStringIncludes,
 } from '@std/assert';
 import {
-  generateJiraPlaceholder,
-  JIRA_PLACEHOLDER_RE,
+  jiraEntry,
   jiraLoginCommand,
   jiraLoginError,
-  jiraPolicy,
   lastLine,
   readJiraCredential,
   resolveCloudId,
 } from '../jira.ts';
-import { anthropicPolicy, generateClaudePlaceholder } from '../claude.ts';
+import { claudeEntry, generateClaudePlaceholder } from '../claude.ts';
 import { parseConfig, STARTER_CONFIG, validateConfig } from '../config.ts';
 import { SandboxError } from '../errors.ts';
 import {
   generatePlaceholder,
-  jiraText,
   policyProblems,
   policySummary,
   resolvePolicy,
@@ -29,100 +25,121 @@ import {
 import { FAKE_CLOUD_ID, FakeRunner, stubFetch } from './helpers.ts';
 
 const SERVICE = {
-  credential: { env: 'JIRA_SBX_TOKEN' },
+  credential: { source: { env: 'JIRA_SBX_TOKEN' } },
   site: 'yourcompany.atlassian.net',
   email: 'you@example.com',
 };
 
-Deno.test('the Jira placeholder is DEVCSBX_ + 40 base62 and never the GitHub one', () => {
+Deno.test('the jira entry: catalog groups, the cloud id as a param, Basic auth; valid against the schema', () => {
   const gh = generatePlaceholder();
-  for (let i = 0; i < 50; i++) {
-    const ph = generateJiraPlaceholder(gh);
-    assertMatch(ph, JIRA_PLACEHOLDER_RE);
-    assertNotEquals(ph, gh);
-  }
-});
-
-Deno.test('the jira block: version 3, with or without anthropic, valid against the schema; the summary line', () => {
-  const gh = generatePlaceholder();
-  const ph = generateJiraPlaceholder(gh);
-  for (const write of [false, true]) {
+  const ph = generatePlaceholder();
+  for (const allow of [[], ['issue.read']]) {
     const config = validateConfig({
-      services: { jira: { ...SERVICE, write } },
+      services: { jira: { ...SERVICE, allow } },
     });
-    const block = jiraPolicy(ph, config.services.jira!, FAKE_CLOUD_ID);
-    assertEquals(block, {
+    const entry = jiraEntry(ph, config.services.jira!, FAKE_CLOUD_ID);
+    assertEquals(entry, {
+      service: 'jira',
       placeholder: ph,
-      email: 'you@example.com',
-      site: 'yourcompany.atlassian.net',
-      cloudId: FAKE_CLOUD_ID,
       hosts: ['api.atlassian.com'],
-      write,
+      auth: { basic: 'you@example.com' },
+      catalog: 'jira',
+      params: { cloudId: FAKE_CLOUD_ID },
+      groups: allow,
     });
-    const policy = resolvePolicy(config, gh, undefined, block);
-    assertEquals(policy.version, 3);
+    const policy = resolvePolicy(config, gh, [entry]);
+    assertEquals(policy.version, 1);
     assertEquals(policyProblems(policy), []);
-    assertEquals(
-      jiraText(policy),
-      `API token held by the proxy for yourcompany.atlassian.net; ${
-        write ? 'writes allowed' : 'read-only'
-      }`,
-    );
-    // With the Claude block too: still version 3.
+    // With the Claude entry too.
     const both = resolvePolicy(
       validateConfig({
         services: {
-          claude: { credential: { env: 'K' } },
-          jira: { ...SERVICE, write },
+          claude: { credential: { source: { env: 'K' } } },
+          jira: { ...SERVICE, allow },
         },
       }),
       gh,
-      anthropicPolicy(generateClaudePlaceholder('oauth')),
-      block,
+      [claudeEntry(generateClaudePlaceholder('oauth')), entry],
     );
-    assertEquals(both.version, 3);
     assertEquals(policyProblems(both), []);
   }
-  // Unset: version 1, no jira line.
+  // Unset: no entries, no jira line.
   const none = resolvePolicy(validateConfig({}), gh);
-  assertEquals(none.version, 1);
-  assertEquals(jiraText(none), null);
+  assertEquals(none.credentials, []);
   assertEquals(policySummary(none).some((l) => l.includes('jira')), false);
 });
 
-Deno.test('the jira block: the rules the schema cannot state are checked by hand', () => {
+Deno.test('the jira site joins an egress allowlist (acli reads the cloud id there), not an open one', () => {
   const gh = generatePlaceholder();
-  const config = validateConfig({ services: { jira: SERVICE } });
-  const policy = resolvePolicy(
-    config,
+  const allowlist = resolvePolicy(
+    validateConfig({
+      egress: { allow: ['registry.npmjs.org'] },
+      services: { jira: SERVICE },
+    }),
     gh,
-    undefined,
-    jiraPolicy(gh, config.services.jira!, FAKE_CLOUD_ID),
   );
-  assertEquals(policyProblems(policy), [
-    '$.jira.placeholder: must differ from the other placeholders',
+  assertEquals(allowlist.egress.allow, [
+    'registry.npmjs.org',
+    'yourcompany.atlassian.net',
   ]);
-  const ok = resolvePolicy(
-    config,
+  const listed = resolvePolicy(
+    validateConfig({
+      egress: { allow: ['yourcompany.atlassian.net'] },
+      services: { jira: SERVICE },
+    }),
     gh,
-    undefined,
-    jiraPolicy(
-      generateJiraPlaceholder(gh),
-      config.services.jira!,
-      FAKE_CLOUD_ID,
-    ),
   );
-  for (const deny of ['*.atlassian.com', 'yourcompany.atlassian.net']) {
-    assertEquals(
-      policyProblems({ ...ok, egress: { ...ok.egress, deny: [deny] } }).length,
-      1,
-      deny,
+  assertEquals(listed.egress.allow, ['yourcompany.atlassian.net']);
+  const open = resolvePolicy(
+    validateConfig({ services: { jira: SERVICE } }),
+    gh,
+  );
+  assertEquals(open.egress.allow, []);
+});
+
+Deno.test('the jira entry: the rules the schema cannot state are checked by hand', () => {
+  const gh = generatePlaceholder();
+  const config = validateConfig({
+    services: { jira: { ...SERVICE, allow: ['issue.read'] } },
+  });
+  const policy = resolvePolicy(config, gh, [
+    jiraEntry(gh, config.services.jira!, FAKE_CLOUD_ID),
+  ]);
+  assertEquals(policyProblems(policy), [
+    '$.credentials[0].placeholder: must differ from the other placeholders',
+  ]);
+  const entry = jiraEntry(
+    generatePlaceholder(),
+    config.services.jira!,
+    FAKE_CLOUD_ID,
+  );
+  const ok = resolvePolicy(config, gh, [entry]);
+  assertEquals(
+    policyProblems({
+      ...ok,
+      egress: { ...ok.egress, deny: ['*.atlassian.com'] },
+    })
+      .length,
+    1,
+  );
+  // An unknown group, a bad or missing param: the catalog's, checked by hand.
+  for (
+    const bad of [
+      { ...entry, groups: ['issue.write'] },
+      { ...entry, params: { cloudId: 'x' } },
+      { ...entry, params: {} },
+      { ...entry, params: { cloudId: FAKE_CLOUD_ID, other: 'x' } },
+      { ...entry, catalog: 'nope' },
+    ]
+  ) {
+    assertNotEquals(
+      policyProblems({ ...ok, credentials: [bad] }),
+      [],
+      JSON.stringify(bad),
     );
   }
-  // Version 2 with a jira block, or 3 without one, is refused by the schema.
-  assertNotEquals(policyProblems({ ...ok, version: 2 }), []);
-  const { jira: _, ...noJira } = ok;
-  assertNotEquals(policyProblems({ ...noJira, version: 3 }), []);
+  // Version 2 or 3 is refused by the schema.
+  assertNotEquals(policyProblems({ ...ok, version: 3 }), []);
 });
 
 Deno.test('the cloud id comes from the site tenant_info; every failure is exit 1 naming services.jira.site', async () => {
@@ -173,7 +190,7 @@ Deno.test('the cloud id comes from the site tenant_info; every failure is exit 1
   }
 });
 
-Deno.test('readJiraCredential: the value, never echoed; errors name services.jira.credential', async () => {
+Deno.test('readJiraCredential: the value, never echoed; errors name services.jira.credential.source', async () => {
   const host = (v: string | undefined) => ({
     runner: new FakeRunner(),
     home: '/h',
@@ -188,7 +205,7 @@ Deno.test('readJiraCredential: the value, never echoed; errors name services.jir
       () => readJiraCredential({ env: 'K' }, host(v)),
       SandboxError,
     );
-    assertStringIncludes(err.message, 'services.jira.credential');
+    assertStringIncludes(err.message, 'services.jira.credential.source');
     assertEquals(err.message.includes('SECRET'), false, err.message);
   }
 });
@@ -221,16 +238,38 @@ Deno.test('the starter config commented jira block validates when uncommented', 
   const start = STARTER_CONFIG.indexOf('    // "jira": {');
   assert(start > 0);
   const block = STARTER_CONFIG.slice(start).split('\n');
-  const end = block.findIndex((l) => l === '    // }');
+  const end = block.findIndex((l) => l === '    // },');
   const text = block.slice(0, end + 1)
     .map((l) => l.replace(/^ {4}\/\/ /, ''))
     .filter((l) => !l.trimStart().startsWith('//'))
-    .join('\n');
+    .join('\n')
+    .replace(/,$/, '');
   const config = parseConfig(`{ "services": { ${text} } }`, 'starter jira');
   assertEquals(config.services.jira, {
-    credential: { file: '~/.config/devc-sbx/jira-token' },
+    credential: { source: { file: '~/.config/devc-sbx/jira-token' } },
     site: 'yourcompany.atlassian.net',
     email: 'you@example.com',
-    write: false,
+    allow: ['issue.read'],
+  });
+});
+
+Deno.test('the starter config commented custom service validates when uncommented', () => {
+  const start = STARTER_CONFIG.indexOf('    // "sentry": {');
+  assert(start > 0);
+  const block = STARTER_CONFIG.slice(start).split('\n');
+  const end = block.findIndex((l) => l === '    // }');
+  const text = block.slice(0, end + 1)
+    .map((l) => l.replace(/^ {4}\/\/ /, ''))
+    .join('\n');
+  const config = parseConfig(`{ "services": { ${text} } }`, 'starter sentry');
+  assertEquals(config.services.custom, {
+    sentry: {
+      credential: {
+        source: { env: 'SENTRY_AUTH_TOKEN' },
+        target: { env: ['SENTRY_AUTH_TOKEN'], auth: 'bearer' },
+      },
+      hosts: ['sentry.io'],
+      allow: [{ methods: ['GET'], paths: ['/api/0/**'] }],
+    },
   });
 });

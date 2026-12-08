@@ -1,11 +1,21 @@
 // The resolved policy (`policy.json`) the proxy reads: the config's `github` and `egress` with
-// every default filled, plus this sandbox's placeholder. The config's `egress` maps onto the
-// policy's: `"*"` in `allow` is mode `open` (else `allowlist`), and `private` is always `deny`
-// (an exact host:port in `allow` is the only private exception). Shape and rules:
+// every default filled, this sandbox's placeholder, and the service credentials entries (Claude,
+// Jira, custom services). The config's `egress` maps onto the policy's: `"*"` in `allow` is mode
+// `open` (else `allowlist`, with the Jira site added when Jira is set), and `private` is always
+// `deny` (an exact host:port in `allow` is the only private exception). Shape and rules:
 // `devc-sbx/schema/policy.schema.json`, shared with the proxy.
 
 import policySchema from '../schema/policy.schema.json' with { type: 'json' };
 import { denyCovers, EGRESS_ANY, type SandboxConfig } from './config.ts';
+import {
+  accessText,
+  authText,
+  CATALOGS,
+  forbiddenAuthHeader,
+  type PolicyCredential,
+  ruleProblem,
+  ruleText,
+} from './services.ts';
 import { validateSchema } from './schema.ts';
 import { SandboxError } from './errors.ts';
 
@@ -30,32 +40,9 @@ export interface PolicyRepo {
   workflows: boolean;
 }
 
-/** The Claude credential's block (policy version 2): its placeholder, header and hosts. */
-export interface PolicyAnthropic {
-  placeholder: string;
-  header: 'authorization-bearer' | 'x-api-key';
-  hosts: string[];
-}
-
-/**
- * The Jira credential's block (policy version 3): its placeholder, the Basic user part, the site
- * and its cloud id, the one host the token is swapped on, and whether writes pass.
- */
-export interface PolicyJira {
-  placeholder: string;
-  email: string;
-  site: string;
-  cloudId: string;
-  hosts: string[];
-  write: boolean;
-}
-
 export interface Policy {
-  /**
-   * 3 with `jira`, else 2 with `anthropic`, else 1 (so an older proxy still reloads what it
-   * knows).
-   */
-  version: 1 | 2 | 3;
+  /** 1 until devc-sbx's first release. */
+  version: 1;
   placeholder: string;
   github: {
     repos: Record<string, PolicyRepo>;
@@ -68,10 +55,8 @@ export interface Policy {
     allow: string[];
     deny: string[];
   };
-  /** Present when `services.claude` is configured. */
-  anthropic?: PolicyAnthropic;
-  /** Present when `services.jira` is configured. */
-  jira?: PolicyJira;
+  /** The service credentials besides GitHub's, one entry per configured service. */
+  credentials: PolicyCredential[];
 }
 
 const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -95,14 +80,14 @@ export function generatePlaceholder(): string {
 export const PLACEHOLDER_RE = /^(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$/;
 
 /**
- * The policy for `config`, with `placeholder`, and the Claude and Jira credentials' blocks when
- * they are configured. Pure.
+ * The policy for `config`, with `placeholder` and the service `credentials` entries. Under an
+ * allowlist, the Jira site is added to `egress.allow` (acli reads its cloud id there; it is
+ * never intercepted). Pure.
  */
 export function resolvePolicy(
   config: SandboxConfig,
   placeholder: string,
-  anthropic?: PolicyAnthropic,
-  jira?: PolicyJira,
+  credentials: PolicyCredential[] = [],
 ): Policy {
   const repos: Record<string, PolicyRepo> = {};
   for (const [name, entry] of Object.entries(config.services.github.repos)) {
@@ -123,8 +108,11 @@ export function resolvePolicy(
     };
   }
   const open = config.egress.allow.includes(EGRESS_ANY);
+  const allow = config.egress.allow.filter((h) => h !== EGRESS_ANY);
+  const site = config.services.jira?.site;
+  if (!open && site !== undefined && !allow.includes(site)) allow.push(site);
   return {
-    version: jira !== undefined ? 3 : anthropic !== undefined ? 2 : 1,
+    version: 1,
     placeholder,
     // Repos not listed follow egress: open lets public ones through without the credential (as
     // their archives on codeload.github.com already are); an allowlist refuses them.
@@ -132,24 +120,27 @@ export function resolvePolicy(
     egress: {
       mode: open ? 'open' : 'allowlist',
       private: 'deny',
-      allow: config.egress.allow.filter((h) => h !== EGRESS_ANY),
+      allow,
       deny: [...config.egress.deny],
     },
-    ...(anthropic === undefined ? {} : { anthropic }),
-    ...(jira === undefined ? {} : { jira }),
+    credentials,
   };
 }
 
+/** The GitHub hosts: never a credentials entry's. */
+const GITHUB_HOSTS = ['github.com', 'api.github.com', 'uploads.github.com'];
+
 /**
- * The problems with a policy: the schema's, plus the one rule the schema cannot state — a repo
- * listed twice under names that differ only in case. Empty when valid.
+ * The problems with a policy: the schema's, plus the rules the schema cannot state — a repo
+ * listed twice under names that differ only in case, and the credentials entries' hand checks
+ * (the proxy's loader makes the same). Empty when valid.
  */
 export function policyProblems(policy: unknown): string[] {
   const problems = validateSchema(
     policySchema as Record<string, unknown>,
     policy,
   );
-  problems.push(...anthropicDenied(policy), ...jiraHandChecks(policy));
+  problems.push(...credentialProblems(policy));
   const repos = (policy as { github?: { repos?: unknown } })?.github?.repos;
   if (typeof repos === 'object' && repos !== null) {
     const seen = new Map<string, string>();
@@ -166,63 +157,102 @@ export function policyProblems(policy: unknown): string[] {
   return problems;
 }
 
-/** The Claude credential's hosts that `egress.deny` also names: a rule the schema cannot state. */
-function anthropicDenied(policy: unknown): string[] {
-  const p = policy as {
-    anthropic?: { hosts?: unknown };
-    egress?: { deny?: unknown };
-  };
-  const hosts = p?.anthropic?.hosts;
-  const deny = p?.egress?.deny;
-  if (!Array.isArray(hosts) || !Array.isArray(deny)) return [];
-  const out: string[] = [];
-  for (const h of hosts) {
-    for (const d of deny) {
-      if (typeof h === 'string' && typeof d === 'string' && denyCovers(d, h)) {
-        out.push(`$.anthropic.hosts: "${h}" is also in egress.deny ("${d}")`);
-      }
-    }
-  }
-  return out;
-}
-
 /**
- * The Jira block's rules the schema cannot state: its placeholder is neither the GitHub nor the
- * Claude one, and neither its host nor the site is in `egress.deny`.
+ * The credentials entries' rules the schema cannot state: services, placeholders and hosts
+ * unique (no placeholder the GitHub one or inside another); no GitHub host; no host in
+ * `egress.deny`; an allowed auth header; the catalog, its params and groups known; rule paths
+ * well formed.
  */
-function jiraHandChecks(policy: unknown): string[] {
+function credentialProblems(policy: unknown): string[] {
   const p = policy as {
     placeholder?: unknown;
-    anthropic?: { placeholder?: unknown };
-    jira?: { placeholder?: unknown; hosts?: unknown; site?: unknown };
+    credentials?: unknown;
     egress?: { deny?: unknown };
   };
-  const j = p?.jira;
-  if (typeof j !== 'object' || j === null) return [];
+  if (!Array.isArray(p?.credentials)) return [];
   const out: string[] = [];
-  if (
-    typeof j.placeholder === 'string' &&
-    (j.placeholder === p.placeholder ||
-      j.placeholder === p.anthropic?.placeholder)
-  ) {
-    out.push('$.jira.placeholder: must differ from the other placeholders');
-  }
-  const deny = p.egress?.deny;
-  const hosts = [
-    ...(Array.isArray(j.hosts) ? j.hosts : []),
-    ...(typeof j.site === 'string' ? [j.site] : []),
-  ];
-  if (Array.isArray(deny)) {
-    for (const h of hosts) {
+  const deny = Array.isArray(p.egress?.deny) ? p.egress.deny : [];
+  const services = new Set<string>();
+  const hosts = new Map<string, string>();
+  const phs: string[] = typeof p.placeholder === 'string'
+    ? [p.placeholder]
+    : [];
+  p.credentials.forEach((raw, i) => {
+    const at = `$.credentials[${i}]`;
+    if (typeof raw !== 'object' || raw === null) return;
+    const c = raw as Record<string, unknown>;
+    if (typeof c.service === 'string') {
+      if (c.service === 'github') out.push(`${at}.service: not github`);
+      if (services.has(c.service)) {
+        out.push(`${at}.service: "${c.service}" is listed twice`);
+      }
+      services.add(c.service);
+    }
+    if (typeof c.placeholder === 'string') {
+      const ph = c.placeholder;
+      if (phs.some((o) => o.includes(ph) || ph.includes(o))) {
+        out.push(`${at}.placeholder: must differ from the other placeholders`);
+      }
+      phs.push(ph);
+    }
+    for (const h of Array.isArray(c.hosts) ? c.hosts : []) {
+      if (typeof h !== 'string') continue;
+      if (GITHUB_HOSTS.includes(h)) out.push(`${at}.hosts: "${h}" is GitHub's`);
+      const other = hosts.get(h);
+      if (other !== undefined) {
+        out.push(`${at}.hosts: "${h}" is also ${other}'s`);
+      }
+      hosts.set(h, String(c.service));
       for (const d of deny) {
-        if (
-          typeof h === 'string' && typeof d === 'string' && denyCovers(d, h)
-        ) {
-          out.push(`$.jira: "${h}" is also in egress.deny ("${d}")`);
+        if (typeof d === 'string' && denyCovers(d, h)) {
+          out.push(`${at}.hosts: "${h}" is also in egress.deny ("${d}")`);
         }
       }
     }
-  }
+    const auth = c.auth as { header?: unknown } | undefined;
+    if (
+      typeof auth === 'object' && auth !== null &&
+      typeof auth.header === 'string' && forbiddenAuthHeader(auth.header)
+    ) {
+      out.push(`${at}.auth.header: ${auth.header} cannot carry a credential`);
+    }
+    if (typeof c.catalog === 'string') {
+      const cat = CATALOGS[c.catalog];
+      if (cat === undefined) {
+        out.push(`${at}.catalog: the proxy has no catalog "${c.catalog}"`);
+      } else {
+        const params = (typeof c.params === 'object' && c.params !== null
+          ? c.params
+          : {}) as Record<string, unknown>;
+        const want = cat.params ?? {};
+        for (const name of Object.keys(want)) {
+          if (!(name in params)) {
+            out.push(`${at}.params: missing "${name}"`);
+          }
+        }
+        for (const [name, v] of Object.entries(params)) {
+          if (!(name in want)) {
+            out.push(
+              `${at}.params: catalog ${c.catalog} has no param "${name}"`,
+            );
+          } else if (
+            typeof v !== 'string' || !new RegExp(want[name]).test(v)
+          ) {
+            out.push(`${at}.params.${name}: does not match ${want[name]}`);
+          }
+        }
+        for (const g of Array.isArray(c.groups) ? c.groups : []) {
+          if (typeof g === 'string' && !(g in cat.groups)) {
+            out.push(`${at}.groups: catalog ${c.catalog} has no group "${g}"`);
+          }
+        }
+      }
+    }
+    (Array.isArray(c.rules) ? c.rules : []).forEach((r, j) => {
+      const why = ruleProblem(r);
+      if (why !== null) out.push(`${at}.rules[${j}]: ${why}`);
+    });
+  });
   return out;
 }
 
@@ -295,20 +325,36 @@ export function policySummary(policy: Policy): string[] {
   return policyEntries(policy).map(([label, text]) => `${label}: ${text}`);
 }
 
-/** `status`'s `claude:` text, or null when the proxy holds no Claude credential. */
-export function claudeText(policy: Policy): string | null {
-  if (policy.anthropic === undefined) return null;
-  return `${
-    policy.anthropic.header === 'x-api-key' ? 'API key' : 'setup token'
-  } held by the proxy`;
+/** A credentials entry's access, as `services:` and `status` name it: `issue.read`, `2 rules`. */
+export function entryAccess(c: PolicyCredential): string {
+  return accessText(c.groups ?? c.rules ?? []);
 }
 
-/** `status`'s `jira:` text, or null when the proxy holds no Jira token. */
-export function jiraText(policy: Policy): string | null {
-  if (policy.jira === undefined) return null;
-  return `API token held by the proxy for ${policy.jira.site}; ${
-    policy.jira.write ? 'writes allowed' : 'read-only'
-  }`;
+/**
+ * `status`'s lines for one credentials entry, unindented, as `[label, text]`: its hosts, the
+ * auth form (never a value), the sandbox env names (`env`, from the config), and its groups or
+ * rules in full.
+ */
+export function credentialEntries(
+  c: PolicyCredential,
+  env: string[],
+): Array<[string, string]> {
+  const out: Array<[string, string]> = [
+    ['hosts', c.hosts.join(', ')],
+    ['auth', authText(c.auth)],
+  ];
+  if (env.length > 0) out.push(['env', env.join(', ')]);
+  if (c.groups !== undefined) {
+    out.push([
+      'allow',
+      c.groups.length === 0 ? 'nothing (no access)' : c.groups.join(', '),
+    ]);
+  } else {
+    const rules = c.rules ?? [];
+    if (rules.length === 0) out.push(['allow', 'nothing (no access)']);
+    rules.forEach((r, i) => out.push([i === 0 ? 'allow' : '', ruleText(r)]));
+  }
+  return out;
 }
 
 /**

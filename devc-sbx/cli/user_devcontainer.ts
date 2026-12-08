@@ -138,6 +138,7 @@ export function ownedTargetsFor(
     '/etc/devc-sbx',
     '/etc/gitconfig',
     '/etc/claude-code',
+    '/run/devc-sbx',
   ]);
   if (volumeTarget !== null) {
     ownedTargets.add(volumeTarget);

@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "placeholder": "DEVCSBX_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {
+      "o/r": {}
+    }
+  },
+  "egress": {
+    "mode": "allowlist",
+    "private": "deny",
+    "allow": [
+      "registry.npmjs.org",
+      "yourcompany.atlassian.net"
+    ],
+    "deny": [
+      "*.example.net"
+    ]
+  },
+  "credentials": [
+    {
+      "service": "jira",
+      "placeholder": "DEVCSBX_Jr5Jr5Jr5Jr5Jr5Jr5Jr5Jr5Jr5Jr5Jr5Jr5Jr5x",
+      "hosts": [
+        "api.atlassian.com"
+      ],
+      "auth": {
+        "basic": "you@example.com"
+      },
+      "catalog": "jira",
+      "params": {
+        "cloudId": "0a1b2c3d-4e5f-6789-abcd-ef0123456789"
+      },
+      "groups": [
+        "issue.read"
+      ]
+    }
+  ]
+}

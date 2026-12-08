@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "placeholder": "DEVCSBX_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": { "repos": {} },
+  "anthropic": {
+    "placeholder": "sk-ant-oat01-DEVCSBX_Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4x",
+    "header": "authorization-bearer",
+    "hosts": ["api.anthropic.com"]
+  }
+}

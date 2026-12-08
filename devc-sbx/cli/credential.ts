@@ -1,7 +1,6 @@
-// Where a service's credential comes from, on the host: the `credential` key every service block
-// has (`services.<name>.credential`), validated here, and read here at `up`. Shared by
-// every service (GitHub today; Claude in devc-sbx-claude-credential). The value is never printed:
-// it goes only to the proxy's credential file.
+// Where a service's credential comes from, on the host: the `credential.source` key every service
+// block has (`services.<name>.credential.source`), validated here, and read here at `up`. Shared
+// by every service. The value is never printed: it goes only to the proxy's credential file.
 
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import { EXIT, SandboxError, usageError } from './errors.ts';
@@ -33,36 +32,24 @@ function fail(key: string, why: string): never {
 }
 
 /**
- * Validates a `credential` value (config validation; nothing is run or read). Exit 2 naming `key`
- * (e.g. `services.github.credential`).
+ * Validates a `credential.source` value (config validation; nothing is run or read). Exit 2
+ * naming `key` (e.g. `services.github.credential.source`).
  */
 export function parseCredentialSource(
   v: unknown,
   key: string,
 ): CredentialSource {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) {
-    fail(
-      key,
-      'must be an object with one of "env", "file" or "command", e.g. { "env": "GH_SBX_TOKEN" }',
-    );
+    fail(key, 'exactly one of env, file, command');
   }
   const o = v as Record<string, unknown>;
   for (const k of Object.keys(o)) {
     if (!(KINDS as readonly string[]).includes(k)) {
-      fail(`${key}.${k}`, 'unknown key (one of "env", "file" or "command")');
+      fail(`${key}.${k}`, 'unknown key');
     }
   }
   const given = KINDS.filter((k) => k in o);
-  if (given.length !== 1) {
-    fail(
-      key,
-      given.length === 0
-        ? 'must have one of "env", "file" or "command"'
-        : `must have only one of "env", "file" or "command" (has ${
-          given.map((g) => `"${g}"`).join(' and ')
-        })`,
-    );
-  }
+  if (given.length !== 1) fail(key, 'exactly one of env, file, command');
   if ('env' in o) {
     if (typeof o.env !== 'string' || !ENV_NAME_RE.test(o.env)) {
       fail(
@@ -125,7 +112,7 @@ function oneToken(
 
 /**
  * Reads the credential `source` names, on the host. `key` is the config key it came from (e.g.
- * `services.github.credential`), named in every error. Errors: an unset or empty variable, a
+ * `services.github.credential.source`), named in every error. Errors: an unset or empty variable, a
  * missing or empty file, a failing or silent command, or more than one word are exit 3; a file
  * group or others can read or write is exit 2 (with the `chmod 600` to run). The value is never
  * part of a message.

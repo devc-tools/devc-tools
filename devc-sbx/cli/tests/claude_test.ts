@@ -6,8 +6,8 @@ import {
   assertThrows,
 } from '@std/assert';
 import {
-  anthropicPolicy,
   CLAUDE_PLACEHOLDER_RE,
+  claudeEntry,
   claudeKind,
   generateClaudePlaceholder,
   placeholderKind,
@@ -16,7 +16,6 @@ import {
 import { validateConfig } from '../config.ts';
 import { SandboxError } from '../errors.ts';
 import {
-  claudeText,
   generatePlaceholder,
   policyProblems,
   resolvePolicy,
@@ -31,7 +30,7 @@ Deno.test('the kind comes from the prefix; anything else is refused without echo
     assertEquals(err.code, 2);
     assert(
       err.message.startsWith(
-        'services.claude.credential: not a Claude token or API key',
+        'services.claude.credential.source: not a Claude token or API key',
       ),
     );
     assert(!err.message.includes('SECRET'), err.message);
@@ -45,24 +44,19 @@ Deno.test('the Claude placeholder carries the kind prefix and is valid in the po
     assertEquals(placeholderKind(ph), kind);
     assertEquals(claudeKind(ph), kind);
     const config = validateConfig({
-      services: { claude: { credential: { env: 'K' } } },
+      services: { claude: { credential: { source: { env: 'K' } } } },
     });
-    const policy = resolvePolicy(
-      config,
-      generatePlaceholder(),
-      anthropicPolicy(ph),
-    );
-    assertEquals(policy.version, 2);
-    assertEquals(policy.anthropic, {
+    const entry = claudeEntry(ph);
+    const policy = resolvePolicy(config, generatePlaceholder(), [entry]);
+    assertEquals(policy.version, 1);
+    assertEquals(policy.credentials, [{
+      service: 'claude',
       placeholder: ph,
-      header: kind === 'oauth' ? 'authorization-bearer' : 'x-api-key',
       hosts: ['api.anthropic.com'],
-    });
+      auth: kind === 'oauth' ? 'bearer' : { header: 'x-api-key' },
+      rules: [{ methods: ['*'], paths: ['/**'] }],
+    }]);
     assertEquals(policyProblems(policy), []);
-    assertEquals(
-      claudeText(policy),
-      `${kind === 'oauth' ? 'setup token' : 'API key'} held by the proxy`,
-    );
     // A denied host is caught by hand (the schema cannot say it).
     assertEquals(
       policyProblems({
@@ -109,5 +103,8 @@ Deno.test('readClaudeCredential: the value and its kind; a setup token needs cla
     SandboxError,
   );
   assertEquals(unset.code, 3);
-  assert(unset.message.includes('services.claude.credential'), unset.message);
+  assert(
+    unset.message.includes('services.claude.credential.source'),
+    unset.message,
+  );
 });

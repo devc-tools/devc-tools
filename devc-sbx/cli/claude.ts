@@ -1,7 +1,7 @@
-// The Claude credential (`services.claude.credential`): read on the host by the shared
-// credential-source module, its kind told from the value's prefix, its own placeholder, and the
-// env names each agent reads it from. The real value goes only to the proxy's
-// `secrets/anthropic-credential`; the sandbox gets the placeholder.
+// The Claude credential (`services.claude.credential.source`): read on the host by the shared
+// credential-source module, its kind told from the value's prefix, its own placeholder, the env
+// names each agent reads it from, and its `credentials` entry. The real value goes only to the
+// proxy's `secrets/services/claude`; the sandbox gets the placeholder.
 //
 // Settled by the devc-sbx-claude-credential capture pass (Claude Code 2.1.337, pi 1.7.0,
 // opencode 1.19.6): the credential is sent only to api.anthropic.com; a setup token as
@@ -10,12 +10,13 @@
 
 import type { CredentialSource } from './credential.ts';
 import { type CredentialHost, readCredential } from './credential.ts';
-import { generatePlaceholder, type PolicyAnthropic } from './policy.ts';
+import { generatePlaceholder } from './policy.ts';
+import type { PolicyCredential, ServiceAuth } from './services.ts';
 import { usageError } from './errors.ts';
 import { ANTHROPIC_HOSTS, CLAUDE_AGENTS } from './config.ts';
 
 /** The config key every message names. */
-export const CLAUDE_KEY = 'services.claude.credential';
+export const CLAUDE_KEY = 'services.claude.credential.source';
 
 /** `oauth`: a long-lived token from `claude setup-token`; `api-key`: a Console API key. */
 export type ClaudeKind = 'oauth' | 'api-key';
@@ -28,13 +29,10 @@ const PREFIX: Record<ClaudeKind, string> = {
   'api-key': 'sk-ant-api03-',
 };
 
-/** The policy's `anthropic.header` for each kind. */
-export const CLAUDE_HEADER: Record<
-  ClaudeKind,
-  'authorization-bearer' | 'x-api-key'
-> = {
-  oauth: 'authorization-bearer',
-  'api-key': 'x-api-key',
+/** The `credentials` entry's `auth` for each kind. */
+export const CLAUDE_AUTH: Record<ClaudeKind, ServiceAuth> = {
+  oauth: 'bearer',
+  'api-key': { header: 'x-api-key' },
 };
 
 /** What each kind is called in messages. */
@@ -43,12 +41,9 @@ export const KIND_NAME: Record<ClaudeKind, string> = {
   'api-key': 'a Console API key',
 };
 
-/**
- * The Claude placeholder: the kind's prefix, then a GitHub-shaped `DEVCSBX_` (or, made before
- * 2026-12-07, `devcsbx_`) + 40 base62.
- */
+/** The Claude placeholder: the kind's prefix, then `DEVCSBX_` + 40 base62. */
 export const CLAUDE_PLACEHOLDER_RE =
-  /^sk-ant-(?:oat01|api03)-(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$/;
+  /^sk-ant-(?:oat01|api03)-DEVCSBX_[0-9A-Za-z]{40}$/;
 
 /** The kind a credential value is, from its prefix. Exit 2 (never echoing it) when neither. */
 export function claudeKind(value: string): ClaudeKind {
@@ -72,12 +67,17 @@ export function generateClaudePlaceholder(kind: ClaudeKind): string {
   return PREFIX[kind] + generatePlaceholder();
 }
 
-/** The policy's `anthropic` block for a Claude placeholder. */
-export function anthropicPolicy(placeholder: string): PolicyAnthropic {
+/**
+ * The Claude `credentials` entry for a Claude placeholder: its kind's auth form, every request on
+ * its hosts allowed (the token is for model calls only; setting it is the opt-in).
+ */
+export function claudeEntry(placeholder: string): PolicyCredential {
   return {
+    service: 'claude',
     placeholder,
-    header: CLAUDE_HEADER[placeholderKind(placeholder)],
     hosts: [...ANTHROPIC_HOSTS],
+    auth: CLAUDE_AUTH[placeholderKind(placeholder)],
+    rules: [{ methods: ['*'], paths: ['/**'] }],
   };
 }
 
@@ -88,7 +88,7 @@ export interface ClaudeCredential {
 }
 
 /**
- * Reads `services.claude.credential` and tells its kind. A setup token is refused (exit 2) when
+ * Reads `services.claude.credential.source` and tells its kind. A setup token is refused (exit 2) when
  * no configured agent can use one: only Claude Code and pi read one from the environment.
  */
 export async function readClaudeCredential(

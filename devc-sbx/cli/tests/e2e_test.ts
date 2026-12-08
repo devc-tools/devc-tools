@@ -74,7 +74,7 @@ Deno.test({
           workspace: { target: 'host' },
           services: {
             github: {
-              credential: { command: ['gh', 'auth', 'token'] },
+              credential: { source: { command: ['gh', 'auth', 'token'] } },
               repos: {
                 [repo]: {
                   push: [{ branch: 'devc-sbx-e2e-*', delete: true }],
@@ -549,7 +549,7 @@ Deno.test({
           agents: ['claude'],
           services: {
             github: { repos: {} },
-            claude: { credential: { file } },
+            claude: { credential: { source: { file } } },
           },
         }),
       );
@@ -628,11 +628,12 @@ Deno.test({
           agents: [],
           services: {
             github: { repos: {} },
-            // "write" unset: read-only.
+            // issue.read only: no write group.
             jira: {
-              credential: { file: jiraEnv.tokenFile },
+              credential: { source: { file: jiraEnv.tokenFile } },
               site: jiraEnv.site,
               email: jiraEnv.email,
+              allow: ['issue.read'],
             },
           },
         }),
@@ -661,7 +662,9 @@ Deno.test({
         const policy = JSON.parse(
           await Deno.readTextFile(statePaths(home, id).policy),
         );
-        const ph = policy.jira.placeholder as string;
+        const ph = policy.credentials.find((
+          c: { service: string },
+        ) => c.service === 'jira').placeholder as string;
 
         const st = await sh('acli jira auth status');
         assertEquals(st.code, 0, st.stdout + st.stderr);
@@ -685,7 +688,7 @@ Deno.test({
           log.split('\n').some((l) =>
             l.includes('"op":"jira","method":"POST"') &&
             l.includes('"verdict":"refuse"') &&
-            l.includes('services.jira.write is false')
+            l.includes('is not allowed')
           ),
           log,
         );

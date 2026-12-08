@@ -451,7 +451,10 @@ Deno.test('build: a credential that cannot be read leaves the running sandbox as
       JSON.stringify({
         workspace: { target: 'host' },
         services: {
-          github: { credential: { env: 'GH_SBX_TOKEN' }, repos: { 'o/r': {} } },
+          github: {
+            credential: { source: { env: 'GH_SBX_TOKEN' } },
+            repos: { 'o/r': {} },
+          },
         },
       }),
     );
@@ -476,7 +479,10 @@ Deno.test('up when already running reads every credential; one that cannot be re
       JSON.stringify({
         workspace: { target: 'host' },
         services: {
-          github: { credential: { env: 'GH_SBX_TOKEN' }, repos: { 'o/r': {} } },
+          github: {
+            credential: { source: { env: 'GH_SBX_TOKEN' } },
+            repos: { 'o/r': {} },
+          },
         },
       }),
     );
@@ -490,7 +496,10 @@ Deno.test('up when already running reads every credential; one that cannot be re
       JSON.stringify({
         workspace: { target: 'host' },
         services: {
-          github: { credential: { env: 'GH_SBX_TOKEN' }, repos: { 'o/x': {} } },
+          github: {
+            credential: { source: { env: 'GH_SBX_TOKEN' } },
+            repos: { 'o/x': {} },
+          },
         },
       }),
     );
@@ -667,7 +676,10 @@ Deno.test('up reads services.github.credential from an env variable, again on a 
       JSON.stringify({
         workspace: { target: 'host' },
         services: {
-          github: { credential: { env: 'GH_SBX_TOKEN' }, repos: { 'o/r': {} } },
+          github: {
+            credential: { source: { env: 'GH_SBX_TOKEN' } },
+            repos: { 'o/r': {} },
+          },
         },
       }),
     );
@@ -682,7 +694,7 @@ Deno.test('up reads services.github.credential from an env variable, again on a 
     assertEquals(err.code, 3);
     assertStringIncludes(
       err.message,
-      'services.github.credential: the environment variable GH_SBX_TOKEN is not set',
+      'services.github.credential.source: the environment variable GH_SBX_TOKEN is not set',
     );
     assertEquals(unset.find('gh').length, 0);
     assertEquals(unset.find('docker', 'run').length, 0);
@@ -1943,7 +1955,7 @@ function claudeConfig(agents: string[] = ['claude', 'pi']): string {
     workspace: { target: 'host' },
     services: {
       github: { repos: { 'o/r': {} } },
-      claude: { credential: { env: 'CLAUDE_SBX_TOKEN' } },
+      claude: { credential: { source: { env: 'CLAUDE_SBX_TOKEN' } } },
     },
   });
 }
@@ -1959,19 +1971,22 @@ Deno.test('up with services.claude: the credential only in secrets/, a placehold
     const paths = statePaths(home, 'work');
 
     assertEquals(
-      await Deno.readTextFile(paths.anthropicCredential),
+      await Deno.readTextFile(`${paths.serviceSecretsDir}/claude`),
       CLAUDE_TOKEN + '\n',
     );
     assertEquals(
-      (await Deno.stat(paths.anthropicCredential)).mode! & 0o777,
+      (await Deno.stat(`${paths.serviceSecretsDir}/claude`)).mode! & 0o777,
       0o600,
     );
     const policy = JSON.parse(await Deno.readTextFile(paths.policy));
     assertEquals(policyProblems(policy), []);
-    assertEquals(policy.version, 2);
-    assertEquals(policy.anthropic.header, 'authorization-bearer');
-    assertEquals(policy.anthropic.hosts, ['api.anthropic.com']);
-    const ph = policy.anthropic.placeholder as string;
+    assertEquals(policy.version, 1);
+    assertEquals(policy.credentials.length, 1);
+    const [claude] = policy.credentials;
+    assertEquals(claude.service, 'claude');
+    assertEquals(claude.auth, 'bearer');
+    assertEquals(claude.hosts, ['api.anthropic.com']);
+    const ph = claude.placeholder as string;
     assertMatch(ph, /^sk-ant-oat01-DEVCSBX_[0-9A-Za-z]{40}$/);
     assertNotEquals(ph.slice('sk-ant-oat01-'.length), policy.placeholder);
 
@@ -1988,12 +2003,27 @@ Deno.test('up with services.claude: the credential only in secrets/, a placehold
     assertEquals(merged.containerEnv.CLAUDE_CONFIG_DIR, '/home/vscode/.claude');
 
     const proxyRun = argsOf(runner.find('docker', 'run', '-d'));
-    const i = proxyRun.indexOf('--anthropic-credential-file');
-    assertEquals(proxyRun[i + 1], '/run/devc-sbx/anthropic-credential');
+    const i = proxyRun.indexOf('--service-credentials-dir');
+    assertEquals(proxyRun[i + 1], '/run/devc-sbx/services');
+    assertEquals(proxyRun.some((a) => a.includes('anthropic')), false);
+    // The placeholder in its file, which the sandbox mounts read-only.
+    assertEquals(
+      await Deno.readTextFile(`${paths.servicePlaceholdersDir}/claude`),
+      ph + '\n',
+    );
+    assertEquals(
+      (await Deno.stat(`${paths.servicePlaceholdersDir}/claude`)).mode! &
+        0o777,
+      0o444,
+    );
+    assertEquals(
+      (await Deno.stat(paths.serviceSecretsDir)).mode! & 0o777,
+      0o700,
+    );
 
     // The real value nowhere else: files, command lines, output.
     for (const file of await filesUnder(paths.dir)) {
-      if (file === paths.anthropicCredential) continue;
+      if (file === `${paths.serviceSecretsDir}/claude`) continue;
       assertEquals(
         (await Deno.readTextFile(file)).includes('REALclaude'),
         false,
@@ -2018,11 +2048,11 @@ Deno.test('up: an API key goes to ANTHROPIC_API_KEY; an unknown prefix is refuse
     assertEquals(await up(deps, folder), 0);
     const paths = statePaths(home, 'work');
     const policy = JSON.parse(await Deno.readTextFile(paths.policy));
-    assertEquals(policy.anthropic.header, 'x-api-key');
+    assertEquals(policy.credentials[0].auth, { header: 'x-api-key' });
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
     assertEquals(
       merged.remoteEnv.ANTHROPIC_API_KEY,
-      policy.anthropic.placeholder,
+      policy.credentials[0].placeholder,
     );
     assertEquals(merged.remoteEnv.CLAUDE_CODE_OAUTH_TOKEN, undefined);
 
@@ -2033,7 +2063,7 @@ Deno.test('up: an API key goes to ANTHROPIC_API_KEY; an unknown prefix is refuse
     assertEquals(err.code, 2);
     assertStringIncludes(
       err.message,
-      'services.claude.credential: not a Claude',
+      'services.claude.credential.source: not a Claude',
     );
     assertEquals(err.message.includes('SECRET'), false);
     assertEquals(bad.find('docker', 'run').length, 0);
@@ -2051,9 +2081,9 @@ Deno.test('up without services.claude: left out of services:, no note; no creden
       false,
     );
     const paths = statePaths(home, 'work');
-    await assertRejects(() => Deno.stat(paths.anthropicCredential));
+    await assertRejects(() => Deno.stat(`${paths.serviceSecretsDir}/claude`));
     const policy = JSON.parse(await Deno.readTextFile(paths.policy));
-    assertEquals('anthropic' in policy, false);
+    assertEquals(policy.credentials, []);
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
     assertEquals(merged.remoteEnv.CLAUDE_CODE_OAUTH_TOKEN, undefined);
   });
@@ -2076,7 +2106,7 @@ Deno.test('up on a running sandbox: the Claude credential read again, placeholde
     const second = JSON.parse(await Deno.readTextFile(paths.policy));
     assertEquals(second, first);
     assertEquals(
-      await Deno.readTextFile(paths.anthropicCredential),
+      await Deno.readTextFile(`${paths.serviceSecretsDir}/claude`),
       'sk-ant-oat01-ROTATED\n',
     );
     assertEquals(argsOf(rr.find('docker', 'kill')).at(-1), 'p1');
@@ -2096,7 +2126,7 @@ Deno.test('up on a running sandbox: the Claude credential read again, placeholde
     ]);
     assertEquals(kr.find('docker', 'kill').length, 0);
     assertEquals(
-      await Deno.readTextFile(paths.anthropicCredential),
+      await Deno.readTextFile(`${paths.serviceSecretsDir}/claude`),
       'sk-ant-oat01-ROTATED\n',
     );
 
@@ -2117,11 +2147,11 @@ Deno.test('up on a running sandbox: the Claude credential read again, placeholde
       '    services.claude was removed from config.jsonc',
     ]);
     assertEquals(
-      JSON.parse(await Deno.readTextFile(paths.policy)).anthropic,
-      first.anthropic,
+      JSON.parse(await Deno.readTextFile(paths.policy)).credentials,
+      first.credentials,
     );
     assertEquals(
-      await Deno.readTextFile(paths.anthropicCredential),
+      await Deno.readTextFile(`${paths.serviceSecretsDir}/claude`),
       'sk-ant-oat01-ROTATED\n',
     );
   });
@@ -2473,9 +2503,10 @@ Deno.test('up writes the sandbox env as login-shell exports: placeholders only',
 
 const JIRA_TOKEN = 'ATATT3xFfGF0REALjiraTOKEN0123456789';
 const JIRA = {
-  credential: { env: 'JIRA_SBX_TOKEN' },
+  credential: { source: { env: 'JIRA_SBX_TOKEN' } },
   site: 'yourcompany.atlassian.net',
   email: 'you@example.com',
+  allow: ['issue.read'],
 };
 
 function jiraConfig(jira: Record<string, unknown> | null = {}): string {
@@ -2512,31 +2543,37 @@ Deno.test('up with services.jira: the token only in secrets/, acli installed and
     const paths = statePaths(home, 'work');
 
     assertEquals(
-      await Deno.readTextFile(paths.jiraCredential),
+      await Deno.readTextFile(`${paths.serviceSecretsDir}/jira`),
       JIRA_TOKEN + '\n',
     );
-    assertEquals((await Deno.stat(paths.jiraCredential)).mode! & 0o777, 0o600);
+    assertEquals(
+      (await Deno.stat(`${paths.serviceSecretsDir}/jira`)).mode! & 0o777,
+      0o600,
+    );
     assertEquals(deps.fetches.urls, [
       'https://yourcompany.atlassian.net/_edge/tenant_info',
     ]);
     const policy = JSON.parse(await Deno.readTextFile(paths.policy));
     assertEquals(policyProblems(policy), []);
-    assertEquals(policy.version, 3);
-    const ph = policy.jira.placeholder as string;
+    assertEquals(policy.version, 1);
+    const ph = policy.credentials[0].placeholder as string;
     assertMatch(ph, /^DEVCSBX_[0-9A-Za-z]{40}$/);
     assertNotEquals(ph, policy.placeholder);
-    assertEquals(policy.jira, {
+    assertEquals(policy.credentials, [{
+      service: 'jira',
       placeholder: ph,
-      email: 'you@example.com',
-      site: 'yourcompany.atlassian.net',
-      cloudId: FAKE_CLOUD_ID,
       hosts: ['api.atlassian.com'],
-      write: false,
-    });
+      auth: { basic: 'you@example.com' },
+      catalog: 'jira',
+      params: { cloudId: FAKE_CLOUD_ID },
+      groups: ['issue.read'],
+    }]);
+    // The site is not a credential host: open egress reaches it already.
+    assertEquals(policy.egress.allow, []);
 
     const proxyRun = argsOf(runner.find('docker', 'run', '-d'));
-    const i = proxyRun.indexOf('--jira-credential-file');
-    assertEquals(proxyRun[i + 1], '/run/devc-sbx/jira-token');
+    const i = proxyRun.indexOf('--service-credentials-dir');
+    assertEquals(proxyRun[i + 1], '/run/devc-sbx/services');
 
     const dockerfile = await Deno.readTextFile(
       `${paths.devcontainerDir}/Dockerfile`,
@@ -2565,7 +2602,7 @@ Deno.test('up with services.jira: the token only in secrets/, acli installed and
 
     // The real value nowhere else: files, command lines, output.
     for (const file of await filesUnder(paths.dir)) {
-      if (file === paths.jiraCredential) continue;
+      if (file === `${paths.serviceSecretsDir}/jira`) continue;
       assertEquals(
         (await Deno.readTextFile(file)).includes('REALjira'),
         false,
@@ -2580,7 +2617,7 @@ Deno.test('up with services.jira: the token only in secrets/, acli installed and
     }
     assertEquals(
       deps.lines[2],
-      '  services: github (1 repo), jira (read-only)',
+      '  services: github (1 repo), jira (issue.read)',
     );
   });
 });
@@ -2592,7 +2629,7 @@ Deno.test('up without services.jira: no acli, no login, no token file, not in se
     const deps = fakeDeps(home, runner);
     assertEquals(await up(deps, folder), 0);
     const paths = statePaths(home, 'work');
-    await assertRejects(() => Deno.stat(paths.jiraCredential));
+    await assertRejects(() => Deno.stat(`${paths.serviceSecretsDir}/jira`));
     const dockerfile = await Deno.readTextFile(
       `${paths.devcontainerDir}/Dockerfile`,
     );
@@ -2605,15 +2642,57 @@ Deno.test('up without services.jira: no acli, no login, no token file, not in se
   });
 });
 
-Deno.test('up with services.jira: a write switch shows "writes allowed"', async () => {
+Deno.test('up with services.jira and no allow: no access, so no acli login', async () => {
   await withTemp(async (t) => {
-    const { home, folder } = await setup(t, jiraConfig({ write: true }));
-    const deps = jiraDeps(home, healthyRunner());
+    const { home, folder } = await setup(t, jiraConfig({ allow: [] }));
+    const runner = healthyRunner();
+    const deps = jiraDeps(home, runner);
     assertEquals(await up(deps, folder), 0);
     assertEquals(
       deps.lines[2],
-      '  services: github (1 repo), jira (writes allowed)',
+      '  services: github (1 repo), jira (no access)',
     );
+    assertEquals(logins(runner), []);
+    const policy = JSON.parse(
+      await Deno.readTextFile(statePaths(home, 'work').policy),
+    );
+    assertEquals(policy.credentials[0].groups, []);
+
+    // A group listed later: the login, on the running sandbox.
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      jiraConfig(),
+    );
+    const rr = runningRunner();
+    const r = jiraDeps(home, rr);
+    assertEquals(await up(r, folder), 0);
+    assertEquals(r.lines, [
+      'Already up: work',
+      '  policy updated: services.jira now allows issue.read',
+    ]);
+    assertEquals(logins(rr).length, 1);
+  });
+});
+
+Deno.test('up with services.jira under an egress allowlist: the site joins it', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(
+      t,
+      JSON.stringify({
+        agents: [],
+        workspace: { target: 'host' },
+        egress: { allow: ['registry.npmjs.org'] },
+        services: { github: { repos: { 'o/r': {} } }, jira: JIRA },
+      }),
+    );
+    assertEquals(await up(jiraDeps(home, healthyRunner()), folder), 0);
+    const policy = JSON.parse(
+      await Deno.readTextFile(statePaths(home, 'work').policy),
+    );
+    assertEquals(policy.egress.allow, [
+      'registry.npmjs.org',
+      'yourcompany.atlassian.net',
+    ]);
   });
 });
 
@@ -2654,28 +2733,36 @@ Deno.test('up on a running sandbox with services.jira: placeholder kept, token a
     await up(jiraDeps(home, healthyRunner()), folder);
     const paths = statePaths(home, 'work');
     const first = JSON.parse(await Deno.readTextFile(paths.policy));
+    const ph = first.credentials[0].placeholder;
     const writeConfig = (jira: Record<string, unknown> | null) =>
       Deno.writeTextFile(
         `${home}/.config/devc-sbx/config.jsonc`,
         jiraConfig(jira),
       );
 
-    // A rotated token and write: true: the policy and secrets change, no login.
-    await writeConfig({ write: true });
+    // A rotated token and no group: the policy and secrets change, no login.
+    await writeConfig({ allow: [] });
     const rr = runningRunner();
     const r = jiraDeps(home, rr, 'ATATT3xROTATED');
     assertEquals(await up(r, folder), 0);
     assertEquals(r.lines, [
       'Already up: work',
-      '  policy updated: jira: API token held by the proxy for yourcompany.atlassian.net; writes allowed',
+      '  policy updated: services.jira now allows no access',
       '  credential updated: jira',
     ]);
     const second = JSON.parse(await Deno.readTextFile(paths.policy));
-    assertEquals(second.jira, { ...first.jira, write: true });
+    assertEquals(second.credentials[0], {
+      ...first.credentials[0],
+      groups: [],
+    });
     assertEquals(second.placeholder, first.placeholder);
     assertEquals(
-      await Deno.readTextFile(paths.jiraCredential),
+      await Deno.readTextFile(`${paths.serviceSecretsDir}/jira`),
       'ATATT3xROTATED\n',
+    );
+    assertEquals(
+      await Deno.readTextFile(`${paths.servicePlaceholdersDir}/jira`),
+      ph + '\n',
     );
     assertEquals(r.fetches.urls, [
       'https://yourcompany.atlassian.net/_edge/tenant_info',
@@ -2692,20 +2779,20 @@ Deno.test('up on a running sandbox with services.jira: placeholder kept, token a
     assertEquals(await up(s, folder), 0);
     assertEquals(s.lines, [
       'Already up: work',
-      '  policy updated: jira: API token held by the proxy for other.atlassian.net; read-only',
+      '  policy updated: services.jira now allows issue.read',
+      `  policy updated: services.jira cloudId: ${otherId}`,
       '  credential updated: jira',
     ]);
     const third = JSON.parse(await Deno.readTextFile(paths.policy));
-    assertEquals(third.jira.site, 'other.atlassian.net');
-    assertEquals(third.jira.cloudId, otherId);
-    assertEquals(third.jira.placeholder, first.jira.placeholder);
+    assertEquals(third.credentials[0].params, { cloudId: otherId });
+    assertEquals(third.credentials[0].placeholder, ph);
     assertEquals(s.fetches.urls, [
       'https://other.atlassian.net/_edge/tenant_info',
     ]);
     const login = logins(sr);
     assertEquals(login.length, 1);
     assertEquals(login[0].args.slice(-3), [
-      first.jira.placeholder,
+      ph,
       'other.atlassian.net',
       'you@example.com',
     ]);
@@ -2714,14 +2801,25 @@ Deno.test('up on a running sandbox with services.jira: placeholder kept, token a
         sr.calls.indexOf(sr.find('docker', 'kill')[0]),
     );
 
-    // Another email: the login again.
+    // Another email: the auth user changes, and the login again.
     await writeConfig({ site: 'other.atlassian.net', email: 'me@example.org' });
     const er = runningRunner();
     const e = jiraDeps(home, er);
     e.fetches.answer = () => Response.json({ cloudId: otherId });
     assertEquals(await up(e, folder), 0);
+    assertEquals(e.lines, [
+      'Already up: work',
+      '  policy updated: services.jira auth: Authorization: Basic (user me@example.org)',
+    ]);
     assertEquals(logins(er).length, 1);
     assertEquals(logins(er)[0].args.at(-1), 'me@example.org');
+
+    // Nothing changed: no login.
+    const nr = runningRunner();
+    const n = jiraDeps(home, nr);
+    n.fetches.answer = () => Response.json({ cloudId: otherId });
+    assertEquals(await up(n, folder), 0);
+    assertEquals(logins(nr), []);
 
     // No cloud id: exit 1, nothing changed.
     const before = await Deno.readTextFile(paths.policy);
@@ -2733,7 +2831,7 @@ Deno.test('up on a running sandbox with services.jira: placeholder kept, token a
     assertEquals(await Deno.readTextFile(paths.policy), before);
     assertEquals(fr.find('docker', 'kill').length, 0);
 
-    // Removed from the config: the image has acli; the proxy keeps its block until build.
+    // Removed from the config: the image has acli; the proxy keeps its entry until build.
     const kept = await Deno.readTextFile(paths.policy);
     await writeConfig(null);
     const xr = runningRunner();
@@ -2749,7 +2847,7 @@ Deno.test('up on a running sandbox with services.jira: placeholder kept, token a
   });
 });
 
-Deno.test('up on a running sandbox: services.jira added and workspace.target changed need build; the proxy has no jira block', async () => {
+Deno.test('up on a running sandbox: services.jira added and workspace.target changed need build; the proxy has no jira entry', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t, jiraConfig(null));
     await up(fakeDeps(home, healthyRunner()), folder);
@@ -2776,7 +2874,7 @@ Deno.test('up on a running sandbox: services.jira added and workspace.target cha
       '                        rebuild with these changes',
     ]);
     assertEquals(await Deno.readTextFile(paths.policy), policy);
-    await assertRejects(() => Deno.stat(paths.jiraCredential));
+    await assertRejects(() => Deno.stat(`${paths.serviceSecretsDir}/jira`));
     assertEquals(rr.find('docker', 'kill').length, 0);
     assertEquals(logins(rr), []);
     // applied.json keeps the build keys until build.
@@ -2786,7 +2884,7 @@ Deno.test('up on a running sandbox: services.jira added and workspace.target cha
   });
 });
 
-Deno.test('status prints the jira line from the policy', async () => {
+Deno.test('status prints the services block from the policy: hosts, auth form, groups', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t, jiraConfig());
     await up(jiraDeps(home, healthyRunner()), folder);
@@ -2794,8 +2892,234 @@ Deno.test('status prints the jira line from the policy', async () => {
     assertEquals(await status(deps, 'work'), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
-      '  jira: API token held by the proxy for yourcompany.atlassian.net; read-only\n',
+      [
+        '  services:',
+        '    jira (yourcompany.atlassian.net):',
+        '      hosts: api.atlassian.com',
+        '      auth:  Authorization: Basic (user you@example.com)',
+        '      allow: issue.read',
+        '',
+      ].join('\n'),
     );
+    assertEquals(deps.lines.join('\n').includes(JIRA_TOKEN), false);
+  });
+});
+
+// Custom services
+
+const SENTRY_TOKEN = 'sntrys_REALsentryTOKEN0123456789';
+
+function sentryConfig(sentry: Record<string, unknown> | null = {}): string {
+  return JSON.stringify({
+    agents: [],
+    workspace: { target: 'host' },
+    services: {
+      github: { repos: { 'o/r': {} } },
+      ...(sentry === null ? {} : {
+        sentry: {
+          credential: {
+            source: { env: 'SENTRY_SBX_TOKEN' },
+            target: { env: 'SENTRY_AUTH_TOKEN' },
+          },
+          hosts: ['sentry.io'],
+          allow: [{ methods: ['GET'], paths: ['/api/0/**'] }],
+          ...sentry,
+        },
+      }),
+    },
+  });
+}
+
+function sentryDeps(home: string, runner: FakeRunner, token = SENTRY_TOKEN) {
+  const deps = fakeDeps(home, runner);
+  deps.envVars.SENTRY_SBX_TOKEN = token;
+  return deps;
+}
+
+Deno.test('up with a custom service: its entry, secret and placeholder files; the placeholder in its env name', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, sentryConfig());
+    const runner = healthyRunner();
+    const deps = sentryDeps(home, runner);
+    assertEquals(await up(deps, folder), 0);
+    const paths = statePaths(home, 'work');
+    const policy = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(policyProblems(policy), []);
+    const ph = policy.credentials[0].placeholder as string;
+    assertMatch(ph, /^DEVCSBX_[0-9A-Za-z]{40}$/);
+    assertNotEquals(ph, policy.placeholder);
+    assertEquals(policy.credentials, [{
+      service: 'sentry',
+      placeholder: ph,
+      hosts: ['sentry.io'],
+      auth: 'bearer',
+      rules: [{ methods: ['GET'], paths: ['/api/0/**'] }],
+    }]);
+    assertEquals(
+      await Deno.readTextFile(`${paths.serviceSecretsDir}/sentry`),
+      SENTRY_TOKEN + '\n',
+    );
+    assertEquals(
+      await Deno.readTextFile(`${paths.servicePlaceholdersDir}/sentry`),
+      ph + '\n',
+    );
+    const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
+    assertEquals(merged.remoteEnv.SENTRY_AUTH_TOKEN, ph);
+    assert(
+      (merged.mounts as string[]).includes(
+        `type=bind,source=${paths.servicePlaceholdersDir},target=/run/devc-sbx/services,readonly`,
+      ),
+    );
+    assertEquals(deps.lines[2], '  services: github (1 repo), sentry (1 rule)');
+    for (const file of await filesUnder(paths.dir)) {
+      if (file === `${paths.serviceSecretsDir}/sentry`) continue;
+      assertEquals(
+        (await Deno.readTextFile(file)).includes('REALsentry'),
+        false,
+        file,
+      );
+    }
+    for (const c of runner.calls) {
+      assertEquals(c.args.join(' ').includes('REALsentry'), false);
+    }
+
+    // Status: hosts, auth form, env names and the rules in full.
+    const st = fakeDeps(home, runningRunner());
+    assertEquals(await status(st, 'work'), 0);
+    assertStringIncludes(
+      st.lines.join('\n'),
+      [
+        '  services:',
+        '    sentry:',
+        '      hosts: sentry.io',
+        '      auth:  Authorization: Bearer',
+        '      env:   SENTRY_AUTH_TOKEN',
+        '      allow: GET /api/0/**',
+        '',
+      ].join('\n'),
+    );
+
+    // No allow: no access.
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      sentryConfig({ allow: undefined }),
+    );
+    const none = sentryDeps(home, healthyRunner());
+    assertEquals(await build(none, folder), 0);
+    assertEquals(
+      none.lines[2],
+      '  services: github (1 repo), sentry (no access)',
+    );
+  });
+});
+
+Deno.test('up on a running sandbox with a custom service: hosts, allow and source live; target, add and remove need build', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, sentryConfig());
+    await up(sentryDeps(home, healthyRunner()), folder);
+    const paths = statePaths(home, 'work');
+    const first = JSON.parse(await Deno.readTextFile(paths.policy));
+    const ph = first.credentials[0].placeholder;
+    const writeConfig = (sentry: Record<string, unknown> | null) =>
+      Deno.writeTextFile(
+        `${home}/.config/devc-sbx/config.jsonc`,
+        sentryConfig(sentry),
+      );
+
+    // Hosts, rules and the token: live, the placeholder kept.
+    await writeConfig({
+      hosts: ['sentry.io', 'us.sentry.io'],
+      allow: [
+        { methods: ['GET'], paths: ['/api/0/**'] },
+        { methods: ['POST'], paths: ['/api/0/projects/*/events/'] },
+      ],
+    });
+    const rr = runningRunner();
+    const r = sentryDeps(home, rr, 'sntrys_ROTATED');
+    assertEquals(await up(r, folder), 0);
+    assertEquals(r.lines, [
+      'Already up: work',
+      '  policy updated: services.sentry hosts: sentry.io, us.sentry.io',
+      '  policy updated: services.sentry now allows 2 rules',
+      '  credential updated: sentry',
+    ]);
+    const second = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(second.credentials[0].placeholder, ph);
+    assertEquals(
+      await Deno.readTextFile(`${paths.serviceSecretsDir}/sentry`),
+      'sntrys_ROTATED\n',
+    );
+    assertEquals(argsOf(rr.find('docker', 'kill')).at(-1), 'p1');
+
+    // A target change: needs build; the running entry and secret kept.
+    await writeConfig({
+      credential: {
+        source: { env: 'SENTRY_SBX_TOKEN' },
+        target: { env: 'SENTRY_TOKEN', auth: { header: 'X-Sentry-Token' } },
+      },
+    });
+    const tr = runningRunner();
+    const tt = sentryDeps(home, tr, 'sntrys_OTHER');
+    assertEquals(await up(tt, folder), 0);
+    assertEquals(tt.lines.slice(0, 3), [
+      'Already up: work',
+      '  needs build:',
+      '    services.sentry.credential.target changed',
+    ]);
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(paths.policy)).credentials,
+      second.credentials,
+    );
+    assertEquals(
+      await Deno.readTextFile(`${paths.serviceSecretsDir}/sentry`),
+      'sntrys_ROTATED\n',
+    );
+    assertEquals(tr.find('docker', 'kill').length, 0);
+
+    // Built: the new auth form, a new placeholder.
+    const b = sentryDeps(home, healthyRunner());
+    assertEquals(await build(b, folder), 0);
+    const built = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(built.credentials[0].auth, { header: 'X-Sentry-Token' });
+
+    // Removed: needs build, the entry kept until then.
+    await writeConfig(null);
+    const xr = runningRunner();
+    const x = sentryDeps(home, xr);
+    assertEquals(await up(x, folder), 0);
+    assertEquals(x.lines.slice(0, 3), [
+      'Already up: work',
+      '  needs build:',
+      '    services.sentry was removed from config.jsonc',
+    ]);
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(paths.policy)).credentials,
+      built.credentials,
+    );
+    // Built without it: the entry and both files go.
+    assertEquals(await build(fakeDeps(home, healthyRunner()), folder), 0);
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(paths.policy)).credentials,
+      [],
+    );
+    await assertRejects(() => Deno.stat(`${paths.serviceSecretsDir}/sentry`));
+    await assertRejects(() =>
+      Deno.stat(`${paths.servicePlaceholdersDir}/sentry`)
+    );
+  });
+});
+
+Deno.test('up: a custom service whose credential cannot be read starts nothing', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, sentryConfig());
+    const runner = healthyRunner();
+    const err = await assertRejects(
+      () => up(fakeDeps(home, runner), folder),
+      SandboxError,
+    );
+    assertEquals(err.code, 3);
+    assertStringIncludes(err.message, 'services.sentry.credential.source');
+    assertEquals(runner.find('docker', 'run').length, 0);
   });
 });
 
@@ -3254,7 +3578,7 @@ const ACME_CONFIG = {
         'acme/web': {},
       },
     },
-    claude: { credential: { env: 'CLAUDE_SBX_TOKEN' } },
+    claude: { credential: { source: { env: 'CLAUDE_SBX_TOKEN' } } },
     jira: JIRA,
   },
 };
@@ -3273,7 +3597,7 @@ Deno.test('up (bind): ~ path, repo and worktree counts, every service; exec and 
     assertEquals(deps.lines, [
       'Up: acme',
       '  bind ~/code/acme at /workspaces · 2 repos, 1 worktree frozen',
-      '  services: github (2 repos), claude, jira (read-only)',
+      '  services: github (2 repos), claude, jira (issue.read)',
       '',
       '  devc-sbx exec acme    open a shell',
       '  devc-sbx status acme  rules, mounts and services in full',
@@ -3300,7 +3624,7 @@ Deno.test('up (bind): ~ path, repo and worktree counts, every service; exec and 
     assertEquals(inside.lines, [
       'Up: acme',
       '  bind ~/code/acme at its own path · 2 repos, 1 worktree frozen',
-      '  services: github (2 repos), claude, jira (read-only)',
+      '  services: github (2 repos), claude, jira (issue.read)',
       '',
       '  devc-sbx exec         open a shell',
       '  devc-sbx status       rules, mounts and services in full',
@@ -3374,7 +3698,7 @@ Deno.test('up on a running sandbox: a push rule changed, a new repo in the folde
       'Already up: acme',
       '  policy updated: acme/api now pushes feature/*',
       '  policy updated: other GitHub repos: refused',
-      '  policy updated: other sites: only registry.npmjs.org',
+      '  policy updated: other sites: only registry.npmjs.org, yourcompany.atlassian.net',
       '  needs build:',
     ]);
     assertMatch(over.lines[5], /^ {4}~\/code\/acme: .*workspace\.maxRepos/);
@@ -3483,7 +3807,12 @@ Deno.test("status: the doc's bind sandbox, running, with its Claude line and Her
       `  workspace: ${folder} mounted at /workspaces (files agents write land on this machine)`,
       '  repos: 2 repos, 1 worktree (git settings read-only)',
       `  devc.jsonc: ${home}/.config/devc-sbx/devc.jsonc`,
-      '  claude: setup token held by the proxy',
+      '  services:',
+      '    claude (a "claude setup-token" token):',
+      '      hosts: api.anthropic.com',
+      '      auth:  Authorization: Bearer',
+      '      env:   CLAUDE_CODE_OAUTH_TOKEN',
+      '      allow: * /**',
       '  herdr: devc-sbx-acme',
       '  policy:',
       '    acme/api: fetch; push feature/*',

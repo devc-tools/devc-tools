@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"os"
 	"path/filepath"
@@ -40,70 +41,70 @@ func TestReadCredential(t *testing.T) {
 	}
 }
 
-func TestReadAnthropic(t *testing.T) {
+func TestReadServiceCredentials(t *testing.T) {
 	dir := t.TempDir()
-	p := filepath.Join(dir, "anthropic-credential")
-	pol := func(header, ph string) *policy.Policy {
+	const gh = "DEVCSBX_0123456789abcdefghijABCDEFGHIJ0123456789"
+	entry := func(service, ph, host string) string {
+		return `{"service":"` + service + `","placeholder":"` + ph + `","hosts":["` + host + `"],"auth":"bearer","rules":[]}`
+	}
+	pol := func(entries ...string) *policy.Policy {
 		t.Helper()
-		pp, err := policy.Parse([]byte(`{"version":2,"placeholder":"devcsbx_0123456789abcdefghijABCDEFGHIJ0123456789","github":{"repos":{}},` +
-			`"anthropic":{"placeholder":"` + ph + `","header":"` + header + `","hosts":["api.anthropic.com"]}}`))
+		p, err := policy.Parse([]byte(`{"version":1,"placeholder":"` + gh + `","github":{"repos":{}},"credentials":[` +
+			strings.Join(entries, ",") + `]}`))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return pp
+		return p
 	}
-	bearer := pol(policy.HeaderBearer, "sk-ant-oat01-devcsbx_0123456789abcdefghijABCDEFGHIJ0123456789")
-	key := pol(policy.HeaderAPIKey, "sk-ant-api03-devcsbx_0123456789abcdefghijABCDEFGHIJ0123456789")
+	claude := entry("claude", "sk-ant-oat01-DEVCSBX_ClaudeClaudeClaudeClaudeClaudeClaude0123", "api.anthropic.com")
+	sentry := entry("sentry", "DEVCSBX_SentrySentrySentrySentrySentrySentry0123", "sentry.io")
 
-	// No block: nothing read, no file needed.
-	none, _ := policy.Parse([]byte(`{"version":1,"placeholder":"devcsbx_0123456789abcdefghijABCDEFGHIJ0123456789","github":{"repos":{}}}`))
-	if v, err := readAnthropic(none, p); v != "" || err != nil {
-		t.Errorf("no block: %q, %v", v, err)
+	// No entries: nothing read, no file needed.
+	if creds, errs := readServiceCredentials(pol(), filepath.Join(dir, "missing")); len(creds) != 0 || errs != nil {
+		t.Errorf("no entries: %v, %v", creds, errs)
 	}
-	if _, err := readAnthropic(bearer, p); err == nil {
-		t.Error("missing file accepted")
+	// A missing file is that entry's error, not the others'.
+	os.WriteFile(filepath.Join(dir, "claude"), []byte("sk-ant-oat01-SECRETone\n"), 0o600)
+	creds, errs := readServiceCredentials(pol(claude, sentry), dir)
+	if creds["claude"] != "sk-ant-oat01-SECRETone" || creds["sentry"] != "" || len(errs) != 1 ||
+		!strings.Contains(errs[0].Error(), "services.sentry") {
+		t.Errorf("one missing: %v, %v", creds, errs)
 	}
-	os.WriteFile(p, []byte("sk-ant-oat01-secret\n"), 0o600)
-	if v, err := readAnthropic(bearer, p); v != "sk-ant-oat01-secret" || err != nil {
-		t.Errorf("bearer: %q, %v", v, err)
+	// An entry added (SIGHUP re-reads with the new policy): its file is read.
+	os.WriteFile(filepath.Join(dir, "sentry"), []byte("sntrys_SECRETtwo\n"), 0o600)
+	if creds, errs := readServiceCredentials(pol(claude, sentry), dir); creds["sentry"] != "sntrys_SECRETtwo" || errs != nil {
+		t.Errorf("added: %v, %v", creds, errs)
 	}
-	// A setup token is never sent as an API key, nor the reverse.
-	if v, err := readAnthropic(key, p); v != "" || err == nil || strings.Contains(err.Error(), "secret") {
-		t.Errorf("token for an x-api-key policy: %q, %v", v, err)
+	// An entry removed: its file is no longer read, even when it is still there.
+	if creds, errs := readServiceCredentials(pol(claude), dir); len(creds) != 1 || creds["sentry"] != "" || errs != nil {
+		t.Errorf("removed: %v, %v", creds, errs)
+	}
+	// An empty file: an error that never holds a token.
+	os.WriteFile(filepath.Join(dir, "claude"), []byte("\n"), 0o600)
+	if creds, errs := readServiceCredentials(pol(claude), dir); creds["claude"] != "" || len(errs) != 1 ||
+		strings.Contains(errs[0].Error(), "SECRET") {
+		t.Errorf("empty: %v, %v", creds, errs)
 	}
 }
 
-func TestReadJira(t *testing.T) {
+func TestWatchServicesDir(t *testing.T) {
 	dir := t.TempDir()
-	p := filepath.Join(dir, "jira-token")
-	const gh = "DEVCSBX_0123456789abcdefghijABCDEFGHIJ0123456789"
-	none, _ := policy.Parse([]byte(`{"version":1,"placeholder":"` + gh + `","github":{"repos":{}}}`))
-	jira, err := policy.Parse([]byte(`{"version":3,"placeholder":"` + gh + `","github":{"repos":{}},` +
-		`"jira":{"placeholder":"DEVCSBX_JiraJiraJiraJiraJiraJiraJiraJiraJira0123","email":"you@example.com",` +
-		`"site":"yourcompany.atlassian.net","cloudId":"0a1b2c3d-4e5f-6789-abcd-ef0123456789","hosts":["api.atlassian.com"],"write":false}}`))
-	if err != nil {
-		t.Fatal(err)
+	changed := make(chan struct{}, 4)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go watch(ctx, nil, dir, func() { changed <- struct{}{} })
+	time.Sleep(100 * time.Millisecond)
+	os.WriteFile(filepath.Join(dir, "sentry"), []byte("x\n"), 0o600)
+	select {
+	case <-changed:
+	case <-time.After(3 * pollInterval):
+		t.Fatal("a file added to the services dir was not noticed")
 	}
-
-	// No block: nothing read, no file needed.
-	if v, err := readJira(none, p); v != "" || err != nil {
-		t.Errorf("no block: %q, %v", v, err)
-	}
-	if v, err := readJira(jira, p); v != "" || err == nil {
-		t.Errorf("missing file: %q, %v", v, err)
-	}
-	os.WriteFile(p, []byte("ATATT3xSECRETone\n"), 0o600)
-	if v, err := readJira(jira, p); v != "ATATT3xSECRETone" || err != nil {
-		t.Errorf("token: %q, %v", v, err)
-	}
-	// Read again on every reload (SIGHUP, or the file changing): a rotated token is picked up.
-	os.WriteFile(p, []byte("ATATT3xSECRETtwo\n"), 0o600)
-	if v, err := readJira(jira, p); v != "ATATT3xSECRETtwo" || err != nil {
-		t.Errorf("rotated token: %q, %v", v, err)
-	}
-	os.WriteFile(p, []byte("\n"), 0o600)
-	if v, err := readJira(jira, p); v != "" || err == nil || strings.Contains(err.Error(), "SECRET") {
-		t.Errorf("empty file: %q, %v", v, err)
+	os.Remove(filepath.Join(dir, "sentry"))
+	select {
+	case <-changed:
+	case <-time.After(3 * pollInterval):
+		t.Fatal("a file removed from the services dir was not noticed")
 	}
 }
 

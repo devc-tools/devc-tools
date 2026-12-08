@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "placeholder": "DEVCSBX_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {
+      "o/r": {}
+    }
+  },
+  "egress": {
+    "mode": "allowlist",
+    "private": "deny",
+    "allow": [
+      "registry.npmjs.org"
+    ],
+    "deny": [
+      "*.example.net"
+    ]
+  },
+  "credentials": [
+    {
+      "service": "claude",
+      "placeholder": "sk-ant-oat01-DEVCSBX_Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4Cd4x",
+      "hosts": [
+        "api.anthropic.com"
+      ],
+      "auth": "bearer",
+      "rules": [
+        {
+          "methods": ["*"],
+          "paths": ["/**"]
+        }
+      ]
+    }
+  ]
+}

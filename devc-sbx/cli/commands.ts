@@ -22,7 +22,6 @@ import {
   type HerdrMode,
   HOST_TARGET,
   initConfig,
-  type JiraService,
   loadConfig,
   type SandboxConfig,
   writeNewFile,
@@ -38,6 +37,7 @@ import {
   liveChanges,
   readApplied,
   serviceBuildItems,
+  serviceNames,
   writeApplied,
 } from './config_diff.ts';
 import {
@@ -87,9 +87,9 @@ import {
 import type { ConfigObject } from '@devc-tools/core/merge.ts';
 import {
   assertValidPolicy,
-  claudeText,
+  credentialEntries,
+  entryAccess,
   generatePlaceholder,
-  jiraText,
   PLACEHOLDER_RE,
   type Policy,
   policyEntries,
@@ -110,6 +110,7 @@ import {
   PROXY_POLICY_PATH,
   PROXY_PORT,
   PROXY_SECRETS_DIR,
+  PROXY_SERVICES_DIR,
   PROXY_STATE_DIR,
   resourceNames,
   workspaceVolumeName,
@@ -140,21 +141,29 @@ import {
 } from './docker.ts';
 import { realRunner, type Runner } from './runner.ts';
 import {
-  anthropicPolicy,
-  CLAUDE_PLACEHOLDER_RE,
   type ClaudeCredential,
+  claudeEntry,
+  claudeEnv,
   generateClaudePlaceholder,
+  KIND_NAME,
+  placeholderKind,
   readClaudeCredential,
 } from './claude.ts';
 import {
-  generateJiraPlaceholder,
-  JIRA_PLACEHOLDER_RE,
+  jiraEntry,
   jiraLoginCommand,
   jiraLoginError,
-  jiraPolicy,
   readJiraCredential,
   resolveCloudId,
 } from './jira.ts';
+import { readCredential } from './credential.ts';
+import {
+  accessText,
+  authText,
+  customEntry,
+  type PolicyCredential,
+  SERVICE_PLACEHOLDER_RE,
+} from './services.ts';
 import { enableRelativeWorktreesAtUp } from './relative_worktrees.ts';
 
 export const VERSION = '0.1.0';
@@ -374,55 +383,156 @@ async function readPolicy(path: string): Promise<Policy | null> {
   }
 }
 
-/**
- * Writes the proxy's credential files (0600 in the 0700 `secrets/`): the GitHub token, and the
- * Claude credential and the Jira token or, for one not configured, no file for it.
- */
+/** Writes the proxy's GitHub token (0600 in the 0700 `secrets/`). */
 async function writeCredential(
   paths: StatePaths,
   token: string,
-  claude: ClaudeCredential | null,
-  jira: string | null,
 ): Promise<void> {
   await Deno.mkdir(paths.secretsDir, { recursive: true, mode: 0o700 });
   await Deno.chmod(paths.secretsDir, 0o700);
   await writeInPlace(paths.token, token + '\n', 0o600);
-  for (
-    const [path, value] of [
-      [paths.anthropicCredential, claude?.value ?? null],
-      [paths.jiraCredential, jira],
-    ] as const
-  ) {
-    if (value !== null) {
-      await writeInPlace(path, value + '\n', 0o600);
-    } else {
-      await Deno.remove(path).catch((err) => {
-        if (!isNotFound(err)) throw err;
-      });
+}
+
+/** Every configured service credential besides GitHub's, read on the host. */
+interface ServiceSecrets {
+  claude: ClaudeCredential | null;
+  /** The Jira token and the site's cloud id. */
+  jira: { token: string; cloudId: string } | null;
+  /** Each custom service's token, by name. */
+  custom: Record<string, string>;
+}
+
+/**
+ * Reads every configured service credential (Claude, Jira and its site's cloud id, the custom
+ * services'), before anything is written or started.
+ */
+async function readServiceSecrets(
+  config: SandboxConfig,
+  deps: Deps,
+): Promise<ServiceSecrets> {
+  const s = config.services;
+  const claude = s.claude === undefined ? null : await readClaudeCredential(
+    s.claude.credential.source,
+    config.agents,
+    deps,
+  );
+  const jira = s.jira === undefined ? null : {
+    token: await readJiraCredential(s.jira.credential.source, deps),
+    cloudId: await resolveCloudId(deps.fetch, s.jira.site),
+  };
+  const custom: Record<string, string> = {};
+  for (const [name, c] of Object.entries(s.custom)) {
+    custom[name] = await readCredential(
+      c.credential.source,
+      `services.${name}.credential.source`,
+      deps,
+    );
+  }
+  return { claude, jira, custom };
+}
+
+/** The value of a configured service's secret file. */
+function secretOf(secrets: ServiceSecrets, service: string): string | null {
+  if (service === 'claude') return secrets.claude?.value ?? null;
+  if (service === 'jira') return secrets.jira?.token ?? null;
+  return secrets.custom[service] ?? null;
+}
+
+/**
+ * The `credentials` entry of a configured service, with its placeholder (made for it, or kept
+ * from the running policy).
+ */
+function entryFor(
+  config: SandboxConfig,
+  secrets: ServiceSecrets,
+  service: string,
+  placeholder: string,
+): PolicyCredential {
+  if (service === 'claude') return claudeEntry(placeholder);
+  if (service === 'jira') {
+    return jiraEntry(placeholder, config.services.jira!, secrets.jira!.cloudId);
+  }
+  return customEntry(service, placeholder, config.services.custom[service]);
+}
+
+/** Entries in the policy's order: Claude, Jira, then the custom services by name. */
+function sortEntries(entries: PolicyCredential[]): PolicyCredential[] {
+  const rank = (s: string) => s === 'claude' ? 0 : s === 'jira' ? 1 : 2;
+  return [...entries].sort((a, b) =>
+    rank(a.service) - rank(b.service) ||
+    (a.service < b.service ? -1 : a.service > b.service ? 1 : 0)
+  );
+}
+
+/**
+ * A new placeholder for each configured service: Claude's with its kind's prefix, the others
+ * plain; each different from the GitHub one and from each other.
+ */
+function newPlaceholders(
+  config: SandboxConfig,
+  secrets: ServiceSecrets,
+  github: string,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const taken = new Set([github]);
+  for (const name of serviceNames(config.services)) {
+    let ph: string;
+    do {
+      ph = name === 'claude'
+        ? generateClaudePlaceholder(secrets.claude!.kind)
+        : generatePlaceholder();
+    } while (taken.has(ph));
+    taken.add(ph);
+    out.set(name, ph);
+  }
+  return out;
+}
+
+/**
+ * Brings the service files in line with the policy's `entries`: each entry's secret (0600 in the
+ * 0700 `secrets/services/`; a null value leaves the file as it is) and its placeholder (0444 in
+ * `services/`, which the sandbox mounts read-only); files of services no longer listed go. The
+ * services whose secret file changed.
+ */
+async function writeServiceFiles(
+  paths: StatePaths,
+  entries: PolicyCredential[],
+  values: Map<string, string | null>,
+): Promise<string[]> {
+  await Deno.mkdir(paths.secretsDir, { recursive: true, mode: 0o700 });
+  await Deno.chmod(paths.secretsDir, 0o700);
+  await Deno.mkdir(paths.serviceSecretsDir, { recursive: true, mode: 0o700 });
+  await Deno.chmod(paths.serviceSecretsDir, 0o700);
+  await Deno.mkdir(paths.servicePlaceholdersDir, { recursive: true });
+  await Deno.chmod(paths.servicePlaceholdersDir, 0o755);
+  const listed = new Set(entries.map((e) => e.service));
+  const changed: string[] = [];
+  for (const e of entries) {
+    const value = values.get(e.service) ?? null;
+    const secret = `${paths.serviceSecretsDir}/${e.service}`;
+    if (value !== null && (await readSecret(secret)) !== value) {
+      await writeInPlace(secret, value + '\n', 0o600);
+      changed.push(e.service);
+    }
+    const file = `${paths.servicePlaceholdersDir}/${e.service}`;
+    if ((await readSecret(file)) !== e.placeholder) {
+      await removeIfExists(file);
+      await Deno.writeTextFile(file, e.placeholder + '\n', { mode: 0o444 });
+      await Deno.chmod(file, 0o444);
     }
   }
+  for (const dir of [paths.serviceSecretsDir, paths.servicePlaceholdersDir]) {
+    for await (const f of Deno.readDir(dir)) {
+      if (!listed.has(f.name)) await removeIfExists(`${dir}/${f.name}`);
+    }
+  }
+  return changed;
 }
 
-/** The configured Jira token and the site's cloud id, read on the host; null when not set. */
-async function jiraCredential(
-  config: SandboxConfig,
-  deps: Deps,
-): Promise<{ token: string; cloudId: string } | null> {
-  const jira = config.services.jira;
-  if (jira === undefined) return null;
-  const token = await readJiraCredential(jira.credential, deps);
-  return { token, cloudId: await resolveCloudId(deps.fetch, jira.site) };
-}
-
-/** The configured Claude credential, read on the host; null when `services.claude` is not set. */
-async function claudeCredential(
-  config: SandboxConfig,
-  deps: Deps,
-): Promise<ClaudeCredential | null> {
-  const source = config.services.claude?.credential;
-  return source === undefined
-    ? null
-    : await readClaudeCredential(source, config.agents, deps);
+async function removeIfExists(path: string): Promise<void> {
+  await Deno.remove(path).catch((err) => {
+    if (!isNotFound(err)) throw err;
+  });
 }
 
 function byRole(rows: ContainerRow[], role: string): ContainerRow | undefined {
@@ -752,9 +862,11 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   let risks = ctx.risks;
 
   // Read before anything is removed or started: a failure leaves a running sandbox as it was.
-  const token = await githubCredential(config.services.github.credential, deps);
-  const claude = await claudeCredential(config, deps);
-  const jira = await jiraCredential(config, deps);
+  const token = await githubCredential(
+    config.services.github.credential.source,
+    deps,
+  );
+  const secrets = await readServiceSecrets(config, deps);
   // The sandbox exists from here on: before the first Docker resource is created.
   if (ctx.isNew) await writeSandboxRecord(deps.home, record);
   await docker.removeContainers(ctx.existing.map((r) => r.id));
@@ -763,18 +875,16 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   // adds what Features and the image declare) before anything is started.
   await Deno.mkdir(paths.devcontainerDir, { recursive: true });
   const placeholder = generatePlaceholder();
-  const claudePlaceholder = claude === null
-    ? undefined
-    : generateClaudePlaceholder(claude.kind);
-  const jiraPlaceholder = jira === null
-    ? undefined
-    : generateJiraPlaceholder(placeholder);
+  const placeholders = newPlaceholders(config, secrets, placeholder);
+  const entries = sortEntries(
+    [...placeholders].map(([svc, ph]) => entryFor(config, secrets, svc, ph)),
+  );
   await writeInPlace(
     `${paths.devcontainerDir}/Dockerfile`,
     dockerfileText(
       config.image,
       volumeMode ? workspace.workspaceFolder : null,
-      { acli: jira !== null },
+      { acli: config.services.jira !== undefined },
     ),
     0o644,
   );
@@ -796,7 +906,11 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     agentNotePath: paths.agentNote,
     loginEnvPath: paths.loginEnv,
     userLayer: userFile.layer,
-    claudePlaceholder,
+    claudePlaceholder: placeholders.get('claude'),
+    customPlaceholders: Object.fromEntries(
+      Object.keys(config.services.custom).map((n) => [n, placeholders.get(n)!]),
+    ),
+    servicePlaceholdersPath: paths.servicePlaceholdersDir,
     herdrVolume: herdrVolumeName(name),
   };
   const merged = buildDevcontainerConfig(sandboxSpec);
@@ -846,19 +960,15 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   await ensureProxyImage(deps, docker);
 
   // Host state. The sandbox mounts none of policy.json or secrets/.
-  const policy = resolvePolicy(
-    config,
-    placeholder,
-    claudePlaceholder === undefined
-      ? undefined
-      : anthropicPolicy(claudePlaceholder),
-    jira === null || jiraPlaceholder === undefined
-      ? undefined
-      : jiraPolicy(jiraPlaceholder, config.services.jira!, jira.cloudId),
-  );
+  const policy = resolvePolicy(config, placeholder, entries);
   assertValidPolicy(policy);
   await writeInPlace(paths.policy, policyText(policy), 0o644);
-  await writeCredential(paths, token, claude, jira?.token ?? null);
+  await writeCredential(paths, token);
+  await writeServiceFiles(
+    paths,
+    entries,
+    new Map(entries.map((e) => [e.service, secretOf(secrets, e.service)])),
+  );
 
   // Before any container starts.
   if (plan !== null) {
@@ -957,10 +1067,8 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
       internalSubnets.join(','),
       '--credential-file',
       `${PROXY_SECRETS_DIR}/github-token`,
-      '--anthropic-credential-file',
-      `${PROXY_SECRETS_DIR}/anthropic-credential`,
-      '--jira-credential-file',
-      `${PROXY_SECRETS_DIR}/jira-token`,
+      '--service-credentials-dir',
+      PROXY_SERVICES_DIR,
     ],
     'starting the proxy',
   );
@@ -1054,17 +1162,20 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     JSON.stringify(info, null, 2) + '\n',
     0o644,
   );
-  if (policy.jira !== undefined) {
-    // The proxy has the policy and the token: acli checks the placeholder online at login.
+  const jira = entries.find((e) => e.service === 'jira');
+  if (jira !== undefined && (jira.groups ?? []).length > 0) {
+    // The proxy has the policy and the token: acli checks the placeholder online at login
+    // (GET …/myself, which issue.read allows). With no group, every request would be refused:
+    // no login until one is listed.
     await jiraLogin(
       (cmd) => deps.runner.run('docker', dockerExecArgv(info, { cmd })),
-      policy.jira.placeholder,
+      jira.placeholder,
       config.services.jira!,
     );
   }
   await writeApplied(
     paths.applied,
-    appliedAtStart(config, ctx.devc, plan, claude?.kind ?? null),
+    appliedAtStart(config, ctx.devc, plan, secrets.claude?.kind ?? null),
   );
 
   const fromCwd = await cwdName(deps);
@@ -1114,16 +1225,17 @@ function bindSummary(plan: FolderPlan, home: string): string {
   } · ${counts === 'no repos' ? counts : `${counts} frozen`}`;
 }
 
-/** `github (2 repos), claude, jira (read-only)`. */
-function servicesSummary(config: SandboxConfig): string {
+/** `github (2 repos), claude, jira (issue.read), sentry (2 rules)`; `(no access)` for none. */
+export function servicesSummary(config: SandboxConfig): string {
   const repos = Object.keys(config.services.github.repos).length;
   const parts = [
     `github (${repos === 0 ? 'no repos' : plural(repos, 'repo')})`,
   ];
   if (config.services.claude !== undefined) parts.push('claude');
   const jira = config.services.jira;
-  if (jira !== undefined) {
-    parts.push(`jira (${jira.write ? 'writes allowed' : 'read-only'})`);
+  if (jira !== undefined) parts.push(`jira (${accessText(jira.allow)})`);
+  for (const [name, c] of Object.entries(config.services.custom)) {
+    parts.push(`${name} (${accessText(c.allow)})`);
   }
   return parts.join(', ');
 }
@@ -1165,27 +1277,46 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
   if (
     old === null || applied === null ||
     !PLACEHOLDER_RE.test(String(old.placeholder)) ||
-    (old.anthropic !== undefined &&
-      !CLAUDE_PLACEHOLDER_RE.test(String(old.anthropic.placeholder))) ||
-    (old.jira !== undefined &&
-      !JIRA_PLACEHOLDER_RE.test(String(old.jira.placeholder)))
+    !Array.isArray(old.credentials) ||
+    old.credentials.some((c) =>
+      !SERVICE_PLACEHOLDER_RE.test(String(c?.placeholder))
+    )
   ) {
     throw damagedStateError();
   }
   // Every configured credential, read before anything is written.
-  const token = await githubCredential(config.services.github.credential, deps);
-  const claude = await claudeCredential(config, deps);
-  const jira = await jiraCredential(config, deps);
-  const build = serviceBuildItems(applied, config, claude?.kind ?? null);
+  const token = await githubCredential(
+    config.services.github.credential.source,
+    deps,
+  );
+  const secrets = await readServiceSecrets(config, deps);
+  const build = serviceBuildItems(
+    applied,
+    config,
+    secrets.claude?.kind ?? null,
+  );
 
-  // The running placeholders; a service that is a build item keeps its running block.
-  const anthropic = build.claude || old.anthropic === undefined
-    ? old.anthropic
-    : anthropicPolicy(old.anthropic.placeholder);
-  const jiraBlock = build.jira || old.jira === undefined || jira === null
-    ? old.jira
-    : jiraPolicy(old.jira.placeholder, config.services.jira!, jira.cloudId);
-  const policy = resolvePolicy(config, old.placeholder, anthropic, jiraBlock);
+  // The running placeholders are kept; a service that is a build item keeps its running entry
+  // (or has none yet) and its secret file as it is.
+  const running = new Map(old.credentials.map((c) => [c.service, c]));
+  const entries: PolicyCredential[] = [];
+  const values = new Map<string, string | null>();
+  for (
+    const svc of new Set([...running.keys(), ...serviceNames(config.services)])
+  ) {
+    const was = running.get(svc);
+    if (build.has(svc)) {
+      if (was !== undefined) {
+        entries.push(was);
+        values.set(svc, null);
+      }
+      continue;
+    }
+    if (was === undefined) throw damagedStateError();
+    entries.push(entryFor(config, secrets, svc, was.placeholder));
+    values.set(svc, secretOf(secrets, svc));
+  }
+  const policy = resolvePolicy(config, old.placeholder, sortEntries(entries));
   assertValidPolicy(policy);
   const lines: string[] = [];
   let written = false;
@@ -1196,34 +1327,32 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
     }
     written = true;
   }
-  await Deno.mkdir(paths.secretsDir, { recursive: true, mode: 0o700 });
-  const secrets: Array<[string, string, string | null]> = [
-    ['github', paths.token, token],
-    [
-      'claude',
-      paths.anthropicCredential,
-      build.claude ? null : claude?.value ?? null,
-    ],
-    ['jira', paths.jiraCredential, build.jira ? null : jira?.token ?? null],
-  ];
-  for (const [service, path, value] of secrets) {
-    if (value === null || (await readSecret(path)) === value) continue;
-    await writeInPlace(path, value + '\n', 0o600);
-    lines.push(`  credential updated: ${service}`);
+  if ((await readSecret(paths.token)) !== token) {
+    await writeCredential(paths, token);
+    lines.push('  credential updated: github');
+    written = true;
+  }
+  for (
+    const svc of await writeServiceFiles(paths, policy.credentials, values)
+  ) {
+    lines.push(`  credential updated: ${svc}`);
     written = true;
   }
   if (written) await docker.signal(ctx.proxy.id, 'HUP');
-  const was = old.jira;
-  const now = policy.jira;
+  const was = applied.config.services.jira;
+  const now = config.services.jira;
   if (
-    !build.jira && was !== undefined && now !== undefined &&
-    (was.site !== now.site || was.email !== now.email)
+    !build.has('jira') && was !== undefined && now !== undefined &&
+    now.allow.length > 0 &&
+    (was.site !== now.site || was.email !== now.email || was.allow.length === 0)
   ) {
-    // acli's stored login names the site and email: log in again, through the updated proxy.
+    // acli's stored login names the site and email (and none was made without a group): log
+    // in again, through the updated proxy.
+    const entry = policy.credentials.find((c) => c.service === 'jira')!;
     await jiraLogin(
       (cmd) => execCaptured(deps, name, cmd),
-      now.placeholder,
-      config.services.jira!,
+      entry.placeholder,
+      now,
     );
   }
 
@@ -1242,7 +1371,7 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
       ? { error: ctx.planError.message }
       : checkoutsOf(ctx.plan),
     folderLabel,
-    claudeKind: claude?.kind ?? null,
+    claudeKind: secrets.claude?.kind ?? null,
   });
   if (items.length > 0) {
     deps.out('  needs build:');
@@ -1299,13 +1428,30 @@ export function policyChanges(old: Policy, now: Policy): string[] {
   for (const label of before.keys()) {
     if (!after.has(label)) out.push(`${label}: none`);
   }
-  const jw = old.jira;
-  const jn = now.jira;
-  if (
-    jw !== undefined && jn !== undefined &&
-    (jw.write !== jn.write || jw.site !== jn.site || jw.email !== jn.email)
-  ) {
-    out.push(`jira: ${jiraText(now)}`);
+  const entriesBefore = new Map(old.credentials.map((c) => [c.service, c]));
+  for (const c of now.credentials) {
+    const w = entriesBefore.get(c.service);
+    if (w === undefined) {
+      out.push(`services.${c.service} added (${entryAccess(c)})`);
+      continue;
+    }
+    if (!sameJson(w.hosts, c.hosts)) {
+      out.push(`services.${c.service} hosts: ${c.hosts.join(', ')}`);
+    }
+    if (!sameJson(w.auth, c.auth)) {
+      out.push(`services.${c.service} auth: ${authText(c.auth)}`);
+    }
+    if (!sameJson(w.groups, c.groups) || !sameJson(w.rules, c.rules)) {
+      out.push(`services.${c.service} now allows ${entryAccess(c)}`);
+    }
+    for (const [k, v] of Object.entries(c.params ?? {})) {
+      if (w.params?.[k] !== v) out.push(`services.${c.service} ${k}: ${v}`);
+    }
+  }
+  for (const svc of entriesBefore.keys()) {
+    if (!now.credentials.some((c) => c.service === svc)) {
+      out.push(`services.${svc} removed`);
+    }
   }
   return out;
 }
@@ -1319,7 +1465,7 @@ async function jiraLogin(
     cmd: string[],
   ) => Promise<{ code: number; stdout: string; stderr: string }>,
   placeholder: string,
-  service: JiraService,
+  service: { site: string; email: string },
 ): Promise<void> {
   const res = await run(
     jiraLoginCommand(placeholder, service.site, service.email),
@@ -1452,6 +1598,43 @@ export async function ls(deps: Deps): Promise<number> {
   return EXIT.ok;
 }
 
+/**
+ * `status`'s `services:` block: per credentials entry, its hosts, auth form (never a value), the
+ * sandbox env names (from `built`, the config the sandbox was built with) and its groups or rules
+ * in full. Nothing when the policy has no entries.
+ */
+export function serviceStatusLines(
+  policy: Policy,
+  built: SandboxConfig | null,
+): string[] {
+  if (policy.credentials.length === 0) return [];
+  const out = ['  services:'];
+  for (const c of policy.credentials) {
+    let env: string[] = [];
+    let head = c.service;
+    if (c.service === 'claude') {
+      const kind = placeholderKind(c.placeholder);
+      head += ` (${KIND_NAME[kind]})`;
+      env = Object.keys(claudeEnv(kind, '', built?.agents ?? []));
+    } else if (c.service === 'jira' && built?.services.jira !== undefined) {
+      head += ` (${built.services.jira.site})`;
+    } else {
+      env = built?.services.custom[c.service]?.credential.target.env ?? [];
+    }
+    out.push(`    ${head}:`);
+    const rows = credentialEntries(c, env);
+    const width = Math.max(...rows.map(([l]) => l.length));
+    for (const [label, text] of rows) {
+      out.push(
+        `      ${
+          label === '' ? ' '.repeat(width + 1) : `${label}:`.padEnd(width + 1)
+        } ${text}`,
+      );
+    }
+  }
+  return out;
+}
+
 /** `rule`'s lines indented `indent` spaces. */
 function indented(lines: string[], indent: number): string[] {
   return lines.map((l) => `${' '.repeat(indent)}${l}`);
@@ -1572,11 +1755,9 @@ export async function status(
   printWarnings(deps, (await savedRisks(paths)) ?? userRisks, userPath);
 
   const policy = await readPolicy(paths.policy);
-  if (policy !== null) {
-    const claude = claudeText(policy);
-    if (claude !== null) deps.out(`  claude: ${claude}`);
-    const jira = jiraText(policy);
-    if (jira !== null) deps.out(`  jira: ${jira}`);
+  if (policy !== null && Array.isArray(policy.credentials)) {
+    const built = (await readApplied(paths.applied))?.config ?? config;
+    for (const l of serviceStatusLines(policy, built)) deps.out(l);
   }
   let herdrMissing = false;
   if (sandboxRunning) {

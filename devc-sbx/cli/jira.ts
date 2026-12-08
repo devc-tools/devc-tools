@@ -1,6 +1,7 @@
 // The Jira credential (`services.jira`): an Atlassian API token read on the host by the shared
-// credential-source module, its own placeholder, the site's cloud id, and the acli login the
-// sandbox runs with the placeholder. The real token goes only to the proxy's `secrets/jira-token`.
+// credential-source module, its own placeholder, the site's cloud id, its `credentials` entry
+// (catalog `jira`, the cloud id as a param, `allow`'s groups), and the acli login the sandbox runs
+// with the placeholder. The real token goes only to the proxy's `secrets/services/jira`.
 //
 // Settled by the devc-sbx-jira capture pass (acli 1.3.42): acli sends the token only to
 // api.atlassian.com, as `Authorization: Basic base64(<email>:<token>)`, under
@@ -10,15 +11,12 @@
 
 import type { CredentialHost, CredentialSource } from './credential.ts';
 import { readCredential } from './credential.ts';
-import { generatePlaceholder, type PolicyJira } from './policy.ts';
 import { JIRA_HOSTS, type JiraService } from './config.ts';
+import type { PolicyCredential } from './services.ts';
 import { SandboxError } from './errors.ts';
 
 /** The config key every credential message names. */
-export const JIRA_KEY = 'services.jira.credential';
-
-/** A Jira placeholder: `DEVCSBX_` + 40 base62 (made after the lower-case form was retired). */
-export const JIRA_PLACEHOLDER_RE = /^DEVCSBX_[0-9A-Za-z]{40}$/;
+export const JIRA_KEY = 'services.jira.credential.source';
 
 /** A cloud id, lower case, as the policy schema has it. */
 export const CLOUD_ID_RE =
@@ -27,31 +25,27 @@ export const CLOUD_ID_RE =
 /** How long `up` waits for the site's `tenant_info`. */
 export const TENANT_INFO_TIMEOUT_MS = 10_000;
 
-/** A new Jira placeholder, never equal to `others` (the GitHub placeholder). */
-export function generateJiraPlaceholder(...others: string[]): string {
-  for (;;) {
-    const ph = generatePlaceholder();
-    if (!others.includes(ph)) return ph;
-  }
-}
-
-/** The policy's `jira` block. */
-export function jiraPolicy(
+/**
+ * The Jira `credentials` entry: acli's Basic auth with the account's email, the `jira` catalog's
+ * groups `allow` names, the site's cloud id as the catalog's param.
+ */
+export function jiraEntry(
   placeholder: string,
   service: JiraService,
   cloudId: string,
-): PolicyJira {
+): PolicyCredential {
   return {
+    service: 'jira',
     placeholder,
-    email: service.email,
-    site: service.site,
-    cloudId,
     hosts: [...JIRA_HOSTS],
-    write: service.write,
+    auth: { basic: service.email },
+    catalog: 'jira',
+    params: { cloudId },
+    groups: [...service.allow],
   };
 }
 
-/** Reads `services.jira.credential` on the host. Never echoed; no prefix check (step 0). */
+/** Reads `services.jira.credential.source` on the host. Never echoed; no prefix check (step 0). */
 export async function readJiraCredential(
   source: CredentialSource,
   host: CredentialHost,

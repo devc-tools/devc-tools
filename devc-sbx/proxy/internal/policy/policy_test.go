@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -101,8 +102,8 @@ func TestFixtures(t *testing.T) {
 		t.Fatalf("no fixtures: %v", err)
 	}
 	for _, dir := range dirs {
-		if strings.HasPrefix(filepath.Base(dir), "anthropic") || strings.HasPrefix(filepath.Base(dir), "jira") {
-			t.Run(filepath.Base(dir), func(t *testing.T) { runAnthropicFixture(t, dir) })
+		if strings.HasPrefix(filepath.Base(dir), "credentials") {
+			t.Run(filepath.Base(dir), func(t *testing.T) { runCredentialFixture(t, dir) })
 			continue
 		}
 		if strings.HasPrefix(filepath.Base(dir), "egress") {
@@ -200,16 +201,24 @@ func runEgressFixture(t *testing.T, dir string) {
 	}
 }
 
-// anthropicCase is a case of the fixtures/anthropic* and fixtures/jira* directories: the credential the host-first
-// decision picks for host, and whether plain egress to it on port 443 is allowed.
-type anthropicCase struct {
+// credentialCase is a case of the fixtures/credentials* directories: the credential the
+// host-first decision picks for host (and the entry's service), whether plain egress to it on
+// port 443 is allowed, and the entry's verdict on requests ("allow", "public" or "refuse").
+type credentialCase struct {
 	Name       string `json:"name"`
 	Host       string `json:"host"`
 	Credential string `json:"credential"`
+	Service    string `json:"service"`
 	Egress     string `json:"egress"`
+	Requests   []struct {
+		Method       string `json:"method"`
+		Path         string `json:"path"`
+		Want         string `json:"want"`
+		ReasonPrefix string `json:"reason_prefix"`
+	} `json:"requests"`
 }
 
-func runAnthropicFixture(t *testing.T, dir string) {
+func runCredentialFixture(t *testing.T, dir string) {
 	p, err := Load(filepath.Join(dir, "policy.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -218,19 +227,38 @@ func runAnthropicFixture(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cases []anthropicCase
+	var cases []credentialCase
 	dec := json.NewDecoder(strings.NewReader(string(b)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&cases); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range cases {
-		if got := p.CredentialFor(c.Host); got != c.Credential {
-			t.Errorf("%s: credential %s, want %s", c.Name, got, c.Credential)
+		kind, entry := p.CredentialFor(c.Host)
+		if kind != c.Credential {
+			t.Errorf("%s: credential %s, want %s", c.Name, kind, c.Credential)
+		}
+		if entry != nil && entry.Service != c.Service || entry == nil && c.Service != "" {
+			t.Errorf("%s: service %v, want %q", c.Name, entry, c.Service)
 		}
 		v := p.DecideEgress(c.Host, 443)
 		if got := map[bool]string{true: Allow, false: Refuse}[v.Allowed]; got != c.Egress {
 			t.Errorf("%s: egress %s (%s), want %s", c.Name, got, v.Reason, c.Egress)
+		}
+		if len(c.Requests) > 0 && entry == nil {
+			t.Errorf("%s: requests on a host with no entry", c.Name)
+			continue
+		}
+		for _, r := range c.Requests {
+			u, err := url.Parse(r.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, reason := entry.Decide(r.Method, u)
+			got := map[Access]string{AccessAllow: "allow", AccessPublic: "public", AccessRefuse: "refuse"}[a]
+			if got != r.Want || !strings.HasPrefix(reason, r.ReasonPrefix) {
+				t.Errorf("%s: %s %s: %s %q, want %s %q…", c.Name, r.Method, r.Path, got, reason, r.Want, r.ReasonPrefix)
+			}
 		}
 	}
 }
@@ -574,7 +602,7 @@ func TestSchemaMatchesStructs(t *testing.T) {
 		"policy":     {props(schema), tags(Policy{})},
 		"github":     {props(top["github"]), tags(GitHub{})},
 		"egress":     {props(top["egress"]), tags(Egress{})},
-		"anthropic":  {props(top["anthropic"]), tags(Anthropic{})},
+		"credential": {props(defs["credential"]), tags(Credential{})},
 		"repo":       {props(defs["repo"]), tags(Repo{})},
 		"branchRule": {props(defs["branchRule"]), tags(Rule{})},
 		"tagRule":    {props(defs["tagRule"]), tags(TagRule{})},

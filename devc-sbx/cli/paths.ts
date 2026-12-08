@@ -99,10 +99,16 @@ export interface StatePaths {
   secretsDir: string;
   /** The real GitHub token (0600). */
   token: string;
-  /** The real Claude credential (0600), when `services.claude` is configured. */
-  anthropicCredential: string;
-  /** The real Jira API token (0600), when `services.jira` is configured. */
-  jiraCredential: string;
+  /**
+   * The service credentials (0600 files in a 0700 dir, one per credentials entry, named by its
+   * service), the proxy's `--service-credentials-dir`.
+   */
+  serviceSecretsDir: string;
+  /**
+   * The services' placeholders (one 0444 file per credentials entry, named by its service),
+   * mounted read-only at `/run/devc-sbx/services` in the sandbox.
+   */
+  servicePlaceholdersDir: string;
   /** The proxy CA's public certificate. */
   caCert: string;
   /** The sandbox's `/etc/gitconfig`. */
@@ -134,8 +140,8 @@ export function statePaths(home: string, name: string): StatePaths {
     policy: `${dir}/policy.json`,
     secretsDir: `${dir}/secrets`,
     token: `${dir}/secrets/github-token`,
-    anthropicCredential: `${dir}/secrets/anthropic-credential`,
-    jiraCredential: `${dir}/secrets/jira-token`,
+    serviceSecretsDir: `${dir}/secrets/services`,
+    servicePlaceholdersDir: `${dir}/services`,
     caCert: `${dir}/ca.crt`,
     gitconfig: `${dir}/gitconfig`,
     loginEnv: `${dir}/login-env.sh`,

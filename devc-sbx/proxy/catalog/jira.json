@@ -1,0 +1,24 @@
+{
+  "params": {
+    "cloudId": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+  },
+  "public": [
+    { "methods": ["GET"], "paths": ["/acli/api/v1/version"] }
+  ],
+  "groups": {
+    "issue.read": [
+      {
+        "methods": ["GET", "HEAD", "OPTIONS"],
+        "paths": ["/ex/jira/{cloudId}/**", "/cli/{cloudId}/api/v1/jira/**"]
+      },
+      {
+        "methods": ["POST"],
+        "paths": [
+          "/ex/jira/{cloudId}/rest/api/3/jql/parse",
+          "/cli/{cloudId}/api/v1/jira/issue/search/jql",
+          "/cli/{cloudId}/api/v1/jira/issue/search/approximate-count"
+        ]
+      }
+    ]
+  }
+}

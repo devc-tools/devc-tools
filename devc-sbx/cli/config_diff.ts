@@ -104,30 +104,52 @@ function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** The configured services besides GitHub: `claude`, `jira` and the custom ones, sorted. */
+export function serviceNames(services: SandboxConfig['services']): string[] {
+  const out: string[] = [];
+  if (services.claude !== undefined) out.push('claude');
+  if (services.jira !== undefined) out.push('jira');
+  out.push(...Object.keys(services.custom));
+  return out.sort();
+}
+
 /**
- * Whether `services.claude` and `services.jira` are build items: added or removed (and, for
- * Claude, its credential's kind changed, when `claudeKind` is known: `up` reads it, `status`
- * does not).
+ * The services (besides GitHub) that are build items: added or removed, a custom service's
+ * `credential.target` changed (the sandbox's env), and Claude's credential kind changed (when
+ * `claudeKind` is known: `up` reads it, `status` does not). Such a service keeps what the
+ * running sandbox has until `devc-sbx build`.
  */
 export function serviceBuildItems(
   applied: Applied,
   config: SandboxConfig,
   claudeKind?: ClaudeKind | null,
-): { claude: boolean; jira: boolean } {
+): Set<string> {
   const was = applied.config.services;
   const now = config.services;
-  return {
-    claude: (was.claude === undefined) !== (now.claude === undefined) ||
-      (claudeKind !== undefined && now.claude !== undefined &&
-        claudeKind !== applied.claudeKind),
-    jira: (was.jira === undefined) !== (now.jira === undefined),
-  };
+  const a = serviceNames(was);
+  const b = serviceNames(now);
+  const out = new Set<string>();
+  for (const name of new Set([...a, ...b])) {
+    if (a.includes(name) !== b.includes(name)) out.add(name);
+  }
+  for (const [name, c] of Object.entries(now.custom)) {
+    const w = was.custom[name];
+    if (w !== undefined && !same(w.credential.target, c.credential.target)) {
+      out.add(name);
+    }
+  }
+  if (
+    claudeKind !== undefined && was.claude !== undefined &&
+    now.claude !== undefined && claudeKind !== applied.claudeKind
+  ) {
+    out.add('claude');
+  }
+  return out;
 }
 
 /**
  * The live keys that differ from what the sandbox runs with, as key paths with quoted map keys
- * (`services.github.repos."acme/api".push`). A service added or removed is a build item, not
- * here.
+ * (`services.github.repos."acme/api".push`). A service that is a build item is not here.
  */
 export function liveChanges(applied: Applied, config: SandboxConfig): string[] {
   const was = applied.config;
@@ -137,8 +159,8 @@ export function liveChanges(applied: Applied, config: SandboxConfig): string[] {
   }
   const gw = was.services.github;
   const gn = config.services.github;
-  if (!same(gw.credential, gn.credential)) {
-    out.push('services.github.credential');
+  if (!same(gw.credential.source, gn.credential.source)) {
+    out.push('services.github.credential.source');
   }
   const repos = [
     ...new Set([...Object.keys(gw.repos), ...Object.keys(gn.repos)]),
@@ -155,18 +177,33 @@ export function liveChanges(applied: Applied, config: SandboxConfig): string[] {
       if (!same(a[f], b[f])) out.push(`${key}.${f}`);
     }
   }
+  const build = serviceBuildItems(applied, config);
   const cw = was.services.claude;
   const cn = config.services.claude;
   if (
-    cw !== undefined && cn !== undefined && !same(cw.credential, cn.credential)
+    cw !== undefined && cn !== undefined &&
+    !same(cw.credential.source, cn.credential.source)
   ) {
-    out.push('services.claude.credential');
+    out.push('services.claude.credential.source');
   }
   const jw = was.services.jira;
   const jn = config.services.jira;
   if (jw !== undefined && jn !== undefined) {
-    for (const f of ['credential', 'site', 'email', 'write'] as const) {
+    if (!same(jw.credential.source, jn.credential.source)) {
+      out.push('services.jira.credential.source');
+    }
+    for (const f of ['site', 'email', 'allow'] as const) {
       if (!same(jw[f], jn[f])) out.push(`services.jira.${f}`);
+    }
+  }
+  for (const [name, c] of Object.entries(config.services.custom)) {
+    const w = was.services.custom[name];
+    if (w === undefined || build.has(name)) continue;
+    if (!same(w.credential.source, c.credential.source)) {
+      out.push(`services.${name}.credential.source`);
+    }
+    for (const f of ['hosts', 'allow'] as const) {
+      if (!same(w[f], c[f])) out.push(`services.${name}.${f}`);
     }
   }
   return out;
@@ -215,11 +252,23 @@ export function buildItems(
   value('git.email', was.git.email, cfg.git.email);
   value('image', was.image, cfg.image);
   value('workspace.target', was.workspace.target, cfg.workspace.target);
-  for (const svc of ['claude', 'jira'] as const) {
-    const a = was.services[svc] !== undefined;
-    const b = cfg.services[svc] !== undefined;
-    if (a && !b) items.push(`services.${svc} was removed from ${CONFIG_FILE}`);
-    if (!a && b) items.push(`services.${svc} was added to ${CONFIG_FILE}`);
+  const a = serviceNames(was.services);
+  const b = serviceNames(cfg.services);
+  for (const svc of [...new Set([...a, ...b])].sort()) {
+    if (a.includes(svc) && !b.includes(svc)) {
+      items.push(`services.${svc} was removed from ${CONFIG_FILE}`);
+    }
+    if (!a.includes(svc) && b.includes(svc)) {
+      items.push(`services.${svc} was added to ${CONFIG_FILE}`);
+    }
+    const cw = was.services.custom[svc];
+    const cn = cfg.services.custom[svc];
+    if (
+      cw !== undefined && cn !== undefined &&
+      !same(cw.credential.target, cn.credential.target)
+    ) {
+      items.push(`services.${svc}.credential.target changed`);
+    }
   }
   if (
     now.claudeKind !== undefined && now.claudeKind !== null &&
@@ -269,6 +318,13 @@ export function appliedAfterLive(
   const jira = was.services.jira !== undefined && now.jira !== undefined
     ? now.jira
     : was.services.jira;
+  // A custom service keeps what the container was built with when it is a build item.
+  const custom: SandboxConfig['services']['custom'] = {};
+  for (const [name, w] of Object.entries(was.services.custom)) {
+    const c = now.custom[name];
+    custom[name] =
+      c !== undefined && same(c.credential.target, w.credential.target) ? c : w;
+  }
   return {
     ...applied,
     config: {
@@ -280,6 +336,7 @@ export function appliedAfterLive(
         github: now.github,
         ...(claude === undefined ? {} : { claude }),
         ...(jira === undefined ? {} : { jira }),
+        custom,
       },
     },
   };

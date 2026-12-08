@@ -1,0 +1,18 @@
+[
+  {
+    "name": "the Claude credential's host",
+    "host": "api.anthropic.com",
+    "credential": "service",
+    "service": "claude",
+    "egress": "allow",
+    "requests": [
+      { "method": "POST", "path": "/v1/messages", "want": "allow" }
+    ]
+  },
+  {
+    "name": "an open sandbox reaches other Anthropic names, without the credential",
+    "host": "console.anthropic.com",
+    "credential": "none",
+    "egress": "allow"
+  }
+]

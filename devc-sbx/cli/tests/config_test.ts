@@ -37,9 +37,10 @@ Deno.test('an empty config takes every default', () => {
     workspace: { target: '/workspaces', maxRepos: 500 },
     services: {
       github: {
-        credential: { command: ['gh', 'auth', 'token'] },
+        credential: { source: { command: ['gh', 'auth', 'token'] } },
         repos: {},
       },
+      custom: {},
     },
   });
 });
@@ -113,7 +114,7 @@ Deno.test('a full config is kept as written', () => {
       "workspace": { "target": "host", "maxRepos": 20 },
       "services": {
         "github": {
-          "credential": { "env": "GH_SBX_TOKEN" },
+          "credential": { "source": { "env": "GH_SBX_TOKEN" } },
           "repos": {
             "o/r": { "push": [{ "branch": "*", "force": true }, { "branch": "main", "default": true }],
                      "tags": [{ "tag": "v*", "delete": true }], "workflows": true },
@@ -130,7 +131,9 @@ Deno.test('a full config is kept as written', () => {
   ]);
   assertEquals(c.services.github.repos['o/r'].workflows, true);
   assertEquals(c.services.github.repos['o/other'], {});
-  assertEquals(c.services.github.credential, { env: 'GH_SBX_TOKEN' });
+  assertEquals(c.services.github.credential, {
+    source: { env: 'GH_SBX_TOKEN' },
+  });
   assertEquals(c.egress, {
     allow: ['registry.npmjs.org', '*.pypi.org'],
     deny: [],
@@ -435,10 +438,10 @@ Deno.test('workspace.mode is an unknown key; maxRepos is a whole number, 1 or mo
   );
 });
 
-Deno.test('services.github.credential: one of env, file or command', () => {
-  const cred = (credential: unknown) =>
-    validateConfig({ services: { github: { credential } } }).services.github
-      .credential;
+Deno.test('services.github.credential.source: one of env, file or command', () => {
+  const cred = (source: unknown) =>
+    validateConfig({ services: { github: { credential: { source } } } })
+      .services.github.credential.source;
   assertEquals(cred({ env: 'GH_SBX_TOKEN' }), { env: 'GH_SBX_TOKEN' });
   assertEquals(cred({ file: '~/.config/devc-sbx/gh-token' }), {
     file: '~/.config/devc-sbx/gh-token',
@@ -447,117 +450,117 @@ Deno.test('services.github.credential: one of env, file or command', () => {
   assertEquals(cred({ command: ['gh', 'auth', 'token', '--user', 'work'] }), {
     command: ['gh', 'auth', 'token', '--user', 'work'],
   });
+  const g = (credential: unknown) => ({
+    services: { github: { credential } },
+  });
   const k = 'services.github.credential';
-  refuses({ services: { github: { credential: 'gh auth token' } } }, k);
-  refuses({ services: { github: { credential: {} } } }, k);
-  refuses(
-    { services: { github: { credential: { env: 'A', file: '/x' } } } },
-    k,
+  refuses(g('gh auth token'), k);
+  // GitHub's source has a default: {} is the default.
+  assertEquals(
+    validateConfig(g({})).services.github.credential,
+    validateConfig({}).services.github.credential,
   );
+  // The old shape: the source keys directly under credential.
+  refuses(g({ env: 'A' }), `${k}.env: unknown key`);
   refuses(
-    { services: { github: { credential: { token: 'ghp_x' } } } },
-    `${k}.token`,
+    g({ source: { env: 'A' }, target: { env: 'GH_TOKEN' } }),
+    'devc-sbx sets how the github credential is sent; remove target',
   );
-  refuses({ services: { github: { credential: { env: 'A-B' } } } }, `${k}.env`);
-  refuses({ services: { github: { credential: { env: '' } } } }, `${k}.env`);
+  const s = `${k}.source`;
+  refuses(g({ source: {} }), `${s}: exactly one of env, file, command`);
   refuses(
-    { services: { github: { credential: { file: 'rel/t' } } } },
-    `${k}.file`,
+    g({ source: { env: 'A', file: '/x' } }),
+    `${s}: exactly one of env, file, command`,
   );
-  refuses({ services: { github: { credential: { file: '' } } } }, `${k}.file`);
-  refuses(
-    { services: { github: { credential: { command: [] } } } },
-    `${k}.command`,
-  );
-  refuses(
-    { services: { github: { credential: { command: 'gh auth token' } } } },
-    `${k}.command`,
-  );
-  refuses(
-    { services: { github: { credential: { command: ['gh', ''] } } } },
-    `${k}.command`,
-  );
+  refuses(g({ source: { token: 'ghp_x' } }), `${s}.token: unknown key`);
+  refuses(g({ source: { env: 'A-B' } }), `${s}.env`);
+  refuses(g({ source: { env: '' } }), `${s}.env`);
+  refuses(g({ source: { file: 'rel/t' } }), `${s}.file`);
+  refuses(g({ source: { file: '' } }), `${s}.file`);
+  refuses(g({ source: { command: [] } }), `${s}.command`);
+  refuses(g({ source: { command: 'gh auth token' } }), `${s}.command`);
+  refuses(g({ source: { command: ['gh', ''] } }), `${s}.command`);
 });
 
 Deno.test('services.claude: one credential, a Claude-using agent, none of its hosts denied', () => {
   const claude = (raw: Record<string, unknown>) =>
     validateConfig(raw).services.claude;
+  const C = { credential: { source: { env: 'K' } } };
   assertEquals(claude({}), undefined);
   assertEquals(
     claude({
-      services: { claude: { credential: { file: '~/.config/devc-sbx/t' } } },
+      services: {
+        claude: { credential: { source: { file: '~/.config/devc-sbx/t' } } },
+      },
     }),
-    { credential: { file: '~/.config/devc-sbx/t' } },
+    { credential: { source: { file: '~/.config/devc-sbx/t' } } },
   );
   // pi or opencode alone is enough.
   assertEquals(
-    claude({
-      agents: ['opencode'],
-      services: { claude: { credential: { env: 'K' } } },
-    }),
-    { credential: { env: 'K' } },
+    claude({ agents: ['opencode'], services: { claude: C } }),
+    C,
   );
   const k = 'services.claude';
   refuses({ services: { claude: {} } }, `${k}.credential`);
   refuses({ services: { claude: { credential: {} } } }, `${k}.credential`);
   refuses(
-    { services: { claude: { credential: { env: 'K' }, type: 'oauth' } } },
-    `${k}.type`,
+    {
+      services: {
+        claude: {
+          credential: { source: { env: 'K' }, target: { auth: 'bearer' } },
+        },
+      },
+    },
+    'devc-sbx sets how the claude credential is sent; remove target',
   );
-  refuses(
-    { services: { claude: { credentialCommand: ['x'] } } },
-    `${k}.credentialCommand`,
-  );
+  refuses({ services: { claude: { ...C, type: 'oauth' } } }, `${k}.type`);
+  refuses({ services: { claude: { ...C, hosts: ['x.y'] } } }, `${k}.hosts`);
+  refuses({ services: { claude: { ...C, allow: [] } } }, `${k}.allow`);
   refuses({ services: { claude: 'x' } }, k);
-  refuses(
-    { agents: ['copilot'], services: { claude: { credential: { env: 'K' } } } },
-    k,
-  );
+  refuses({ agents: ['copilot'], services: { claude: C } }, k);
   // Its host is never refused by egress; without services.claude it may be.
   for (
     const d of ['api.anthropic.com', '*.anthropic.com', 'api.anthropic.com:443']
   ) {
     refuses(
-      {
-        egress: { deny: [d] },
-        services: { claude: { credential: { env: 'K' } } },
-      },
+      { egress: { deny: [d] }, services: { claude: C } },
       'egress.deny[0]',
     );
     validateConfig({ egress: { deny: [d] } });
   }
   validateConfig({
     egress: { deny: ['api.anthropic.com:8443'] },
-    services: { claude: { credential: { env: 'K' } } },
+    services: { claude: C },
   });
   // A top-level "claude" is an unknown key, as any other.
-  refuses({ claude: { credential: { env: 'K' } } }, 'claude');
+  refuses({ claude: C }, 'claude');
 });
 
-Deno.test('services.jira: credential, site and email required; write defaults to false; its hosts never denied', () => {
+Deno.test('services.jira: credential, site and email required; allow is catalog groups, none by default; its hosts never denied', () => {
   const jira = (raw: Record<string, unknown>) =>
     validateConfig({ services: { jira: raw } }).services.jira;
   const ok = {
-    credential: { file: '~/.config/devc-sbx/jira-token' },
+    credential: { source: { file: '~/.config/devc-sbx/jira-token' } },
     site: 'yourcompany.atlassian.net',
     email: 'you@example.com',
   };
   assertEquals(validateConfig({}).services.jira, undefined);
-  // The Contracts config, with and without "write".
-  assertEquals(jira({ ...ok, write: false }), { ...ok, write: false });
-  assertEquals(jira(ok), { ...ok, write: false });
-  assertEquals(jira({ ...ok, write: true }), { ...ok, write: true });
+  assertEquals(jira(ok), { ...ok, allow: [] });
+  assertEquals(jira({ ...ok, allow: ['issue.read'] }), {
+    ...ok,
+    allow: ['issue.read'],
+  });
   assertEquals(
     parseConfig(
       `{ "services": { "jira": {
-        "credential": { "file": "~/.config/devc-sbx/jira-token" }, // env / file / command
+        "credential": { "source": { "file": "~/.config/devc-sbx/jira-token" } },
         "site": "yourcompany.atlassian.net",
         "email": "you@example.com",
-        "write": false // default
+        "allow": ["issue.read"]
       } } }`,
       'contract',
     ).services.jira,
-    { ...ok, write: false },
+    { ...ok, allow: ['issue.read'] },
   );
   // Any agent list: acli is not an agent.
   assertEquals(
@@ -590,9 +593,15 @@ Deno.test('services.jira: credential, site and email required; write defaults to
   for (const email of ['', 'a b@example.com', 'a:b@example.com', 3]) {
     refuses({ services: { jira: { ...ok, email } } }, `${k}.email`);
   }
-  for (const write of ['false', 0, null]) {
-    refuses({ services: { jira: { ...ok, write } } }, `${k}.write`);
+  refuses(
+    { services: { jira: { ...ok, allow: ['issue.write'] } } },
+    'unknown group issue.write (groups: issue.read)',
+  );
+  for (const allow of ['issue.read', [3], [{ methods: ['GET'] }]]) {
+    refuses({ services: { jira: { ...ok, allow } } }, `${k}.allow`);
   }
+  refuses({ services: { jira: { ...ok, write: true } } }, `${k}.write`);
+  refuses({ services: { jira: { ...ok, hosts: ['x.y'] } } }, `${k}.hosts`);
   refuses({ services: { jira: { ...ok, token: 'x' } } }, `${k}.token`);
   refuses({ services: { jira: 'x' } }, k);
 
@@ -623,4 +632,169 @@ Deno.test('services.jira: credential, site and email required; write defaults to
     egress: { deny: ['as.atlassian.com', 'other.atlassian.net'] },
     services: { jira: ok },
   });
+});
+
+Deno.test('a custom service: target (env, auth), hosts and allow rules, as written', () => {
+  const c = validateConfig({
+    services: {
+      sentry: {
+        credential: {
+          source: { env: 'SENTRY_AUTH_TOKEN' },
+          target: { env: 'SENTRY_AUTH_TOKEN' },
+        },
+        hosts: ['sentry.io', 'us.sentry.io'],
+        allow: [
+          { methods: ['GET'], paths: ['/api/0/**'] },
+          { methods: ['POST'], paths: ['/api/0/projects/*/events/'] },
+        ],
+      },
+      registry: {
+        credential: {
+          source: { file: '/etc/t' },
+          target: { auth: { header: 'X-Registry-Token' } },
+        },
+        hosts: ['registry.example.com'],
+      },
+      wiki: {
+        credential: {
+          source: { command: ['pass', 'wiki'] },
+          target: { env: [], auth: { basic: 'me@example.com' } },
+        },
+        hosts: ['wiki.example.com'],
+        allow: [{ methods: ['*'], paths: ['/**'] }],
+      },
+    },
+  }).services.custom;
+  assertEquals(c.sentry, {
+    credential: {
+      source: { env: 'SENTRY_AUTH_TOKEN' },
+      target: { env: ['SENTRY_AUTH_TOKEN'], auth: 'bearer' },
+    },
+    hosts: ['sentry.io', 'us.sentry.io'],
+    allow: [
+      { methods: ['GET'], paths: ['/api/0/**'] },
+      { methods: ['POST'], paths: ['/api/0/projects/*/events/'] },
+    ],
+  });
+  assertEquals(c.registry, {
+    credential: {
+      source: { file: '/etc/t' },
+      target: { env: [], auth: { header: 'X-Registry-Token' } },
+    },
+    hosts: ['registry.example.com'],
+    allow: [],
+  });
+  assertEquals(c.wiki.credential.target.auth, { basic: 'me@example.com' });
+});
+
+Deno.test('a custom service: the refusals name the key', () => {
+  const svc = (over: Record<string, unknown>) => ({
+    services: {
+      sentry: {
+        credential: { source: { env: 'S' }, target: {} },
+        hosts: ['sentry.io'],
+        ...over,
+      },
+    },
+  });
+  const k = 'services.sentry';
+  refuses(
+    svc({ credential: { source: { env: 'S' } } }),
+    'a custom service needs target',
+  );
+  refuses(svc({ hosts: undefined }), 'a custom service needs hosts');
+  refuses(svc({ hosts: [] }), k);
+  for (
+    const h of [
+      '10.0.0.1',
+      'localhost',
+      'https://sentry.io',
+      'sentry.io:443',
+      '*.sentry.io',
+    ]
+  ) {
+    refuses(svc({ hosts: [h] }), `${k}.hosts[0]`);
+  }
+  refuses(svc({ hosts: ['sentry.io', 'sentry.io'] }), 'lists a host twice');
+  refuses(svc({ hosts: ['Sentry.io'] }), `${k}.hosts[0]`);
+  // GitHub's hosts and another service's are not this one's.
+  refuses(svc({ hosts: ['api.github.com'] }), `${k}.hosts[0]`);
+  refuses(
+    {
+      ...svc({ hosts: ['api.anthropic.com'] }),
+      services: {
+        claude: { credential: { source: { env: 'K' } } },
+        ...svc({ hosts: ['api.anthropic.com'] }).services,
+      },
+    },
+    `${k}.hosts[0]`,
+  );
+  // Auth: only the three forms; no header that already carries a credential elsewhere.
+  refuses(
+    svc({ credential: { source: { env: 'S' }, target: { auth: 'basic' } } }),
+    'auth is "bearer", { "header" } or { "basic" }',
+  );
+  for (const header of ['Cookie', 'Proxy-Authorization', 'Host']) {
+    refuses(
+      svc({
+        credential: { source: { env: 'S' }, target: { auth: { header } } },
+      }),
+      `${k}.credential.target.auth`,
+    );
+  }
+  // Env names devc-sbx sets, or that change how processes run.
+  for (
+    const env of ['GH_TOKEN', 'HTTPS_PROXY', 'LD_PRELOAD', 'PATH', 'bad-name']
+  ) {
+    refuses(
+      svc({ credential: { source: { env: 'S' }, target: { env } } }),
+      `${k}.credential.target.env`,
+    );
+  }
+  // Allow rules: methods and paths, each checked.
+  for (
+    const rule of [
+      {},
+      { methods: ['GET'] },
+      { paths: ['/x'] },
+      { methods: [], paths: ['/x'] },
+      { methods: ['G T'], paths: ['/x'] },
+      { methods: ['post'], paths: ['/x'] },
+      { methods: ['GET'], paths: ['x'] },
+      { methods: ['GET'], paths: ['/a/../b'] },
+      { methods: ['GET'], paths: ['/a/**/b'] },
+      { methods: ['GET'], paths: ['/a*'] },
+      { methods: ['GET'], paths: ['/a'], hosts: ['x'] },
+    ]
+  ) {
+    refuses(svc({ allow: [rule] }), `${k}.allow[0]`);
+  }
+  // A group name is a built-in's; a custom service lists rules.
+  refuses(svc({ allow: ['issue.read'] }), `${k}.allow[0]`);
+  refuses(svc({ write: true }), `${k}.write`);
+  // A name is lower case, digits and dashes.
+  refuses(
+    {
+      services: {
+        Sentry: {
+          credential: { source: { env: 'S' }, target: {} },
+          hosts: ['sentry.io'],
+        },
+      },
+    },
+    'service names are lower-case letters, digits and -',
+  );
+  // Its hosts are never refused by egress.
+  const err = assertThrows(
+    () =>
+      validateConfig({
+        ...svc({ hosts: ['us.sentry.io'] }),
+        egress: { deny: ['*.sentry.io'] },
+      }),
+    SandboxError,
+  );
+  assertStringIncludes(
+    err.message,
+    '"*.sentry.io" covers us.sentry.io, which carries the sentry credential (services.sentry); remove it, or remove "sentry" from services',
+  );
 });

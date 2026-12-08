@@ -1,11 +1,10 @@
 // Package proxy is devc-sbx's HTTP proxy: it intercepts GitHub's hosts, recognizes the
 // sandbox's placeholder token, applies the policy's per-repo rules, and swaps the placeholder
-// for the real credential on what they allow. When the policy has a Claude credential it also
-// intercepts that credential's hosts (api.anthropic.com) and swaps the Claude placeholder there
-// only. The host decides first which credential may be injected; each placeholder is swapped only
-// on its own credential's hosts. With a Jira credential it intercepts api.atlassian.com and swaps
-// the Jira placeholder inside Basic auth there, under the site's Jira paths only. Other hosts are
-// tunnelled without interception.
+// for the real credential on what they allow. It also intercepts the hosts of each of the
+// policy's credentials entries (Claude, Jira, custom services), judges every request there by
+// the entry's groups and rules, and swaps the entry's placeholder there only, in the entry's
+// auth form. The host decides first which credential may be injected; each placeholder is
+// swapped only on its own credential's hosts. Other hosts are tunnelled without interception.
 package proxy
 
 import (
@@ -44,16 +43,17 @@ const (
 type Options struct {
 	Policy *policy.Policy
 	Token  string // the real GitHub token; may be empty (injection is then refused)
-	// Anthropic is the real Claude credential; may be empty (injection is then refused).
-	Anthropic string
-	Jira      string // the real Jira API token; may be empty (injection is then refused)
-	CA        *ca.CA
-	StateDir  string
-	Log       io.Writer // decision lines; stderr when nil
+	// Credentials are the credentials entries' real tokens by service; a missing or empty one
+	// refuses that entry's injection.
+	Credentials map[string]string
+	CA          *ca.CA
+	StateDir    string
+	Log         io.Writer // decision lines; stderr when nil
 
 	// Test-only overrides; no flag sets them.
 
-	// UpstreamDial replaces the dialer for connections to GitHub's hosts.
+	// UpstreamDial replaces the dialer for connections to GitHub's hosts, and the dial of a
+	// checked address of a credentials entry's host (whose resolution is Resolve's).
 	UpstreamDial func(ctx context.Context, network, addr string) (net.Conn, error)
 	// UpstreamRootCAs replaces the system roots for GitHub's hosts.
 	UpstreamRootCAs *x509.CertPool
@@ -71,10 +71,9 @@ type Options struct {
 }
 
 type state struct {
-	policy    *policy.Policy
-	token     string
-	anthropic string
-	jira      string
+	policy *policy.Policy
+	token  string
+	creds  map[string]string
 }
 
 // Server is the proxy. It is an http.Handler for the listening server.
@@ -92,9 +91,12 @@ type Server struct {
 	plainTr   *http.Transport
 	plain     *httputil.ReverseProxy
 	ghProxies map[string]*httputil.ReverseProxy
-	anProxy   *httputil.ReverseProxy
-	clones    *clones
-	defaults  *defaultBranches
+	credProxy *httputil.ReverseProxy
+	credTr    *http.Transport
+	// credDial dials a checked address of a credentials entry's host.
+	credDial func(ctx context.Context, network, addr string) (net.Conn, error)
+	clones   *clones
+	defaults *defaultBranches
 
 	mu      sync.Mutex
 	inner   map[*http.Server]struct{}
@@ -118,7 +120,7 @@ func New(o Options) (*Server, error) {
 	if s.logw == nil {
 		s.logw = os.Stderr
 	}
-	s.st.Store(&state{policy: o.Policy, token: o.Token, anthropic: o.Anthropic, jira: o.Jira})
+	s.st.Store(&state{policy: o.Policy, token: o.Token, creds: o.Credentials})
 
 	dial := o.UpstreamDial
 	if dial == nil {
@@ -173,17 +175,31 @@ func New(o Options) (*Server, error) {
 			ErrorLog:      log.New(io.Discard, "", 0),
 		}
 	}
-	// The Claude and Jira credentials' hosts: the handler puts the CONNECT host in the request's
-	// URL.
-	s.anProxy = &httputil.ReverseProxy{
+	// The credentials entries' hosts: the handler puts the CONNECT host in the request's URL;
+	// the dial classes the addresses the host resolves to, as for a tunnel.
+	s.credDial = o.UpstreamDial
+	if s.credDial == nil {
+		s.credDial = s.netDial
+	}
+	s.credTr = &http.Transport{
+		Proxy:                 nil,
+		DialContext:           s.credentialDial,
+		TLSClientConfig:       &tls.Config{RootCAs: o.UpstreamRootCAs, MinVersion: tls.VersionTLS12},
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          50,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
+	s.credProxy = &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = "https"
 			pr.Out.URL.Host = pr.In.URL.Host
 			pr.Out.Host = pr.In.URL.Host
 		},
-		Transport:     s.upstream,
+		Transport:     s.credTr,
 		FlushInterval: -1,
-		ErrorHandler:  s.upstreamError,
+		ErrorHandler:  s.credError,
 		ErrorLog:      log.New(io.Discard, "", 0),
 	}
 	base := o.GitRemoteBase
@@ -205,12 +221,13 @@ func New(o Options) (*Server, error) {
 	return s, nil
 }
 
-// SetPolicy swaps in a reloaded policy and credentials (GitHub's token, the Claude credential,
-// the Jira token). Idle plain-HTTP connections are closed, so none dialed under the old egress
-// rules is reused.
-func (s *Server) SetPolicy(p *policy.Policy, token, anthropic, jira string) {
-	s.st.Store(&state{policy: p, token: token, anthropic: anthropic, jira: jira})
+// SetPolicy swaps in a reloaded policy and credentials (GitHub's token, the credentials
+// entries' tokens by service). Idle plain-HTTP and credentials-host connections are closed, so
+// none dialed under the old rules is reused.
+func (s *Server) SetPolicy(p *policy.Policy, token string, creds map[string]string) {
+	s.st.Store(&state{policy: p, token: token, creds: creds})
 	s.plainTr.CloseIdleConnections()
+	s.credTr.CloseIdleConnections()
 }
 
 func (s *Server) state() *state { return s.st.Load() }
@@ -241,24 +258,18 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	host = normHost(host)
 	// Host first: the host picks the one credential that may be injected there.
-	switch s.state().policy.CredentialFor(host) {
+	switch kind, _ := s.state().policy.CredentialFor(host); kind {
 	case policy.CredentialGitHub:
 		if s.refusePort(w, host, port) {
 			return
 		}
 		s.mitm(w, host, &ghHandler{s: s, host: host})
 		return
-	case policy.CredentialAnthropic:
+	case policy.CredentialService:
 		if s.refusePort(w, host, port) {
 			return
 		}
-		s.mitm(w, host, &anthropicHandler{s: s, host: host})
-		return
-	case policy.CredentialJira:
-		if s.refusePort(w, host, port) {
-			return
-		}
-		s.mitm(w, host, &jiraHandler{s: s, host: host})
+		s.mitm(w, host, &credHandler{s: s, host: host})
 		return
 	}
 	pn, err := strconv.Atoi(port)
@@ -480,8 +491,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 }
 
-// handlePlain forwards a plain-HTTP request under the egress rules, never with a credential.
-// Plain HTTP to a GitHub host is judged by the egress rules too (it is not intercepted).
+// handlePlain forwards a plain-HTTP request under the egress rules, never with a credential
+// (every placeholder is stripped). Plain HTTP to an intercepted host is judged by the egress
+// rules too (it is not intercepted).
 func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 	host := normHost(r.URL.Hostname())
 	port := 80
@@ -500,9 +512,7 @@ func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusForbidden, v.Reason)
 		return
 	}
-	stripPlaceholder(r.Header, st.policy.Placeholder)
-	stripAnthropicPlaceholder(r.Header, st.policy)
-	stripJiraPlaceholder(r.Header, st.policy)
+	stripAll(r.Header, st.policy.Placeholders())
 	s.plain.ServeHTTP(w, r.WithContext(withVerdict(r.Context(), v)))
 }
 

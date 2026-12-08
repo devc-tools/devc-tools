@@ -262,7 +262,7 @@ export class Docker {
 }
 
 /**
- * The GitHub token from `services.github.credential`. The default (`gh auth token`) keeps its own
+ * The GitHub token from `services.github.credential.source`. The default (`gh auth token`) keeps its own
  * messages (install `gh`, `gh auth login`); any other source gets {@link readCredential}'s.
  */
 export function githubCredential(
@@ -276,7 +276,7 @@ export function githubCredential(
   ) {
     return ghToken(host.runner);
   }
-  return readCredential(source, 'services.github.credential', host);
+  return readCredential(source, 'services.github.credential.source', host);
 }
 
 /** The host's GitHub token from `gh auth token`. Exit 3 when `gh` is missing or logged out. */

@@ -68,8 +68,8 @@ export const COMMAND_HELP: Record<string, string> = {
   init: `${USAGE_LINE.init}
 
 Writes starter files to ~/.config/devc-sbx/ and never overwrites one that exists:
-  config.jsonc   the services the sandbox may use (GitHub repos, Jira, Claude) and their
-                 rules, egress, agents, workspace (target, maxRepos), herdr
+  config.jsonc   the services the sandbox may use (GitHub repos, Claude, Jira, your own)
+                 and their rules, egress, agents, workspace (target, maxRepos), herdr
   devc.jsonc     your own devcontainer additions (Features, mounts, settings)`,
   up: `${USAGE_LINE.up}
 
@@ -90,8 +90,8 @@ Needs Docker running, and "gh auth login" for GitHub.`,
   build: `${USAGE_LINE.build}
 
 Like up, but replaces a running sandbox. Use it after changing agents, git, image,
-workspace target, services added or removed, or devc.jsonc, or after adding or removing
-repos in a mounted folder.`,
+workspace target, services added or removed, a service's credential.target, or
+devc.jsonc, or after adding or removing repos in a mounted folder.`,
   down: `${USAGE_LINE.down}
 
 Stops a sandbox and removes its containers. Volumes and state are kept;
