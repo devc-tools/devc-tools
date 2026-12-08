@@ -15,6 +15,21 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
+- [devc-sbx-names](devc-sbx-names.md) — **ready; first of two for the target CLI
+  ([design/devc-sbx-cli-surface.md](design/devc-sbx-cli-surface.md)).** A sandbox is a name, not
+  a folder: `up` (no PATH) is the volume sandbox `default`, `up PATH` a bind sandbox named after
+  the folder, `--name` overrides; mode and folder fixed at creation (`sandbox.json`); the other
+  commands take `[NAME]` (the bind sandbox holding cwd, else `default`); resources, state and the
+  Herdr machine keyed by name; new `devc-sbx ls`; `workspace.mode` removed, `workspace.maxRepos`
+  replaces `--max-repos`. No migration.
+
+- [devc-sbx-cli-output](devc-sbx-cli-output.md) — **ready, after devc-sbx-names.** Every
+  command's output as the CLI-surface doc: per-command help and `--version`, progress on stderr,
+  `Up:`/`Already up:`/… headings and hint rows, a short `up` summary; `up` on a running sandbox
+  applies rule and credential changes live and lists `needs build:` items (`reload` removed); a
+  `herdr` key (`prompt`/`auto`/`off`) with `up` adding the machine; `rm` removes it and exits 0
+  when declined; `status` with `config changed:` / `needs build:`; policy wording.
+
 - [devc-sbx-user-mount-freezes](devc-sbx-user-mount-freezes.md) — **ready.** Bind mounts in
   devc-sbx's `devc.jsonc` whose source is (or holds) a git repo are frozen like the workspace
   folder: `planFolder` runs on each writable bind source at its target, in both workspace modes,
