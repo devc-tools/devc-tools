@@ -163,6 +163,9 @@ devc-sbx: nothing written; edit the files in /Users/ana/.config/devc-sbx/ instea
 
 ## up
 
+`up` prints what happened and what needs you. The full policy, mounts and services are in
+`status`.
+
 Volume (the default):
 
 ```
@@ -171,56 +174,40 @@ Building the proxy image (first run only)…                           # stderr
 Starting the sandbox…                                                # stderr
   … devcontainer build log …                                         # stderr
 Up: default
-  workspace: volume devc-sbx-default-workspace at /workspaces (nothing written to this machine)
-  claude: setup token held by the proxy
+  volume devc-sbx-default-workspace at /workspaces (empty)
+  services: github (2 repos), claude
   herdr: added as devc-sbx-default
-  policy:
-    acme/api: fetch; push feature/*
-    acme/web: fetch only
-    other GitHub repos: refused
-    other sites: open
-    this machine and local network: refused
 
-  devc-sbx exec         open a shell
+  devc-sbx exec           open a shell
   devc-sbx exec -- git clone https://github.com/acme/api /workspaces/api
-                        clone a repo into it
+                          clone a repo into it
 ```
 
-Bind:
+Bind, with a frozen extra mount from devc.jsonc:
 
 ```
 $ devc-sbx up ~/code/acme
 Starting the sandbox…                                                # stderr
 Up: acme
-  workspace: /Users/ana/code/acme mounted at /workspaces (files agents write land on this machine)
-  repos: 2 repos, 1 worktree (git settings read-only)
-  claude: setup token held by the proxy
+  bind ~/code/acme at /workspaces · 2 repos, 1 worktree frozen
+  mount ~/work/web at /workspaces/web · 1 repo frozen
+  services: github (2 repos), claude, jira (read-only)
   herdr: added as devc-sbx-acme
-  policy:
-    …
 
-  devc-sbx exec acme    open a shell
+  devc-sbx exec acme      open a shell
+  devc-sbx status acme    rules, mounts and services in full
 ```
 
-Jira set, Claude not configured, the Herdr machine updated after a rebuild:
+Claude not configured (left out of `services:`), the Herdr machine updated after a rebuild:
 
 ```
 $ devc-sbx up --name scratch
 Up: scratch
-  workspace: volume devc-sbx-scratch-workspace at /workspaces (nothing written to this machine)
-  claude: not configured; the sandbox keeps its own Claude login
-  jira: API token held by the proxy for acme.atlassian.net; read-only
+  volume devc-sbx-scratch-workspace at /workspaces
+  services: github (2 repos)
   herdr: updated devc-sbx-scratch
-  policy:
-    acme/api: fetch; push feature/*; tags v*; workflow changes allowed
-    acme/web: fetch only
-    other GitHub repos: public ones, without your credential
-    other sites: only registry.npmjs.org, pypi.org
-    this machine and local network: refused
-    exceptions: host.docker.internal:5432
-    always refused: pastebin.com
 
-  devc-sbx exec scratch open a shell
+  devc-sbx exec scratch   open a shell
 ```
 
 ### Names and modes
@@ -228,7 +215,7 @@ Up: scratch
 ```
 $ devc-sbx up --name acme            # acme exists (bind): restarted as it was
 Up: acme
-  workspace: /Users/ana/code/acme mounted at /workspaces (files agents write land on this machine)
+  bind ~/code/acme at /workspaces · 2 repos, 1 worktree frozen
   …
 
 $ devc-sbx up ~/other/acme
@@ -249,16 +236,16 @@ Up: default
 Add this sandbox to Herdr as devc-sbx-default? [Y/n] y
   herdr: added as devc-sbx-default
 
-  devc-sbx exec         open a shell
+  devc-sbx exec           open a shell
 
 $ devc-sbx up                        # "herdr": "prompt", answered n (asked again at the next up)
 Up: default
   …
 Add this sandbox to Herdr as devc-sbx-default? [Y/n] n
 
-  devc-sbx exec         open a shell
+  devc-sbx exec           open a shell
   hc machine add --name devc-sbx-default --install --via '/usr/local/bin/devc-sbx exec default -- sh -c'
-                        add it to Herdr
+                          add it to Herdr
 
 $ devc-sbx up                        # "herdr": "off": the same hint, no question
 $ devc-sbx up                        # "herdr": "auto": "herdr: added as devc-sbx-default", no question
@@ -266,22 +253,19 @@ $ devc-sbx up                        # "herdr": "auto": "herdr: added as devc-sb
 
 ### Already running
 
-`up` brings the sandbox in line with the config and says only what it changed.
+`up` brings the sandbox in line with the config and prints only what it changed.
 
 ```
 $ devc-sbx up                        # nothing changed
 Already up: default
 
-  devc-sbx exec         open a shell
-
 $ devc-sbx up                        # repo rules changed in config.jsonc
 Already up: default
-  policy: updated
-    acme/api: fetch; push feature/*, release/*
-    acme/web: fetch only
-    other GitHub repos: refused
-    other sites: open
-    this machine and local network: refused
+  policy updated: acme/api now pushes feature/*, release/*
+
+$ devc-sbx up                        # a credential changed
+Already up: default
+  credential updated: jira
 
 $ devc-sbx up                        # the Herdr machine is missing; "herdr": "prompt"
 Already up: default
@@ -294,7 +278,7 @@ Already up: default
     workspace.target is /work in config.jsonc; the sandbox has /workspaces
     services.jira was added to config.jsonc
 
-  devc-sbx build        rebuild with these changes
+  devc-sbx build          rebuild with these changes
 ```
 
 ### Warnings and errors
@@ -338,9 +322,10 @@ devc-sbx: the sandbox's state is missing or damaged; run "devc-sbx build"       
 $ devc-sbx build
 Starting the sandbox…                                                # stderr
 Rebuilt: default
-  … same blocks as up …
+  volume devc-sbx-default-workspace at /workspaces
+  services: github (2 repos), claude
 
-  devc-sbx exec         open a shell
+  devc-sbx exec           open a shell
 ```
 
 ## down
