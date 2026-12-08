@@ -310,4 +310,8 @@ it serves bare repos as a fake github.com and api.github.com behind a test TLS s
 real `git` client through the proxy. Rule fixtures shared with the CLI's Deno tests are in
 [../schema/fixtures/](../schema/fixtures/) (`policy.json` + `cases.json`); policies that must be
 refused are in [../schema/invalid/](../schema/invalid/). One rule the schema cannot state: a repo
-listed twice under names that differ only in case is an error.
+listed twice under names that differ only in case is an error. The GraphQL documents in
+`github-api/capture.json` are taken from GitHub CLI's source (MIT; notice in
+[../schema/fixtures/github-api/LICENSE-gh](../schema/fixtures/github-api/LICENSE-gh)); they are
+test data only and are outside the image's build context. No `gh` source goes into the proxy or
+the CLI.

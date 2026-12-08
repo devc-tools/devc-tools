@@ -405,7 +405,9 @@ so keeping it costs nothing at run time. `capture/github/` stays with it.
   capture command and tested against each group alone (`TestCapturedRequests`).
 - `proxy.log` records shapes, not documents. The GraphQL documents were therefore rebuilt from
   `gh`'s own query builders and validated against GitHub's public schema. Repo names and ids are
-  fixture values (`o/r`, `PR_kwDOFixture…`).
+  fixture values (`o/r`, `PR_kwDOFixture…`). The documents are gh's query text (MIT): the notice
+  is in `schema/fixtures/github-api/LICENSE-gh` (added 2026-12-08). The proxy and CLI code hold
+  no gh source (checked line by line against gh's tree, 2026-12-08); keep gh text to test data.
 - `github-api*/cases.json` hold the refusal cases. `schema/invalid/github-allow-*.json` hold
   the bad group lists.
 
