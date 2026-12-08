@@ -1,6 +1,6 @@
 # devc-sbx-cli-output — help, output conventions, `up` that converges, `herdr`, `rm`, `status`
 
-After [devc-sbx-names](devc-sbx-names.md) (sandboxes by name, `up [PATH] [--name NAME]`, `ls`,
+After [devc-sbx-names](archived/devc-sbx-names.md) (sandboxes by name, `up [PATH] [--name NAME]`, `ls`,
 `output.ts`'s `hintLines`). This plan makes every command's input and output match the agreed
 target, [design/devc-sbx-cli-surface.md](design/devc-sbx-cli-surface.md) (decided with the user
 2026-12-07). **Every example in that doc is a requirement** except `ls`, the name and mode rules

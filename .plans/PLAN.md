@@ -15,14 +15,6 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
-- [devc-sbx-names](devc-sbx-names.md) — **ready; first of two for the target CLI
-  ([design/devc-sbx-cli-surface.md](design/devc-sbx-cli-surface.md)).** A sandbox is a name, not
-  a folder: `up` (no PATH) is the volume sandbox `default`, `up PATH` a bind sandbox named after
-  the folder, `--name` overrides; mode and folder fixed at creation (`sandbox.json`); the other
-  commands take `[NAME]` (the bind sandbox holding cwd, else `default`); resources, state and the
-  Herdr machine keyed by name; new `devc-sbx ls`; `workspace.mode` removed, `workspace.maxRepos`
-  replaces `--max-repos`. No migration.
-
 - [devc-sbx-cli-output](devc-sbx-cli-output.md) — **ready, after devc-sbx-names.** Every
   command's output as the CLI-surface doc: per-command help and `--version`, progress on stderr,
   `Up:`/`Already up:`/… headings and hint rows, a short `up` summary; `up` on a running sandbox
@@ -259,6 +251,22 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-names](archived/devc-sbx-names.md) (2026-12-07): a sandbox is a name, not a
+  folder. `up` (no PATH) is the volume sandbox `default`, `up PATH` a bind sandbox named after the
+  folder, `--name` overrides (`a-z0-9.-`, at most 23); the record `~/.cache/devc-sbx/<name>/sandbox.json`
+  fixes mode and folder at creation (a mismatching PATH, a gone folder, `"host"` for a volume
+  sandbox: exit 2; labelled resources without a record: `up` exit 1, `build` goes on).
+  Containers, network, volumes (`devc-sbx.name`, `devc-sbx.mode` labels), state, hostname and
+  the Herdr machine `devc-sbx-<name>` keyed by it; a volume sandbox's devcontainer local folder
+  is its state's `devcontainer/` dir. `down`/`rm`/`status`/`reload`/`exec` take `[NAME]` (the
+  bind sandbox holding cwd, else `default`; unknown is exit 2); new `devc-sbx ls` and
+  `output.ts`'s `hintLines`. `workspace.mode` removed; `workspace.maxRepos` replaces
+  `--max-repos`. README, design doc and config contract updated. Verified: `deno fmt --check`,
+  `deno lint`, `deno task check`, `deno task test` (184 passed, 5 gated e2e ignored) in
+  `devc-sbx/cli`. Not run (host): the plan's Host checks (remove old folder-hash sandboxes and
+  `workspace.mode`; `up` / `up ~/code-sbx` / `ls` / `down` / `up --name` / `rm` on Docker) and the
+  gated e2e (`DEVC_SBX_E2E=1`), whose invocations now use unique `--name`s.
 
 - [devc-sbx-jira](archived/devc-sbx-jira.md) (2026-12-07): `services.jira` (`credential`,
   `site`, `email`, `write`): Atlassian's `acli` installed in the sandbox from its apt repository

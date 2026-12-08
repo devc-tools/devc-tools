@@ -3,7 +3,7 @@
 Today a sandbox is a folder: `up [folder]` (cwd by default) names it by the first 12 hex of
 sha256 of the folder's real path (`sandboxId`), and `workspace.mode` in `config.jsonc` decides
 whether that folder is mounted (`bind`, the default) or only names a Docker volume (`volume`).
-The agreed target CLI ([design/devc-sbx-cli-surface.md](design/devc-sbx-cli-surface.md),
+The agreed target CLI ([design/devc-sbx-cli-surface.md](../design/devc-sbx-cli-surface.md),
 decided with the user 2026-12-07) turns this around:
 
 - A sandbox is identified by its **name**. Its containers, network and volumes are
@@ -18,11 +18,11 @@ decided with the user 2026-12-07) turns this around:
 - `workspace.mode` leaves `config.jsonc`; `workspace.maxRepos` (default 500) replaces the
   `--max-repos` flag.
 
-This plan goes first. [devc-sbx-cli-output](devc-sbx-cli-output.md) follows it: help, the output
+This plan goes first. [devc-sbx-cli-output](../devc-sbx-cli-output.md) follows it: help, the output
 conventions and every other command's output, `up` converging a running sandbox (and `reload`
 going), the `herdr` key. Here, the existing commands keep today's message texts with the folder
 replaced by the sandbox's name where they named the folder; only the messages listed under
-Contracts are new or reworded. Design: [design/devc-sbx.md](design/devc-sbx.md).
+Contracts are new or reworded. Design: [design/devc-sbx.md](../design/devc-sbx.md).
 
 **Greenfield** (decided with the user): no backward compatibility and no migration. Old
 folder-hash sandboxes (`devc-sbx-<12hex>-…`, `~/.cache/devc-sbx/<12hex>/`) are removed by the
@@ -41,30 +41,30 @@ parts of the config contract, and keep commits to this plan's files.
 
 ## Checklist
 
-- [ ] `names.ts`: name rules, the name from a folder, the sandbox record, the list of sandboxes,
+- [x] `names.ts`: name rules, the name from a folder, the sandbox record, the list of sandboxes,
       `[NAME]` resolution from the current folder
-- [ ] `main.ts`: `up`/`build` take `[PATH] [--name NAME]`; `down`/`rm`/`status`/`reload`/`exec`
+- [x] `main.ts`: `up`/`build` take `[PATH] [--name NAME]`; `down`/`rm`/`status`/`reload`/`exec`
       take `[NAME]`; new `ls`; `--max-repos` gone; the usage text updated for these
-- [ ] `up`/`build`: mode from PATH (none = volume), the name, the record written at creation;
+- [x] `up`/`build`: mode from PATH (none = volume), the name, the record written at creation;
       refusals for a mode or folder mismatch; `up` without PATH restarts a sandbox as created
-- [ ] Volume sandboxes need no folder: the devcontainer CLI's local folder is the state's
+- [x] Volume sandboxes need no folder: the devcontainer CLI's local folder is the state's
       `devcontainer/` dir
-- [ ] Resources, labels, state paths and the Herdr machine name keyed by the name; sandbox
+- [x] Resources, labels, state paths and the Herdr machine name keyed by the name; sandbox
       hostname is the name; `sandboxId` removed
-- [ ] `down`, `rm`, `status`, `reload`, `exec` on a NAME; unknown name is exit 2
-- [ ] `ls`
-- [ ] `config.ts`: `workspace.mode` removed, `workspace.maxRepos` added; `"host"` target refused at
+- [x] `down`, `rm`, `status`, `reload`, `exec` on a NAME; unknown name is exit 2
+- [x] `ls`
+- [x] `config.ts`: `workspace.mode` removed, `workspace.maxRepos` added; `"host"` target refused at
       `up` for a volume sandbox; starter config updated
-- [ ] `planFolder`'s repo limit message names `workspace.maxRepos`
-- [ ] Docs: `devc-sbx/README.md` (quick start, commands, the workspace section, Herdr names,
+- [x] `planFolder`'s repo limit message names `workspace.maxRepos`
+- [x] Docs: `devc-sbx/README.md` (quick start, commands, the workspace section, Herdr names,
       "What is where")
-- [ ] `.plans/design/devc-sbx.md`: Decisions ("A sandbox is a folder" → a name; the two
+- [x] `.plans/design/devc-sbx.md`: Decisions ("A sandbox is a folder" → a name; the two
       workspace modes chosen by PATH; named profiles' "one sandbox per folder"), Shape
       (`devc-sbx-<name>-int`), the user config example (no `mode`), Sub-plans row
-- [ ] `.plans/design/devc-sbx-config.md`: `workspace.mode` removed, `workspace.maxRepos` added,
+- [x] `.plans/design/devc-sbx-config.md`: `workspace.mode` removed, `workspace.maxRepos` added,
       `"host"` for bind sandboxes only; the example without `mode` (re-read first: another agent
       may be editing this file)
-- [ ] Tests (unit and the gated e2e's invocations)
+- [x] Tests (unit and the gated e2e's invocations)
 
 ## Existing touchpoints
 
@@ -385,4 +385,56 @@ In `devc-sbx/cli`: `deno fmt --check`, `deno lint`, `deno task check`, `deno tas
 
 ## Implementation notes
 
-(Filled in during implementation.)
+- **API.** `up(deps, pathArg, { name?, rebuild? })` and `build(deps, pathArg, { name? })`;
+  `down`/`status`/`reload`/`exec(deps, nameArg, …)`, `rm(deps, nameArg, { yes })`, new
+  `ls(deps)`. `execCaptured(deps, name, cmd)` and `sandboxConnection(deps, name)` take the name.
+  `resolveFolder(path, cwd = Deno.cwd())` resolves a relative PATH against `Deps.cwd` (so
+  `up .` works in tests without `chdir`). `Parsed` (main.ts) has `path` (up/build) and `name`
+  (`--name`, or the other commands' NAME). `herdrMachineName(name)`, `herdrLines(self, name)`,
+  `herdrStatus(runner, self, name)`.
+- **names.ts** also exports `isValidName` (NAME_RE and NAME_MAX, no message: the `[NAME]`
+  commands treat an invalid NAME as unknown) and `damagedStateError()` (the exit-1 text, shared
+  by `readSandboxRecord`, `up` and `status`). `listSandboxes` only reads directories whose name is
+  a valid sandbox name; old 12-hex state dirs pass that check but have no `sandbox.json`, so they
+  are skipped. A record is "damaged" also when it is a bind record whose `folder` is not an
+  absolute path.
+- **Unknown vs known** (`knownSandbox` in commands.ts, after `docker.assertRunning`): a readable
+  record is known; a damaged record is known too (so `down`, `rm`, `status` still work on it);
+  no record: known if `docker ps`/`docker volume ls` filtered on `devc-sbx.name=<name>` find
+  something or the `devc-sbx-<name>-int` network exists; else exit 2. `rm` therefore no longer
+  has a "nothing to remove, exit 0" case: that is the unknown-name error.
+- **`build` on a damaged record** treats it as none (a new sandbox, the record rewritten), so the
+  damaged-state message's advice ("run devc-sbx build") works; `up` refuses it with exit 1.
+- **Record timing.** Written right after the GitHub/Claude/Jira credentials are read and before
+  the running containers are removed or any file of the state dir is written, for new
+  sandboxes only (`writeSandboxRecord` creates the state dir).
+- **"host" for a volume sandbox** is checked right after the config is loaded, before the user
+  devcontainer file is read, the folder planned or Docker touched.
+- **Messages that named the folder** now name the sandbox: `devc-sbx is up for <name>`,
+  `devc-sbx: <name> is already up (…)`, `devc-sbx: stopped and removed the sandbox <name> (volumes
+  kept)`, `devc-sbx: nothing was running for <name>`, `devc-sbx rm removes the sandbox <name>:`,
+  `devc-sbx: removed the sandbox <name>`; `rm`'s `the folder … is not touched` line only for a
+  bind sandbox. The hints that said `devc-sbx up` (reload/exec's "no running sandbox", status's
+  and rm's "start it to see unpushed work") say `devc-sbx up --name <name>` for any sandbox but
+  `default` (`upCommand`), since `up` alone now always means `default`. `up`'s last line is
+  `Open a shell in it with "devc-sbx exec <name>".` (no name for `default`). `status` starts with
+  `sandbox: <name>` and, for bind, `folder: <folder>`; a sandbox without a readable record shows
+  `workspace: the sandbox's state is missing or damaged; run "devc-sbx build"`. The `sandbox id:`
+  line and the "workspace mode: … the config says …" line are gone.
+- **Volume sandbox target in `status`** without `workspace.json`: the config's target, or
+  `/workspaces` when the config says `"host"` or does not load. `sandboxConnection`'s fallback
+  workspace folder (no `connection.json`) is `/workspaces`.
+- **Labels.** The sandbox container's own `--label`s (devcontainer.json `runArgs`) are
+  `devc-sbx.mode`, `devc-sbx.folder` (bind) and `devc-sbx.profile`; name and role come from the
+  devcontainer CLI's `--id-label`s, as before. `SandboxSpec` gained `hostname` (the name), used for
+  `--hostname=<name>` and the devcontainer `name` (`devc-sbx <name>`). `WorkspaceSpec.folder` is
+  now `localFolder`.
+- **The `${localWorkspaceFolder}` refusal** for a volume sandbox comes from the existing "source is
+  inside `~/.cache/devc-sbx`" rule; no new guard code.
+- **README**: the "Upgrading an older config" / `clones` paragraphs are left for
+  devc-sbx-cli-output (which removes the old-layout refusals), except that an old clones volume
+  is now removed with `docker volume rm` (`rm` no longer finds unlabelled-by-name volumes).
+- **Tests**: new `tests/names_test.ts` (names, record, `listSandboxes`, `resolveName`,
+  `hintLines`); a "Names" section at the end of `commands_test.ts`. `fakeDeps` sets
+  `cwd: home` (outside every bind folder). Most existing command tests keep `up(deps, folder)`
+  (the bind sandbox `work`); the volume tests use `up(deps, undefined)` (`default`).

@@ -1,6 +1,7 @@
 # devc-sbx — design
 
-A devcontainer sandbox for agents, started on a folder (cwd by default), whose GitHub access goes
+A devcontainer sandbox for agents, identified by a name, with a Docker volume of its own as its
+workspace or (`up PATH`) a folder mounted, whose GitHub access goes
 through a credential-injecting MITM proxy. The sandbox never holds a real credential. It holds a
 **placeholder token** that is worthless anywhere but the proxy; the proxy checks each request
 against per-repo rules and, when they allow it, swaps the placeholder for the real credential.
@@ -9,8 +10,8 @@ Inspired by microsandbox's "sandboxes that lie about their secrets"
 injection" row of `.plans/design/devcontainer-agent-sandbox-hardening.md`.
 
 It is meant to be usable by people who do not use devc and do not want to learn containers: they
-need Docker and a logged-in `gh`, write one config file once, and run `devc-sbx up` in a
-folder. devc-core does the container work underneath; nothing of devc's own config is read.
+need Docker and a logged-in `gh`, write one config file once, and run `devc-sbx up` (or
+`devc-sbx up PATH` for a folder of theirs). devc-core does the container work underneath; nothing of devc's own config is read.
 
 The proxy is meant to replace devc-bridge's `gh-*` commands (push and PR review) for sandboxes.
 devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
@@ -28,6 +29,7 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md)     | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks (audit removed 2026-12-07)                                                   |
 | —     | [devc-sbx-config-contract](../devc-sbx-config-contract.md)     | Config in line with [the contract](devc-sbx-config.md): `egress` is `{ allow, deny }` (`"*"` = any public host); repo `read` removed; `services.github.credential` (env, file or command)                                  |
 | —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host from `services.claude.credential` (kind from the prefix); own placeholder in the sandbox, swapped only on api.anthropic.com                                          |
+| —     | [devc-sbx-names](../archived/devc-sbx-names.md)                | A sandbox is a name: `up [PATH] [--name NAME]` (no PATH: volume `default`), record `sandbox.json`, `[NAME]` elsewhere, `ls`; `workspace.mode` gone, `workspace.maxRepos` added                                             |
 | —     | [devc-sbx-jira](../archived/devc-sbx-jira.md)                  | `services.jira`: Atlassian's `acli` in the sandbox with a placeholder API token; the proxy swaps it inside Basic auth on `api.atlassian.com`, the site's Jira paths only; `write: false` (default) lets only reads through |
 | later | (not written)                                                  | GitHub App tokens, release publishing of the image                                                                                                                                                                         |
 
@@ -68,17 +70,17 @@ craft any HTTP request.
 
 ```
 host
- ├─ devc-sbx up [folder]          reads ~/.config/devc-sbx/config.jsonc and the user
+ ├─ devc-sbx up [PATH] [--name N] reads ~/.config/devc-sbx/config.jsonc and the user
  │    devcontainer file (devc.jsonc; guarded), and nothing else
  │    writes the resolved policy + credential file, starts the two containers
  │    sandbox config = devc-sbx defaults → user devcontainer → sandbox layer
  │
- ├─ docker network devc-sbx-<id>-int  (--internal: no route out)
+ ├─ docker network devc-sbx-<name>-int  (--internal: no route out)
  │    ├─ sandbox container   HTTPS_PROXY → proxy:3128, GH_TOKEN=<placeholder>, trusts proxy CA
- │    │    └─ /workspaces           workspace.target; per workspace.mode:
- │    │                             bind: the folder ("host": at its own path), top level rw,
- │    │                               git metadata that existed at up frozen
- │    │                             volume: devc-sbx-<id>-workspace; nothing of the folder
+ │    │    └─ /workspaces           workspace.target; per the sandbox's mode:
+ │    │                             bind (up PATH): the folder ("host": at its own path),
+ │    │                               top level rw, git metadata that existed at up frozen
+ │    │                             volume (up): devc-sbx-<name>-workspace; nothing mounted
  │    └─ proxy container     also on the default bridge network → internet
  │         ├─ github.com / api.github.com / uploads.github.com → MITM, rules, inject
  │         ├─ api.anthropic.com (services.claude set) → MITM, Claude placeholder swapped
@@ -98,11 +100,20 @@ host
   file or another command instead. GitHub App installation tokens
   scoped to the configured repos are a later hardening step.
 - **One global config, no per-sandbox config.** A repo allowed is allowed in every sandbox. Agents
-  and the workspace mode are global settings too. (A narrowing `--only <repo>` flag may come
+  and the workspace target are global settings too. (A narrowing `--only <repo>` flag may come
   later; nothing per-sandbox can widen access.)
-- **A sandbox is a folder**, cwd by default: its path is the sandbox's identity (id, state dir,
-  labels). In bind mode it is mounted; it may be a repo, or hold many repos and their
-  `<repo>.worktrees/` counterparts, and every repo in it gets frozen git metadata. In volume mode nothing of it is mounted or read.
+- **A sandbox is a name** (devc-sbx-names, decided with the user 2026-12-07; it replaced "a
+  sandbox is a folder", whose path hash named everything). Its containers, network and volumes
+  are `devc-sbx-<name>-…` (labelled `devc-sbx.name`), its state `~/.cache/devc-sbx/<name>/`, its
+  hostname `<name>`, its Herdr machine `devc-sbx-<name>`. `up` without PATH is the volume
+  sandbox `default`; `up PATH` a bind sandbox named after the folder; `--name` overrides (`a-z0-9.-`,
+  at most 23, so the Herdr machine fits herdr-core's 32). The record `sandbox.json` (name, mode,
+  bind folder) is written once at creation: `up` without PATH restarts a sandbox as created, and
+  a PATH that does not match is refused. The other commands take `[NAME]`: without one, the
+  bind sandbox whose folder holds the current folder, else `default`. `devc-sbx ls` lists them.
+  A bind folder may be a repo, or hold many repos and their `<repo>.worktrees/` counterparts,
+  and every repo in it gets frozen git metadata; two sandboxes may mount the same folder.
+  Greenfield: old folder-hash sandboxes are removed by hand, never migrated.
 - **Repos not listed follow egress** (no setting; `unlisted` cut 2026-12-07). Open egress lets
   public ones through without a credential; an allowlist refuses them; pushes to them are always
   refused. The proxy intercepts only github.com, so `codeload.github.com` and
@@ -149,8 +160,9 @@ host
   "host layout is the default" (`"host"` keeps it). Old keys (top-level `github`, `paths`) are
   refused with where they went; nothing is migrated silently. With `/workspaces` the default,
   absolute worktree links are refused unless the target is `"host"`.
-- **Two workspace modes** (devc-sbx-workspace-modes, decided and built 2026-12-06):
-  `workspace: { "mode": "bind" | "volume", "target" }`. **bind** (the default) mounts the folder
+- **Two workspace modes** (devc-sbx-workspace-modes, decided and built 2026-12-06; chosen by
+  PATH since devc-sbx-names, when `workspace.mode` left the config and volume became the
+  default): **bind** (`up PATH`) mounts the folder
   read-write, its top level included, so agents add worktrees, repos and clones beside the
   others; the user accepts that agent-written files land in the host folder. The read-only top
   level protected little (a repo could already gain a nested repo or worktree; ignored files,
@@ -158,10 +170,11 @@ host
   host `git status` run its config, checked in the plan's step 0). Bind still keeps credentials
   in the proxy, push rules, nothing outside the folder reachable and the host's root filesystem
   untouched; every repo, worktree and git dir found at `up` (bare repos included) is frozen.
-  **volume** mounts a per-sandbox Docker volume `devc-sbx-<id>-workspace` (labelled
-  `devc-sbx.id`) as the `workspaceMount` at the target (`"host"` refused), filled by cloning through the proxy; the folder still names the
-  sandbox (the devcontainer CLI's `--workspace-folder`) but is never mounted or read; no walk
-  or freezes; work leaves only by push. `down` keeps volumes; `devc-sbx rm` removes the
+  **volume** (`up`) mounts a per-sandbox Docker volume `devc-sbx-<name>-workspace` (labelled
+  `devc-sbx.name`) as the `workspaceMount` at the target (`"host"` refused at `up`), filled by
+  cloning through the proxy; no folder of the host is mounted or read (the devcontainer CLI's
+  `--workspace-folder` is the sandbox's state `devcontainer/` dir); no walk or freezes; work
+  leaves only by push. `down` keeps volumes; `devc-sbx rm` removes the
   sandbox's labelled volumes and state after listing unpushed work (read in the sandbox, never
   on the host) and confirming. The clones volume and `clones` key are removed (an extra volume
   is an ordinary `devc.jsonc` mount). Claude homes get no special handling: any, none or a
@@ -214,7 +227,7 @@ where this section differs. Built in full (`services.claude` by devc-sbx-claude-
     "allow": ["*", "host.docker.internal:5432"],
     "deny": ["*.example.net"] // always refused, whatever allow says
   },
-  "workspace": { "mode": "bind", "target": "/workspaces" }, // defaults; "volume"; "host" (bind)
+  "workspace": { "target": "/workspaces", "maxRepos": 500 }, // defaults; "host": bind only
 
   // ---- Services ----
   "services": {
@@ -285,7 +298,7 @@ note is at `/etc/claude-code/CLAUDE.md`.
   `~/.config/devc-sbx/config.jsonc` is profile `default`; others in
   `~/.config/devc-sbx/profiles/<name>.jsonc`, picked with `--profile`/`-p <name>`. A profile
   may `"extends"` one other (a repo entry replaces the inherited entry whole; `null` removes it;
-  other keys replace key by key; no cycles). One sandbox per folder; it records its profile, and
-  `up -p` with a different one on a running folder is an error. Shared or named workspace
+  other keys replace key by key; no cycles). A sandbox records its profile, and `up -p` with a
+  different one on a running sandbox is an error. Shared or named workspace
   volumes (volume mode) come with profiles. Profiles stay host-side; the sandbox cannot see or pick them.
 - A proxy-served fetch source to make clones faster.

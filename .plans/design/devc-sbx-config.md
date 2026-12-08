@@ -27,7 +27,7 @@ Principles:
   "egress": { "allow": ["*"], "deny": [] },
   "git": { "name": "Your Name", "email": "you@example.com" },
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
-  "workspace": { "mode": "bind", "target": "/workspaces" },
+  "workspace": { "target": "/workspaces", "maxRepos": 500 },
 
   "services": {
     "github": {
@@ -92,16 +92,18 @@ The base image. Default `"mcr.microsoft.com/devcontainers/base:ubuntu"`.
 
 ### `workspace`
 
-Where the folder `devc-sbx up` runs in is, and what it is, in the sandbox.
+Where the workspace is in the sandbox. Whether it is a folder of yours or a Docker volume is not
+a setting: it is the sandbox's, chosen when `up` creates it (`devc-sbx up PATH`: that folder is
+mounted, repos present at `up` have their git config, hooks and worktree links read-only, and
+anything the agent writes lands on your machine; `devc-sbx up`: a Docker volume of the sandbox's
+own, filled by cloning inside, and nothing the agent writes reaches your machine).
 
-- `mode`: `"bind"` (default) — the folder is mounted from your machine; repos present at `up`
-  have their git config, hooks and worktree links read-only; anything the agent writes lands on
-  your machine. `"volume"` — a Docker volume per sandbox, filled by cloning inside; nothing the
-  agent writes reaches your machine; the folder only names the sandbox.
 - `target`: where it is in the sandbox. Default `"/workspaces"` (matches devc, so agent sessions
-  keyed by path match). An absolute path outside the system and home trees, or `"host"` (bind only):
-  the folder at its own path. With a path, worktree links must be relative; `up` turns relative
-  worktrees on in each repo.
+  keyed by path match). An absolute path outside the system and home trees, or `"host"`: the
+  folder at its own path (a sandbox on a folder only; `up` refuses it for a volume sandbox). With
+  a path, worktree links must be relative; `up` turns relative worktrees on in each repo.
+- `maxRepos`: the most repos and worktrees `up PATH` freezes in a folder; more is refused. A
+  whole number, 1 or more; default `500`.
 
 ## Services
 
