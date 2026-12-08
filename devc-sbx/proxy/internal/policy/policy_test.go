@@ -101,7 +101,7 @@ func TestFixtures(t *testing.T) {
 		t.Fatalf("no fixtures: %v", err)
 	}
 	for _, dir := range dirs {
-		if strings.HasPrefix(filepath.Base(dir), "anthropic") {
+		if strings.HasPrefix(filepath.Base(dir), "anthropic") || strings.HasPrefix(filepath.Base(dir), "jira") {
 			t.Run(filepath.Base(dir), func(t *testing.T) { runAnthropicFixture(t, dir) })
 			continue
 		}
@@ -200,7 +200,7 @@ func runEgressFixture(t *testing.T, dir string) {
 	}
 }
 
-// anthropicCase is a case of the fixtures/anthropic* directories: the credential the host-first
+// anthropicCase is a case of the fixtures/anthropic* and fixtures/jira* directories: the credential the host-first
 // decision picks for host, and whether plain egress to it on port 443 is allowed.
 type anthropicCase struct {
 	Name       string `json:"name"`

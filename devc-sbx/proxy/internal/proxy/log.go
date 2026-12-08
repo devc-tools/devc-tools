@@ -13,6 +13,8 @@ type entry struct {
 	Host    string              `json:"host"`
 	Repo    string              `json:"repo,omitempty"`
 	Op      string              `json:"op"`
+	Method  string              `json:"method,omitempty"`
+	Path    string              `json:"path,omitempty"`
 	Refs    []policy.RefVerdict `json:"refs,omitempty"`
 	Verdict string              `json:"verdict"`
 	Reason  string              `json:"reason,omitempty"`

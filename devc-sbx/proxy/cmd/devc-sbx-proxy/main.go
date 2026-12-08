@@ -1,6 +1,7 @@
 // Command devc-sbx-proxy is devc-sbx's credential-injecting GitHub proxy.
 //
 //	devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>]
+//	  [--anthropic-credential-file <file>] [--jira-credential-file <file>]
 //	devc-sbx-proxy ca-cert --state-dir <dir>
 //	devc-sbx-proxy version
 package main
@@ -32,6 +33,7 @@ const (
 	defaultStateDir   = "/var/lib/devc-sbx"
 	defaultCredential = "/run/devc-sbx/github-token"
 	defaultAnthropic  = "/run/devc-sbx/anthropic-credential"
+	defaultJira       = "/run/devc-sbx/jira-token"
 	shutdownGrace     = 30 * time.Second
 	pollInterval      = 2 * time.Second
 	// How long --listen-net waits for an address in its subnets to appear.
@@ -79,11 +81,12 @@ func serve(args []string) int {
 	listenNet := fs.String("listen-net", "", "comma-separated subnets: listen only on this host's addresses in them, on --listen's port")
 	credPath := fs.String("credential-file", defaultCredential, "file holding the GitHub token")
 	anPath := fs.String("anthropic-credential-file", defaultAnthropic, "file holding the Claude credential (read when the policy has \"anthropic\")")
+	jiraPath := fs.String("jira-credential-file", defaultJira, "file holding the Jira API token (read when the policy has \"jira\")")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *policyPath == "" || fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>] [--anthropic-credential-file <file>]")
+		fmt.Fprintln(os.Stderr, "usage: devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>] [--anthropic-credential-file <file>] [--jira-credential-file <file>]")
 		return 2
 	}
 	subnets, err := parseSubnets(*listenNet)
@@ -99,12 +102,13 @@ func serve(args []string) int {
 	}
 	token, terr := readCredential(*credPath)
 	an, aerr := readAnthropic(pol, *anPath)
+	jira, jerr := readJira(pol, *jiraPath)
 	c, err := ca.LoadOrCreate(*stateDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "devc-sbx-proxy: CA:", err)
 		return 1
 	}
-	srv, err := proxy.New(proxy.Options{Policy: pol, Token: token, Anthropic: an, CA: c, StateDir: *stateDir})
+	srv, err := proxy.New(proxy.Options{Policy: pol, Token: token, Anthropic: an, Jira: jira, CA: c, StateDir: *stateDir})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "devc-sbx-proxy:", err)
 		return 1
@@ -114,6 +118,9 @@ func serve(args []string) int {
 	}
 	if aerr != nil {
 		srv.LogEvent("credential", aerr.Error())
+	}
+	if jerr != nil {
+		srv.LogEvent("credential", jerr.Error())
 	}
 
 	addrs := []string{*listen}
@@ -156,13 +163,17 @@ func serve(args []string) int {
 		if err != nil {
 			srv.LogEvent("reload", why+": "+err.Error())
 		}
-		srv.SetPolicy(p, tok, an)
+		jira, err := readJira(p, *jiraPath)
+		if err != nil {
+			srv.LogEvent("reload", why+": "+err.Error())
+		}
+		srv.SetPolicy(p, tok, an, jira)
 		srv.LogEvent("reload", why+": policy loaded")
 	}
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	go watch(ctx, []string{*policyPath, *credPath, *anPath}, func() { reload("file changed") })
+	go watch(ctx, []string{*policyPath, *credPath, *anPath, *jiraPath}, func() { reload("file changed") })
 
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
@@ -287,6 +298,15 @@ func readAnthropic(p *policy.Policy, path string) (string, error) {
 		return "", fmt.Errorf("the Claude credential in %s does not start %s, as anthropic.header %q needs; injection is refused", path, want, p.Anthropic.Header)
 	}
 	return v, nil
+}
+
+// readJira reads the Jira API token when the policy has a "jira" block (else nothing, and no
+// file is needed). The token never appears in an error.
+func readJira(p *policy.Policy, path string) (string, error) {
+	if p.Jira == nil {
+		return "", nil
+	}
+	return readCredential(path)
 }
 
 // watch calls changed when any of the files' size, mode or modification time changes.

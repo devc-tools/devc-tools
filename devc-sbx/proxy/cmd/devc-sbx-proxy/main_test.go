@@ -73,6 +73,40 @@ func TestReadAnthropic(t *testing.T) {
 	}
 }
 
+func TestReadJira(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "jira-token")
+	const gh = "DEVCSBX_0123456789abcdefghijABCDEFGHIJ0123456789"
+	none, _ := policy.Parse([]byte(`{"version":1,"placeholder":"` + gh + `","github":{"repos":{}}}`))
+	jira, err := policy.Parse([]byte(`{"version":3,"placeholder":"` + gh + `","github":{"repos":{}},` +
+		`"jira":{"placeholder":"DEVCSBX_JiraJiraJiraJiraJiraJiraJiraJiraJira0123","email":"you@example.com",` +
+		`"site":"yourcompany.atlassian.net","cloudId":"0a1b2c3d-4e5f-6789-abcd-ef0123456789","hosts":["api.atlassian.com"],"write":false}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// No block: nothing read, no file needed.
+	if v, err := readJira(none, p); v != "" || err != nil {
+		t.Errorf("no block: %q, %v", v, err)
+	}
+	if v, err := readJira(jira, p); v != "" || err == nil {
+		t.Errorf("missing file: %q, %v", v, err)
+	}
+	os.WriteFile(p, []byte("ATATT3xSECRETone\n"), 0o600)
+	if v, err := readJira(jira, p); v != "ATATT3xSECRETone" || err != nil {
+		t.Errorf("token: %q, %v", v, err)
+	}
+	// Read again on every reload (SIGHUP, or the file changing): a rotated token is picked up.
+	os.WriteFile(p, []byte("ATATT3xSECRETtwo\n"), 0o600)
+	if v, err := readJira(jira, p); v != "ATATT3xSECRETtwo" || err != nil {
+		t.Errorf("rotated token: %q, %v", v, err)
+	}
+	os.WriteFile(p, []byte("\n"), 0o600)
+	if v, err := readJira(jira, p); v != "" || err == nil || strings.Contains(err.Error(), "SECRET") {
+		t.Errorf("empty file: %q, %v", v, err)
+	}
+}
+
 func TestParseSubnets(t *testing.T) {
 	if n, err := parseSubnets(""); err != nil || n != nil {
 		t.Errorf("empty: %v, %v", n, err)

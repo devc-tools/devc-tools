@@ -8,8 +8,8 @@
   "required": ["version", "placeholder", "github"],
   "properties": {
     "version": {
-      "description": "1, or 2 (which added \"anthropic\"). The CLI writes 2 with an anthropic block, else 1; the proxy reads both.",
-      "enum": [1, 2]
+      "description": "1, 2 (which added \"anthropic\") or 3 (which added \"jira\"). The CLI writes 3 with a jira block (with or without anthropic), else 2 with an anthropic block, else 1; the proxy reads all three.",
+      "enum": [1, 2, 3]
     },
     "placeholder": {
       "description": "The sandbox's placeholder token: DEVCSBX_ (devcsbx_ before 2026-12-07) and 40 base62 characters.",
@@ -60,13 +60,15 @@
           "default": [],
           "items": {
             "$ref": "#/$defs/egressEntry",
-            "not": { "pattern": "^(?:api\\.|uploads\\.)?github\\.com(?::[0-9]+)?$" }
+            "not": {
+              "pattern": "^(?:api\\.|uploads\\.)?github\\.com(?::[0-9]+)?$"
+            }
           }
         }
       }
     },
     "anthropic": {
-      "description": "The Claude credential (devc-sbx-claude-credential): its own placeholder, the header it travels in, and the only hosts it is swapped on. Absent: the proxy holds no Claude credential and intercepts no Anthropic host. Needs version 2.",
+      "description": "The Claude credential (devc-sbx-claude-credential): its own placeholder, the header it travels in, and the only hosts it is swapped on. Absent: the proxy holds no Claude credential and intercepts no Anthropic host. Needs version 2 (3 with a jira block).",
       "type": "object",
       "additionalProperties": false,
       "required": ["placeholder", "header", "hosts"],
@@ -101,10 +103,51 @@
       "else": {
         "properties": { "placeholder": { "pattern": "^sk-ant-oat01-" } }
       }
+    },
+    "jira": {
+      "description": "The Jira credential (devc-sbx-jira): an Atlassian API token sent by acli as HTTP Basic auth (email:token). Its own placeholder, the account's email (the Basic user part), the site and its cloud id, and the only host it is swapped on, under the site's Jira paths only (/ex/jira/<cloudId>/ and /cli/<cloudId>/api/v1/jira/). Absent: the proxy holds no Jira credential and intercepts no Atlassian host. Needs version 3.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["placeholder", "email", "site", "cloudId", "hosts", "write"],
+      "properties": {
+        "placeholder": {
+          "description": "The sandbox's Jira placeholder: DEVCSBX_ and 40 base62 characters. Never the GitHub placeholder (a rule the loaders check by hand).",
+          "type": "string",
+          "pattern": "^DEVCSBX_[0-9A-Za-z]{40}$"
+        },
+        "email": {
+          "description": "The Atlassian account's email: the Basic user part, compared exactly. No colon, no whitespace.",
+          "type": "string",
+          "pattern": "^[^\\s:]+$"
+        },
+        "site": {
+          "description": "The Jira Cloud site, <name>.atlassian.net, lower case. Admitted by an allowlist (acli reads its cloud id there at login); never intercepted.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*\\.atlassian\\.net$"
+        },
+        "cloudId": {
+          "description": "The site's cloud id (from https://<site>/_edge/tenant_info), a lower-case UUID.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "hosts": {
+          "description": "The only host the placeholder is swapped on. Neither it nor the site may be in egress.deny (a rule the loaders check by hand).",
+          "const": ["api.atlassian.com"]
+        },
+        "write": {
+          "description": "false: on the Jira paths only GET, HEAD, OPTIONS and acli's three search POSTs pass; true: everything the token can do.",
+          "type": "boolean"
+        }
+      }
     }
   },
-  "if": { "required": ["anthropic"] },
-  "then": { "properties": { "version": { "const": 2 } } },
+  "if": { "required": ["jira"] },
+  "then": { "properties": { "version": { "const": 3 } } },
+  "else": {
+    "properties": { "version": { "enum": [1, 2] } },
+    "if": { "required": ["anthropic"] },
+    "then": { "properties": { "version": { "const": 2 } } }
+  },
   "$defs": {
     "egressEntry": {
       "description": "host or host:port. host: a lower-case name, exact or *.suffix, an IPv4 address, or a bracketed IPv6 address. port: 1-65535, no leading zero; none means every port.",

@@ -3,7 +3,9 @@
 // for the real credential on what they allow. When the policy has a Claude credential it also
 // intercepts that credential's hosts (api.anthropic.com) and swaps the Claude placeholder there
 // only. The host decides first which credential may be injected; each placeholder is swapped only
-// on its own credential's hosts. Other hosts are tunnelled without interception.
+// on its own credential's hosts. With a Jira credential it intercepts api.atlassian.com and swaps
+// the Jira placeholder inside Basic auth there, under the site's Jira paths only. Other hosts are
+// tunnelled without interception.
 package proxy
 
 import (
@@ -44,6 +46,7 @@ type Options struct {
 	Token  string // the real GitHub token; may be empty (injection is then refused)
 	// Anthropic is the real Claude credential; may be empty (injection is then refused).
 	Anthropic string
+	Jira      string // the real Jira API token; may be empty (injection is then refused)
 	CA        *ca.CA
 	StateDir  string
 	Log       io.Writer // decision lines; stderr when nil
@@ -71,6 +74,7 @@ type state struct {
 	policy    *policy.Policy
 	token     string
 	anthropic string
+	jira      string
 }
 
 // Server is the proxy. It is an http.Handler for the listening server.
@@ -114,7 +118,7 @@ func New(o Options) (*Server, error) {
 	if s.logw == nil {
 		s.logw = os.Stderr
 	}
-	s.st.Store(&state{policy: o.Policy, token: o.Token, anthropic: o.Anthropic})
+	s.st.Store(&state{policy: o.Policy, token: o.Token, anthropic: o.Anthropic, jira: o.Jira})
 
 	dial := o.UpstreamDial
 	if dial == nil {
@@ -169,7 +173,8 @@ func New(o Options) (*Server, error) {
 			ErrorLog:      log.New(io.Discard, "", 0),
 		}
 	}
-	// The Claude credential's hosts: the handler puts the CONNECT host in the request's URL.
+	// The Claude and Jira credentials' hosts: the handler puts the CONNECT host in the request's
+	// URL.
 	s.anProxy = &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = "https"
@@ -200,10 +205,11 @@ func New(o Options) (*Server, error) {
 	return s, nil
 }
 
-// SetPolicy swaps in a reloaded policy and credentials (GitHub's token, the Claude credential).
-// Idle plain-HTTP connections are closed, so none dialed under the old egress rules is reused.
-func (s *Server) SetPolicy(p *policy.Policy, token, anthropic string) {
-	s.st.Store(&state{policy: p, token: token, anthropic: anthropic})
+// SetPolicy swaps in a reloaded policy and credentials (GitHub's token, the Claude credential,
+// the Jira token). Idle plain-HTTP connections are closed, so none dialed under the old egress
+// rules is reused.
+func (s *Server) SetPolicy(p *policy.Policy, token, anthropic, jira string) {
+	s.st.Store(&state{policy: p, token: token, anthropic: anthropic, jira: jira})
 	s.plainTr.CloseIdleConnections()
 }
 
@@ -247,6 +253,12 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.mitm(w, host, &anthropicHandler{s: s, host: host})
+		return
+	case policy.CredentialJira:
+		if s.refusePort(w, host, port) {
+			return
+		}
+		s.mitm(w, host, &jiraHandler{s: s, host: host})
 		return
 	}
 	pn, err := strconv.Atoi(port)
@@ -490,6 +502,7 @@ func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 	}
 	stripPlaceholder(r.Header, st.policy.Placeholder)
 	stripAnthropicPlaceholder(r.Header, st.policy)
+	stripJiraPlaceholder(r.Header, st.policy)
 	s.plain.ServeHTTP(w, r.WithContext(withVerdict(r.Context(), v)))
 }
 

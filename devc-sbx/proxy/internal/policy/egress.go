@@ -180,7 +180,8 @@ func (p *Policy) DecideEgress(host string, port int) EgressVerdict {
 	if exception {
 		v.near = false
 	}
-	if eg.Mode == EgressAllowlist && !listed && !gitHubDownloadHosts[host] && !interceptedHosts[host] && !p.IsAnthropicHost(host) {
+	if eg.Mode == EgressAllowlist && !listed && !gitHubDownloadHosts[host] && !interceptedHosts[host] && !p.IsAnthropicHost(host) &&
+		!p.IsJiraHost(host) && !p.isJiraSite(host) {
 		v.Reason = host + " is not in the sandbox's egress allowlist"
 		return v
 	}

@@ -1,0 +1,32 @@
+[
+  {
+    "name": "the Jira credential's host",
+    "host": "api.atlassian.com",
+    "credential": "jira",
+    "egress": "allow"
+  },
+  {
+    "name": "the Claude credential's host",
+    "host": "api.anthropic.com",
+    "credential": "anthropic",
+    "egress": "allow"
+  },
+  {
+    "name": "the site is admitted, not intercepted",
+    "host": "yourcompany.atlassian.net",
+    "credential": "none",
+    "egress": "allow"
+  },
+  {
+    "name": "github.com stays GitHub's",
+    "host": "github.com",
+    "credential": "github",
+    "egress": "allow"
+  },
+  {
+    "name": "an ordinary host gets no credential",
+    "host": "registry.npmjs.org",
+    "credential": "none",
+    "egress": "allow"
+  }
+]

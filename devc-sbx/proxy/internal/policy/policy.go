@@ -15,6 +15,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // Unlisted values.
@@ -29,10 +30,10 @@ const (
 	EgressAllowlist = "allowlist"
 )
 
-// The policy file versions the loader knows. Version 2 added "anthropic".
+// The policy file versions the loader knows. Version 2 added "anthropic", version 3 "jira".
 const (
 	VersionMin = 1
-	VersionMax = 2
+	VersionMax = 3
 )
 
 // Anthropic credential headers: where the placeholder, and the real credential, go.
@@ -49,6 +50,8 @@ type Policy struct {
 	Egress      Egress `json:"egress"`
 	// Anthropic is the Claude credential's block; nil when the proxy holds no Claude credential.
 	Anthropic *Anthropic `json:"anthropic"`
+	// Jira is the Jira credential's block; nil when the proxy holds no Jira credential.
+	Jira *Jira `json:"jira"`
 
 	// repos keyed by lower-cased "owner/repo".
 	repos map[string]*Repo
@@ -116,28 +119,72 @@ func (a *Anthropic) CredentialPrefix() string {
 	return "sk-ant-oat01-"
 }
 
+// Jira is the "jira" object: the Jira credential's own placeholder, the Atlassian account's
+// email (the Basic user part), the site and its cloud id, the one host the token is swapped on,
+// and whether writes pass.
+type Jira struct {
+	Placeholder string   `json:"placeholder"`
+	Email       string   `json:"email"`
+	Site        string   `json:"site"`
+	CloudID     string   `json:"cloudId"`
+	Hosts       []string `json:"hosts"`
+	Write       bool     `json:"write"`
+}
+
+// JiraHost is the only host the Jira credential is swapped on.
+const JiraHost = "api.atlassian.com"
+
+// HasHost reports whether h (lower-case, no trailing dot) is the Jira credential's host.
+func (j *Jira) HasHost(h string) bool {
+	if j == nil {
+		return false
+	}
+	for _, x := range j.Hosts {
+		if x == h {
+			return true
+		}
+	}
+	return false
+}
+
+// Prefixes are the path prefixes on JiraHost under which the token is swapped: Jira's REST API
+// through Atlassian's gateway, and acli's own backend, both for the policy's cloud id.
+func (j *Jira) Prefixes() []string {
+	return []string{"/ex/jira/" + j.CloudID + "/", "/cli/" + j.CloudID + "/api/v1/jira/"}
+}
+
 // The credentials CredentialFor names.
 const (
 	CredentialGitHub    = "github"
 	CredentialAnthropic = "anthropic"
+	CredentialJira      = "jira"
 	CredentialNone      = "none"
 )
 
 // CredentialFor is the host-first decision: the one credential that may be injected on host h
 // (lower-case, no trailing dot), whatever placeholder a request carries. GitHub's token only on
-// GitHub's intercepted hosts, the Claude credential only on its own hosts, nothing elsewhere.
+// GitHub's intercepted hosts, the Claude credential only on its own hosts, the Jira credential
+// only on api.atlassian.com, nothing elsewhere.
 func (p *Policy) CredentialFor(h string) string {
 	switch {
 	case interceptedHosts[h]:
 		return CredentialGitHub
 	case p.IsAnthropicHost(h):
 		return CredentialAnthropic
+	case p.IsJiraHost(h):
+		return CredentialJira
 	}
 	return CredentialNone
 }
 
 // IsAnthropicHost reports whether the proxy swaps the Claude credential on host h.
 func (p *Policy) IsAnthropicHost(h string) bool { return p.Anthropic.HasHost(h) }
+
+// IsJiraHost reports whether the proxy swaps the Jira credential on host h.
+func (p *Policy) IsJiraHost(h string) bool { return p.Jira.HasHost(h) }
+
+// isJiraSite reports whether h is the Jira site: admitted by an allowlist, never intercepted.
+func (p *Policy) isJiraSite(h string) bool { return p.Jira != nil && p.Jira.Site == h }
 
 // Egress is the "egress" object.
 type Egress struct {
@@ -158,6 +205,10 @@ var (
 	// anthropicHostRe: the Claude credential only ever goes to Anthropic's own names.
 	anthropicHostRe = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*anthropic\.com$`)
 	repoKeyRe       = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
+	// jiraPlaceholderRe: DEVCSBX_ and 40 base62 characters (no devcsbx_: made after it).
+	jiraPlaceholderRe = regexp.MustCompile(`^DEVCSBX_[0-9A-Za-z]{40}$`)
+	jiraSiteRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.atlassian\.net$`)
+	cloudIDRe         = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 // Load reads and validates a policy file.
@@ -209,6 +260,20 @@ func Parse(b []byte) (*Policy, error) {
 		for _, k := range []string{"placeholder", "header", "hosts"} {
 			if _, ok := an[k]; !ok {
 				return nil, fmt.Errorf("policy: missing %q", "anthropic."+k)
+			}
+		}
+	}
+	if j, ok := raw["jira"]; ok {
+		var jr map[string]json.RawMessage
+		if err := json.Unmarshal(j, &jr); err != nil {
+			return nil, fmt.Errorf("policy: jira: %w", err)
+		}
+		if jr == nil {
+			return nil, errors.New("policy: jira: must be an object")
+		}
+		for _, k := range []string{"placeholder", "email", "site", "cloudId", "hosts", "write"} {
+			if _, ok := jr[k]; !ok {
+				return nil, fmt.Errorf("policy: missing %q", "jira."+k)
 			}
 		}
 	}
@@ -310,7 +375,53 @@ func (p *Policy) validate() error {
 	if err := p.validateEgress(); err != nil {
 		return err
 	}
-	return p.validateAnthropic()
+	if err := p.validateAnthropic(); err != nil {
+		return err
+	}
+	return p.validateJira()
+}
+
+// validateJira checks the "jira" block and the version rule: version 3 exactly when the block is
+// present; its own placeholder (never the GitHub or Claude one); an email that can be a Basic
+// user part; the site and cloud id shapes; the one host; neither the host nor the site in
+// egress.deny.
+func (p *Policy) validateJira() error {
+	j := p.Jira
+	if j == nil {
+		if p.Version == 3 {
+			return errors.New(`version 3 needs a "jira" block`)
+		}
+		return nil
+	}
+	if p.Version != 3 {
+		return errors.New(`"jira" needs version 3`)
+	}
+	if !jiraPlaceholderRe.MatchString(j.Placeholder) {
+		return errors.New("jira.placeholder must be DEVCSBX_ followed by 40 letters and digits")
+	}
+	if j.Placeholder == p.Placeholder || (p.Anthropic != nil && j.Placeholder == p.Anthropic.Placeholder) {
+		return errors.New("jira.placeholder must differ from the other placeholders")
+	}
+	if j.Email == "" || strings.ContainsRune(j.Email, ':') || strings.IndexFunc(j.Email, unicode.IsSpace) >= 0 {
+		return errors.New("jira.email must be non-empty, with no colon or whitespace")
+	}
+	if !jiraSiteRe.MatchString(j.Site) {
+		return fmt.Errorf("jira.site %q is not <name>.atlassian.net (lower case)", j.Site)
+	}
+	if !cloudIDRe.MatchString(j.CloudID) {
+		return fmt.Errorf("jira.cloudId %q is not a lower-case UUID", j.CloudID)
+	}
+	if len(j.Hosts) != 1 || j.Hosts[0] != JiraHost {
+		return fmt.Errorf("jira.hosts must be exactly [%q]", JiraHost)
+	}
+	for _, h := range []string{JiraHost, j.Site} {
+		for _, e := range p.Egress.deny {
+			if e.matches(h, 443) {
+				return fmt.Errorf("jira: %q is also in egress.deny (%q)", h, e.raw)
+			}
+		}
+	}
+	return nil
 }
 
 // validateAnthropic checks the "anthropic" block: version 2, its own placeholder whose prefix

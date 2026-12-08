@@ -37,6 +37,7 @@ func (h *anthropicHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	st := s.state()
 	stripPlaceholder(r.Header, st.policy.Placeholder)
 	stripFrom(r.Header, "X-Api-Key", st.policy.Placeholder)
+	stripJiraPlaceholder(r.Header, st.policy)
 	r.URL.Scheme, r.URL.Host = "https", host
 	a := st.policy.Anthropic
 	e := entry{Host: host, Op: opAnthropic, Verdict: policy.Allow}

@@ -156,6 +156,7 @@ type harness struct {
 	policyPath string
 	logs       *syncBuffer
 	claude     string // the real Claude credential setPolicy passes
+	jira       string // the real Jira token setPolicy passes
 	pool       *x509.CertPool
 	net        *fakeNet
 }
@@ -312,7 +313,9 @@ func (h *harness) writePolicy(s string) *policy.Policy {
 	return p
 }
 
-func (h *harness) setPolicy(s string) { h.srv.SetPolicy(h.writePolicy(s), realToken, h.claude) }
+func (h *harness) setPolicy(s string) {
+	h.srv.SetPolicy(h.writePolicy(s), realToken, h.claude, h.jira)
+}
 
 // upstreamRepo makes a bare repo on the fake GitHub with one commit on main.
 func (h *harness) upstreamRepo(name string) {

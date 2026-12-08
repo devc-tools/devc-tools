@@ -1,0 +1,44 @@
+[
+  {
+    "name": "the Jira credential's host",
+    "host": "api.atlassian.com",
+    "credential": "jira",
+    "egress": "allow"
+  },
+  {
+    "name": "the site is admitted by the allowlist but not intercepted",
+    "host": "yourcompany.atlassian.net",
+    "credential": "none",
+    "egress": "allow"
+  },
+  {
+    "name": "another site is not",
+    "host": "other.atlassian.net",
+    "credential": "none",
+    "egress": "refuse"
+  },
+  {
+    "name": "acli's analytics host is an ordinary host",
+    "host": "as.atlassian.com",
+    "credential": "none",
+    "egress": "refuse"
+  },
+  {
+    "name": "github.com stays GitHub's",
+    "host": "github.com",
+    "credential": "github",
+    "egress": "allow"
+  },
+  {
+    "name": "an Anthropic host without the anthropic block is an ordinary host",
+    "host": "api.anthropic.com",
+    "credential": "none",
+    "egress": "refuse"
+  },
+  {
+    "name": "a look-alike gets nothing",
+    "host": "api.atlassian.com.example.net",
+    "credential": "none",
+    "egress": "refuse"
+  }
+]
