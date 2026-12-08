@@ -277,7 +277,7 @@ Already up: acme
 
 In this order (Jira last: it is built on a machine with Jira access):
 
-1. [devc-sbx-services](../devc-sbx-services.md) (done 2026-12-08; see "As built" below): `credential.source` / `target`, custom
+1. [devc-sbx-services](../archived/devc-sbx-services.md) (done 2026-12-08; see "As built" below): `credential.source` / `target`, custom
    services, the catalog and matcher, policy `credentials` at version 1, one credentials handler
    replacing the Anthropic and Jira ones, Jira on the catalog with `issue.read` only,
    `(no access)`, `target` under `needs build:`.

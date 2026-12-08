@@ -1,7 +1,7 @@
 # devc-sbx-gh-api — `gh` and the GitHub API through the proxy
 
 **Not ready: step 0 (a capture pass of `gh`'s requests) first, and the user confirms the groups.**
-Second of three: after [devc-sbx-services](devc-sbx-services.md) (the catalog format, the path
+Second of three: after [devc-sbx-services](archived/devc-sbx-services.md) (the catalog format, the path
 matcher, policy version 1), before [devc-sbx-jira-groups](devc-sbx-jira-groups.md).
 
 Opens api.github.com (refused since devc-sbx-proxy-git) under account-level and per-repo `allow`

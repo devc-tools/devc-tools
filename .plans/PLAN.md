@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; shared ~/.config/devc/.claude during the transition, now with `services.claude` holding the token in the proxy and `CLAUDE_CONFIG_DIR` owned at `/home/vscode/.claude`; bind and volume workspaces). The config contract is [design/devc-sbx-config.md](design/devc-sbx-config.md) (agreed 2026-12-07; no gaps left): devc-sbx-config-contract and devc-sbx-claude-credential are done (host checks open, see their Completed entries). Open for the user: devc-sbx-claude-credential host checks (`claude setup-token` into a 0600 file, `services.claude.credential`, `down`/`up`; claude without `/login`; onboarding, `/status`, `/usage` with a setup token; `reload` with a new token; see its Completed entry); devc-sbx-config-contract host checks (remove `egress.mode`/`egress.private`, any repo `read` and `services.github.unlisted` from `~/.config/devc-sbx/config.jsonc`; `up` with defaults; a GitHub `env` credential, set and unset); devc-sbx-workspace-modes host checks (remove `clones` from `~/.config/devc-sbx/config.jsonc`; the e2e run; bind mode in ~/code-sbx; volume mode; see its Completed entry); devc-sbx-config-layout host checks (move `github` under `services`, rename or drop `paths` in `~/.config/devc-sbx/config.jsonc`; `up` on ~/code-sbx with defaults gives `/workspaces`); devc-sbx-workspace-paths host checks (now with the default target on a folder of repos); podman host checks; devc-sbx-gh-api operation groups.
+Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; shared ~/.config/devc/.claude during the transition, now with `services.claude` holding the token in the proxy and `CLAUDE_CONFIG_DIR` owned at `/home/vscode/.claude`; bind and volume workspaces). The config contract is [design/devc-sbx-config.md](design/devc-sbx-config.md) (agreed 2026-12-07; no gaps left): devc-sbx-config-contract and devc-sbx-claude-credential are done (host checks open, see their Completed entries). Open for the user: devc-sbx-services host checks (move each `credential` under `source` and Jira's `write` to `allow` in `~/.config/devc-sbx/config.jsonc`; the gated e2e; Claude, Jira and a custom service by hand; see its Completed entry); devc-sbx-claude-credential host checks (`claude setup-token` into a 0600 file, `services.claude.credential`, `down`/`up`; claude without `/login`; onboarding, `/status`, `/usage` with a setup token; `reload` with a new token; see its Completed entry); devc-sbx-config-contract host checks (remove `egress.mode`/`egress.private`, any repo `read` and `services.github.unlisted` from `~/.config/devc-sbx/config.jsonc`; `up` with defaults; a GitHub `env` credential, set and unset); devc-sbx-workspace-modes host checks (remove `clones` from `~/.config/devc-sbx/config.jsonc`; the e2e run; bind mode in ~/code-sbx; volume mode; see its Completed entry); devc-sbx-config-layout host checks (move `github` under `services`, rename or drop `paths` in `~/.config/devc-sbx/config.jsonc`; `up` on ~/code-sbx with defaults gives `/workspaces`); devc-sbx-workspace-paths host checks (now with the default target on a folder of repos); podman host checks; devc-sbx-gh-api operation groups.
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -21,15 +21,8 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
   with the same refusals. This replaces the "git repo, no freezes" warning. A Feature's mount that
   reaches a repo is refused.
 
-- [devc-sbx-services](devc-sbx-services.md) — **ready; first of three** (then gh-api, then
-  jira-groups). The service model of [design/devc-sbx-services.md](design/devc-sbx-services.md):
-  `credential.source`/`target` in every service; custom services (`hosts`, `allow` rules); group
-  catalogs embedded in the proxy; one credentials handler replacing the Anthropic and Jira ones;
-  policy `credentials` at version 1; Jira's `write` becomes `allow` (`issue.read` only for now);
-  nothing allowed by default.
-
 - [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first); after
-  devc-sbx-services.** Opens api.github.com under account-level and per-repo `allow` groups from
+  devc-sbx-services (done).** Opens api.github.com under account-level and per-repo `allow` groups from
   `catalog/github.json`: REST by the shared matcher, GraphQL by parsing. The real `gh` then works
   with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
 
@@ -256,6 +249,29 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-services](archived/devc-sbx-services.md) (2026-12-08): the service model of
+  [design/devc-sbx-services.md](design/devc-sbx-services.md). Every service's `credential` is
+  `{ source, target? }` (the flat keys are unknown keys); any name besides `github`, `claude`,
+  `jira` is a custom service with `credential.target` (env names; `"bearer"`, `{ header }` or
+  `{ basic }`), `hosts` and `allow` method/path rules; Jira's `write` became `allow` groups from
+  `proxy/catalog/jira.json` (`issue.read` only), none by default. The policy (version 1 only)
+  replaces its `anthropic` and `jira` blocks with a `credentials` list; one proxy credentials
+  handler (segment-aware path matcher, catalog groups and `public` rules, swap in the entry's
+  auth form, every other placeholder stripped, the egress address check on its upstream)
+  replaces the Anthropic and Jira ones; `--service-credentials-dir` replaces their flags. The CLI
+  keeps a placeholder per service across `up`, writes `secrets/services/<service>` and a
+  read-only `/run/devc-sbx/services/<service>` per service, applies sources, hosts and `allow`
+  live and lists added/removed services and a changed `target` under `needs build:`; `up`'s
+  `services:` line names each service's access (`(no access)`), `status` lists hosts, auth
+  form, env names and rules. README, proxy README and design docs updated. Verified: `deno fmt
+  --check`, `deno lint`, `deno task check`, `deno task test` (208 passed, 5 gated e2e ignored) in
+  `devc-sbx/cli`; `gofmt -l`, `go vet ./...`, `go test ./...` in `devc-sbx/proxy` (Go 1.27 in
+  the dev container). Not run (host): the gated e2e (Claude and Jira updated to the new config),
+  and by hand: Claude through the proxy; Jira reads with `allow: ["issue.read"]` and everything
+  refused with none; a custom bearer-token service with one GET rule passing and another path
+  refused; a `target.env` change under `needs build:`. Existing `config.jsonc` files need
+  `credential` moved under `source` and Jira's `write` replaced by `allow`.
 
 - [devc-sbx-cli-output](archived/devc-sbx-cli-output.md) (2026-12-07): every command's output
   as the CLI-surface doc: `--help`/`-h`/`help [cmd]`, per-command help, `--version`, usage errors
@@ -3182,3 +3198,4 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc-sbx login env — the sandbox environment for herdr-core terminals via /etc/profile.d                            | [devc-sbx-login-env](archived/devc-sbx-login-env.md)                               | complete    |
 | devc-sbx Herdr auto-update — `up` runs `hc machine update` for an added sandbox                                     | [devc-sbx-herdr-auto-update](archived/devc-sbx-herdr-auto-update.md)               | complete    |
 | devc-sbx Jira — `services.jira`: acli with a placeholder token swapped on `api.atlassian.com`; read-only by default | [devc-sbx-jira](archived/devc-sbx-jira.md)                                         | complete    |
+| devc-sbx services — `credential.source`/`target`, custom services, catalog groups, one credentials handler        | [devc-sbx-services](archived/devc-sbx-services.md)                                 | complete    |

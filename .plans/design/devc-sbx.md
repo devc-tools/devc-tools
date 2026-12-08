@@ -32,7 +32,7 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | —     | [devc-sbx-names](../archived/devc-sbx-names.md)                | A sandbox is a name: `up [PATH] [--name NAME]` (no PATH: volume `default`), record `sandbox.json`, `[NAME]` elsewhere, `ls`; `workspace.mode` gone, `workspace.maxRepos` added                                             |
 | —     | [devc-sbx-cli-output](../archived/devc-sbx-cli-output.md)      | Help per command, one output convention (stdout results, stderr progress), `up` converging a running sandbox (`reload` removed), `herdr` key, `rm`/`status` layout, old-layout refusals removed                            |
 | —     | [devc-sbx-jira](../archived/devc-sbx-jira.md)                  | `services.jira`: Atlassian's `acli` in the sandbox with a placeholder API token; the proxy swaps it inside Basic auth on `api.atlassian.com`, the site's Jira paths only; `write: false` (default) lets only reads through |
-| —     | [devc-sbx-services](../devc-sbx-services.md)                   | The service model ([devc-sbx-services.md](devc-sbx-services.md)): `credential.source`/`target`, custom services, group catalogs, one credentials handler (policy `credentials`, version 1); Jira `write` → `allow: ["issue.read"]` (done 2026-12-08) |
+| —     | [devc-sbx-services](../archived/devc-sbx-services.md)          | The service model ([devc-sbx-services.md](devc-sbx-services.md)): `credential.source`/`target`, custom services, group catalogs, one credentials handler (policy `credentials`, version 1); Jira `write` → `allow: ["issue.read"]` (done 2026-12-08) |
 | —     | [devc-sbx-jira-groups](../devc-sbx-jira-groups.md)             | Jira groups beyond `issue.read` from an acli capture pass (built on a machine with Jira access)                                                                                                                             |
 | later | (not written)                                                  | GitHub App tokens, release publishing of the image                                                                                                                                                                         |
 
@@ -218,7 +218,8 @@ host
   covers nested containers and `egress.allow` with `host.docker.internal:<port>` covers host
   services. Those refusals are permanent; an `unsafe` key is an unknown key (exit 2).
 - **The service model** (decided with the user 2026-12-08;
-  [devc-sbx-services.md](devc-sbx-services.md); not built). Built-ins by name (`github`,
+  [devc-sbx-services.md](devc-sbx-services.md); built by
+  [devc-sbx-services](../archived/devc-sbx-services.md), 2026-12-08). Built-ins by name (`github`,
   `claude`, `jira`), any other name a custom service with its own `hosts`. `credential` is
   `{ source, target }`: `source` where `up` reads it, `target` (custom only) the sandbox env
   name and `auth` form. `allow` is opt-in everywhere and empty by default: group names
