@@ -546,12 +546,12 @@ async function main(): Promise<void> {
 
   /**
    * A devc web view with a dialog open, and the keys of the stylesheets the app inserted for it:
-   * `spread` places its page in its own part of the spread view, `reveal` shows the dialog once
+   * `spread` places its page in its own part of the spread view (`css` its text), `reveal` shows the dialog once
    * the view has spread.
    */
   const devcDialogs = new Map<
     WebContentsView,
-    { spread: string | null; reveal: string | null }
+    { spread: string | null; css: string | null; reveal: string | null }
   >();
   /**
    * The stylesheet hiding a devc web page's dialogs until its view has spread, so one never shows
@@ -608,25 +608,46 @@ async function main(): Promise<void> {
       return;
     }
     const region = devcRegion(laid);
-    // A see-through root whose background is not quite none, so the body's background is not
-    // painted across the whole view instead, as CSS does for a root without one.
-    const css =
+    const wc = view.webContents;
+    const zoom = wc.getZoomFactor() || 1;
+    const px = (n: number) => `${n / zoom}px`;
+    const from = (n: number) => `${(n - 0.5) / zoom}px`;
+    const to = (n: number) => `${(n + 0.5) / zoom}px`;
+    // Only at the spread view's size: inserted before the view spreads and taken out after it is
+    // back, so the page is never drawn at the other size from the view's corner (its terminals
+    // would refit, and the page jump, for a frame). A see-through root whose background is not
+    // quite none, so the body's background is not painted across the whole view instead, as CSS
+    // does for a root without one.
+    const css = `@media (min-width:${from(region.width)}) and ` +
+      `(max-width:${to(region.width)}) and ` +
+      `(min-height:${from(region.height)}) and ` +
+      `(max-height:${to(region.height)}){` +
       `html{background:linear-gradient(transparent,transparent)!important}` +
       `body{position:absolute!important;margin:0!important;` +
-      `left:${own.x - region.x}px!important;top:${
-        own.y - region.y
-      }px!important;` +
-      `width:${own.width}px!important;height:${own.height}px!important}`;
-    const wc = view.webContents;
+      `left:${px(own.x - region.x)}!important;top:${
+        px(own.y - region.y)
+      }!important;` +
+      `width:${px(own.width)}!important;height:${px(own.height)}!important}}`;
+    if (css === open.css) {
+      view.setBounds(region);
+      return;
+    }
+    open.css = css;
     const old = open.spread;
-    // The page moves into place as the view spreads: neither waits for the other.
+    // The view spreads once the page has the stylesheet for its new size.
     void wc.insertCSS(css).then((key) => {
-      if (devcDialogs.get(view) !== open) {
+      if (devcDialogs.get(view) !== open || open.css !== css) {
         void wc.removeInsertedCSS(key);
         return;
       }
       open.spread = key;
-      if (old) void wc.removeInsertedCSS(old);
+      view.setBounds(region);
+      // Out once the view has its new size, where the old one no longer applies.
+      if (old) {
+        setTimeout(() => {
+          if (!wc.isDestroyed()) void wc.removeInsertedCSS(old);
+        }, 250);
+      }
       if (open.reveal !== null) return;
       // Shown once the page has drawn at its new size.
       setTimeout(() => {
@@ -643,13 +664,12 @@ async function main(): Promise<void> {
         ).catch(() => {});
       }, 50);
     }).catch(() => {});
-    view.setBounds(region);
   }
 
   function devcDialog(view: WebContentsView, open: boolean): void {
     if (open === devcDialogs.has(view)) return;
     if (open) {
-      devcDialogs.set(view, { spread: null, reveal: null });
+      devcDialogs.set(view, { spread: null, css: null, reveal: null });
       hideMenu();
       // Raised over the other devc web view and the rail, then the dimming over what is below
       // them, all under the overlay menu.
@@ -659,11 +679,21 @@ async function main(): Promise<void> {
     } else {
       const keys = devcDialogs.get(view)!;
       devcDialogs.delete(view);
-      for (const key of [keys.spread, keys.reveal]) {
-        if (key) void view.webContents.removeInsertedCSS(key);
-      }
+      if (keys.reveal) void view.webContents.removeInsertedCSS(keys.reveal);
       // `/main` was raised over a shown auto-hide column.
       if (peeking) raiseColumn();
+      relayout();
+      // Taken out once the view is back at its own size, where it no longer applies: before, the
+      // page would be drawn from the spread view's corner for a frame.
+      const spread = keys.spread;
+      if (spread) {
+        setTimeout(() => {
+          if (!view.webContents.isDestroyed()) {
+            void view.webContents.removeInsertedCSS(spread);
+          }
+        }, 250);
+      }
+      return;
     }
     relayout();
   }
