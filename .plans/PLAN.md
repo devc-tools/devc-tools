@@ -15,15 +15,6 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
-- [devc-sbx-jira](devc-sbx-jira.md) — `services.jira` (`credential`, `site`, `email`, `write`):
-  Atlassian's official `acli` installed in the sandbox and logged in with a placeholder API token;
-  the proxy MITMs `api.atlassian.com`, swaps the placeholder inside `Authorization: Basic` on the
-  site's Jira paths only (`/ex/jira/<cloudId>/`, `/cli/<cloudId>/api/v1/jira/`; the CLI reads the
-  cloud id from the site's `/_edge/tenant_info`), and with `write: false` (the default) lets only
-  reads through (GETs plus three search POSTs). Step 0 (capture pass, acli 1.3.42) ran
-  2026-12-07. acli chosen over the Teamwork Graph CLI for now (no Linux arm64 build; OAuth
-  sign-in the proxy cannot hold).
-
 - [devc-sbx-gh-api](devc-sbx-gh-api.md) — **not ready (capture pass first).** Opens
   api.github.com under per-repo operation groups: REST by path, GraphQL by parsing. The real `gh`
   then works with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
@@ -247,6 +238,17 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-jira](archived/devc-sbx-jira.md) (2026-12-07): `services.jira` (`credential`,
+  `site`, `email`, `write`): Atlassian's `acli` installed in the sandbox from its apt repository
+  and logged in with a placeholder API token; the proxy MITMs `api.atlassian.com` and swaps the
+  placeholder inside `Authorization: Basic` only under the site's Jira paths
+  (`/ex/jira/<cloudId>/`, `/cli/<cloudId>/api/v1/jira/`; the CLI reads the cloud id from the
+  site's `/_edge/tenant_info`). `write: false` (default) lets through only GET/HEAD/OPTIONS and
+  acli's three search POSTs. acli chosen over the Teamwork Graph CLI for now. Verified: Deno
+  suite here; Go (`gofmt`, `vet`, `test`) on the Mac in Docker; reads, refused writes and the
+  token's absence from the sandbox by hand with `devc-sbx2`. Not run: the automated gated e2e
+  (`DEVC_SBX_E2E=1` with `DEVC_SBX_E2E_JIRA_*`; see the plan).
 
 - [devc-sbx-herdr-auto-update](archived/devc-sbx-herdr-auto-update.md) (2026-12-07): `up` and
   `build` ask `hc machine ls --json` whether the sandbox is added (a `--via` machine of its name
@@ -3129,4 +3131,4 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc-sbx on herdr-core — sandboxes as Herdr machines over `devc-sbx exec`, state on a volume                        | [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md)                             | complete    |
 | devc-sbx login env — the sandbox environment for herdr-core terminals via /etc/profile.d                            | [devc-sbx-login-env](archived/devc-sbx-login-env.md)                               | complete    |
 | devc-sbx Herdr auto-update — `up` runs `hc machine update` for an added sandbox                                     | [devc-sbx-herdr-auto-update](archived/devc-sbx-herdr-auto-update.md)               | complete    |
-| devc-sbx Jira — `services.jira`: acli with a placeholder token swapped on `api.atlassian.com`; read-only by default | [devc-sbx-jira](devc-sbx-jira.md)                                                  | in progress |
+| devc-sbx Jira — `services.jira`: acli with a placeholder token swapped on `api.atlassian.com`; read-only by default | [devc-sbx-jira](archived/devc-sbx-jira.md)                                         | complete    |

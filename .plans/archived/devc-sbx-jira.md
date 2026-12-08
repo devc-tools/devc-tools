@@ -1,6 +1,6 @@
 # devc-sbx-jira — Jira through the proxy, with Atlassian's CLI
 
-**Built, Go tests not run** (2026-12-07; see "Implementation notes"). The shape is decided with the user (2026-12-07), step 0 has run (acli 1.3.42-stable,
+**Done (2026-12-07; see "Implementation notes").** The shape is decided with the user (2026-12-07), step 0 has run (acli 1.3.42-stable,
 2026-12-07; findings below and in Contracts), and the user chose acli over the Teamwork Graph CLI
 for now (deprecation notice below).
 
@@ -8,9 +8,9 @@ The sandbox gets Atlassian's official CLI, `acli` (developer.atlassian.com/cloud
 to the user's Jira Cloud site with a **placeholder** API token. The real token is read on the host
 and held only by the proxy, which MITMs `api.atlassian.com` and swaps the placeholder there, on the
 site's Jira paths only. With `"write": false` (the default) only reads pass. Same pattern as
-[devc-sbx-claude-credential](devc-sbx-claude-credential.md); design:
-[design/devc-sbx.md](design/devc-sbx.md) ("Later": each credential has its own placeholder, decided
-host-first); config: [design/devc-sbx-config.md](design/devc-sbx-config.md) § `services.jira`.
+[devc-sbx-claude-credential](../devc-sbx-claude-credential.md); design:
+[design/devc-sbx.md](../design/devc-sbx.md) ("Later": each credential has its own placeholder, decided
+host-first); config: [design/devc-sbx-config.md](../design/devc-sbx-config.md) § `services.jira`.
 
 ## What is known
 
@@ -117,13 +117,12 @@ on `api.atlassian.com`) carries over.
       three search POSTs, that acli prints only a generic error for a refusal and the proxy log
       has the reason, why `--web` is not supported, acli's telemetry hosts); proxy README
       (`--jira-credential-file`, op `jira`)
-- [ ] Design doc (Sub-plans row status, Decisions bullet, threat model item 2 names Jira, Later:
-      `twg`), the contract's `services.jira` (built) and Gaps, PLAN.md (all done but PLAN.md's
-      close, which waits for the Go checks)
+- [x] Design doc (Sub-plans row status, Decisions bullet, threat model item 2 names Jira, Later:
+      `twg`), the contract's `services.jira` (built) and Gaps, PLAN.md
 
 ## Validation
 
-- [ ] `cd devc-sbx/proxy && go test ./...` passes, with tests that: swap
+- [x] `cd devc-sbx/proxy && go test ./...` passes, with tests that: swap
       `Basic base64(<email>:<placeholder>)` to the real token on `api.atlassian.com` under
       `/ex/jira/<cloudId>/` and `/cli/<cloudId>/api/v1/jira/`; refuse (403, Jira's error body) the
       placeholder under another cloud id, on `/wiki/…` or `/acli/…`, with another user part, in
@@ -144,7 +143,7 @@ on `api.atlassian.com`) carries over.
       login again at `reload` only when `site` or `email` changed; add the acli install to the
       sandbox Dockerfile only when `services.jira` is set; print the summary line (read-only and
       writes-allowed forms, none when unset).
-- [ ] The schema validates every new fixture under `devc-sbx/schema/fixtures/jira/` (one with
+- [x] The schema validates every new fixture under `devc-sbx/schema/fixtures/jira/` (one with
       `jira` only, one with `jira` and `anthropic`) and refuses every new
       `devc-sbx/schema/invalid/jira-*.json` (missing email, `hosts` other than
       `["api.atlassian.com"]`, bad site, version below 3, bad cloud id, placeholder equal to the
@@ -158,18 +157,22 @@ on `api.atlassian.com`) carries over.
       non-zero and the proxy log has an op `jira` refusal for `POST`; the real token is found
       neither by `grep -rF` over `/home/vscode` nor in `env`; `~/.config/acli/jira_config.yaml`
       contains the placeholder. Host check (the user runs it; not runnable in the dev container).
+      **Not run as the automated test (2026-12-07).** The user checked the same things by hand
+      in a sandbox `devc-sbx2 up` started: login and every read in Step 0's list worked; create,
+      comment create, edit and transition each failed, with 4 op `jira` refusals in the proxy
+      log; the real token was in neither `/home/vscode` nor `env` (read from the Mac with
+      `docker exec … tar | grep -cF`, 0 and 0).
 - [x] `deno fmt` on the touched markdown.
 
 ## Implementation notes
 
 Built 2026-12-07. Where the code differs from the text above, and why:
 
-- **Go not verified here.** The dev container has neither a Go toolchain nor Docker, and
-  downloaded binaries are not run in it, so `go test ./...` (and `gofmt -l .`, `go vet ./...`) in
-  `devc-sbx/proxy` has not run. The Go code (`jira.go`, `jira_test.go`, the `policy.go` loader,
-  `main.go`'s `--jira-credential-file`, the strips) was checked by reading only. The Deno side
-  validates the same shared fixtures and passes. Run the Go checks on a host with Go 1.27 before
-  closing this plan.
+- **Go verified on the host.** The dev container has neither Go nor Docker, so the Go code was
+  written by reading only; the user then ran, on the Mac in `golang:1.27-alpine` with `devc-sbx/`
+  mounted (the policy tests read `../../../schema/`),
+  `gofmt -l . && go vet ./... && go test ./...`: all passed (2026-12-07). `devc-sbx2 up`'s proxy
+  image build compiled it too.
 - **Whitespace in the token is exit 3, not 2.** `readCredential` (shared, reused as is) refuses a
   value of more than one word with exit 3 for every service, never echoing it. The contract
   (`design/devc-sbx-config.md`) now says so.

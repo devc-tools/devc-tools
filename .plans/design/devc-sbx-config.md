@@ -155,7 +155,7 @@ credential, where a service has more than one, is detected from the value (see `
 
 ### `services.jira`
 
-Built ([devc-sbx-jira](../devc-sbx-jira.md)). Jira Cloud through Atlassian's own CLI, `acli`,
+Built ([devc-sbx-jira](../archived/devc-sbx-jira.md)). Jira Cloud through Atlassian's own CLI, `acli`,
 installed in the sandbox image when this block is set and logged in at `up` with a placeholder.
 
 - `credential`: no default; required in the block. A classic Atlassian API token (not `--web`
