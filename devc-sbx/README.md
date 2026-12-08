@@ -79,6 +79,7 @@ this order.
     "deny": [] // always refused, e.g. "*.example.net", "metrics.example.org:443"
   },
   "git": { "name": "Your Name", "email": "you@example.com" }, // optional
+  "herdr": "prompt", // the default: up asks before adding the Herdr machine; "auto", "off"
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu", // optional
   "workspace": { "target": "/workspaces", "maxRepos": 500 }, // the defaults; see "The workspace"
 
@@ -110,28 +111,6 @@ this order.
   }
 }
 ```
-
-**Upgrading an older config:** a top-level `"github"` block now goes under
-`"services": { "github": … }` with the same contents, and `"paths": { "target": … }` is now
-`"workspace": { "target": … }`. `up` refuses the old keys (exit 2) and says where each went;
-nothing is moved for you. Without a `workspace` key the folder is now at `/workspaces` (it used to
-be at its own path): add `"workspace": { "target": "host" }` to keep that (see
-[the workspace](#where-the-folder-is-in-the-sandbox-workspacetarget)).
-
-**Removed `egress` and repo keys** (exit 2 until you delete them): `egress.mode` (`"allow": ["*"]`
-is open, a list without `"*"` an allowlist), `egress.private` (private addresses are reached only
-through an exact `host:port` in `"allow"`; opening the whole local network is no longer
-possible), a repo's `"read"` (a listed repo can always be fetched) and `services.github.unlisted`
-(repos not listed follow `egress`, below).
-
-**`clones` is removed.** Agents now clone into the workspace itself (the folder's top level is
-writable in bind mode), so `up` refuses a `"clones"` key (exit 2): delete it. A sandbox's old
-`devc-sbx-<id>-clones` volume is left alone; copy anything you want out of it first, e.g.
-`docker run --rm -v devc-sbx-<id>-clones:/v -v "$PWD":/out alpine cp -a /v/. /out/`, then
-remove it with `docker volume rm`. A shared `devc-sbx-default-clones` volume (from
-`"volume": "shared"`) carries no sandbox label and is never removed for you
-(`docker volume rm devc-sbx-default-clones`). Want an extra volume in bind mode anyway? Add it as
-an ordinary mount in `devc.jsonc`: `"mounts": ["type=volume,source=my-scratch,target=/scratch"]`.
 
 - **git in the sandbox** trusts every repo (`safe.directory = *` in its `/etc/gitconfig`): on
   Docker Desktop your mounted repos show your Mac user as owner, which git would otherwise refuse
@@ -196,7 +175,7 @@ A mistake in the file stops `up` with a message naming the setting.
 
 ### The GitHub credential
 
-`services.github.credential` says where `up` and `reload` read your GitHub token, on your
+`services.github.credential` says where `up` reads your GitHub token, on your
 machine. The file never holds the token itself. Exactly one of:
 
 - `{ "command": ["gh", "auth", "token"] }` — the default: a command run without a shell (no `~`
@@ -212,15 +191,14 @@ machine. The file never holds the token itself. Exactly one of:
   `chmod 600 <path>`. Missing or empty stops `up`.
 
 The value must be one word (surrounding whitespace and the final newline are trimmed). It goes
-only to the proxy (`secrets/github-token`); the sandbox gets the stand-in. `reload` reads it
-again, so a rotated token reaches a running sandbox without a rebuild.
+only to the proxy (`secrets/github-token`); the sandbox gets the stand-in. `up` on a running
+sandbox reads it again (`credential updated: github`), so a rotated token reaches it without a
+rebuild.
 
 ### Claude without a login
 
 By default Claude Code logs in inside each sandbox (`/login`), and its token sits in
-`~/.claude/.credentials.json` there, where the agent can read it and send it anywhere. `up` says
-so once: `claude: not configured (services.claude); each sandbox keeps its own Claude login`.
-With `services.claude.credential` set, the proxy holds your Claude token instead, as it does your
+`~/.claude/.credentials.json` there, where the agent can read it and send it anywhere. With `services.claude.credential` set, the proxy holds your Claude token instead, as it does your
 GitHub token: the sandbox gets a stand-in, and the proxy swaps it for the real token on
 `api.anthropic.com` only. `/login` is not needed in the sandbox, and the agent can use Claude
 through the proxy but cannot take the token.
@@ -258,8 +236,8 @@ through the proxy but cannot take the token.
    (a `file` must be `chmod 600`; a `command`'s output is never printed). devc-sbx never creates
    a token and never reads Claude Code's own login on your computer (it refreshes and rotates).
 
-4. `devc-sbx build` (or `up`, if it is not running). The summary shows
-   `claude: setup token held by the proxy, used on api.anthropic.com`.
+4. `devc-sbx build` (or `up`, if it is not running). The summary's `services:` line lists
+   `claude`, and `devc-sbx status` shows `claude: setup token held by the proxy`.
 
 - **A Console API key** (`sk-ant-api03-…`) works the same way. devc-sbx tells the two apart by
   their prefix (`sk-ant-oat01-` is a setup token); anything else stops `up` (exit 2, the value
@@ -268,9 +246,11 @@ through the proxy but cannot take the token.
   (`ANTHROPIC_OAUTH_TOKEN`); opencode reads no such token and keeps its own login. With an API
   key, all three (`ANTHROPIC_API_KEY`). `services.claude` needs one of `claude`, `pi`,
   `opencode` in `agents`.
-- **`reload`** reads the credential again, so a new token reaches a running sandbox. Switching
-  between a setup token and an API key, or adding or removing `services.claude`, takes `down`
-  and `up` (the sandbox's environment is set at `up`); `reload` says so.
+- **`up` on a running sandbox** reads the credential again, so a new token reaches it
+  (`credential updated: claude`). Switching between a setup token and an API key, or adding or
+  removing `services.claude`, takes `devc-sbx build` (the sandbox's environment is set when it
+  is built); `up` lists it under `needs build:` and the running proxy keeps the old one until
+  then.
 - **What a setup token cannot do:** it is for using Claude (inference) only. Features that need
   your full claude.ai login (claude.ai connectors, Claude in Chrome, plan and usage details) do
   not work with it.
@@ -319,8 +299,9 @@ By default only reads get through.
 4. `devc-sbx build` (or `up`, if it is not running). `up` reads the site's cloud id from
    `https://<site>/_edge/tenant_info`, installs acli in the image (from Atlassian's apt
    repository: the image needs `apt-get`, as the default Ubuntu image has), and runs
-   `acli jira auth login` in the sandbox with the stand-in. The summary shows
-   `jira: API token held by the proxy, used on api.atlassian.com for <site>; read-only`.
+   `acli jira auth login` in the sandbox with the stand-in. The summary's `services:` line lists
+   `jira (read-only)`, and `devc-sbx status` shows
+   `jira: API token held by the proxy for <site>; read-only`.
 
 Then, in the sandbox: `acli jira workitem search --jql 'project = AB' --limit 10`,
 `acli jira workitem view AB-123`, and so on.
@@ -335,9 +316,9 @@ Then, in the sandbox: `acli jira workitem search --jql 'project = AB' --limit 10
   e.g. `services.jira.write is false; POST /ex/jira/…/rest/api/3/issue is a write`).
 - **Only an API token.** acli's browser login (`acli jira auth login --web`) refreshes and
   rotates its tokens, which the proxy cannot follow; it is not supported.
-- **`reload`** reads the token, the cloud id and `write` again; a new `site` or `email` logs acli
-  in again. Adding or removing `services.jira` takes `devc-sbx build` (acli is part of the
-  image); `reload` says so.
+- **`up` on a running sandbox** reads the token, the cloud id and `write` again; a new `site` or
+  `email` logs acli in again. Adding or removing `services.jira` takes `devc-sbx build` (acli is
+  part of the image); `up` lists it under `needs build:`.
 - **acli's own traffic**: it checks for updates on `api.atlassian.com` (no token), sends usage
   analytics to `as.atlassian.com` on every command and error reports to Sentry. These are
   ordinary hosts: with an allowlist they are refused unless you list them (reads work without
@@ -366,7 +347,8 @@ own settings, which always win.
   `${localEnv:HOME}/.config/devc-sbx/…`.
 - **Bind mount sources must exist.** `up` stops before starting anything when one does not, and
   says what to create; devc-sbx never creates them for you.
-- `reload` does not re-read this file: changes take `devc-sbx build`.
+- Changes to this file take `devc-sbx build`: `up` on a running sandbox lists
+  `devc.jsonc changed since the sandbox was built` under `needs build:`.
 
 ### Claude home
 
@@ -458,8 +440,7 @@ the files above, such as `claude/`, may be mounted.
 For nested containers, use
 [podman-as-docker](#example-docker-inside-the-sandbox-podman-as-docker) rather than the host's
 Docker socket; to reach a service on your computer, add `host.docker.internal:<port>` to
-`egress.allow`. (The `unsafe` key that once lifted the first four refusals is gone: it had no use
-these do not cover, and each value defeated the sandbox. `up` refuses it, exit 2.)
+`egress.allow`.
 
 ### Risky settings: warned, not refused
 
@@ -467,7 +448,7 @@ These weaken the sandbox but have real uses, so they pass, and `up` (also when t
 already up) and `status` name each one every run:
 
 ```
-devc-sbx: WARNING: the user devcontainer weakens the sandbox: --pid=host (the sandbox sees and can signal this machine's processes)
+devc-sbx: warning: devc.jsonc weakens the sandbox: --pid=host (the sandbox sees and can signal this machine's processes)
 ```
 
 - `runArgs` `--pid=host`, `--userns=host`, `--ipc=host`, `--uts=host`, `--cgroupns=host`,
@@ -487,22 +468,26 @@ published port and no egress entry. Install `hc` on your computer from
 <https://releases.herdr.dev/core/install.sh>, or with the Herdr app.
 
 A sandbox's Herdr machine is `devc-sbx-<name>` (`devc-sbx-default`, `devc-sbx-my-project`).
-`up` (and `build`) asks your `hc` whether the sandbox is added (`hc machine ls --json`: a `--via`
-machine with that name whose command execs this sandbox):
+`up` (and `build`) asks your `hc` whether it is added (`hc machine ls --json`: a `--via` machine
+with that name whose command execs this sandbox), and acts on the `herdr` key of
+`config.jsonc`:
 
-- **Not added:** `up` prints the command that adds it. Run it once per sandbox:
+- **`"prompt"`** (the default): on a terminal, `up` asks
+  `Add this sandbox to Herdr as devc-sbx-<name>? [Y/n]`; yes (or Enter) runs
+  `hc machine add --name devc-sbx-<name> --install --via '<devc-sbx> exec <name> -- sh -c'` and
+  prints `herdr: added as devc-sbx-<name>`. No (or no terminal): the command is printed as a
+  hint, and `up` asks again next time.
+- **`"auto"`:** `up` adds it without asking.
+- **`"off"`:** never; the `hc machine add …` command is printed as a hint after each start.
 
-  ```
-  herdr: add it to Herdr once: hc machine add --name devc-sbx-<name> --install --via '<devc-sbx> exec <name> -- sh -c'
-  ```
-
-- **Added:** a rebuilt sandbox has no `hc` in it, so `up` runs `hc machine update devc-sbx-<name>`
-  itself and prints `herdr: updated devc-sbx-<name> in Herdr`. If that fails, it prints why and
-  the command to run later: `herdr: after a rebuild: hc machine update devc-sbx-<name>`.
-- **`hc` not on `PATH`, or its answer unreadable:** `up` prints both commands.
-
-`up` never adds a machine, and nothing `hc` does changes `up`'s exit code. A newer `hc` never
-updates a machine on its own: the app says `run hc machine update <machine>` when it needs it.
+Once added, a rebuilt sandbox has no `hc` in it, so after every start `up` runs
+`hc machine update devc-sbx-<name>` itself (`herdr: updated devc-sbx-<name>`). On a sandbox that
+is already running, `up` adds a missing machine again (asking, with `"prompt"`) and leaves an
+added one alone. `hc` not on `PATH`, or its answer unreadable: nothing is printed. A failing
+`hc machine add` or `update` is a warning followed by the command to run by hand; nothing `hc`
+does changes `up`'s exit code. `devc-sbx rm` removes the machine (`hc machine rm`) with the
+sandbox. A newer `hc` never updates a machine on its own: the app says
+`run hc machine update <machine>` when it needs it.
 
 - **State:** the core's state in the sandbox (terminal records, history, saved screens, and the
   app's spaces, tabs and splits for that machine) is on a Docker volume,
@@ -528,17 +513,21 @@ updates a machine on its own: the app says `run hc machine update <machine>` whe
 ## Commands
 
 ```
-devc-sbx init                           write starter config.jsonc and devc.jsonc (never overwrites)
-devc-sbx up [PATH] [--name NAME]        start a sandbox (PATH: on that folder; none: a volume)
-devc-sbx build [PATH] [--name NAME]     rebuild it: up, replacing it if it is running
-devc-sbx down [NAME]                    stop and remove it (volumes kept)
-devc-sbx rm [NAME] [--yes]              remove it for good: also its volumes and state (asks first)
-devc-sbx status [NAME]                  what is running, the workspace, repos, rules
-devc-sbx ls                             every sandbox: name, mode, state, workspace
-devc-sbx reload [NAME]                  apply changed repo rules, egress and a new token
-devc-sbx exec [NAME] [-- command…]      a shell (or a command) in the sandbox
-devc-sbx version
+devc-sbx init                       write starter config.jsonc and devc.jsonc (never overwrites)
+devc-sbx up [PATH] [--name NAME]    start a sandbox (PATH: on that folder; none: a volume), or
+                                    bring a running one in line with the config
+devc-sbx build [PATH] [--name NAME] rebuild a sandbox (up, replacing a running one)
+devc-sbx down [NAME]                stop a sandbox (its volumes and state are kept)
+devc-sbx rm [NAME] [--yes]          remove a sandbox with its volumes and state (asks first)
+devc-sbx status [NAME]              a sandbox, its workspace, its policy and what it does not match yet
+devc-sbx ls                         every sandbox: name, mode, state, workspace
+devc-sbx exec [NAME] [-- cmd…]      a shell (or a command) in a sandbox
+devc-sbx version                    the version (also --version)
 ```
+
+`devc-sbx --help` (or `-h`, `help`) lists the commands; `devc-sbx <command> --help` (or
+`help <command>`) shows one command's usage and what it does. An unknown command or option prints
+the error, the usage line and where the help is, on stderr (exit 2).
 
 **Names.** A sandbox is its name: its containers, network and volumes are `devc-sbx-<name>-…`,
 its state `~/.cache/devc-sbx/<name>/`, its hostname `<name>` and its Herdr machine
@@ -557,25 +546,68 @@ The other commands take a NAME. Without one, they use the sandbox on a folder ho
 folder (the deepest, if folders are nested; two sandboxes on that same folder need a NAME), else
 `default`. A NAME with no sandbox is exit 2 (`no sandbox named <name>; "devc-sbx ls" lists them`).
 
-Exit codes: 0 ok; 1 something failed (or `rm` declined); 2 bad arguments, config, or a folder
+Exit codes: 0 ok (also `rm` declined); 1 something failed; 2 bad arguments, config, or a folder
 that cannot be protected, or a credential file others can read; 3 Docker or `gh` missing, not
 running, or not logged in, or the GitHub credential not found (unset variable, missing file,
 failing command).
 
-`build` is `up` that replaces a running sandbox instead of stopping at "already up": it reads
-your tokens first, then removes the containers and starts new ones, so a token that cannot be
-read leaves the running sandbox as it was. Volumes and the network are kept, as by `down`.
-Running programs in the sandbox are lost.
+### Output
 
-`reload` applies `services.github` and `egress` changes to a running sandbox. Changes to agents,
-git identity, image, `workspace` or `devc.jsonc` need `devc-sbx build`.
+Results go to stdout, under a heading naming the sandbox: `Up:`, `Already up:`, `Rebuilt:`,
+`Down:`, `Not running:`, `Removed:`, `Status:`. Progress (`Building the proxy image (first run
+only)…`, `Starting the sandbox…`, the image and devcontainer build logs) goes to stderr, as do
+warnings (`devc-sbx: warning: …`) and errors (`devc-sbx: …`), so `devc-sbx up | cat` shows only
+the result. What to run next is a blank line and `command   note` rows:
+
+```
+$ devc-sbx up ~/code/acme
+Starting the sandbox…                                   # stderr
+Up: acme
+  bind ~/code/acme at /workspaces · 2 repos, 1 worktree frozen
+  services: github (2 repos), claude, jira (read-only)
+  herdr: added as devc-sbx-acme
+
+  devc-sbx exec acme    open a shell
+  devc-sbx status acme  rules, mounts and services in full
+```
+
+`up` prints a short summary: the workspace, the services and Herdr. The full policy is in
+`status`.
+
+### `up` on a running sandbox
+
+`up` never restarts a running sandbox. It brings it in line with the config and prints only what
+it changed:
+
+- **Applied to the running proxy:** `egress`, `services.github` (repos and their rules, the
+  credential), `services.claude.credential` and `services.jira`'s `credential`, `site`, `email`
+  and `write`, and any credential whose value changed. `policy.json` and the credential files are
+  rewritten in place and the proxy reloads them (`policy updated: acme/api now pushes feature/*`,
+  `credential updated: jira`); a new Jira `site` or `email` logs acli in again.
+- **A missing Herdr machine** is added again (see [Herdr](#herdr)).
+- **Changes that need a new container** are listed under `needs build:`, with
+  `devc-sbx build` as the hint: `agents`, `git`, `image`, `workspace.target`, `services.claude`
+  or `services.jira` added or removed, the Claude credential switched between a setup token and
+  an API key, `devc.jsonc`, and repos or worktrees added to or removed from a mounted folder.
+
+`build` is `up` that replaces a running sandbox: it reads your tokens first, then removes the
+containers and starts new ones, so a token that cannot be read leaves the running sandbox as it
+was. Volumes and the network are kept, as by `down`. Running programs in the sandbox are lost.
+
+`status` shows the same two lists for a running sandbox, without reading any credential:
+`config changed:` (what `up` would apply, as key paths such as
+`services.github.repos."acme/api".push`) and `needs build:`. They are measured against
+`~/.cache/devc-sbx/<name>/applied.json`, what the sandbox was built and last brought in line
+with.
 
 `rm` removes what `down` does, then every Docker volume labelled with the sandbox's name (the
 volume workspace, the herdr-core state) and its state in `~/.cache/devc-sbx/<name>/`. It never
 touches a sandbox's folder, the proxy's shared `devc-sbx-proxy-cache` or a volume without the label. It
-first lists what goes; for a volume workspace, the unpushed branches and uncommitted files in it
-when the sandbox is running (otherwise it says to `up` first to see them). Then it asks `Remove these? [y/N]`; `--yes` skips the question, and is needed
-when not run from a terminal.
+also removes the sandbox's Herdr machine. It first lists what goes; for a volume workspace, the
+unpushed branches and uncommitted files in it when the sandbox is running (otherwise it says to
+`up` first to see them). Then it asks `Remove these? [y/N]`; anything but yes removes nothing
+(`Nothing removed.`, exit 0). `--yes` skips the listing and the question, and is needed when not
+run from a terminal.
 
 ## The workspace: bind or volume
 
@@ -660,8 +692,8 @@ devc-sbx exec -- git clone https://github.com/<owner>/<repo> /workspaces/<repo>
 
 There is no freeze (nothing in the volume is ever read on your computer). `down` keeps the volume, so the next `up` finds the
 work where it was. `status` lists, when the sandbox is running, each repo in the volume with
-unpushed commits, branches never pushed and uncommitted files (`start it (devc-sbx up) to see
-unpushed work` otherwise). `devc-sbx rm` deletes the volume after showing the same list. With
+unpushed commits, branches never pushed and uncommitted files under `not pushed:`
+(`not pushed: unknown (the sandbox is not running)` otherwise). `devc-sbx rm` deletes the volume after showing the same list. With
 `workspace.target` `"host"`, `up` refuses a volume sandbox (exit 2): `"host"` is for a folder.
 
 ### Where the folder is in the sandbox: `workspace.target`
@@ -720,7 +752,8 @@ skips it.
   token (`secrets/github-token`, readable only by you, seen only by the proxy) and, with
   `services.claude`, your Claude token (`secrets/anthropic-credential`, the same), with
   `services.jira`, your Atlassian API token (`secrets/jira-token`, the same), the proxy's
-  certificate, the risky settings found at the last `up` (`warnings.json`),
+  certificate, the risky settings found at the last `up` (`warnings.json`), what the running
+  sandbox was built and last brought in line with (`applied.json`, no secrets),
   the workspace it mounted (`workspace.json`), the sandbox's environment for login shells
   (`login-env.sh`) and the generated container config (`devcontainer/`, also a volume sandbox's
   `${localWorkspaceFolder}`).

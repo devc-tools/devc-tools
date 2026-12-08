@@ -1,5 +1,5 @@
-// devc-sbx: a devcontainer sandbox whose GitHub access goes through a credential-injecting
-// proxy. See README.md.
+// devc-sbx: a sandbox for coding agents whose service credentials (GitHub, Jira, Claude) a proxy
+// holds. See README.md. Help, usage errors and dispatch; the commands are in commands.ts.
 
 import {
   build,
@@ -9,7 +9,6 @@ import {
   exec,
   init,
   ls,
-  reload,
   rm,
   status,
   up,
@@ -21,26 +20,109 @@ import {
   runEmbeddedDevcontainerCli,
 } from '../../devc/devcontainer_selfexec.ts';
 
+/** `devc-sbx --help`. */
 export const USAGE =
-  `devc-sbx — a sandbox for agents whose GitHub access goes through a proxy
+  `devc-sbx — a sandbox for coding agents; a proxy holds the credentials for the services
+they use (GitHub, Jira, Claude) and applies your rules to every request
 
-Usage:
-  devc-sbx init                         write a starter ~/.config/devc-sbx/config.jsonc
-  devc-sbx up [PATH] [--name NAME]      start a sandbox (PATH: mount that folder; none: a
-                                        volume of its own, the sandbox "default")
-  devc-sbx build [PATH] [--name NAME]   rebuild it: up, replacing it if it is running
-  devc-sbx down [NAME]                  stop and remove it (volumes kept)
-  devc-sbx rm [NAME] [--yes]            remove it with its volumes and state (asks first)
-  devc-sbx status [NAME]                containers, workspace, repos, policy
-  devc-sbx ls                           list sandboxes
-  devc-sbx reload [NAME]                re-read repo rules and the GitHub token
-  devc-sbx exec [NAME] [-- cmd…]        a shell (or cmd) in the sandbox
-  devc-sbx version
+Usage: devc-sbx <command> [options]
+
+Commands:
+  init                                write starter config files to ~/.config/devc-sbx/
+  up      [PATH] [--name NAME]
+                                      start a sandbox, or bring a running one in line with the config
+                                      (PATH: mount that folder; none: a volume of its own)
+  build   [PATH] [--name NAME]
+                                      rebuild a sandbox (up, replacing a running one)
+  down    [NAME]                      stop a sandbox (its volumes and state are kept)
+  rm      [NAME] [--yes]              remove a sandbox with its volumes and state
+  status  [NAME]                      show a sandbox, its workspace and its policy
+  ls                                  list sandboxes
+  exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
+  version                             print the version (also --version)
+
+Options for every command:
+  -h, --help                          show the command's help
 
 NAME defaults to the sandbox for the current folder, else "default".
+Run "devc-sbx help <command>" or "devc-sbx <command> --help" for details.
 
-Exit codes: 0 ok, 1 failure, 2 bad arguments/config/folder, 3 Docker or gh missing or
-logged out.`;
+Exit codes: 0 ok, 1 failure, 2 bad arguments, config or folder,
+3 Docker or gh missing, not running or not logged in.`;
+
+/** Each command's `Usage:` line. */
+const USAGE_LINE: Record<string, string> = {
+  init: 'Usage: devc-sbx init',
+  up: 'Usage: devc-sbx up [PATH] [--name NAME]',
+  build: 'Usage: devc-sbx build [PATH] [--name NAME]',
+  down: 'Usage: devc-sbx down [NAME]',
+  rm: 'Usage: devc-sbx rm [NAME] [--yes]',
+  status: 'Usage: devc-sbx status [NAME]',
+  ls: 'Usage: devc-sbx ls',
+  exec: 'Usage: devc-sbx exec [NAME] [-- cmd…]',
+  version: 'Usage: devc-sbx version',
+};
+
+/** `devc-sbx <command> --help`: the command's usage line and what it does. */
+export const COMMAND_HELP: Record<string, string> = {
+  init: `${USAGE_LINE.init}
+
+Writes starter files to ~/.config/devc-sbx/ and never overwrites one that exists:
+  config.jsonc   the services the sandbox may use (GitHub repos, Jira, Claude) and their
+                 rules, egress, agents, workspace (target, maxRepos), herdr
+  devc.jsonc     your own devcontainer additions (Features, mounts, settings)`,
+  up: `${USAGE_LINE.up}
+
+Starts a sandbox. Without PATH, its workspace is a Docker volume of its own and nothing
+on this machine is mounted. With PATH, that folder is mounted read-write as the
+workspace; the git settings of its repos are made read-only.
+
+If the sandbox is already running, brings it in line with the config: service rules
+and credentials are applied to the running proxy, and its Herdr machine is added again
+if it is missing. Changes that need a new container are listed; "devc-sbx build"
+applies them.
+
+Options:
+  --name NAME      the sandbox's name (default: the folder's name with PATH,
+                   "default" without); its Herdr machine is devc-sbx-NAME
+
+Needs Docker running, and "gh auth login" for GitHub.`,
+  build: `${USAGE_LINE.build}
+
+Like up, but replaces a running sandbox. Use it after changing agents, git, image,
+workspace target, services added or removed, or devc.jsonc, or after adding or removing
+repos in a mounted folder.`,
+  down: `${USAGE_LINE.down}
+
+Stops a sandbox and removes its containers. Volumes and state are kept;
+"devc-sbx up" starts it again.`,
+  rm: `${USAGE_LINE.rm}
+
+Removes a sandbox with its volumes, state and Herdr machine, after listing them and
+asking. A mounted folder is never touched.
+
+Options:
+  --yes   do not ask (required when not run from a terminal)`,
+  status: `${USAGE_LINE.status}
+
+Shows a sandbox's containers, workspace, repos and policy, and anything in the config it
+does not match yet.`,
+  ls: `${USAGE_LINE.ls}
+
+Lists every sandbox on this machine: name, mode, state and workspace.`,
+  exec: `${USAGE_LINE.exec}
+
+Opens a login shell in a sandbox. With "-- cmd…", runs cmd and exits with its exit code.`,
+  version: `${USAGE_LINE.version}
+
+Prints the version (also devc-sbx --version).`,
+};
+
+/** The two lines after an unknown command (and all there is with no command). */
+const GENERAL_POINTER = [
+  'Usage: devc-sbx <command> [options]',
+  'Run "devc-sbx --help" for the list of commands.',
+].join('\n');
 
 interface Parsed {
   command: string;
@@ -50,6 +132,8 @@ interface Parsed {
   name?: string;
   flags: Set<string>;
   cmd: string[];
+  /** `--help`/`-h` anywhere among the command's arguments: show its help, do nothing else. */
+  help?: boolean;
 }
 
 const FLAGS: Record<string, string[]> = {
@@ -60,23 +144,44 @@ const FLAGS: Record<string, string[]> = {
   rm: ['--yes'],
   status: [],
   ls: [],
-  reload: [],
   exec: [],
   version: [],
 };
 
 /** Commands whose one argument is a PATH, and those whose one argument is a NAME. */
 const TAKES_PATH = ['up', 'build'];
-const TAKES_NAME = ['down', 'rm', 'status', 'reload', 'exec'];
+const TAKES_NAME = ['down', 'rm', 'status', 'exec'];
+
+/** Exit 2: `devc-sbx: <message>`, the command's usage line, and where its help is. */
+function commandUsageError(command: string, message: string): SandboxError {
+  return usageError(
+    [
+      message,
+      USAGE_LINE[command],
+      `Run "devc-sbx ${command} --help" for details.`,
+    ].join('\n'),
+  );
+}
+
+function unknownCommand(command: string): SandboxError {
+  return usageError(`unknown command "${command}"\n${GENERAL_POINTER}`);
+}
 
 /** Parses argv. Throws (exit 2) on anything it does not know, `-p`/`--profile` included. */
 export function parseArgs(argv: string[]): Parsed {
   const [command, ...rest] = argv;
-  if (command === undefined) throw usageError(`no command\n\n${USAGE}`);
-  if (!(command in FLAGS)) {
-    throw usageError(`unknown command "${command}"\n\n${USAGE}`);
+  if (command === undefined) {
+    throw new SandboxError(GENERAL_POINTER, EXIT.usage, { bare: true });
   }
+  if (!(command in FLAGS)) throw unknownCommand(command);
   const parsed: Parsed = { command, flags: new Set(), cmd: [] };
+  // --help wins over any other argument (not over exec's command after "--").
+  const own = command === 'exec' && rest.includes('--')
+    ? rest.slice(0, rest.indexOf('--'))
+    : rest;
+  if (own.some((a) => a === '--help' || a === '-h')) {
+    return { ...parsed, help: true };
+  }
   let positional = false;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
@@ -87,35 +192,77 @@ export function parseArgs(argv: string[]): Parsed {
     if (a.startsWith('-')) {
       const [flag, inline] = a.split(/=(.*)/s, 2);
       if (!FLAGS[command].includes(flag)) {
-        throw usageError(`unknown option "${a}" for ${command}`);
+        throw commandUsageError(
+          command,
+          `unknown option "${a}" for ${command}`,
+        );
       }
       if (flag === '--name') {
         const v = inline ?? rest[++i];
-        if (v === undefined) throw usageError('--name needs a value');
+        if (v === undefined) {
+          throw commandUsageError(command, '--name needs a value');
+        }
         parsed.name = v;
       } else {
-        if (inline !== undefined) throw usageError(`${flag} takes no value`);
+        if (inline !== undefined) {
+          throw commandUsageError(command, `${flag} takes no value`);
+        }
         parsed.flags.add(flag);
       }
       continue;
     }
-    if (positional) throw usageError(`unexpected argument "${a}"`);
+    if (
+      positional ||
+      !(TAKES_PATH.includes(command) || TAKES_NAME.includes(command))
+    ) {
+      throw commandUsageError(
+        command,
+        `unexpected argument "${a}" for ${command}`,
+      );
+    }
     if (TAKES_PATH.includes(command)) parsed.path = a;
-    else if (TAKES_NAME.includes(command)) parsed.name = a;
-    else throw usageError(`unexpected argument "${a}"`);
+    else parsed.name = a;
     positional = true;
   }
   return parsed;
 }
 
-export async function run(argv: string[], deps?: Deps): Promise<number> {
-  if (argv[0] === '-h' || argv[0] === '--help' || argv[0] === 'help') {
-    console.log(USAGE);
+/** Where `run` prints help and the version. */
+export interface Io {
+  out(line: string): void;
+}
+
+/** Runs one command line; help, version and the commands. Throws a command's failure. */
+export async function run(
+  argv: string[],
+  deps?: Deps,
+  io: Io = { out: (l) => console.log(l) },
+): Promise<number> {
+  const [first, ...rest] = argv;
+  if (first === '-h' || first === '--help') {
+    io.out(USAGE);
+    return EXIT.ok;
+  }
+  if (first === 'help') {
+    if (rest.length === 0) {
+      io.out(USAGE);
+      return EXIT.ok;
+    }
+    if (!(rest[0] in COMMAND_HELP)) throw unknownCommand(rest[0]);
+    io.out(COMMAND_HELP[rest[0]]);
+    return EXIT.ok;
+  }
+  if (first === '--version') {
+    io.out(`devc-sbx ${VERSION}`);
     return EXIT.ok;
   }
   const p = parseArgs(argv);
+  if (p.help) {
+    io.out(COMMAND_HELP[p.command]);
+    return EXIT.ok;
+  }
   if (p.command === 'version') {
-    console.log(`devc-sbx ${VERSION}`);
+    io.out(`devc-sbx ${VERSION}`);
     return EXIT.ok;
   }
   const d = deps ?? defaultDeps();
@@ -134,12 +281,24 @@ export async function run(argv: string[], deps?: Deps): Promise<number> {
       return await status(d, p.name);
     case 'ls':
       return await ls(d);
-    case 'reload':
-      return await reload(d, p.name);
     case 'exec':
       return await exec(d, p.name, p.cmd);
   }
-  throw usageError(`unknown command "${p.command}"`);
+  throw unknownCommand(p.command);
+}
+
+/** The text a failure prints on stderr: `devc-sbx: <message>`, or a bare one as it is. */
+export function errorText(err: unknown): { text: string; code: number } {
+  if (err instanceof SandboxError) {
+    return {
+      text: err.bare ? err.message : `devc-sbx: ${err.message}`,
+      code: err.code,
+    };
+  }
+  return {
+    text: `devc-sbx: ${err instanceof Error ? err.stack : err}`,
+    code: EXIT.runtime,
+  };
 }
 
 if (import.meta.main && Deno.args[0] === DEVCONTAINER_SUBCOMMAND) {
@@ -152,13 +311,9 @@ if (import.meta.main) {
   try {
     code = await run(Deno.args);
   } catch (err) {
-    if (err instanceof SandboxError) {
-      console.error(`devc-sbx: ${err.message}`);
-      code = err.code;
-    } else {
-      console.error(`devc-sbx: ${err instanceof Error ? err.stack : err}`);
-      code = EXIT.runtime;
-    }
+    const e = errorText(err);
+    console.error(e.text);
+    code = e.code;
   }
   Deno.exit(code);
 }

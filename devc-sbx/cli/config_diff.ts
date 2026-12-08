@@ -1,0 +1,286 @@
+// What a running sandbox was built and last brought in line with (`applied.json`), and how the
+// config differs from it. The one place keys are classified as live (`up` applies them to the
+// running proxy) or build (they need a new container: `needs build:`); `up` and `status` share it.
+
+import { CONFIG_FILE, type SandboxConfig } from './config.ts';
+import { type ClaudeKind, KIND_NAME } from './claude.ts';
+import type { FolderPlan } from './folder.ts';
+import { checkoutCounts } from './output.ts';
+
+/** `applied.json`: no secrets. */
+export interface Applied {
+  /** The validated config the sandbox runs with (live keys as last applied). */
+  config: SandboxConfig;
+  /** The user devcontainer file the container was built with. */
+  devc: DevcFile | null;
+  /** Bind: every checkout the folder plan found (host paths, sorted); volume: []. */
+  checkouts: string[];
+  /** How many of `checkouts` are repos and worktrees (the `needs build:` line names them). */
+  frozen: { repos: number; worktrees: number };
+  /** The Claude credential's kind the sandbox's env was made for. */
+  claudeKind: ClaudeKind | null;
+}
+
+/** A user devcontainer file by its path and content. */
+export interface DevcFile {
+  path: string;
+  sha256: string;
+}
+
+/** The user devcontainer file at `path` (null: none), by content. */
+export async function devcFile(path: string | null): Promise<DevcFile | null> {
+  if (path === null) return null;
+  const bytes = await Deno.readFile(path);
+  const sum = await crypto.subtle.digest('SHA-256', bytes);
+  const hex = [...new Uint8Array(sum)]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+  return { path, sha256: hex };
+}
+
+/** A bind sandbox's checkouts, as `applied.json` keeps them. */
+export interface Checkouts {
+  checkouts: string[];
+  repos: number;
+  worktrees: number;
+}
+
+/** The folder plan's checkouts: repos are `primary` and `bare`, worktrees `worktree`. */
+export function checkoutsOf(plan: FolderPlan | null): Checkouts {
+  if (plan === null) return { checkouts: [], repos: 0, worktrees: 0 };
+  const count = (...kinds: string[]) =>
+    plan.checkouts.filter((c) => kinds.includes(c.kind)).length;
+  return {
+    checkouts: plan.checkouts.map((c) => c.path).sort(),
+    repos: count('primary', 'bare'),
+    worktrees: count('worktree'),
+  };
+}
+
+/** The record of what was just started. */
+export function appliedAtStart(
+  config: SandboxConfig,
+  devc: DevcFile | null,
+  plan: FolderPlan | null,
+  claudeKind: ClaudeKind | null,
+): Applied {
+  const c = checkoutsOf(plan);
+  return {
+    config,
+    devc,
+    checkouts: c.checkouts,
+    frozen: { repos: c.repos, worktrees: c.worktrees },
+    claudeKind,
+  };
+}
+
+/** `applied.json`, or null when it is missing or not readable. */
+export async function readApplied(path: string): Promise<Applied | null> {
+  try {
+    const raw = JSON.parse(await Deno.readTextFile(path));
+    if (
+      typeof raw !== 'object' || raw === null ||
+      typeof raw.config !== 'object' || raw.config === null ||
+      !Array.isArray(raw.checkouts) || typeof raw.frozen !== 'object'
+    ) {
+      return null;
+    }
+    return raw as Applied;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeApplied(
+  path: string,
+  applied: Applied,
+): Promise<void> {
+  await Deno.writeTextFile(path, JSON.stringify(applied, null, 2) + '\n', {
+    mode: 0o644,
+  });
+  await Deno.chmod(path, 0o644);
+}
+
+function same(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Whether `services.claude` and `services.jira` are build items: added or removed (and, for
+ * Claude, its credential's kind changed, when `claudeKind` is known: `up` reads it, `status`
+ * does not).
+ */
+export function serviceBuildItems(
+  applied: Applied,
+  config: SandboxConfig,
+  claudeKind?: ClaudeKind | null,
+): { claude: boolean; jira: boolean } {
+  const was = applied.config.services;
+  const now = config.services;
+  return {
+    claude: (was.claude === undefined) !== (now.claude === undefined) ||
+      (claudeKind !== undefined && now.claude !== undefined &&
+        claudeKind !== applied.claudeKind),
+    jira: (was.jira === undefined) !== (now.jira === undefined),
+  };
+}
+
+/**
+ * The live keys that differ from what the sandbox runs with, as key paths with quoted map keys
+ * (`services.github.repos."acme/api".push`). A service added or removed is a build item, not
+ * here.
+ */
+export function liveChanges(applied: Applied, config: SandboxConfig): string[] {
+  const was = applied.config;
+  const out: string[] = [];
+  for (const k of ['allow', 'deny'] as const) {
+    if (!same(was.egress[k], config.egress[k])) out.push(`egress.${k}`);
+  }
+  const gw = was.services.github;
+  const gn = config.services.github;
+  if (!same(gw.credential, gn.credential)) {
+    out.push('services.github.credential');
+  }
+  const repos = [
+    ...new Set([...Object.keys(gw.repos), ...Object.keys(gn.repos)]),
+  ].sort();
+  for (const repo of repos) {
+    const key = `services.github.repos.${JSON.stringify(repo)}`;
+    const a = gw.repos[repo];
+    const b = gn.repos[repo];
+    if (a === undefined || b === undefined) {
+      out.push(key);
+      continue;
+    }
+    for (const f of ['push', 'tags', 'workflows'] as const) {
+      if (!same(a[f], b[f])) out.push(`${key}.${f}`);
+    }
+  }
+  const cw = was.services.claude;
+  const cn = config.services.claude;
+  if (
+    cw !== undefined && cn !== undefined && !same(cw.credential, cn.credential)
+  ) {
+    out.push('services.claude.credential');
+  }
+  const jw = was.services.jira;
+  const jn = config.services.jira;
+  if (jw !== undefined && jn !== undefined) {
+    for (const f of ['credential', 'site', 'email', 'write'] as const) {
+      if (!same(jw[f], jn[f])) out.push(`services.jira.${f}`);
+    }
+  }
+  return out;
+}
+
+/** What the folder holds now: its checkouts, or why it cannot be walked. */
+export type FolderNow = Checkouts | { error: string };
+
+/** A build key's value as `needs build:` writes it. */
+function shown(v: string | string[] | undefined): string {
+  if (v === undefined) return '(none)';
+  return Array.isArray(v) ? (v.join(', ') || '(none)') : v;
+}
+
+/**
+ * The `needs build:` items: build keys that differ from what the container was built with.
+ * `claudeKind` only from `up` (it reads the credential); `folder` for a bind sandbox, labelled
+ * `folderLabel` (`~/code/acme`).
+ */
+export function buildItems(
+  applied: Applied,
+  now: {
+    config: SandboxConfig;
+    devc: DevcFile | null;
+    folder: FolderNow | null;
+    folderLabel?: string;
+    claudeKind?: ClaudeKind | null;
+  },
+): string[] {
+  const was = applied.config;
+  const cfg = now.config;
+  const items: string[] = [];
+  const value = (
+    key: string,
+    a: string | string[] | undefined,
+    b: string | string[] | undefined,
+  ) => {
+    if (!same(a, b)) {
+      items.push(
+        `${key} is ${shown(b)} in ${CONFIG_FILE}; the sandbox has ${shown(a)}`,
+      );
+    }
+  };
+  value('agents', was.agents, cfg.agents);
+  value('git.name', was.git.name, cfg.git.name);
+  value('git.email', was.git.email, cfg.git.email);
+  value('image', was.image, cfg.image);
+  value('workspace.target', was.workspace.target, cfg.workspace.target);
+  for (const svc of ['claude', 'jira'] as const) {
+    const a = was.services[svc] !== undefined;
+    const b = cfg.services[svc] !== undefined;
+    if (a && !b) items.push(`services.${svc} was removed from ${CONFIG_FILE}`);
+    if (!a && b) items.push(`services.${svc} was added to ${CONFIG_FILE}`);
+  }
+  if (
+    now.claudeKind !== undefined && now.claudeKind !== null &&
+    applied.claudeKind !== null && now.claudeKind !== applied.claudeKind &&
+    was.services.claude !== undefined
+  ) {
+    items.push(
+      `services.claude.credential is now ${
+        KIND_NAME[now.claudeKind]
+      }; the sandbox has ${KIND_NAME[applied.claudeKind]}`,
+    );
+  }
+  if (!same(applied.devc, now.devc)) {
+    items.push('devc.jsonc changed since the sandbox was built');
+  }
+  if (now.folder !== null) {
+    const label = now.folderLabel ?? 'the folder';
+    if ('error' in now.folder) {
+      items.push(`${label}: ${now.folder.error}`);
+    } else if (!same(now.folder.checkouts, applied.checkouts)) {
+      items.push(
+        `${label} now holds ${
+          checkoutCounts(now.folder.repos, now.folder.worktrees)
+        }; the sandbox froze ${
+          checkoutCounts(applied.frozen.repos, applied.frozen.worktrees)
+        }`,
+      );
+    }
+  }
+  return items;
+}
+
+/**
+ * `applied` after `up` brought the running sandbox in line with `config`: the live keys take
+ * the new values; the build keys keep what the container was built with. `herdr` and
+ * `workspace.maxRepos` change what `up` does, not the sandbox: the new values.
+ */
+export function appliedAfterLive(
+  applied: Applied,
+  config: SandboxConfig,
+): Applied {
+  const was = applied.config;
+  const now = config.services;
+  const claude = was.services.claude !== undefined && now.claude !== undefined
+    ? now.claude
+    : was.services.claude;
+  const jira = was.services.jira !== undefined && now.jira !== undefined
+    ? now.jira
+    : was.services.jira;
+  return {
+    ...applied,
+    config: {
+      ...was,
+      egress: config.egress,
+      herdr: config.herdr,
+      workspace: { ...was.workspace, maxRepos: config.workspace.maxRepos },
+      services: {
+        github: now.github,
+        ...(claude === undefined ? {} : { claude }),
+        ...(jira === undefined ? {} : { jira }),
+      },
+    },
+  };
+}

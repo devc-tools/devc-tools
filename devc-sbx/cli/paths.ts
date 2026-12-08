@@ -117,6 +117,8 @@ export interface StatePaths {
   workspace: string;
   /** How to reach the sandbox: user, workspace folder, remote env. */
   connection: string;
+  /** What the running sandbox was built and last brought in line with (0644, no secrets). */
+  applied: string;
   /** The devcontainer config dir: `devcontainer.json`, `Dockerfile`, its `ca.crt`. */
   devcontainerDir: string;
   devcontainerJson: string;
@@ -141,6 +143,7 @@ export function statePaths(home: string, name: string): StatePaths {
     warnings: `${dir}/warnings.json`,
     workspace: `${dir}/workspace.json`,
     connection: `${dir}/connection.json`,
+    applied: `${dir}/applied.json`,
     devcontainerDir,
     devcontainerJson: `${devcontainerDir}/devcontainer.json`,
   };

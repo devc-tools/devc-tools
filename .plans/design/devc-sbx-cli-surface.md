@@ -178,9 +178,9 @@ Up: default
   services: github (2 repos), claude
   herdr: added as devc-sbx-default
 
-  devc-sbx exec           open a shell
+  devc-sbx exec         open a shell
   devc-sbx exec -- git clone https://github.com/acme/api /workspaces/api
-                          clone a repo into it
+                        clone a repo into it
 ```
 
 Bind, with a frozen extra mount from devc.jsonc:
@@ -194,8 +194,8 @@ Up: acme
   services: github (2 repos), claude, jira (read-only)
   herdr: added as devc-sbx-acme
 
-  devc-sbx exec acme      open a shell
-  devc-sbx status acme    rules, mounts and services in full
+  devc-sbx exec acme    open a shell
+  devc-sbx status acme  rules, mounts and services in full
 ```
 
 Claude not configured (left out of `services:`), the Herdr machine updated after a rebuild:
@@ -207,7 +207,8 @@ Up: scratch
   services: github (2 repos)
   herdr: updated devc-sbx-scratch
 
-  devc-sbx exec scratch   open a shell
+  devc-sbx exec scratch
+                        open a shell
 ```
 
 ### Names and modes
@@ -236,16 +237,16 @@ Up: default
 Add this sandbox to Herdr as devc-sbx-default? [Y/n] y
   herdr: added as devc-sbx-default
 
-  devc-sbx exec           open a shell
+  devc-sbx exec         open a shell
 
 $ devc-sbx up                        # "herdr": "prompt", answered n (asked again at the next up)
 Up: default
   …
 Add this sandbox to Herdr as devc-sbx-default? [Y/n] n
 
-  devc-sbx exec           open a shell
+  devc-sbx exec         open a shell
   hc machine add --name devc-sbx-default --install --via '/usr/local/bin/devc-sbx exec default -- sh -c'
-                          add it to Herdr
+                        add it to Herdr
 
 $ devc-sbx up                        # "herdr": "off": the same hint, no question
 $ devc-sbx up                        # "herdr": "auto": "herdr: added as devc-sbx-default", no question
@@ -278,7 +279,7 @@ Already up: default
     workspace.target is /work in config.jsonc; the sandbox has /workspaces
     services.jira was added to config.jsonc
 
-  devc-sbx build          rebuild with these changes
+  devc-sbx build        rebuild with these changes
 ```
 
 ### Warnings and errors
@@ -325,7 +326,7 @@ Rebuilt: default
   volume devc-sbx-default-workspace at /workspaces
   services: github (2 repos), claude
 
-  devc-sbx exec           open a shell
+  devc-sbx exec         open a shell
 ```
 
 ## down

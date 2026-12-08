@@ -30,6 +30,7 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | —     | [devc-sbx-config-contract](../devc-sbx-config-contract.md)     | Config in line with [the contract](devc-sbx-config.md): `egress` is `{ allow, deny }` (`"*"` = any public host); repo `read` removed; `services.github.credential` (env, file or command)                                  |
 | —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host from `services.claude.credential` (kind from the prefix); own placeholder in the sandbox, swapped only on api.anthropic.com                                          |
 | —     | [devc-sbx-names](../archived/devc-sbx-names.md)                | A sandbox is a name: `up [PATH] [--name NAME]` (no PATH: volume `default`), record `sandbox.json`, `[NAME]` elsewhere, `ls`; `workspace.mode` gone, `workspace.maxRepos` added                                             |
+| —     | [devc-sbx-cli-output](../archived/devc-sbx-cli-output.md)      | Help per command, one output convention (stdout results, stderr progress), `up` converging a running sandbox (`reload` removed), `herdr` key, `rm`/`status` layout, old-layout refusals removed                            |
 | —     | [devc-sbx-jira](../archived/devc-sbx-jira.md)                  | `services.jira`: Atlassian's `acli` in the sandbox with a placeholder API token; the proxy swaps it inside Basic auth on `api.atlassian.com`, the site's Jira paths only; `write: false` (default) lets only reads through |
 | later | (not written)                                                  | GitHub App tokens, release publishing of the image                                                                                                                                                                         |
 
@@ -95,7 +96,7 @@ host
   config, exec path — devc web's single connection path rule applies). The two meet only at the
   policy file (JSON Schema + shared fixtures).
 - **Proxy runs as a sidecar container**, one per sandbox, not on the host.
-- **Phase-1 credential**: the host's `gh auth token`, read at `up` (and `reload`); since
+- **Phase-1 credential**: the host's `gh auth token`, read at `up`; since
   devc-sbx-config-contract, `services.github.credential` may name an environment variable, a
   file or another command instead. GitHub App installation tokens
   scoped to the configured repos are a later hardening step.
@@ -181,20 +182,20 @@ host
   shared one, as the user's own mounts.
 - **The Claude credential in the proxy** (devc-sbx-claude-credential, decided and built
   2026-12-07): `services.claude.credential` (env, file or command, like GitHub's; no default) is
-  read on the host at `up` and `reload`; a `claude setup-token` token (`sk-ant-oat01-`) or a
+  read on the host at `up`; a `claude setup-token` token (`sk-ant-oat01-`) or a
   Console key (`sk-ant-api03-`), told apart by prefix. The proxy alone holds it
   (`secrets/anthropic-credential`); the sandbox gets an own placeholder carrying the real prefix
   in `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, and the proxy
   MITMs `api.anthropic.com` (the only host the capture pass saw the credential go to) and swaps it
   there, in its own header only. No helper creates the token; the user runs `claude setup-token`
-  and stores it. Unset: each sandbox keeps its own login, and `up` says so once.
+  and stores it. Unset: each sandbox keeps its own login (`up` adds no note).
 - **Jira through acli, the token in the proxy** (devc-sbx-jira, decided and built 2026-12-07):
   `services.jira` (`credential`, `site`, `email`, `write`) installs Atlassian's `acli` in the
   image (apt) and logs it in at `up` with its own placeholder; the proxy holds the classic API
   token (`secrets/jira-token`) and swaps the placeholder inside `Authorization: Basic
   base64(<email>:<token>)` on `api.atlassian.com` only, under `/ex/jira/<cloudId>/` and
   `/cli/<cloudId>/api/v1/jira/` (the capture pass saw the token nowhere else). The CLI reads the
-  cloud id from the site's `/_edge/tenant_info` at `up` and `reload`. `write: false` (default)
+  cloud id from the site's `/_edge/tenant_info` at `up`. `write: false` (default)
   lets only `GET`/`HEAD`/`OPTIONS` and acli's three search `POST`s through there. acli over the
   Teamwork Graph CLI (`twg`) for now; Atlassian plans to deprecate acli. Policy version 3.
 - **No git audit, no `unsafe`** (decided 2026-12-07, to simplify: features without a concrete
@@ -209,8 +210,26 @@ host
   `unsafe` (which lifted the network, privileged, SYS_ADMIN and Docker-socket refusals) is
   removed: no concrete use case, each value defeated the sandbox's purpose; podman-as-docker
   covers nested containers and `egress.allow` with `host.docker.internal:<port>` covers host
-  services. Those refusals are permanent; an `unsafe` key is refused (exit 2) like the other
-  removed keys.
+  services. Those refusals are permanent; an `unsafe` key is an unknown key (exit 2).
+- **`up` converges; no `reload`** (devc-sbx-cli-output, decided with the user 2026-12-07). `up` on
+  a running sandbox never restarts it: it applies the live keys (`egress`, `services.github`, the
+  Claude and Jira credentials, Jira's `site`, `email` and `write`, and changed credential values)
+  to the running proxy (`policy.json` and `secrets/` in place, one SIGHUP; acli logs in again on a
+  new site or email), adds a missing Herdr machine, and lists what needs a new container under
+  `needs build:` (agents, git, image, `workspace.target`, a service added or removed, the Claude
+  credential's kind, `devc.jsonc`, a mounted folder's checkouts). `applied.json` in the state
+  dir is what the sandbox was built and last brought in line with; `up` and `status` diff
+  against it (one live/build classification, `config_diff.ts`). `reload` is removed; `build`
+  replaces the containers.
+- **Herdr: `up` adds the machine** (devc-sbx-cli-output, 2026-12-07). `herdr` in config.jsonc:
+  `"prompt"` (default: ask on a terminal), `"auto"`, `"off"` (print the `hc machine add` line).
+  After every start a listed machine gets `hc machine update`; `rm` runs `hc machine rm`. `hc`
+  missing never fails a command.
+- **One output convention** (devc-sbx-cli-output): results on stdout under a heading (`Up:`,
+  `Already up:`, `Rebuilt:`, `Down:`, `Not running:`, `Removed:`, `Status:`); progress (and the
+  image and devcontainer build logs), warnings (`devc-sbx: warning: …`) and errors on stderr;
+  hints as `command   note` rows. The target surface is
+  [devc-sbx-cli-surface.md](devc-sbx-cli-surface.md).
 
 ## User config — `~/.config/devc-sbx/config.jsonc`
 
@@ -227,6 +246,7 @@ where this section differs. Built in full (`services.claude` by devc-sbx-claude-
     "allow": ["*", "host.docker.internal:5432"],
     "deny": ["*.example.net"] // always refused, whatever allow says
   },
+  "herdr": "prompt", // default; "auto": add the Herdr machine without asking; "off": never
   "workspace": { "target": "/workspaces", "maxRepos": 500 }, // defaults; "host": bind only
 
   // ---- Services ----

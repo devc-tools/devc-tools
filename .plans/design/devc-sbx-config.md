@@ -16,8 +16,8 @@ Principles:
 - **No secrets in the file.** It names where a credential comes from, never the credential.
 - **The file is host-only.** The sandbox cannot read or change it; nothing in the sandboxed
   folder is read as configuration.
-- **Removed and moved keys are refused** (exit 2) with a message saying what to do; no silent
-  migration.
+- **Unknown keys are refused** (exit 2, `config.jsonc: <key path>: unknown key`), keys of
+  earlier layouts included; no silent migration.
 
 ## Example
 
@@ -26,6 +26,7 @@ Principles:
   "agents": ["claude"],
   "egress": { "allow": ["*"], "deny": [] },
   "git": { "name": "Your Name", "email": "you@example.com" },
+  "herdr": "prompt",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
   "workspace": { "target": "/workspaces", "maxRepos": 500 },
 
@@ -86,6 +87,13 @@ governed by their own rules).
 The commit identity in the sandbox: `{ "name", "email" }`. Default: `user.name` and `user.email`
 from your own git config, read at `up`. Each key overrides one.
 
+### `herdr`
+
+Whether `up` adds the sandbox's Herdr machine (`devc-sbx-<name>`, with `hc machine add`):
+`"prompt"` (default; asks on a terminal, and prints the `hc` command as a hint when declined or
+not on a terminal), `"auto"` (adds it without asking) or `"off"` (never; prints the `hc`
+command). Anything else is refused (exit 2). It changes what `up` does, not the sandbox.
+
 ### `image`
 
 The base image. Default `"mcr.microsoft.com/devcontainers/base:ubuntu"`.
@@ -111,9 +119,10 @@ Every service block has the same `credential`, then its own rules.
 
 ### `credential` (every service)
 
-Where `up` and `reload` read the credential, on your machine. Exactly one of:
+Where `up` reads the credential, on your machine (also on a running sandbox, where a changed
+value reaches the running proxy). Exactly one of:
 
-- `"env": "NAME"` — an environment variable of the terminal `up`/`reload` runs in. Error when
+- `"env": "NAME"` — an environment variable of the terminal `up` runs in. Error when
   unset or empty.
 - `"file": "path"` — a file; `~` expands. Refused (exit 2, with the `chmod 600 <path>` to run)
   when readable or writable by group or others; error when missing or empty.
@@ -146,8 +155,8 @@ credential, where a service has more than one, is detected from the value (see `
 
 ### `services.claude`
 
-- `credential`: no default; without it each sandbox keeps its own Claude login (`up` says so
-  once). A long-lived token from `claude setup-token` or a Console API key; devc-sbx tells which
+- `credential`: no default; without it each sandbox keeps its own Claude login. A long-lived
+  token from `claude setup-token` or a Console API key; devc-sbx tells which
   from its prefix (`sk-ant-oat01-` / `sk-ant-api03-`, confirmed by the
   devc-sbx-claude-credential capture pass; anything else is refused, exit 2). Used by every
   configured agent that talks to Anthropic and can take it: Claude Code and pi for a setup token,
@@ -164,14 +173,15 @@ installed in the sandbox image when this block is set and logged in at `up` with
   OAuth; scoped tokens are reported to fail with acli). No prefix check; like every credential
   source, a value of more than one word is refused (exit 3, never echoed).
 - `site`: required; `"<name>.atlassian.net"`, lower case, no scheme, port or path. Its cloud id
-  is read from `https://<site>/_edge/tenant_info` at `up` and `reload` (a failure is exit 1).
+  is read from `https://<site>/_edge/tenant_info` at `up` (a failure is exit 1).
 - `email`: required; the Atlassian account's email (no default from `git`).
 - `write`: `false` (default) lets only reads through the proxy; `true` lets everything the token
   can do.
 - Its hosts (`api.atlassian.com`, where the token is used on the site's Jira paths only, and the
   site) are always reachable and cannot be covered by `egress.deny`.
-- `reload` re-reads the token, the cloud id and `write`, and logs acli in again when `site` or
-  `email` changed; adding or removing the block takes `devc-sbx build` (acli is in the image).
+- `up` on a running sandbox re-reads the token, the cloud id and `write`, applies them to the
+  running proxy, and logs acli in again when `site` or `email` changed; adding or removing the
+  block takes `devc-sbx build` (acli is in the image), and `up` lists it under `needs build:`.
 
 ### Later
 
@@ -179,20 +189,10 @@ Other services: a block with `credential` and that service's rules.
 
 ## Refused keys
 
-Exit 2, naming the key:
-
-| Key                                 | Message says                                                                                       |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------- |
-| top-level `github`                  | moved under `services.github`                                                                      |
-| `paths`                             | now `workspace.target`                                                                             |
-| `clones`                            | removed; clone into the workspace                                                                  |
-| `unsafe`                            | removed; its refusals are permanent                                                                |
-| `herdr`                             | removed; every sandbox is a Herdr machine                                                          |
-| `egress.mode`                       | removed; `allow: ["*"]` is open, a list without `"*"` an allowlist                                 |
-| `egress.private`                    | removed; private addresses only through an exact `host:port` in `allow`                            |
-| `services.github.repos.<repo>.read` | removed; a listed repo can always be fetched                                                       |
-| `services.github.unlisted`          | removed; repos not listed follow `egress` (public ones open with `"*"`, refused with an allowlist) |
-| any unknown key                     | unknown key                                                                                        |
+Exit 2, `config.jsonc: <key path>: <why>`; key paths quote map keys
+(`services.github.repos."acme/api".push`). An unknown key, a key of an earlier layout
+(`clones`, `paths`, `unsafe`, `egress.mode`, …) included, is `unknown key`. A file that does not
+parse is `config.jsonc line <N>: unexpected "<character>"` (`unexpected end of file` at the end).
 
 ## Gaps (today's code vs this contract)
 

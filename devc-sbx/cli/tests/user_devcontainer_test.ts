@@ -814,8 +814,9 @@ Deno.test('warned: a bind mount of a repo or of a folder holding one, naming the
           { mounts: [`type=bind,source=${t}/holder,target=/m`] },
           ctx,
         )).risks,
+        'devc.jsonc',
       ),
-      `devc-sbx: WARNING: the user devcontainer weakens the sandbox: mount ${t}/holder (contains the git repo ${t}/holder/deep/r: its git metadata is writable, no freezes)`,
+      `devc-sbx: warning: devc.jsonc weakens the sandbox: mount ${t}/holder (contains the git repo ${t}/holder/deep/r: its git metadata is writable, no freezes)`,
     );
     assertEquals(
       (await passes(
@@ -866,13 +867,13 @@ Deno.test('gitRepoTouched: the mount itself or a nested repo, never an ancestor;
 });
 
 Deno.test('the warning line: every risk, Feature suffix; nothing when none', () => {
-  assertEquals(riskWarning([]), null);
+  assertEquals(riskWarning([], 'devc.jsonc'), null);
   assertEquals(
     riskWarning([
       { setting: '--pid=host', meaning: 'm1' },
       { setting: 'device /dev/kvm', meaning: 'm2', feature: 'f:1' },
-    ]),
-    'devc-sbx: WARNING: the user devcontainer weakens the sandbox: --pid=host (m1), device /dev/kvm [Feature f:1] (m2)',
+    ], 'devcontainer.json'),
+    'devc-sbx: warning: devcontainer.json weakens the sandbox: --pid=host (m1), device /dev/kvm [Feature f:1] (m2)',
   );
 });
 

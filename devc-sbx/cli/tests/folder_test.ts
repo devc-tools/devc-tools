@@ -7,7 +7,6 @@ import {
 import {
   assertDistinctTargets,
   containerPathFor,
-  layoutLine,
   planFolder,
   walkGit,
 } from '../folder.ts';
@@ -352,10 +351,6 @@ Deno.test('target: the folder is /workspaces; nested repos and worktrees map by 
       `${f}/tools/bbb/.git`,
     ]);
     assertEquals(plan.mounts.length, host.mounts.length);
-    assertEquals(
-      layoutLine(plan),
-      `bind, the folder is /workspaces in the sandbox (agent-written files land in ${f})`,
-    );
   });
 });
 
@@ -378,10 +373,6 @@ Deno.test('target: a repo folder is /workspaces itself; host mode is unchanged',
     assertEquals(srv.workspaceFolder, '/srv/app');
     assertEquals(srv.mounts[0], map(`${f}/.git`, '/srv/app/.git'));
     assertEquals(host.workspaceFolder, f);
-    assertEquals(
-      layoutLine(host),
-      'bind, host (the folder is at its own path; agent-written files land in it)',
-    );
   });
 });
 

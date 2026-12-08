@@ -21,6 +21,7 @@ import { parseConfig, STARTER_CONFIG, validateConfig } from '../config.ts';
 import { SandboxError } from '../errors.ts';
 import {
   generatePlaceholder,
+  jiraText,
   policyProblems,
   policySummary,
   resolvePolicy,
@@ -62,8 +63,8 @@ Deno.test('the jira block: version 3, with or without anthropic, valid against t
     assertEquals(policy.version, 3);
     assertEquals(policyProblems(policy), []);
     assertEquals(
-      policySummary(policy).at(-1),
-      `  jira: API token held by the proxy, used on api.atlassian.com for yourcompany.atlassian.net; ${
+      jiraText(policy),
+      `API token held by the proxy for yourcompany.atlassian.net; ${
         write ? 'writes allowed' : 'read-only'
       }`,
     );
@@ -85,6 +86,7 @@ Deno.test('the jira block: version 3, with or without anthropic, valid against t
   // Unset: version 1, no jira line.
   const none = resolvePolicy(validateConfig({}), gh);
   assertEquals(none.version, 1);
+  assertEquals(jiraText(none), null);
   assertEquals(policySummary(none).some((l) => l.includes('jira')), false);
 });
 

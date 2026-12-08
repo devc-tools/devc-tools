@@ -127,7 +127,3 @@ export function claudeEnv(
   }
   return env;
 }
-
-/** The one line `up` prints when no Claude credential is configured but an agent could use one. */
-export const CLAUDE_NOT_CONFIGURED_NOTE =
-  '  claude: not configured (services.claude); each sandbox keeps its own Claude login (see "Claude without a login" in the README)';

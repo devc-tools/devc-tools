@@ -18,7 +18,7 @@ decided with the user 2026-12-07) turns this around:
 - `workspace.mode` leaves `config.jsonc`; `workspace.maxRepos` (default 500) replaces the
   `--max-repos` flag.
 
-This plan goes first. [devc-sbx-cli-output](../devc-sbx-cli-output.md) follows it: help, the output
+This plan goes first. [devc-sbx-cli-output](devc-sbx-cli-output.md) follows it: help, the output
 conventions and every other command's output, `up` converging a running sandbox (and `reload`
 going), the `herdr` key. Here, the existing commands keep today's message texts with the folder
 replaced by the sandbox's name where they named the folder; only the messages listed under

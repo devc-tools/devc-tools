@@ -32,6 +32,7 @@ Deno.test('an empty config takes every default', () => {
     agents: ['claude'],
     egress: { allow: ['*'], deny: [] },
     git: {},
+    herdr: 'prompt',
     image: DEFAULT_IMAGE,
     workspace: { target: '/workspaces', maxRepos: 500 },
     services: {
@@ -43,8 +44,10 @@ Deno.test('an empty config takes every default', () => {
   });
 });
 
-Deno.test('the starter config validates and equals the defaults', () => {
+Deno.test('the starter config validates, equals the defaults and names no reload', () => {
   assertEquals(parseConfig(STARTER_CONFIG, 'starter'), validateConfig({}));
+  assertEquals(STARTER_CONFIG.includes('reload'), false);
+  assertStringIncludes(STARTER_CONFIG, '// "herdr": "prompt",');
 });
 
 Deno.test('the starter config lists the sandbox settings, then services', () => {
@@ -54,6 +57,7 @@ Deno.test('the starter config lists the sandbox settings, then services', () => 
     'agents',
     'egress',
     'git',
+    'herdr',
     'image',
     'workspace',
     'services',
@@ -69,21 +73,31 @@ Deno.test('the starter config lists the sandbox settings, then services', () => 
   );
 });
 
-Deno.test('the old top-level github and paths keys are refused with where they went', () => {
-  const github = assertThrows(
-    () => validateConfig({ github: { repos: {} } }),
-    SandboxError,
+Deno.test('keys of earlier layouts are plain unknown keys', () => {
+  const msg = (raw: unknown) => {
+    const err = assertThrows(() => validateConfig(raw), SandboxError);
+    assertEquals(err.code, 2);
+    return err.message;
+  };
+  for (const key of ['github', 'paths', 'clones', 'unsafe']) {
+    assertEquals(msg({ [key]: {} }), `config.jsonc: ${key}: unknown key`);
+  }
+  assertEquals(
+    msg({ egress: { mode: 'open' } }),
+    'config.jsonc: egress.mode: unknown key',
   );
-  assertEquals(github.code, 2);
-  assertStringIncludes(github.message, 'config: github: moved');
-  assertStringIncludes(github.message, '"services": { "github"');
-  const paths = assertThrows(
-    () => validateConfig({ paths: { target: '/workspaces' } }),
-    SandboxError,
+  assertEquals(
+    msg({ egress: { private: 'deny' } }),
+    'config.jsonc: egress.private: unknown key',
   );
-  assertEquals(paths.code, 2);
-  assertStringIncludes(paths.message, 'config: paths: renamed');
-  assertStringIncludes(paths.message, '"workspace": { "target"');
+  assertEquals(
+    msg({ services: { github: { repos: { 'o/r': { read: true } } } } }),
+    'config.jsonc: services.github.repos."o/r".read: unknown key',
+  );
+  assertEquals(
+    msg({ services: { github: { unlisted: 'refuse' } } }),
+    'config.jsonc: services.github.unlisted: unknown key',
+  );
   refuses({ services: { jira: {} } }, 'services.jira');
   refuses({ services: [] }, 'services');
 });
@@ -172,7 +186,7 @@ Deno.test('each config error names its key', () => {
   );
   refuses(
     { services: { github: { repos: { 'o/r': { workflows: 'yes' } } } } },
-    'services.github.repos["o/r"].workflows',
+    'services.github.repos."o/r".workflows',
   );
   refuses({ egress: { allow: ['a b'] } }, 'egress.allow[0]');
   refuses({ agents: ['claude', 'claude'] }, 'agents');
@@ -182,34 +196,33 @@ Deno.test('each config error names its key', () => {
   refuses({ image: 'a b' }, 'image');
 });
 
-Deno.test('clones is refused with the removal message', () => {
-  for (const v of [{}, { path: '/clones' }, { volume: 'shared' }, 'x', null]) {
-    const err = assertThrows(
-      () => validateConfig({ clones: v }),
-      SandboxError,
-    );
-    assertEquals(err.code, 2);
-    assertEquals(
-      err.message,
-      'config: clones: removed; agents clone into the workspace now (see the README); remove this key',
-    );
-  }
-});
-
-Deno.test('a JSONC syntax error names the file and line', () => {
+Deno.test('a JSONC syntax error names the file, the line and what was unexpected', () => {
   const err = assertThrows(
-    () => parseConfig('{\n  "image": "x",,\n}', '/c.jsonc'),
+    () => parseConfig('{\n  "image": "x",,\n}', '/c/config.jsonc'),
     SandboxError,
   );
   assertEquals(err.code, 2);
-  assertEquals(err.message.startsWith('/c.jsonc: line 2'), true);
+  assertEquals(err.message, 'config.jsonc line 2: unexpected ","');
+  const brace = assertThrows(
+    () => parseConfig('{\n  "image": "x"\n}\n}\n', '/c/config.jsonc'),
+    SandboxError,
+  );
+  assertEquals(brace.message, 'config.jsonc line 4: unexpected "}"');
+  const end = assertThrows(
+    () => parseConfig('{\n  "image": "x"', '/c/config.jsonc'),
+    SandboxError,
+  );
+  assertEquals(end.message, 'config.jsonc line 2: unexpected end of file');
 });
 
 Deno.test('a missing config suggests devc-sbx init; init writes once', async () => {
   await withTemp(async (home) => {
     const err = await assertRejects(() => loadConfig(home), SandboxError);
     assertEquals(err.code, 2);
-    assertEquals(err.message.includes('devc-sbx init'), true);
+    assertEquals(
+      err.message,
+      `no config at ${home}/.config/devc-sbx/config.jsonc; run "devc-sbx init"`,
+    );
 
     const first = await initConfig(home);
     assertEquals(first, {
@@ -297,8 +310,12 @@ Deno.test('egress: "*", deny and host:port entries', () => {
   assertStringIncludes(err.message, 'in brackets');
 });
 
-Deno.test('herdr is refused with the removal message', () => {
-  for (const v of [true, false]) {
+Deno.test('herdr: "prompt" by default, "auto" or "off"; anything else is refused', () => {
+  assertEquals(validateConfig({}).herdr, 'prompt');
+  for (const v of ['prompt', 'auto', 'off'] as const) {
+    assertEquals(validateConfig({ herdr: v }).herdr, v);
+  }
+  for (const v of [true, false, 'yes', '', null]) {
     const err = assertThrows(
       () => validateConfig({ herdr: v }),
       SandboxError,
@@ -306,21 +323,7 @@ Deno.test('herdr is refused with the removal message', () => {
     assertEquals(err.code, 2);
     assertEquals(
       err.message,
-      'config: herdr: removed; every sandbox is a Herdr machine now (see the README); remove this key',
-    );
-  }
-});
-
-Deno.test('unsafe is refused with the removal message', () => {
-  for (const v of [[], ['network'], 'network', null]) {
-    const err = assertThrows(
-      () => validateConfig({ unsafe: v }),
-      SandboxError,
-    );
-    assertEquals(err.code, 2);
-    assertEquals(
-      err.message,
-      'config: unsafe: removed; the refusals it lifted are permanent now (see the README); remove this key',
+      'config.jsonc: herdr: must be "prompt", "auto" or "off"',
     );
   }
 });
@@ -403,7 +406,7 @@ Deno.test('workspace.mode is an unknown key; maxRepos is a whole number, 1 or mo
       SandboxError,
     );
     assertEquals(err.code, 2);
-    assertEquals(err.message, 'config: workspace.mode: unknown key');
+    assertEquals(err.message, 'config.jsonc: workspace.mode: unknown key');
   }
   assertEquals(validateConfig({}).workspace.maxRepos, 500);
   assertEquals(
@@ -422,7 +425,7 @@ Deno.test('workspace.mode is an unknown key; maxRepos is a whole number, 1 or mo
     assertEquals(err.code, 2);
     assertEquals(
       err.message,
-      'config: workspace.maxRepos: must be a whole number, 1 or more',
+      'config.jsonc: workspace.maxRepos: must be a whole number, 1 or more',
     );
   }
   // "host" validates: it is refused at up, for a volume sandbox only.
@@ -430,38 +433,6 @@ Deno.test('workspace.mode is an unknown key; maxRepos is a whole number, 1 or mo
     validateConfig({ workspace: { target: 'host' } }).workspace.target,
     'host',
   );
-});
-
-Deno.test("egress.mode, egress.private, a repo's read and unlisted are refused with the contract's messages", () => {
-  const msg = (raw: unknown) => {
-    const err = assertThrows(() => validateConfig(raw), SandboxError);
-    assertEquals(err.code, 2);
-    return err.message;
-  };
-  for (const mode of ['open', 'allowlist']) {
-    assertEquals(
-      msg({ egress: { mode } }),
-      'config: egress.mode: removed; "allow": ["*"] is open, a list without "*" an allowlist; remove this key',
-    );
-  }
-  for (const priv of ['deny', 'allow']) {
-    assertStringIncludes(
-      msg({ egress: { private: priv } }),
-      'config: egress.private: removed; private addresses are reached only through an exact host:port in "allow"',
-    );
-  }
-  for (const read of [true, false]) {
-    assertEquals(
-      msg({ services: { github: { repos: { 'o/r': { read } } } } }),
-      'config: services.github.repos["o/r"].read: removed; a listed repo can always be fetched; remove this key',
-    );
-  }
-  for (const unlisted of ['refuse', 'anonymous', 'allow']) {
-    assertEquals(
-      msg({ services: { github: { unlisted } } }),
-      'config: services.github.unlisted: removed; repos not listed follow "egress" (public ones open with "*", refused with an allowlist); remove this key',
-    );
-  }
 });
 
 Deno.test('services.github.credential: one of env, file or command', () => {

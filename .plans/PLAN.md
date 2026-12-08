@@ -15,13 +15,6 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
-- [devc-sbx-cli-output](devc-sbx-cli-output.md) — **ready, after devc-sbx-names.** Every
-  command's output as the CLI-surface doc: per-command help and `--version`, progress on stderr,
-  `Up:`/`Already up:`/… headings and hint rows, a short `up` summary; `up` on a running sandbox
-  applies rule and credential changes live and lists `needs build:` items (`reload` removed); a
-  `herdr` key (`prompt`/`auto`/`off`) with `up` adding the machine; `rm` removes it and exits 0
-  when declined; `status` with `config changed:` / `needs build:`; policy wording.
-
 - [devc-sbx-user-mount-freezes](devc-sbx-user-mount-freezes.md) — **ready.** Bind mounts in
   devc-sbx's `devc.jsonc` whose source is (or holds) a git repo are frozen like the workspace
   folder: `planFolder` runs on each writable bind source at its target, in both workspace modes,
@@ -251,6 +244,22 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-cli-output](archived/devc-sbx-cli-output.md) (2026-12-07): every command's output
+  as the CLI-surface doc: `--help`/`-h`/`help [cmd]`, per-command help, `--version`, usage errors
+  with the usage line; progress and build logs on stderr, results on stdout under
+  `Up:`/`Already up:`/`Rebuilt:`/`Down:`/`Not running:`/`Removed:`/`Status:` with hint rows
+  (column 24); short `up` summary; `up` on a running sandbox converges (policy and changed
+  credentials live, one SIGHUP, acli re-login, `needs build:` items) against `applied.json`
+  (`config_diff.ts`), `reload` removed; `herdr` key (`prompt`/`auto`/`off`), `hc machine
+  add/update/rm`; `rm` listing with unpushed work, declined is exit 0; `status` with
+  `config changed:`/`needs build:`; `config.jsonc:` error format, old-layout refusals removed;
+  README and design docs updated. Verified: `deno fmt --check`, `deno lint`, `deno task check`,
+  `deno task test` (200 passed, 5 ignored) in `devc-sbx/cli`. Not run (host): `hc machine --help`
+  shows `rm`; `herdr: "prompt"` adds the machine and `rm` removes it; `"off"` prints the hint; a
+  push-rule change applied live by `up`; a new Claude/Jira token gives `credential updated`;
+  adding `services.jira` shows `needs build` and `build` applies it; `devc-sbx up | cat` shows
+  only results.
 
 - [devc-sbx-names](archived/devc-sbx-names.md) (2026-12-07): a sandbox is a name, not a
   folder. `up` (no PATH) is the volume sandbox `default`, `up PATH` a bind sandbox named after the

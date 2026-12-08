@@ -226,7 +226,7 @@ Deno.test('repos not listed follow egress: open lets public ones through, an all
     assertEquals(policyProblems(p), []);
     assertEquals(
       policySummary(p).includes(
-        '  repos not listed: public ones without your credential (egress open)',
+        'other GitHub repos: public ones, without your credential',
       ),
       true,
     );
@@ -237,7 +237,7 @@ Deno.test('repos not listed follow egress: open lets public ones through, an all
     assertEquals(policyProblems(p), []);
     assertEquals(
       policySummary(p).includes(
-        '  repos not listed: refused (egress allowlist)',
+        'other GitHub repos: refused',
       ),
       true,
     );
@@ -254,8 +254,8 @@ Deno.test('policySummary: local network, exceptions and the deny list', () => {
     );
   const def = summary(undefined);
   assertEquals(def.slice(-2), [
-    '  other sites: open',
-    '  this machine and local network: refused',
+    'other sites: open',
+    'this machine and local network: refused',
   ]);
   assertEquals(
     summary({
@@ -268,19 +268,19 @@ Deno.test('policySummary: local network, exceptions and the deny list', () => {
       deny: ['*.example.net', 'm.example.org:443'],
     }).slice(-3),
     [
-      '  this machine and local network: refused',
-      '  exceptions: host.docker.internal:5432, [fd00::5]:80',
-      '  always refused: *.example.net, m.example.org:443',
+      'this machine and local network: refused',
+      'exceptions: host.docker.internal:5432, [fd00::5]:80',
+      'always refused: *.example.net, m.example.org:443',
     ],
   );
   assertEquals(summary({ allow: ['registry.npmjs.org'] }).slice(-2), [
-    '  other sites: only registry.npmjs.org',
-    '  this machine and local network: refused',
+    'other sites: only registry.npmjs.org',
+    'this machine and local network: refused',
   ]);
   assertEquals(summary({ allow: ['*', 'h.test:5432'] }).slice(-3), [
-    '  other sites: open',
-    '  this machine and local network: refused',
-    '  exceptions: h.test:5432',
+    'other sites: open',
+    'this machine and local network: refused',
+    'exceptions: h.test:5432',
   ]);
   for (const e of ['a.b:1', '10.0.0.5:80', '[::1]:80']) {
     assertEquals(isException(e), true, e);
@@ -288,4 +288,34 @@ Deno.test('policySummary: local network, exceptions and the deny list', () => {
   for (const e of ['a.b', '*.a.b:1', '[fd00::5]', '10.0.0.5']) {
     assertEquals(isException(e), false, e);
   }
+});
+
+Deno.test('policySummary: repos fetch only or with their rules; none listed', () => {
+  const summary = (repos: unknown) =>
+    policySummary(
+      resolvePolicy(
+        validateConfig({ services: { github: { repos } } }),
+        generatePlaceholder(),
+      ),
+    );
+  assertEquals(summary({}).slice(0, 2), [
+    'GitHub repos: none listed',
+    'other GitHub repos: public ones, without your credential',
+  ]);
+  assertEquals(
+    summary({
+      'acme/web': {},
+      'acme/api': {
+        push: [{ branch: 'feature/*' }, { branch: 'release/*' }],
+        tags: [{ tag: 'v*' }],
+        workflows: true,
+      },
+      'acme/docs': { workflows: true },
+    }).slice(0, 3),
+    [
+      'acme/api: fetch; push feature/*, release/*; tags v*; workflow changes allowed',
+      'acme/docs: fetch only',
+      'acme/web: fetch only',
+    ],
+  );
 });

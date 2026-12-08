@@ -1,7 +1,8 @@
 // The one global config, `~/.config/devc-sbx/config.jsonc`: read, validated, defaulted.
 // Nothing in the sandbox's folder is ever read as configuration.
 
-import { parse, type ParseError, printParseErrorCode } from 'jsonc-parser';
+import { basename } from '@std/path';
+import { parse, type ParseError } from 'jsonc-parser';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import { configPathForProfile, DEFAULT_PROFILE } from './paths.ts';
 import { usageError } from './errors.ts';
@@ -84,7 +85,7 @@ export const DEFAULT_GITHUB_CREDENTIAL: CredentialSource = {
 
 /** The Claude service block (`services.claude`). */
 export interface ClaudeService {
-  /** Where `up` and `reload` read the Claude credential (no default). */
+  /** Where `up` reads the Claude credential (no default). */
   credential: CredentialSource;
 }
 
@@ -98,7 +99,7 @@ export const ANTHROPIC_HOSTS: readonly string[] = ['api.anthropic.com'];
 
 /** The Jira service block (`services.jira`). */
 export interface JiraService {
-  /** Where `up` and `reload` read the Atlassian API token (no default). */
+  /** Where `up` reads the Atlassian API token (no default). */
   credential: CredentialSource;
   /** The Jira Cloud site, `<name>.atlassian.net`. */
   site: string;
@@ -116,9 +117,13 @@ export const JIRA_HOSTS: readonly string[] = ['api.atlassian.com'];
 /** `services.jira.site`: a Jira Cloud site's host, as the policy schema has it. */
 export const JIRA_SITE_RE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/;
 
+/** `herdr`'s values. */
+export type HerdrMode = 'prompt' | 'auto' | 'off';
+export const HERDR_MODES: readonly HerdrMode[] = ['prompt', 'auto', 'off'];
+
 /** The GitHub service block (`services.github`). */
 export interface GitHubService {
-  /** Where `up` and `reload` read the GitHub token (default {@link DEFAULT_GITHUB_CREDENTIAL}). */
+  /** Where `up` reads the GitHub token (default {@link DEFAULT_GITHUB_CREDENTIAL}). */
   credential: CredentialSource;
   repos: Record<string, RepoEntry>;
 }
@@ -139,6 +144,11 @@ export interface SandboxConfig {
     deny: string[];
   };
   git: { name?: string; email?: string };
+  /**
+   * Whether `up` adds the sandbox's Herdr machine: `prompt` (ask on a terminal; the default),
+   * `auto` (without asking) or `off` (never; it prints the `hc` command).
+   */
+  herdr: HerdrMode;
   image: string;
   /**
    * Where the workspace is in the sandbox. `target` is an absolute container path (a bind
@@ -216,8 +226,11 @@ function isObj(v: unknown): v is Obj {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** The config file's name in every message about it. */
+export const CONFIG_FILE = 'config.jsonc';
+
 function fail(key: string, why: string): never {
-  throw usageError(`config: ${key}: ${why}`);
+  throw usageError(`${CONFIG_FILE}: ${key}: ${why}`);
 }
 
 function onlyKeys(obj: Obj, allowed: readonly string[], where: string): void {
@@ -266,12 +279,6 @@ function pattern(v: unknown, key: string): string {
 
 function readRepo(v: unknown, key: string): RepoEntry {
   const o = obj(v, key);
-  if ('read' in o) {
-    fail(
-      `${key}.read`,
-      'removed; a listed repo can always be fetched; remove this key',
-    );
-  }
   onlyKeys(o, ['push', 'tags', 'workflows'], key);
   const entry: RepoEntry = {};
   const workflows = bool(o.workflows, `${key}.workflows`);
@@ -356,12 +363,6 @@ function identity(v: unknown, key: string): string | undefined {
  */
 function readGitHub(v: unknown, where: string): GitHubService {
   const github = obj(v, where);
-  if ('unlisted' in github) {
-    fail(
-      `${where}.unlisted`,
-      'removed; repos not listed follow "egress" (public ones open with "*", refused with an allowlist); remove this key',
-    );
-  }
   onlyKeys(github, ['credential', 'repos'], where);
   const credential = github.credential === undefined
     ? DEFAULT_GITHUB_CREDENTIAL
@@ -370,10 +371,8 @@ function readGitHub(v: unknown, where: string): GitHubService {
   const repos: Record<string, RepoEntry> = {};
   const seen = new Map<string, string>();
   for (const [name, entry] of Object.entries(reposRaw)) {
-    const key = `${where}.repos["${name}"]`;
-    if (!REPO_KEY_RE.test(name)) {
-      fail(key, 'a repo key must be shaped owner/repo');
-    }
+    const key = `${where}.repos.${JSON.stringify(name)}`;
+    if (!REPO_KEY_RE.test(name)) fail(key, 'not owner/repo');
     const lower = name.toLowerCase();
     const other = seen.get(lower);
     if (other !== undefined) {
@@ -442,44 +441,17 @@ function readJira(v: unknown, where: string): JiraService {
 }
 
 /**
- * Top-level keys of earlier config layouts, refused with where their settings went. Never
- * migrated silently: the user moves them.
- */
-const MOVED_KEYS: Record<string, string> = {
-  github:
-    'moved; put this block under "services": { "github": { … } } (same contents)',
-  clones:
-    'removed; agents clone into the workspace now (see the README); remove this key',
-  paths:
-    'renamed; "paths": { "target": … } is now "workspace": { "target": … } (default "/workspaces"; "host" for the folder at its own path)',
-  unsafe:
-    'removed; the refusals it lifted are permanent now (see the README); remove this key',
-  herdr:
-    'removed; every sandbox is a Herdr machine now (see the README); remove this key',
-};
-
-/** `egress` keys of earlier layouts, refused with what replaced them. */
-const REMOVED_EGRESS_KEYS: Record<string, string> = {
-  mode:
-    'removed; "allow": ["*"] is open, a list without "*" an allowlist; remove this key',
-  private:
-    'removed; private addresses are reached only through an exact host:port in "allow" (e.g. "host.docker.internal:5432"); remove this key',
-};
-
-/**
  * Validates parsed config JSON and fills defaults. Every error is exit 2 and names the key.
  */
 export function validateConfig(raw: unknown): SandboxConfig {
   if (!isObj(raw)) fail('(top level)', 'must be an object');
-  for (const [k, why] of Object.entries(MOVED_KEYS)) {
-    if (k in raw) fail(k, why);
-  }
   onlyKeys(
     raw,
     [
       'agents',
       'egress',
       'git',
+      'herdr',
       'image',
       'workspace',
       'services',
@@ -502,9 +474,6 @@ export function validateConfig(raw: unknown): SandboxConfig {
   }
 
   const egressRaw = obj(raw.egress, 'egress');
-  for (const [k, why] of Object.entries(REMOVED_EGRESS_KEYS)) {
-    if (k in egressRaw) fail(`egress.${k}`, why);
-  }
   onlyKeys(egressRaw, ['allow', 'deny'], 'egress');
   const allow = egressRaw.allow === undefined
     ? [EGRESS_ANY]
@@ -540,6 +509,11 @@ export function validateConfig(raw: unknown): SandboxConfig {
   if (gname !== undefined) git.name = gname;
   const gemail = identity(gitRaw.email, 'git.email');
   if (gemail !== undefined) git.email = gemail;
+
+  const herdr = raw.herdr === undefined ? 'prompt' : raw.herdr;
+  if (!HERDR_MODES.includes(herdr as HerdrMode)) {
+    fail('herdr', 'must be "prompt", "auto" or "off"');
+  }
 
   const image = raw.image === undefined
     ? DEFAULT_IMAGE
@@ -604,6 +578,7 @@ export function validateConfig(raw: unknown): SandboxConfig {
     agents,
     egress: { allow, deny },
     git,
+    herdr: herdr as HerdrMode,
     image,
     workspace: { target, maxRepos },
     services: {
@@ -624,8 +599,11 @@ export function parseConfig(text: string, where: string): SandboxConfig {
   if (errors.length > 0) {
     const e = errors[0];
     const line = text.slice(0, e.offset).split('\n').length;
+    const at = text[e.offset];
     throw usageError(
-      `${where}: line ${line}: ${printParseErrorCode(e.error)}`,
+      `${basename(where)} line ${line}: ${
+        at === undefined ? 'unexpected end of file' : `unexpected "${at}"`
+      }`,
     );
   }
   return validateConfig(raw);
@@ -642,9 +620,7 @@ export async function loadConfig(
     text = await Deno.readTextFile(path);
   } catch (err) {
     if (isNotFound(err)) {
-      throw usageError(
-        `no config at ${path}. Run "devc-sbx init" to write a starter, then list the GitHub repos the sandbox may use.`,
-      );
+      throw usageError(`no config at ${path}; run "devc-sbx init"`);
     }
     throw err;
   }
@@ -677,6 +653,9 @@ export const STARTER_CONFIG =
   },
   // Commit name and email in the sandbox. Default: your own git config's user.name/email.
   // "git": { "name": "Your Name", "email": "you@example.com" },
+  // Whether "devc-sbx up" adds the sandbox to Herdr (hc machine add): "prompt" asks first,
+  // "auto" adds it without asking, "off" never does and prints the hc command instead.
+  // "herdr": "prompt",
   // The base image the sandbox is built from.
   // "image": "${DEFAULT_IMAGE}",
   "workspace": {
@@ -697,7 +676,7 @@ export const STARTER_CONFIG =
   // The services whose credentials the proxy holds. The sandbox only ever gets a stand-in.
   "services": {
     "github": {
-      // Where "up" and "reload" read your GitHub token, on this machine. Exactly one of:
+      // Where "up" reads your GitHub token, on this machine. Exactly one of:
       // { "command": [...] } (run without a shell; it prints the token), { "env": "NAME" } (a
       // variable of the terminal you run devc-sbx in) or { "file": "~/path" } (chmod 600).
       // "credential": { "command": ["gh", "auth", "token"] },

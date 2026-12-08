@@ -37,7 +37,7 @@ export class Docker {
     } catch (err) {
       if (isMissingBinary(err)) {
         throw new SandboxError(
-          'Docker is not installed (no "docker" command). Install Docker Desktop (https://www.docker.com/products/docker-desktop/) and start it, then try again.',
+          'Docker is not installed. Install Docker Desktop (https://www.docker.com/products/docker-desktop/), start it, and try again.',
           EXIT.missing,
         );
       }
@@ -67,7 +67,7 @@ export class Docker {
     ]);
     if (res.code !== 0) {
       throw new SandboxError(
-        'Docker is installed but not running. Start Docker Desktop (or the Docker service) and try again.',
+        'Docker is installed but not running. Start Docker Desktop and try again.',
         EXIT.missing,
       );
     }
@@ -115,7 +115,7 @@ export class Docker {
         ...Object.entries(labels).flatMap(([k, v]) => ['--label', `${k}=${v}`]),
         contextDir,
       ],
-      { inherit: true },
+      { inherit: 'stderr' },
     );
     if (res.code !== 0) {
       throw new SandboxError(`building the proxy image ${tag} failed`);
@@ -261,7 +261,6 @@ export class Docker {
   }
 }
 
-/** The host's GitHub token from `gh auth token`. Exit 3 when `gh` is missing or logged out. */
 /**
  * The GitHub token from `services.github.credential`. The default (`gh auth token`) keeps its own
  * messages (install `gh`, `gh auth login`); any other source gets {@link readCredential}'s.
@@ -280,6 +279,7 @@ export function githubCredential(
   return readCredential(source, 'services.github.credential', host);
 }
 
+/** The host's GitHub token from `gh auth token`. Exit 3 when `gh` is missing or logged out. */
 export async function ghToken(runner: Runner): Promise<string> {
   let res;
   try {
@@ -287,7 +287,7 @@ export async function ghToken(runner: Runner): Promise<string> {
   } catch (err) {
     if (isMissingBinary(err)) {
       throw new SandboxError(
-        'the GitHub CLI is not installed (no "gh" command). Install it (https://cli.github.com), run "gh auth login", then try again.',
+        'gh is not installed. Install it (https://cli.github.com), run "gh auth login", and try again.',
         EXIT.missing,
       );
     }
@@ -296,7 +296,7 @@ export async function ghToken(runner: Runner): Promise<string> {
   const token = res.stdout.trim();
   if (res.code !== 0 || token === '' || /\s/.test(token)) {
     throw new SandboxError(
-      'the GitHub CLI is not logged in. Run "gh auth login", then try again.',
+      'gh is not logged in. Run "gh auth login" and try again.',
       EXIT.missing,
     );
   }

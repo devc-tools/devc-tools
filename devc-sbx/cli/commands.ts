@@ -1,4 +1,4 @@
-// The commands: up, down, rm, status, ls, reload, exec, init. Every host effect goes through
+// The commands: up, build, down, rm, status, ls, exec, init. Every host effect goes through
 // `Deps`, so tests drive them with a fake runner and a temp home.
 
 import { basename, fromFileUrl, resolve } from '@std/path';
@@ -17,13 +17,29 @@ import { resolveRemoteEnv } from '@devc-tools/core/default_config.ts';
 import { mountSpecProblems, shellQuote } from '@devc-tools/core/mount_check.ts';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import {
+  CONFIG_FILE,
   DEFAULT_TARGET,
+  type HerdrMode,
   HOST_TARGET,
   initConfig,
+  type JiraService,
   loadConfig,
   type SandboxConfig,
   writeNewFile,
 } from './config.ts';
+import {
+  appliedAfterLive,
+  appliedAtStart,
+  buildItems,
+  checkoutsOf,
+  type DevcFile,
+  devcFile,
+  type FolderNow,
+  liveChanges,
+  readApplied,
+  serviceBuildItems,
+  writeApplied,
+} from './config_diff.ts';
 import {
   checkName,
   damagedStateError,
@@ -36,7 +52,16 @@ import {
   type SandboxRecord,
   writeSandboxRecord,
 } from './names.ts';
-import { hintLines } from './output.ts';
+import {
+  checkoutCounts,
+  commandFor,
+  HEADING,
+  type Hint,
+  hintLines,
+  plural,
+  tildePath,
+  warning,
+} from './output.ts';
 import { LABEL_SOURCE, proxySourceHash } from './proxy_image.ts';
 import { EXIT, SandboxError, usageError } from './errors.ts';
 import {
@@ -50,6 +75,7 @@ import {
 } from './paths.ts';
 import {
   assertBindSourcesExist,
+  type GuardContext,
   guardMergedConfiguration,
   guardUserLayer,
   loadUserDevcontainer,
@@ -61,11 +87,15 @@ import {
 import type { ConfigObject } from '@devc-tools/core/merge.ts';
 import {
   assertValidPolicy,
+  claudeText,
   generatePlaceholder,
+  jiraText,
   PLACEHOLDER_RE,
   type Policy,
+  policyEntries,
   policySummary,
   policyText,
+  repoText,
   resolvePolicy,
 } from './policy.ts';
 import {
@@ -88,7 +118,6 @@ import {
   assertFolderAllowed,
   createHooksDirs,
   type FolderPlan,
-  layoutLine,
   planFolder,
 } from './folder.ts';
 import {
@@ -112,17 +141,11 @@ import {
 import { realRunner, type Runner } from './runner.ts';
 import {
   anthropicPolicy,
-  CLAUDE_KEY,
-  CLAUDE_NOT_CONFIGURED_NOTE,
   CLAUDE_PLACEHOLDER_RE,
   type ClaudeCredential,
-  type ClaudeKind,
   generateClaudePlaceholder,
-  KIND_NAME,
-  placeholderKind,
   readClaudeCredential,
 } from './claude.ts';
-import { CLAUDE_AGENTS, type JiraService } from './config.ts';
 import {
   generateJiraPlaceholder,
   JIRA_PLACEHOLDER_RE,
@@ -132,10 +155,7 @@ import {
   readJiraCredential,
   resolveCloudId,
 } from './jira.ts';
-import {
-  enableRelativeWorktreesAtUp,
-  type RelativeWorktreesOutcome,
-} from './relative_worktrees.ts';
+import { enableRelativeWorktreesAtUp } from './relative_worktrees.ts';
 
 export const VERSION = '0.1.0';
 
@@ -170,12 +190,17 @@ export interface Deps {
  * permissions and its main module (the user's shell alias is not visible to `hc`'s `sh`).
  */
 export function selfCommand(execPath: string, mainModule: string): string {
-  if (basename(execPath) !== 'deno') return shellQuote(execPath);
+  if (basename(execPath) !== 'deno') return shellWord(execPath);
   return [
-    shellQuote(execPath),
+    shellWord(execPath),
     'run --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net',
-    shellQuote(fromFileUrl(new URL(mainModule))),
+    shellWord(fromFileUrl(new URL(mainModule))),
   ].join(' ');
+}
+
+/** `value` as one shell word: as it is when nothing in it is special to `sh`, else quoted. */
+function shellWord(value: string): string {
+  return /^[A-Za-z0-9_\/.:=@%+,-]+$/.test(value) ? value : shellQuote(value);
 }
 
 /**
@@ -186,57 +211,111 @@ export function herdrMachineName(name: string): string {
   return `devc-sbx-${name}`;
 }
 
-/** `up`'s two `herdr:` lines: the `hc` commands that add the sandbox to Herdr and update it. */
-export function herdrLines(self: string, name: string): string[] {
-  const machine = herdrMachineName(name);
+/** The command Herdr reaches the sandbox through (`--via`), unquoted. */
+function herdrVia(self: string, name: string): string {
   // Names are shell-safe by construction: no quoting of `name` needed.
-  const via = shellQuote(`${self} exec ${name} -- sh -c`);
-  return [
-    `  herdr: add it to Herdr once: hc machine add --name ${machine} --install --via ${via}`,
-    `  herdr: after a rebuild: hc machine update ${machine}`,
-  ];
+  return `${self} exec ${name} -- sh -c`;
+}
+
+/** The `hc machine add …` line that adds the sandbox to Herdr, as a hint prints it. */
+export function herdrAddCommand(self: string, name: string): string {
+  return `hc machine add --name ${herdrMachineName(name)} --install --via ${
+    shellQuote(herdrVia(self, name))
+  }`;
 }
 
 /**
- * `up`'s `herdr:` lines, after asking the host's `hc` about this sandbox. Listed (a `--via`
- * machine named {@link herdrMachineName} whose command execs this sandbox): `up` runs
- * `hc machine update` itself, since a rebuilt sandbox has no herdr-core in it. Not listed: only the
- * `add` line. `hc` missing, or its answer unreadable: both lines, as `up` cannot tell. Never fails.
+ * Whether the host's `hc machine ls --json` lists the sandbox's machine: a `--via` machine named
+ * {@link herdrMachineName} whose command execs this sandbox. null when `hc` is not on PATH or its
+ * answer is unreadable. Never fails.
  */
-export async function herdrStatus(
+export async function herdrListed(
   runner: Runner,
-  self: string,
   sandbox: string,
-): Promise<string[]> {
-  const [add, update] = herdrLines(self, sandbox);
+): Promise<boolean | null> {
   const name = herdrMachineName(sandbox);
   let machines: unknown;
   try {
     const ls = await runner.run('hc', ['machine', 'ls', '--json']);
-    if (ls.code !== 0) return [add, update];
+    if (ls.code !== 0) return null;
     machines = (JSON.parse(ls.stdout) as { machines?: unknown })?.machines;
   } catch {
-    return [add, update];
+    return null;
   }
-  if (!Array.isArray(machines)) return [add, update];
+  if (!Array.isArray(machines)) return null;
   // hc's `target` for a --via machine is the --via command as given (`hc machine ls --json`,
   // hc 0.1.23). Match its sandbox part only, so a moved devc-sbx binary still matches.
   const tail = ` exec ${sandbox} -- sh -c`;
-  const listed = machines.some((m) =>
+  return machines.some((m) =>
     m !== null && typeof m === 'object' && m.name === name && m.via === true &&
     typeof m.target === 'string' && m.target.endsWith(tail)
   );
-  if (!listed) return [add];
+}
+
+/** Runs `hc <args>`: null when it succeeds, else why (the last line of its output). */
+async function runHc(runner: Runner, args: string[]): Promise<string | null> {
   let res;
   try {
-    res = await runner.run('hc', ['machine', 'update', name]);
+    res = await runner.run('hc', args);
   } catch (e) {
     res = { code: -1, stdout: '', stderr: (e as Error).message };
   }
-  if (res.code === 0) return [`  herdr: updated ${name} in Herdr`];
-  const why = (res.stderr.trim() || res.stdout.trim()).split('\n').at(-1) ||
+  if (res.code === 0) return null;
+  return (res.stderr.trim() || res.stdout.trim()).split('\n').at(-1) ||
     `exit ${res.code}`;
-  return [`  herdr: hc machine update ${name} failed: ${why}`, update];
+}
+
+/**
+ * Herdr after `up` (`config.herdr`: `mode`). After a start (`running` false): a listed machine is
+ * updated (a new container has no herdr-core in it); one not listed is added (`auto`, or `prompt`
+ * answered yes on a terminal) or its `hc machine add` line is a hint. On a running sandbox only a
+ * missing machine is acted on, and `off` or `prompt` off a terminal print nothing. `hc` missing
+ * or unreadable: nothing. Prints `  herdr: …` lines and warnings; returns the hint rows. Never
+ * fails.
+ */
+export async function herdrAfterUp(
+  deps: Deps,
+  name: string,
+  mode: HerdrMode,
+  running: boolean,
+): Promise<Hint[]> {
+  const listed = await herdrListed(deps.runner, name);
+  if (listed === null) return [];
+  const machine = herdrMachineName(name);
+  if (listed) {
+    if (running) return [];
+    const why = await runHc(deps.runner, ['machine', 'update', machine]);
+    if (why === null) {
+      deps.out(`  herdr: updated ${machine}`);
+      return [];
+    }
+    deps.err(warning(`hc machine update ${machine} failed: ${why}`));
+    return [[`hc machine update ${machine}`, 'update it in Herdr']];
+  }
+  const addHint: Hint = [herdrAddCommand(deps.self, name), 'add it to Herdr'];
+  if (mode === 'prompt' && deps.isTty) {
+    const answer =
+      (await deps.ask(`Add this sandbox to Herdr as ${machine}? [Y/n] `))
+        ?.trim().toLowerCase();
+    if (answer !== '' && answer !== 'y' && answer !== 'yes') return [addHint];
+  } else if (mode !== 'auto') {
+    return running ? [] : [addHint];
+  }
+  const why = await runHc(deps.runner, [
+    'machine',
+    'add',
+    '--name',
+    machine,
+    '--install',
+    '--via',
+    herdrVia(deps.self, name),
+  ]);
+  if (why === null) {
+    deps.out(`  herdr: added as ${machine}`);
+    return [];
+  }
+  deps.err(warning(`hc machine add ${machine} failed: ${why}`));
+  return [addHint];
 }
 
 export function defaultDeps(): Deps {
@@ -359,9 +438,13 @@ async function proxyUser(deps: Deps, docker: Docker): Promise<string | null> {
   return `${deps.uid}:${deps.gid}`;
 }
 
-/** The risky-settings warning, to stderr, once per run. */
-function printWarnings(deps: Deps, risks: readonly Risk[]): void {
-  const risky = riskWarning(risks);
+/** The risky-settings warning, to stderr, once per run, naming the user file (`userPath`). */
+function printWarnings(
+  deps: Deps,
+  risks: readonly Risk[],
+  userPath: string | null,
+): void {
+  const risky = riskWarning(risks, basename(userPath ?? 'devc.jsonc'));
   if (risky !== null) deps.err(risky);
 }
 
@@ -433,11 +516,6 @@ async function planWithConfig(
   });
 }
 
-/** `"devc-sbx up"` for the default sandbox, else with `--name`: what starts sandbox `name`. */
-function upCommand(name: string): string {
-  return name === DEFAULT_NAME ? 'devc-sbx up' : `devc-sbx up --name ${name}`;
-}
-
 /** Exit 2: no sandbox has this name. */
 function unknownSandbox(name: string): SandboxError {
   return usageError(`no sandbox named ${name}; "devc-sbx ls" lists them`);
@@ -505,7 +583,8 @@ async function upTarget(
 /**
  * `up [PATH] [--name NAME]`: starts the sandbox. Without PATH a volume sandbox (`default` unless
  * named), with PATH a bind sandbox on that folder (named after it unless named); an existing
- * sandbox restarts as it was created.
+ * sandbox restarts as it was created. A running one (both containers) is brought in line with the
+ * config instead ({@link converge}); `build` replaces it.
  */
 export async function up(
   deps: Deps,
@@ -521,35 +600,47 @@ export async function up(
   const { config } = await loadConfig(deps.home, profile);
   if (volumeMode && config.workspace.target === HOST_TARGET) {
     throw usageError(
-      `config: workspace.target: "${HOST_TARGET}" is for a sandbox on a folder (devc-sbx up PATH); a volume sandbox needs a path such as ${DEFAULT_TARGET}`,
+      `${CONFIG_FILE}: workspace.target: "${HOST_TARGET}" is for a sandbox on a folder (devc-sbx up PATH); a volume sandbox needs a path such as ${DEFAULT_TARGET}`,
     );
   }
   const userFile = await userDevcontainer(deps.home, profile);
+  const devc = await devcFile(userFile.path);
 
   const paths = statePaths(deps.home, name);
   // A volume sandbox never walks, mounts or reads any folder of this machine; the devcontainer
-  // CLI's local folder is its state's devcontainer/ dir.
-  const plan = folder === null
-    ? null
-    : await planWithConfig(deps, folder, config);
+  // CLI's local folder is its state's devcontainer/ dir. An existing sandbox's folder that cannot
+  // be walked any more is refused only once it is known not to be running (a running one gets it
+  // as a `needs build:` item).
+  let plan: FolderPlan | null = null;
+  let planError: SandboxError | null = null;
+  if (folder !== null) {
+    try {
+      plan = await planWithConfig(deps, folder, config);
+    } catch (err) {
+      if (isNew || !(err instanceof SandboxError)) throw err;
+      planError = err;
+    }
+  }
   const localFolder = folder ?? paths.devcontainerDir;
-  const workspace: WorkspaceSpec = plan === null
+  const workspace: WorkspaceSpec | null = folder === null
     ? volumeWorkspace(
       localFolder,
       workspaceVolumeName(name),
       config.workspace.target,
     )
+    : plan === null
+    ? null
     : bindWorkspace(plan);
 
   // The user file's guards and missing bind sources, before Docker is touched.
-  const guardCtx = {
+  const guardCtx = workspace === null ? null : {
     home: deps.home,
     folder: localFolder,
     containerFolder: workspace.workspaceFolder,
     ...ownedTargetsFor(plan, volumeMode ? config.workspace.target : null),
   };
   let risks: Risk[] = [];
-  if (userFile.path !== null) {
+  if (userFile.path !== null && guardCtx !== null) {
     const guarded = await guardUserLayer(
       userFile.layer,
       userFile.path,
@@ -563,20 +654,6 @@ export async function up(
   await docker.assertRunning();
 
   const names = resourceNames(name);
-  const proxyLabels = containerLabels(
-    name,
-    'proxy',
-    record.mode,
-    folder,
-    profile,
-  );
-  const sandboxLabels = containerLabels(
-    name,
-    'sandbox',
-    record.mode,
-    folder,
-    profile,
-  );
   if (/[,"]/.test(paths.dir)) {
     throw usageError(
       `${paths.dir} holds a comma or quote and cannot be mounted`,
@@ -596,24 +673,91 @@ export async function up(
   const proxyRow = byRole(existing, 'proxy');
   const sandboxRow = byRole(existing, 'sandbox');
   if (
-    !opts.rebuild && proxyRow?.state === 'running' &&
+    !opts.rebuild && !isNew && proxyRow?.state === 'running' &&
     sandboxRow?.state === 'running'
   ) {
-    deps.out(`devc-sbx: ${name} is already up (${names.sandbox}).`);
-    deps.out(
-      'Run "devc-sbx build" to pick up folder or config changes,',
-    );
-    deps.out('or "devc-sbx reload" for repo rule changes only.');
-    printWarnings(deps, (await savedRisks(paths)) ?? risks);
-    return EXIT.ok;
+    printWarnings(deps, (await savedRisks(paths)) ?? risks, userFile.path);
+    return await converge(deps, {
+      name,
+      record,
+      config,
+      devc,
+      plan,
+      planError,
+      paths,
+      docker,
+      proxy: proxyRow,
+    });
   }
-  // Read only now: a running sandbox reads no credential. Before anything is removed or started.
+  if (planError !== null) throw planError;
+  return await start(deps, {
+    record,
+    isNew,
+    rebuild: opts.rebuild ?? false,
+    config,
+    userFile,
+    devc,
+    plan,
+    workspace: workspace!,
+    guardCtx: guardCtx!,
+    risks,
+    paths,
+    docker,
+    existing,
+  });
+}
+
+/** What {@link up} found, for a start. */
+interface StartContext {
+  record: SandboxRecord;
+  isNew: boolean;
+  rebuild: boolean;
+  config: SandboxConfig;
+  userFile: { path: string | null; layer: ConfigObject };
+  devc: DevcFile | null;
+  plan: FolderPlan | null;
+  workspace: WorkspaceSpec;
+  guardCtx: GuardContext;
+  risks: Risk[];
+  paths: StatePaths;
+  docker: Docker;
+  /** The sandbox's containers, removed before the new ones start. */
+  existing: ContainerRow[];
+}
+
+/** Starts a new or stopped sandbox (or replaces a running one, for `build`). */
+async function start(deps: Deps, ctx: StartContext): Promise<number> {
+  const { record, config, userFile, plan, workspace, guardCtx, paths, docker } =
+    ctx;
+  const name = record.name;
+  const volumeMode = record.mode === 'volume';
+  const folder = record.folder ?? null;
+  const localFolder = folder ?? paths.devcontainerDir;
+  const profile = DEFAULT_PROFILE;
+  const names = resourceNames(name);
+  const proxyLabels = containerLabels(
+    name,
+    'proxy',
+    record.mode,
+    folder,
+    profile,
+  );
+  const sandboxLabels = containerLabels(
+    name,
+    'sandbox',
+    record.mode,
+    folder,
+    profile,
+  );
+  let risks = ctx.risks;
+
+  // Read before anything is removed or started: a failure leaves a running sandbox as it was.
   const token = await githubCredential(config.services.github.credential, deps);
   const claude = await claudeCredential(config, deps);
   const jira = await jiraCredential(config, deps);
   // The sandbox exists from here on: before the first Docker resource is created.
-  if (isNew) await writeSandboxRecord(deps.home, record);
-  await docker.removeContainers(existing.map((r) => r.id));
+  if (ctx.isNew) await writeSandboxRecord(deps.home, record);
+  await docker.removeContainers(ctx.existing.map((r) => r.id));
 
   // The sandbox's devcontainer config, checked by the devcontainer CLI's own merged view (which
   // adds what Features and the image declare) before anything is started.
@@ -717,10 +861,10 @@ export async function up(
   await writeCredential(paths, token, claude, jira?.token ?? null);
 
   // Before any container starts.
-  let relative: RelativeWorktreesOutcome | null = null;
-  if (!volumeMode) {
-    relative = await enableRelativeWorktreesAtUp(deps.runner, plan!);
+  if (plan !== null) {
+    const relative = await enableRelativeWorktreesAtUp(deps.runner, plan);
     for (const w of relative.warnings) deps.err(w);
+    if (relative.summary !== null) deps.err(relative.summary);
   }
 
   await docker.ensureInternalNetwork(names.network, {
@@ -730,11 +874,12 @@ export async function up(
   // containers on the default bridge network it joins for internet access.
   const internalSubnets = await docker.networkSubnets(names.network);
   await docker.ensureVolume(PROXY_CACHE_VOLUME, {});
+  let createdVolume = false;
   if (volumeMode) {
     // Kept by `down`; `devc-sbx rm` removes it (by this label).
-    await docker.ensureVolume(workspaceVolumeName(name), {
-      [LABEL_NAME]: name,
-    });
+    const volume = workspaceVolumeName(name);
+    createdVolume = !(await docker.volumeExists(volume));
+    await docker.ensureVolume(volume, { [LABEL_NAME]: name });
   }
   // herdr-core's state and the Herdr app's layout; kept by `down`, removed by `rm` (by label).
   await docker.ensureVolume(herdrVolumeName(name), { [LABEL_NAME]: name });
@@ -828,6 +973,7 @@ export async function up(
 
   if (plan !== null) await createHooksDirs(plan);
 
+  printWarnings(deps, risks, userFile.path);
   const host = await hostGitIdentity(deps.runner, cacheRoot(deps.home));
   const identity = {
     name: config.git.name ?? host.name,
@@ -835,7 +981,9 @@ export async function up(
   };
   if (identity.name === undefined && identity.email === undefined) {
     deps.err(
-      'devc-sbx: no git user.name/email in the config or your git config; commits in the sandbox will need one (set "git" in the config).',
+      warning(
+        `no git user.name/email in ${CONFIG_FILE} or your git config; set "git" in ${CONFIG_FILE} to commit in the sandbox`,
+      ),
     );
   }
   await writeInPlace(
@@ -864,8 +1012,7 @@ export async function up(
     0o644,
   );
 
-  printWarnings(deps, risks);
-  deps.out('Starting the sandbox container…');
+  deps.err('Starting the sandbox…');
   const args = buildUpArgs({
     localFolder,
     worktree: false,
@@ -885,7 +1032,9 @@ export async function up(
       outcome.message ?? outcome.description ?? JSON.stringify(outcome),
     );
     throw new SandboxError(
-      `starting the sandbox failed: ${why}. The proxy is still running; "devc-sbx down" removes it.`,
+      `the sandbox did not start: ${why}. The proxy is still running; "${
+        commandFor('down', name, await cwdName(deps))
+      }" removes it.`,
     );
   }
   const info: ContainerInfo = {
@@ -913,36 +1062,252 @@ export async function up(
       config.services.jira!,
     );
   }
-
-  deps.out(`devc-sbx is up for ${name}`);
-  if (plan !== null) {
-    deps.out(
-      `  repos: ${
-        plan.checkouts.filter((c) => c.kind !== 'bare').length
-      } (git metadata frozen)`,
-    );
-    deps.out(`  workspace: ${layoutLine(plan)}`);
-    if (relative?.summary) deps.out(relative.summary);
-  } else {
-    deps.out(
-      `  workspace: ${
-        volumeLine(workspaceVolumeName(name), workspace.workspaceFolder)
-      }`,
-    );
-  }
-  for (const l of policySummary(policy)) deps.out(l);
-  if (claude === null && config.agents.some((a) => CLAUDE_AGENTS.includes(a))) {
-    deps.out(CLAUDE_NOT_CONFIGURED_NOTE);
-  }
-  for (const l of await herdrStatus(deps.runner, deps.self, name)) {
-    deps.out(l);
-  }
-  deps.out(
-    `Open a shell in it with "devc-sbx exec${
-      name === DEFAULT_NAME ? '' : ` ${name}`
-    }".`,
+  await writeApplied(
+    paths.applied,
+    appliedAtStart(config, ctx.devc, plan, claude?.kind ?? null),
   );
+
+  const fromCwd = await cwdName(deps);
+  const replaced = ctx.rebuild && ctx.existing.length > 0;
+  deps.out(`${replaced ? HEADING.rebuilt : HEADING.up} ${name}`);
+  deps.out(
+    `  ${
+      plan === null
+        ? `volume ${workspaceVolumeName(name)} at ${workspace.workspaceFolder}${
+          createdVolume ? ' (empty)' : ''
+        }`
+        : bindSummary(plan, deps.home)
+    }`,
+  );
+  deps.out(`  services: ${servicesSummary(config)}`);
+  const exec = commandFor('exec', name, fromCwd);
+  const hints: Hint[] = [
+    [exec, 'open a shell'],
+    ...await herdrAfterUp(deps, name, config.herdr, false),
+  ];
+  if (plan === null && createdVolume) {
+    const repo = Object.keys(config.services.github.repos).sort()[0] ??
+      'OWNER/REPO';
+    hints.push([
+      `${exec} -- git clone https://github.com/${repo} ${workspace.workspaceFolder}/${
+        repo.slice(repo.indexOf('/') + 1)
+      }`,
+      'clone a repo into it',
+    ]);
+  }
+  if (plan !== null) {
+    hints.push([
+      commandFor('status', name, fromCwd),
+      'rules, mounts and services in full',
+    ]);
+  }
+  for (const l of hintLines(hints)) deps.out(l);
   return EXIT.ok;
+}
+
+/** `bind ~/code/acme at /workspaces · 2 repos, 1 worktree frozen`. */
+function bindSummary(plan: FolderPlan, home: string): string {
+  const c = checkoutsOf(plan);
+  const counts = checkoutCounts(c.repos, c.worktrees);
+  return `bind ${tildePath(plan.folder, home)} at ${
+    plan.layout.mode === 'host' ? 'its own path' : plan.workspaceFolder
+  } · ${counts === 'no repos' ? counts : `${counts} frozen`}`;
+}
+
+/** `github (2 repos), claude, jira (read-only)`. */
+function servicesSummary(config: SandboxConfig): string {
+  const repos = Object.keys(config.services.github.repos).length;
+  const parts = [
+    `github (${repos === 0 ? 'no repos' : plural(repos, 'repo')})`,
+  ];
+  if (config.services.claude !== undefined) parts.push('claude');
+  const jira = config.services.jira;
+  if (jira !== undefined) {
+    parts.push(`jira (${jira.write ? 'writes allowed' : 'read-only'})`);
+  }
+  return parts.join(', ');
+}
+
+/** What {@link up} found, for a running sandbox. */
+interface ConvergeContext {
+  name: string;
+  record: SandboxRecord;
+  config: SandboxConfig;
+  devc: DevcFile | null;
+  plan: FolderPlan | null;
+  /** Why a bind sandbox's folder cannot be walked now (a `needs build:` item). */
+  planError: SandboxError | null;
+  paths: StatePaths;
+  docker: Docker;
+  proxy: ContainerRow;
+}
+
+/** A credential file's value, or null when there is none. */
+async function readSecret(path: string): Promise<string | null> {
+  try {
+    return (await Deno.readTextFile(path)).replace(/\n$/, '');
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
+}
+
+/**
+ * `up` on a running sandbox: the config's live keys (service rules, egress, credentials) are
+ * applied to the running proxy (policy.json and secrets/ rewritten in place, one SIGHUP), a
+ * missing Herdr machine is added, and what needs a new container is listed. Never restarts
+ * anything.
+ */
+async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
+  const { name, record, config, paths, docker } = ctx;
+  const old = await readPolicy(paths.policy);
+  const applied = await readApplied(paths.applied);
+  if (
+    old === null || applied === null ||
+    !PLACEHOLDER_RE.test(String(old.placeholder)) ||
+    (old.anthropic !== undefined &&
+      !CLAUDE_PLACEHOLDER_RE.test(String(old.anthropic.placeholder))) ||
+    (old.jira !== undefined &&
+      !JIRA_PLACEHOLDER_RE.test(String(old.jira.placeholder)))
+  ) {
+    throw damagedStateError();
+  }
+  // Every configured credential, read before anything is written.
+  const token = await githubCredential(config.services.github.credential, deps);
+  const claude = await claudeCredential(config, deps);
+  const jira = await jiraCredential(config, deps);
+  const build = serviceBuildItems(applied, config, claude?.kind ?? null);
+
+  // The running placeholders; a service that is a build item keeps its running block.
+  const anthropic = build.claude || old.anthropic === undefined
+    ? old.anthropic
+    : anthropicPolicy(old.anthropic.placeholder);
+  const jiraBlock = build.jira || old.jira === undefined || jira === null
+    ? old.jira
+    : jiraPolicy(old.jira.placeholder, config.services.jira!, jira.cloudId);
+  const policy = resolvePolicy(config, old.placeholder, anthropic, jiraBlock);
+  assertValidPolicy(policy);
+  const lines: string[] = [];
+  let written = false;
+  if (policyText(policy) !== policyText(old)) {
+    await writeInPlace(paths.policy, policyText(policy), 0o644);
+    for (const c of policyChanges(old, policy)) {
+      lines.push(`  policy updated: ${c}`);
+    }
+    written = true;
+  }
+  await Deno.mkdir(paths.secretsDir, { recursive: true, mode: 0o700 });
+  const secrets: Array<[string, string, string | null]> = [
+    ['github', paths.token, token],
+    [
+      'claude',
+      paths.anthropicCredential,
+      build.claude ? null : claude?.value ?? null,
+    ],
+    ['jira', paths.jiraCredential, build.jira ? null : jira?.token ?? null],
+  ];
+  for (const [service, path, value] of secrets) {
+    if (value === null || (await readSecret(path)) === value) continue;
+    await writeInPlace(path, value + '\n', 0o600);
+    lines.push(`  credential updated: ${service}`);
+    written = true;
+  }
+  if (written) await docker.signal(ctx.proxy.id, 'HUP');
+  const was = old.jira;
+  const now = policy.jira;
+  if (
+    !build.jira && was !== undefined && now !== undefined &&
+    (was.site !== now.site || was.email !== now.email)
+  ) {
+    // acli's stored login names the site and email: log in again, through the updated proxy.
+    await jiraLogin(
+      (cmd) => execCaptured(deps, name, cmd),
+      now.placeholder,
+      config.services.jira!,
+    );
+  }
+
+  deps.out(`${HEADING.alreadyUp} ${name}`);
+  for (const l of lines) deps.out(l);
+  const hints = await herdrAfterUp(deps, name, config.herdr, true);
+  const folderLabel = record.folder === undefined
+    ? undefined
+    : tildePath(record.folder, deps.home);
+  const items = buildItems(applied, {
+    config,
+    devc: ctx.devc,
+    folder: record.folder === undefined
+      ? null
+      : ctx.planError !== null
+      ? { error: ctx.planError.message }
+      : checkoutsOf(ctx.plan),
+    folderLabel,
+    claudeKind: claude?.kind ?? null,
+  });
+  if (items.length > 0) {
+    deps.out('  needs build:');
+    for (const i of items) deps.out(`    ${i}`);
+    hints.push([
+      commandFor('build', name, null),
+      'rebuild with these changes',
+    ]);
+  }
+  for (const l of hintLines(hints)) deps.out(l);
+  await writeApplied(paths.applied, appliedAfterLive(applied, config));
+  return EXIT.ok;
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * What changed between two policies, one line each: a repo's push rules (`acme/api now pushes
+ * feature/*`), a repo added or removed, and otherwise the new `status` line for what changed.
+ */
+export function policyChanges(old: Policy, now: Policy): string[] {
+  const out: string[] = [];
+  const was = old.github.repos;
+  const is = now.github.repos;
+  const repos = [...new Set([...Object.keys(was), ...Object.keys(is)])].sort();
+  for (const repo of repos) {
+    const a = was[repo];
+    const b = is[repo];
+    if (a === undefined) out.push(`${repo} added (${repoText(b)})`);
+    else if (b === undefined) out.push(`${repo} removed`);
+    else if (!sameJson(a.tags, b.tags) || a.workflows !== b.workflows) {
+      out.push(`${repo}: ${repoText(b)}`);
+    } else if (!sameJson(a.push, b.push)) {
+      out.push(
+        b.push.length === 0
+          ? `${repo} now pushes nothing`
+          : `${repo} now pushes ${b.push.map((p) => p.branch).join(', ')}`,
+      );
+    }
+  }
+  const other = (p: Policy) =>
+    new Map(
+      policyEntries(p).filter(([label]) =>
+        label !== 'GitHub repos' && !(label in p.github.repos)
+      ),
+    );
+  const before = other(old);
+  const after = other(now);
+  for (const [label, text] of after) {
+    if (before.get(label) !== text) out.push(`${label}: ${text}`);
+  }
+  for (const label of before.keys()) {
+    if (!after.has(label)) out.push(`${label}: none`);
+  }
+  const jw = old.jira;
+  const jn = now.jira;
+  if (
+    jw !== undefined && jn !== undefined &&
+    (jw.write !== jn.write || jw.site !== jn.site || jw.email !== jn.email)
+  ) {
+    out.push(`jira: ${jiraText(now)}`);
+  }
+  return out;
 }
 
 /**
@@ -988,6 +1353,15 @@ async function sandboxName(
   return name;
 }
 
+/** The sandbox the current folder names (for {@link commandFor}); null when it cannot tell. */
+async function cwdName(deps: Deps): Promise<string | null> {
+  try {
+    return await resolveName(deps.home, deps.cwd);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The record of sandbox `name`, or null for one whose record is missing or damaged but whose
  * labelled containers, volumes or network exist. Neither: exit 2 (no such sandbox).
@@ -1014,7 +1388,7 @@ async function knownSandbox(
   throw unknownSandbox(name);
 }
 
-/** Stops and removes the containers and the network. */
+/** Stops and removes the containers and the network; volumes and state are kept. */
 export async function down(
   deps: Deps,
   nameArg: string | undefined,
@@ -1027,11 +1401,19 @@ export async function down(
   const rows = await docker.containers(name);
   await docker.removeContainers(rows.map((r) => r.id));
   const removedNetwork = await docker.removeNetwork(names.network);
-  deps.out(
-    rows.length === 0 && !removedNetwork
-      ? `devc-sbx: nothing was running for ${name}`
-      : `devc-sbx: stopped and removed the sandbox ${name} (volumes kept)`,
-  );
+  if (rows.length === 0 && !removedNetwork) {
+    deps.out(`${HEADING.notRunning} ${name}`);
+    return EXIT.ok;
+  }
+  deps.out(`${HEADING.down} ${name} (volumes and state kept)`);
+  for (
+    const l of hintLines([[
+      commandFor('up', name, await cwdName(deps)),
+      'start it again',
+    ]])
+  ) {
+    deps.out(l);
+  }
   return EXIT.ok;
 }
 
@@ -1070,50 +1452,55 @@ export async function ls(deps: Deps): Promise<number> {
   return EXIT.ok;
 }
 
+/** `rule`'s lines indented `indent` spaces. */
+function indented(lines: string[], indent: number): string[] {
+  return lines.map((l) => `${' '.repeat(indent)}${l}`);
+}
+
+/**
+ * `status [NAME]`: the containers, the workspace, the repos, the services the proxy holds, the
+ * Herdr machine and the policy; on a running sandbox, what in the config it does not match yet.
+ * Reads no credential, starts nothing, and always exits 0 for a known sandbox.
+ */
 export async function status(
   deps: Deps,
   nameArg: string | undefined,
 ): Promise<number> {
   const name = await sandboxName(deps, nameArg);
-  const names = resourceNames(name);
   const paths = statePaths(deps.home, name);
 
   const docker = new Docker(deps.runner);
   await docker.assertRunning();
   const record = await knownSandbox(deps, docker, name);
-  deps.out(`sandbox: ${name}`);
-  if (record?.folder !== undefined) deps.out(`folder: ${record.folder}`);
   const rows = await docker.containers(name);
-  for (const role of ['proxy', 'sandbox']) {
-    const r = byRole(rows, role);
+  const proxy = byRole(rows, 'proxy');
+  const sandbox = byRole(rows, 'sandbox');
+  const sandboxRunning = sandbox?.state === 'running';
+  const running = sandboxRunning && proxy?.state === 'running';
+  const fromCwd = await cwdName(deps);
+
+  deps.out(`${HEADING.status} ${name}`);
+  for (const [role, r] of [['sandbox', sandbox], ['proxy', proxy]] as const) {
     deps.out(
-      `${role}: ${r === undefined ? 'not created' : `${r.state} (${r.name})`}`,
+      `  ${role}: ${r === undefined ? 'stopped' : `${r.state} (${r.name})`}`,
     );
   }
-  deps.out(
-    `network: ${
-      (await docker.networkExists(names.network)) ? names.network : 'none'
-    }`,
-  );
 
   let config: SandboxConfig | null = null;
+  let configError: string | null = null;
   try {
-    config = (await loadConfig(
-      deps.home,
-      byRole(rows, 'proxy')?.profile || DEFAULT_PROFILE,
-    ))
+    config = (await loadConfig(deps.home, proxy?.profile || DEFAULT_PROFILE))
       .config;
   } catch (err) {
-    deps.out(`config: ${err instanceof Error ? err.message : err}`);
+    configError = err instanceof Error ? err.message : String(err);
   }
 
   const saved = await readWorkspaceState(paths);
-  const sandboxRunning = byRole(rows, 'sandbox')?.state === 'running';
-
   let plan: FolderPlan | null = null;
+  let folderNow: FolderNow | null = null;
   let volumeTarget: string | null = null;
   if (record === null) {
-    deps.out(`workspace: ${damagedStateError().message}`);
+    deps.out(`  workspace: ${damagedStateError().message}`);
   } else if (record.mode === 'volume') {
     const volume = saved?.volume ?? workspaceVolumeName(name);
     volumeTarget = saved?.target ??
@@ -1121,16 +1508,16 @@ export async function status(
         ? DEFAULT_TARGET
         : config.workspace.target);
     deps.out(
-      `workspace: ${volumeLine(volume, volumeTarget)}${
+      `  workspace: ${volumeLine(volume, volumeTarget)}${
         (await docker.volumeExists(volume)) ? '' : ' (not created yet)'
       }`,
     );
     if (sandboxRunning) {
-      for (const l of await unpushedWork(deps, name, volumeTarget)) {
-        deps.out(`  ${l}`);
+      for (const l of await unpushedBlock(deps, name, volumeTarget)) {
+        deps.out(l);
       }
     } else {
-      deps.out(`  start it (${upCommand(name)}) to see unpushed work`);
+      deps.out('    not pushed: unknown (the sandbox is not running)');
     }
   } else {
     const folder = record.folder!;
@@ -1138,169 +1525,120 @@ export async function status(
       plan = config === null
         ? await planFolder(folder, { home: deps.home })
         : await planWithConfig(deps, folder, config);
-      const count = (k: string) =>
-        plan!.checkouts.filter((c) => c.kind === k).length;
-      deps.out(
-        `repos: ${count('primary')} repos, ${count('worktree')} worktrees, ${
-          count('linked') + count('bare')
-        } other git dirs`,
-      );
+      folderNow = checkoutsOf(plan);
     } catch (err) {
-      deps.out(
-        `repos: cannot be sandboxed: ${
-          err instanceof Error ? err.message : err
-        }`,
-      );
+      folderNow = { error: err instanceof Error ? err.message : String(err) };
     }
-    if (config !== null && plan !== null) {
-      let running: string | null = null;
-      if (sandboxRunning) {
-        try {
-          const conn = JSON.parse(await Deno.readTextFile(paths.connection));
-          if (typeof conn.remoteWorkspaceFolder === 'string') {
-            running = conn.remoteWorkspaceFolder;
-          }
-        } catch { /* no saved connection: nothing to compare */ }
-      }
-      deps.out(
-        `workspace: ${layoutLine(plan)}${
-          running !== null && running !== plan.workspaceFolder
-            ? ` — the running sandbox has it at ${running}; "devc-sbx build" to apply`
-            : ''
-        }`,
-      );
-    }
+    const target = saved?.target ?? plan?.workspaceFolder;
+    deps.out(
+      `  workspace: ${folder} mounted at ${
+        target === undefined || target === folder ? 'its own path' : target
+      } (files agents write land on this machine)`,
+    );
+    deps.out(
+      'error' in folderNow
+        ? `  repos: cannot be sandboxed: ${folderNow.error}`
+        : `  repos: ${
+          checkoutCounts(folderNow.repos, folderNow.worktrees)
+        } (git settings read-only)`,
+    );
   }
 
   let userRisks: Risk[] = [];
-  try {
-    const user = await userDevcontainer(deps.home, DEFAULT_PROFILE);
-    deps.out(`user devcontainer: ${user.path ?? 'none'}`);
-    if (user.path !== null && config !== null) {
-      const localFolder = record?.folder ?? paths.devcontainerDir;
-      userRisks = (await guardUserLayer(user.layer, user.path, {
-        home: deps.home,
-        folder: localFolder,
-        containerFolder: volumeTarget ?? plan?.workspaceFolder ?? localFolder,
-        ...ownedTargetsFor(plan, volumeTarget),
-      })).risks;
+  let userPath: string | null = null;
+  let devc: DevcFile | null = null;
+  if (config !== null) {
+    try {
+      const user = await userDevcontainer(deps.home, DEFAULT_PROFILE);
+      userPath = user.path;
+      devc = await devcFile(user.path);
+      deps.out(`  devc.jsonc: ${user.path ?? 'none'}`);
+      if (user.path !== null) {
+        const localFolder = record?.folder ?? paths.devcontainerDir;
+        userRisks = (await guardUserLayer(user.layer, user.path, {
+          home: deps.home,
+          folder: localFolder,
+          containerFolder: volumeTarget ?? plan?.workspaceFolder ??
+            localFolder,
+          ...ownedTargetsFor(plan, volumeTarget),
+        })).risks;
+      }
+    } catch (err) {
+      deps.out(`  devc.jsonc: ${err instanceof Error ? err.message : err}`);
     }
-  } catch (err) {
-    deps.out(
-      `user devcontainer: ${err instanceof Error ? err.message : err}`,
-    );
+  } else {
+    deps.out(`  config: ${configError}`);
   }
-  printWarnings(deps, (await savedRisks(paths)) ?? userRisks);
+  printWarnings(deps, (await savedRisks(paths)) ?? userRisks, userPath);
 
   const policy = await readPolicy(paths.policy);
   if (policy !== null) {
-    deps.out('policy:');
-    for (const l of policySummary(policy)) deps.out(l);
+    const claude = claudeText(policy);
+    if (claude !== null) deps.out(`  claude: ${claude}`);
+    const jira = jiraText(policy);
+    if (jira !== null) deps.out(`  jira: ${jira}`);
+  }
+  let herdrMissing = false;
+  if (sandboxRunning) {
+    const listed = await herdrListed(deps.runner, name);
+    if (listed !== null) {
+      deps.out(`  herdr: ${listed ? herdrMachineName(name) : 'not added'}`);
+      herdrMissing = !listed;
+    }
+  }
+  if (policy !== null) {
+    deps.out(
+      proxy?.state === 'running' ? '  policy:' : '  policy: (from the last up)',
+    );
+    for (const l of indented(policySummary(policy), 4)) deps.out(l);
   }
 
-  return EXIT.ok;
-}
-
-/** Re-resolves the policy and credential for the running proxy, then SIGHUPs it. */
-export async function reload(
-  deps: Deps,
-  nameArg: string | undefined,
-): Promise<number> {
-  const name = await sandboxName(deps, nameArg);
-  const paths = statePaths(deps.home, name);
-  const docker = new Docker(deps.runner);
-  await docker.assertRunning();
-  await knownSandbox(deps, docker, name);
-  const proxy = byRole(await docker.containers(name), 'proxy');
-  if (proxy === undefined || proxy.state !== 'running') {
-    throw new SandboxError(
-      `no running sandbox for ${name}; start one with "${upCommand(name)}"`,
-    );
+  const hints: Hint[] = [];
+  if (!running) {
+    hints.push([commandFor('up', name, fromCwd), 'start it']);
+  } else {
+    const applied = await readApplied(paths.applied);
+    let changes: string[] = [];
+    let items: string[] = [];
+    if (config !== null && applied !== null) {
+      changes = liveChanges(applied, config);
+      items = buildItems(applied, {
+        config,
+        devc,
+        folder: record?.mode === 'bind' ? folderNow : null,
+        folderLabel: record?.folder,
+      });
+    }
+    if (changes.length > 0) {
+      deps.out('  config changed:');
+      for (const c of changes) deps.out(`    ${c}`);
+    }
+    if (items.length > 0) {
+      deps.out('  needs build:');
+      for (const i of items) deps.out(`    ${i}`);
+    }
+    const notes: string[] = [];
+    if (changes.length > 0) {
+      notes.push(
+        changes.length === 1
+          ? 'apply the policy change'
+          : 'apply the policy changes',
+      );
+    }
+    if (herdrMissing && config !== null && config.herdr !== 'off') {
+      notes.push('add it to Herdr');
+    }
+    if (notes.length > 0) {
+      hints.push([commandFor('up', name, fromCwd), notes.join(' and ')]);
+    }
+    if (items.length > 0) {
+      hints.push([
+        commandFor('build', name, fromCwd),
+        'rebuild with all changes',
+      ]);
+    }
   }
-  // By the label, not by assuming the default: profiles drop in here.
-  const { config } = await loadConfig(
-    deps.home,
-    proxy.profile || DEFAULT_PROFILE,
-  );
-  const old = await readPolicy(paths.policy);
-  if (old === null || !PLACEHOLDER_RE.test(String(old.placeholder))) {
-    throw new SandboxError(
-      `the sandbox's policy at ${paths.policy} is missing; run "devc-sbx build"`,
-    );
-  }
-  const oldClaude = old.anthropic?.placeholder;
-  if (
-    oldClaude !== undefined && !CLAUDE_PLACEHOLDER_RE.test(String(oldClaude))
-  ) {
-    throw new SandboxError(
-      `the sandbox's policy at ${paths.policy} is damaged; run "devc-sbx build"`,
-    );
-  }
-  const oldJira = old.jira;
-  if (
-    oldJira !== undefined &&
-    !JIRA_PLACEHOLDER_RE.test(String(oldJira.placeholder))
-  ) {
-    throw new SandboxError(
-      `the sandbox's policy at ${paths.policy} is damaged; run "devc-sbx build"`,
-    );
-  }
-  // acli is installed in the image only when services.jira was set at up.
-  if ((oldJira !== undefined) !== (config.services.jira !== undefined)) {
-    throw usageError(
-      `services.jira: the sandbox was started ${
-        oldJira === undefined ? 'without' : 'with'
-      } it; run "devc-sbx build" to change it`,
-    );
-  }
-  const token = await githubCredential(config.services.github.credential, deps);
-  const claude = await claudeCredential(config, deps);
-  const jira = await jiraCredential(config, deps);
-  // The sandbox's env was set at up: the Claude credential's kind (or its absence) cannot change.
-  const was: ClaudeKind | null = oldClaude === undefined
-    ? null
-    : placeholderKind(oldClaude);
-  const now = claude?.kind ?? null;
-  if (was !== now) {
-    const name = (k: ClaudeKind | null) =>
-      k === null ? 'no Claude credential' : KIND_NAME[k];
-    throw usageError(
-      `${CLAUDE_KEY}: the sandbox was started with ${
-        name(was)
-      } and the config now gives ${
-        name(now)
-      }; run "devc-sbx build" to change it`,
-    );
-  }
-  const policy = resolvePolicy(
-    config,
-    old.placeholder,
-    oldClaude === undefined ? undefined : anthropicPolicy(oldClaude),
-    oldJira === undefined || jira === null
-      ? undefined
-      : jiraPolicy(oldJira.placeholder, config.services.jira!, jira.cloudId),
-  );
-  assertValidPolicy(policy);
-  await writeInPlace(paths.policy, policyText(policy), 0o644);
-  await writeCredential(paths, token, claude, jira?.token ?? null);
-  await docker.signal(proxy.id, 'HUP');
-  const nowJira = policy.jira;
-  if (
-    oldJira !== undefined && nowJira !== undefined &&
-    (oldJira.site !== nowJira.site || oldJira.email !== nowJira.email)
-  ) {
-    // acli's stored login names the site and email: log in again, through the reloaded proxy.
-    await jiraLogin(
-      (cmd) => execCaptured(deps, name, cmd),
-      nowJira.placeholder,
-      config.services.jira!,
-    );
-  }
-  deps.out('devc-sbx: proxy reloaded with:');
-  for (const l of policySummary(policy)) deps.out(l);
-  deps.out(
-    'Changes to agents, git, image, workspace or the user devcontainer take "devc-sbx build".',
-  );
+  for (const l of hintLines(hints)) deps.out(l);
   return EXIT.ok;
 }
 
@@ -1330,7 +1668,8 @@ function clean(text: string): string {
 
 /**
  * Parses {@link UNPUSHED_SCRIPT}'s output (untrusted: capped, control characters stripped) into
- * one line per repo with something to push or commit; repos with nothing are omitted.
+ * one line per repo with something to push or commit; repos with nothing are omitted:
+ * `<path>: 2 commits on <b>; <b> has no upstream; <b>'s upstream is gone; 4 uncommitted files`.
  */
 export function unpushedLines(stdout: string): string[] {
   const repos: Array<{ path: string; branches: string[]; dirty: number }> = [];
@@ -1342,11 +1681,13 @@ export function unpushedLines(stdout: string): string[] {
     } else if (f[0] === 'branch' && cur !== undefined && f[1]) {
       const [, branch, upstream = '', track = ''] = f;
       const ahead = /ahead (\d+)/.exec(track)?.[1];
-      if (upstream === '') cur.branches.push(`${branch} (no upstream)`);
+      if (upstream === '') cur.branches.push(`${branch} has no upstream`);
       else if (track === 'gone') {
-        cur.branches.push(`${branch} (upstream gone)`);
+        cur.branches.push(`${branch}'s upstream is gone`);
       } else if (ahead !== undefined) {
-        cur.branches.push(`${ahead} unpushed commit(s) on ${branch}`);
+        cur.branches.push(
+          `${plural(Number.parseInt(ahead, 10), 'commit')} on ${branch}`,
+        );
       }
     } else if (f[0] === 'dirty' && cur !== undefined) {
       cur.dirty = Number.parseInt(f[1] ?? '', 10) || 0;
@@ -1355,27 +1696,29 @@ export function unpushedLines(stdout: string): string[] {
   const lines = repos
     .filter((r) => r.branches.length > 0 || r.dirty > 0)
     .map((r) => {
-      const parts = [];
-      if (r.branches.length > 0) parts.push(r.branches.join(', '));
-      if (r.dirty > 0) parts.push(`${r.dirty} uncommitted file(s)`);
+      const parts = [...r.branches];
+      if (r.dirty > 0) parts.push(plural(r.dirty, 'uncommitted file'));
       return `${r.path}: ${parts.join('; ')}`;
     });
   if (lines.length > UNPUSHED_MAX_REPOS) {
     const more = lines.length - UNPUSHED_MAX_REPOS;
     return [
       ...lines.slice(0, UNPUSHED_MAX_REPOS),
-      `… and ${more} more repo(s)`,
+      `… and ${plural(more, 'more repo')}`,
     ];
   }
   return lines;
 }
 
-/** The running sandbox's unpushed work under `target`, as {@link unpushedLines}. */
+/**
+ * The running sandbox's unpushed work under `target`, as {@link unpushedLines}; an Error when it
+ * could not be listed.
+ */
 async function unpushedWork(
   deps: Deps,
   name: string,
   target: string,
-): Promise<string[]> {
+): Promise<string[] | Error> {
   let result: { code: number; stdout: string };
   try {
     result = await execCaptured(deps, name, [
@@ -1386,26 +1729,38 @@ async function unpushedWork(
       target,
     ]);
   } catch (err) {
-    return [
-      `unpushed work could not be listed: ${
-        err instanceof Error ? err.message : err
-      }`,
-    ];
+    return new Error(err instanceof Error ? err.message : String(err));
   }
-  if (result.code !== 0) {
-    return [
-      `unpushed work could not be listed (exit code ${result.code})`,
-    ];
-  }
-  const lines = unpushedLines(result.stdout);
-  return lines.length === 0 ? ['no unpushed work found'] : lines;
+  if (result.code !== 0) return new Error(`exit code ${result.code}`);
+  return unpushedLines(result.stdout);
 }
 
 /**
- * Removes the sandbox `name`: its containers and network, the volumes labelled with its name,
- * and its state dir (the record with it); after listing them (and, for a volume sandbox, the
- * unpushed work) and asking. Never a bind sandbox's folder, the proxy's shared cache or an
- * unlabelled volume.
+ * `    not pushed:` and its lines (six spaces) for a running sandbox's volume; nothing when
+ * nothing is unpushed.
+ */
+async function unpushedBlock(
+  deps: Deps,
+  name: string,
+  target: string,
+): Promise<string[]> {
+  const work = await unpushedWork(deps, name, target);
+  if (work instanceof Error) {
+    return [`    not pushed: unknown (could not be listed: ${work.message})`];
+  }
+  return work.length === 0 ? [] : ['    not pushed:', ...indented(work, 6)];
+}
+
+/** An `rm` listing row: the kind padded to 9 characters, a space, the thing. */
+function rmRow(kind: string, what: string): string {
+  return `  ${kind.padEnd(9)} ${what}`;
+}
+
+/**
+ * Removes the sandbox `name`: its containers and network, the volumes labelled with its name, its
+ * Herdr machine and its state dir (the record with it); after listing them (and, for a volume
+ * sandbox, the unpushed work) and asking. Never a bind sandbox's folder, the proxy's shared cache
+ * or an unlabelled volume. Declined: exit 0, nothing removed.
  */
 export async function rm(
   deps: Deps,
@@ -1421,6 +1776,8 @@ export async function rm(
   const rows = await docker.containers(name);
   const network = await docker.networkExists(names.network);
   const volumes = await docker.volumes(name);
+  const machine = herdrMachineName(name);
+  const herdr = (await herdrListed(deps.runner, name)) === true;
   let stateDir = true;
   try {
     await Deno.lstat(paths.dir);
@@ -1428,54 +1785,61 @@ export async function rm(
     stateDir = false;
   }
 
-  const workspaceVolume = workspaceVolumeName(name);
-  const sandbox = byRole(rows, 'sandbox');
-  deps.out(`devc-sbx rm removes the sandbox ${name}:`);
-  for (const r of rows) deps.out(`  container ${r.name} (${r.state})`);
-  if (network) deps.out(`  network ${names.network}`);
-  for (const v of volumes) {
-    deps.out(`  volume ${v}`);
-    if (v !== workspaceVolume) continue;
-    if (sandbox?.state === 'running') {
-      const target = (await readWorkspaceState(paths))?.target ??
-        '/workspaces';
-      for (const l of await unpushedWork(deps, name, target)) {
-        deps.out(`    ${l}`);
-      }
-    } else {
-      deps.out(
-        `    the sandbox is not running, so unpushed work cannot be listed; run ${
-          upCommand(name)
-        } to see it first`,
-      );
-    }
-  }
-  if (stateDir) {
-    deps.out(
-      `  state ${paths.dir} (policy, credential, generated config)`,
-    );
-  }
-  if (record?.folder !== undefined) {
-    deps.out(`  the folder ${record.folder} is not touched`);
-  }
-
   if (!opts.yes) {
+    const workspaceVolume = workspaceVolumeName(name);
+    const sandbox = byRole(rows, 'sandbox');
+    deps.out(`This removes the sandbox ${name}:`);
+    for (const r of [...rows].sort((a, b) => a.name < b.name ? -1 : 1)) {
+      deps.out(rmRow('container', `${r.name} (${r.state})`));
+    }
+    if (network) deps.out(rmRow('network', names.network));
+    // The workspace volume first, with what would be lost.
+    const ordered = [
+      ...volumes.filter((v) => v === workspaceVolume),
+      ...volumes.filter((v) => v !== workspaceVolume),
+    ];
+    for (const v of ordered) {
+      deps.out(rmRow('volume', v));
+      if (v !== workspaceVolume) continue;
+      if (sandbox?.state === 'running') {
+        const target = (await readWorkspaceState(paths))?.target ??
+          DEFAULT_TARGET;
+        for (const l of await unpushedBlock(deps, name, target)) deps.out(l);
+      } else {
+        deps.out(
+          `    not pushed: unknown (the sandbox is not running; "${
+            commandFor('up', name, null)
+          }" to check first)`,
+        );
+      }
+    }
+    if (herdr) deps.out(rmRow('herdr', machine));
+    if (stateDir) deps.out(rmRow('state', paths.dir));
+    if (record?.folder !== undefined) {
+      deps.out(`The folder ${record.folder} is not touched.`);
+    }
     if (!deps.isTty) {
-      throw usageError('rm needs --yes when not run from a terminal');
+      throw usageError('not a terminal; rerun with --yes to remove these');
     }
     const answer = (await deps.ask('Remove these? [y/N] '))?.trim()
       .toLowerCase();
     if (answer !== 'y' && answer !== 'yes') {
-      deps.out('devc-sbx: nothing removed');
-      return EXIT.runtime;
+      deps.out('Nothing removed.');
+      return EXIT.ok;
     }
   }
 
   await docker.removeContainers(rows.map((r) => r.id));
   await docker.removeNetwork(names.network);
   await docker.removeVolumes(volumes);
+  if (herdr) {
+    const why = await runHc(deps.runner, ['machine', 'rm', machine]);
+    if (why !== null) {
+      deps.err(warning(`hc machine rm ${machine} failed: ${why}`));
+    }
+  }
   if (stateDir) await Deno.remove(paths.dir, { recursive: true });
-  deps.out(`devc-sbx: removed the sandbox ${name}`);
+  deps.out(`${HEADING.removed} ${name}`);
   return EXIT.ok;
 }
 
@@ -1491,7 +1855,7 @@ export async function sandboxConnection(
   const sandbox = byRole(await docker.containers(name), 'sandbox');
   if (sandbox === undefined || sandbox.state !== 'running') {
     throw new SandboxError(
-      `no running sandbox for ${name}; start one with "${upCommand(name)}"`,
+      `${name} is not running; start it with "${commandFor('up', name, null)}"`,
     );
   }
   let saved: Partial<ContainerInfo> = {};
@@ -1538,38 +1902,43 @@ export async function execCaptured(
 export async function init(deps: Deps): Promise<number> {
   let wrote = 0;
   const config = await initConfig(deps.home);
-  deps.out(`${config.wrote ? 'wrote' : 'kept'} ${config.path}`);
-  if (config.wrote) wrote++;
+  const kept = (path: string) => deps.out(`Kept  ${path} (exists)`);
+  if (config.wrote) {
+    deps.out(`Wrote ${config.path}`);
+    wrote++;
+  } else {
+    kept(config.path);
+  }
   const dir = configDir(deps.home);
   const existing = await userDevcontainerCandidates(dir);
   if (existing.length > 0) {
-    for (const p of existing) deps.out(`kept ${p}`);
+    for (const p of existing) kept(p);
   } else {
     const path = `${dir}/devc.jsonc`;
     if (await writeNewFile(path, STARTER_USER_DEVCONTAINER)) {
-      deps.out(`wrote ${path}`);
+      deps.out(`Wrote ${path}`);
       wrote++;
     } else {
-      deps.out(`kept ${path}`);
+      kept(path);
     }
   }
   if (wrote === 0) {
-    throw usageError(
-      `nothing to write: the files in ${dir} exist; edit them instead`,
-    );
+    throw usageError(`nothing written; edit the files in ${dir}/ instead`);
   }
-  if (config.wrote) {
-    deps.out(
-      'List the GitHub repos the sandbox may use under "github.repos" in config.jsonc.',
-    );
-  }
+  const hints: Hint[] = config.wrote
+    ? [
+      [`edit ${CONFIG_FILE}`, 'list the services the sandbox may use'],
+      ['devc-sbx up', 'then start a sandbox'],
+    ]
+    : [['devc-sbx up', 'start a sandbox']];
+  for (const l of hintLines(hints)) deps.out(l);
   return EXIT.ok;
 }
 
 /**
  * Builds the proxy image from the checkout when it is missing, or when its source label differs
  * from the checkout's source hash (or is absent). Without a checkout, an existing image is used
- * as is.
+ * as is. Progress and the build log go to stderr.
  */
 async function ensureProxyImage(deps: Deps, docker: Docker): Promise<void> {
   let haveSource = true;
@@ -1589,10 +1958,10 @@ async function ensureProxyImage(deps: Deps, docker: Docker): Promise<void> {
   }
   const source = await proxySourceHash(deps.proxySource);
   if (label === source) return;
-  deps.out(
+  deps.err(
     label === null
-      ? `Building the proxy image ${PROXY_IMAGE} (first run only)…`
-      : `Rebuilding the proxy image ${PROXY_IMAGE} (its source changed)…`,
+      ? 'Building the proxy image (first run only)…'
+      : 'Rebuilding the proxy image (its source changed)…',
   );
   await docker.build(PROXY_IMAGE, deps.proxySource, { [LABEL_SOURCE]: source });
 }

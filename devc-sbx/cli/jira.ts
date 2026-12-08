@@ -24,7 +24,7 @@ export const JIRA_PLACEHOLDER_RE = /^DEVCSBX_[0-9A-Za-z]{40}$/;
 export const CLOUD_ID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** How long `up` and `reload` wait for the site's `tenant_info`. */
+/** How long `up` waits for the site's `tenant_info`. */
 export const TENANT_INFO_TIMEOUT_MS = 10_000;
 
 /** A new Jira placeholder, never equal to `others` (the GitHub placeholder). */

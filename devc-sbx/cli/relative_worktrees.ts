@@ -19,7 +19,7 @@ import type { FolderPlan } from './folder.ts';
 import type { Runner } from './runner.ts';
 
 export interface RelativeWorktreesOutcome {
-  /** The `up` summary line, or null when no repo needed it. */
+  /** `up`'s progress line (stderr), or null when no repo needed it. */
   summary: string | null;
   /** One line each: a host git too old or missing, a repo whose config could not be written. */
   warnings: string[];
@@ -68,7 +68,7 @@ export async function enableRelativeWorktreesAtUp(
     return {
       ...NOTHING,
       warnings: [
-        `devc-sbx: host git ${found} (relative worktrees need ${
+        `devc-sbx: warning: host git ${found} (relative worktrees need ${
           MIN_GIT.join('.')
         } or later): not enabling them, so "git worktree add" in the sandbox fails in repos without extensions.relativeWorktrees.`,
       ],
@@ -82,7 +82,7 @@ export async function enableRelativeWorktreesAtUp(
     if (why === null) changed.push(g);
     else {
       warnings.push(
-        `devc-sbx: could not enable relative worktrees in ${
+        `devc-sbx: warning: could not enable relative worktrees in ${
           repoName(plan.folder, g)
         }: ${why}`,
       );
@@ -92,7 +92,7 @@ export async function enableRelativeWorktreesAtUp(
   return {
     summary: changed.length === 0
       ? null
-      : `  relative worktrees: enabled in ${
+      : `relative worktrees: enabled in ${
         changed.length === 1 ? '1 repo' : `${changed.length} repos`
       } (${names.join(', ')})`,
     warnings,

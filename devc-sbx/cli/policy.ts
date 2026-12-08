@@ -242,62 +242,73 @@ export function policyText(policy: Policy): string {
   return JSON.stringify(policy, null, 2) + '\n';
 }
 
-/** One line per repo, for `status` and `up`. */
-export function policySummary(policy: Policy): string[] {
-  const lines: string[] = [];
-  const names = Object.keys(policy.github.repos).sort();
-  if (names.length === 0) lines.push('  repos: none listed');
-  for (const name of names) {
-    const r = policy.github.repos[name];
-    const parts = ['fetch'];
-    parts.push(
-      r.push.length === 0
-        ? 'no pushes'
-        : `push ${r.push.map((p) => p.branch).join(', ')}`,
-    );
-    if (r.tags.length > 0) {
-      parts.push(`tags ${r.tags.map((t) => t.tag).join(', ')}`);
-    }
-    if (r.workflows && (r.push.length > 0 || r.tags.length > 0)) {
-      parts.push('workflow changes allowed');
-    }
-    lines.push(`  ${name}: ${parts.join('; ')}`);
+/** A listed repo's rules as `status` shows them: `fetch only`, or `fetch; push …; tags …`. */
+export function repoText(r: PolicyRepo): string {
+  if (r.push.length === 0 && r.tags.length === 0) return 'fetch only';
+  const parts = ['fetch'];
+  if (r.push.length > 0) {
+    parts.push(`push ${r.push.map((p) => p.branch).join(', ')}`);
   }
-  lines.push(
+  if (r.tags.length > 0) {
+    parts.push(`tags ${r.tags.map((t) => t.tag).join(', ')}`);
+  }
+  if (r.workflows) parts.push('workflow changes allowed');
+  return parts.join('; ');
+}
+
+/**
+ * `status`'s policy lines, unindented, as `[label, text]`: one per listed repo (sorted), then
+ * repos not listed, other sites, this machine, exceptions and always refused.
+ */
+export function policyEntries(policy: Policy): Array<[string, string]> {
+  const entries: Array<[string, string]> = [];
+  const names = Object.keys(policy.github.repos).sort();
+  if (names.length === 0) entries.push(['GitHub repos', 'none listed']);
+  for (const name of names) {
+    entries.push([name, repoText(policy.github.repos[name])]);
+  }
+  entries.push([
+    'other GitHub repos',
     policy.github.unlisted === 'anonymous'
-      ? '  repos not listed: public ones without your credential (egress open)'
-      : '  repos not listed: refused (egress allowlist)',
-  );
-  lines.push(
+      ? 'public ones, without your credential'
+      : 'refused',
+  ]);
+  entries.push([
+    'other sites',
     policy.egress.mode === 'open'
-      ? '  other sites: open'
-      : `  other sites: only ${policy.egress.allow.join(', ') || '(none)'}`,
-  );
-  lines.push('  this machine and local network: refused');
+      ? 'open'
+      : `only ${policy.egress.allow.join(', ') || '(none)'}`,
+  ]);
+  entries.push(['this machine and local network', 'refused']);
   const exceptions = policy.egress.allow.filter(isException);
   if (exceptions.length > 0) {
-    lines.push(`  exceptions: ${exceptions.join(', ')}`);
+    entries.push(['exceptions', exceptions.join(', ')]);
   }
   if (policy.egress.deny.length > 0) {
-    lines.push(`  always refused: ${policy.egress.deny.join(', ')}`);
+    entries.push(['always refused', policy.egress.deny.join(', ')]);
   }
-  if (policy.anthropic !== undefined) {
-    lines.push(
-      `  claude: ${
-        policy.anthropic.header === 'x-api-key' ? 'API key' : 'setup token'
-      } held by the proxy, used on ${policy.anthropic.hosts.join(', ')}`,
-    );
-  }
-  if (policy.jira !== undefined) {
-    lines.push(
-      `  jira: API token held by the proxy, used on ${
-        policy.jira.hosts.join(', ')
-      } for ${policy.jira.site}; ${
-        policy.jira.write ? 'writes allowed' : 'read-only'
-      }`,
-    );
-  }
-  return lines;
+  return entries;
+}
+
+/** `status`'s policy lines, unindented: `<label>: <text>`. */
+export function policySummary(policy: Policy): string[] {
+  return policyEntries(policy).map(([label, text]) => `${label}: ${text}`);
+}
+
+/** `status`'s `claude:` text, or null when the proxy holds no Claude credential. */
+export function claudeText(policy: Policy): string | null {
+  if (policy.anthropic === undefined) return null;
+  return `${
+    policy.anthropic.header === 'x-api-key' ? 'API key' : 'setup token'
+  } held by the proxy`;
+}
+
+/** `status`'s `jira:` text, or null when the proxy holds no Jira token. */
+export function jiraText(policy: Policy): string | null {
+  if (policy.jira === undefined) return null;
+  return `API token held by the proxy for ${policy.jira.site}; ${
+    policy.jira.write ? 'writes allowed' : 'read-only'
+  }`;
 }
 
 /**

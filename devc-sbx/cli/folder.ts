@@ -242,17 +242,17 @@ async function classify(f: GitFound): Promise<Checkout> {
  */
 export function assertFolderAllowed(folder: string, home: string): void {
   if (folder === '/') {
-    throw usageError('refusing to sandbox / (the whole disk)');
+    throw usageError('refusing to mount / (the whole disk)');
   }
   if (folder === home) {
     throw usageError(
-      `refusing to sandbox your home folder ${home}; pick the project folder inside it`,
+      `refusing to mount your home folder ${home}; mount a project folder inside it`,
     );
   }
   for (const own of [configDir(home), cacheRoot(home)]) {
     if (isWithin(folder, own) || isWithin(own, folder)) {
       throw usageError(
-        `refusing to sandbox ${folder}: it overlaps ${own}, which holds devc-sbx's own config and credentials`,
+        `refusing to mount ${folder}: it overlaps ${own}, which holds devc-sbx's own config and credentials`,
       );
     }
   }
@@ -289,13 +289,6 @@ export function containerPathFor(layout: PathLayout, hostPath: string): string {
     throw new Error(`${hostPath} is not inside ${layout.folder}`);
   }
   return `${layout.target}/${rel}`;
-}
-
-/** The `up` and `status` `workspace:` line for bind mode. */
-export function layoutLine(plan: FolderPlan): string {
-  return plan.layout.mode === 'host'
-    ? 'bind, host (the folder is at its own path; agent-written files land in it)'
-    : `bind, the folder is ${plan.workspaceFolder} in the sandbox (agent-written files land in ${plan.folder})`;
 }
 
 /** The folder's contents and the mounts that sandbox it. */

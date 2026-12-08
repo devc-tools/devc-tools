@@ -1,11 +1,11 @@
 # devc-sbx-cli-output — help, output conventions, `up` that converges, `herdr`, `rm`, `status`
 
-After [devc-sbx-names](archived/devc-sbx-names.md) (sandboxes by name, `up [PATH] [--name NAME]`, `ls`,
+After [devc-sbx-names](devc-sbx-names.md) (sandboxes by name, `up [PATH] [--name NAME]`, `ls`,
 `output.ts`'s `hintLines`). This plan makes every command's input and output match the agreed
-target, [design/devc-sbx-cli-surface.md](design/devc-sbx-cli-surface.md) (decided with the user
+target, [design/devc-sbx-cli-surface.md](../design/devc-sbx-cli-surface.md) (decided with the user
 2026-12-07). **Every example in that doc is a requirement** except `ls`, the name and mode rules
 and their refusals (devc-sbx-names), and the `mount … frozen` line (deferred to
-[devc-sbx-user-mount-freezes](devc-sbx-user-mount-freezes.md)). Where this plan and the doc
+[devc-sbx-user-mount-freezes](../devc-sbx-user-mount-freezes.md)). Where this plan and the doc
 differ, the doc wins; where the doc is silent, this plan's contracts decide.
 
 What changes:
@@ -30,7 +30,7 @@ Greenfield, as devc-sbx-names: no compatibility code. Every refusal of an old ke
 `MOVED_KEYS` and `REMOVED_EGRESS_KEYS` in `config.ts` (and any other "removed; …"/"moved; …"
 refusal of an earlier layout, such as a repo's `read` or `services.github.unlisted`) are deleted.
 Old keys are then just unknown keys, refused by the ordinary unknown-key error. The `herdr` key is
-valid again, with a new meaning. Design: [design/devc-sbx.md](design/devc-sbx.md).
+valid again, with a new meaning. Design: [design/devc-sbx.md](../design/devc-sbx.md).
 
 ## Running unattended
 
@@ -45,39 +45,39 @@ only what this plan names (`herdr`, `reload`, the error format); keep commits to
 
 ## Checklist
 
-- [ ] `output.ts`: the hint rows (from devc-sbx-names), `~` abbreviation, the "how to name this
+- [x] `output.ts`: the hint rows (from devc-sbx-names), `~` abbreviation, the "how to name this
       sandbox in a hint" rule, the result headings
-- [ ] `main.ts`: the doc's help text, per-command help (`<cmd> --help`, `-h`, `help <cmd>`),
+- [x] `main.ts`: the doc's help text, per-command help (`<cmd> --help`, `-h`, `help <cmd>`),
       `--version`; short usage + pointer for an unknown command, option or argument (exit 2)
-- [ ] Progress (`Building the proxy image…`, `Starting the sandbox…`, the devcontainer and
+- [x] Progress (`Building the proxy image…`, `Starting the sandbox…`, the devcontainer and
       `docker build` logs) on stderr only; stdout holds results only
-- [ ] Error and warning texts (Contracts, "Messages")
-- [ ] `config.ts`: `herdr` key; `MOVED_KEYS`, `REMOVED_EGRESS_KEYS` and every other old-layout refusal removed (old keys are plain unknown keys); config errors prefixed
+- [x] Error and warning texts (Contracts, "Messages")
+- [x] `config.ts`: `herdr` key; `MOVED_KEYS`, `REMOVED_EGRESS_KEYS` and every other old-layout refusal removed (old keys are plain unknown keys); config errors prefixed
       `config.jsonc:` with `."key"` paths; parse errors `config.jsonc line N: unexpected "x"`;
       starter config (`herdr`, no `reload`)
-- [ ] `init` output
-- [ ] `up`/`build` summary: workspace line, `services:` line, `herdr:` line, hints;
+- [x] `init` output
+- [x] `up`/`build` summary: workspace line, `services:` line, `herdr:` line, hints;
       `Rebuilt:` for `build`
-- [ ] Herdr: `prompt`/`auto`/`off`, `hc machine add` and `update` run by `up`, the hint when not
+- [x] Herdr: `prompt`/`auto`/`off`, `hc machine add` and `update` run by `up`, the hint when not
       added
-- [ ] `applied.json`: what the running sandbox was built and last brought in line with
-- [ ] `up` on a running sandbox: `Already up:`, live policy and credential updates, the Herdr
+- [x] `applied.json`: what the running sandbox was built and last brought in line with
+- [x] `up` on a running sandbox: `Already up:`, live policy and credential updates, the Herdr
       machine, `needs build:`
-- [ ] `reload` removed (command, code, tests, docs, messages that mention it)
-- [ ] `down`, `rm` (Herdr machine, exit 0 when declined, `--yes` prints only the result), `exec`
+- [x] `reload` removed (command, code, tests, docs, messages that mention it)
+- [x] `down`, `rm` (Herdr machine, exit 0 when declined, `--yes` prints only the result), `exec`
       not running
-- [ ] `status` layout, `config changed:` and `needs build:`, its hints
-- [ ] Policy and unpushed-work wording
-- [ ] Docs: `devc-sbx/README.md` (commands and help, output, Herdr, `reload` gone, exit codes,
+- [x] `status` layout, `config changed:` and `needs build:`, its hints
+- [x] Policy and unpushed-work wording
+- [x] Docs: `devc-sbx/README.md` (commands and help, output, Herdr, `reload` gone, exit codes,
       the Claude note gone)
-- [ ] `.plans/design/devc-sbx.md`: Decisions (Herdr, `reload` gone and `up` converging, "up says
+- [x] `.plans/design/devc-sbx.md`: Decisions (Herdr, `reload` gone and `up` converging, "up says
       so once" for Claude goes), Phase-1 credential and the Claude/Jira bullets ("at `up` and
       `reload`" → at `up`), any other `reload` mention
-- [ ] `.plans/design/devc-sbx-config.md`: `herdr` key (sandbox settings, alphabetical), its row
+- [x] `.plans/design/devc-sbx-config.md`: `herdr` key (sandbox settings, alphabetical), its row
       removed from "Refused keys", every "`up` and `reload`" → "`up`", `services.jira`'s reload
       paragraph rewritten for `up`, the Claude "up says so once" removed (re-read first: another
       agent may be editing this file)
-- [ ] Tests
+- [x] Tests
 
 ## Existing touchpoints
 
@@ -130,14 +130,17 @@ only what this plan names (`herdr`, `reload`, the error format); keep commits to
 - **Headings**: `Up: <name>`, `Already up: <name>`, `Rebuilt: <name>`, `Down: <name> (volumes and
   state kept)`, `Not running: <name>`, `Removed: <name>`, `Status: <name>`. Detail lines under a
   heading are indented two spaces; sub-items four.
-- **Hints**: `hintLines` from devc-sbx-names (blank line, `  <command>`, note at column 24, a
+- **Hints**: `hintLines` from devc-sbx-names (blank line, `<command>`, note at column 24, a
   command longer than 20 characters puts its note on the next line). One layout everywhere: the
   doc's `up`, `build` and Herdr examples show the note at column 26 and the others at 24; use 24.
 - **Naming the sandbox in a hint or message** (`output.ts`):
   ```ts
   /** `devc-sbx <cmd>` with the sandbox's name as `cmd` needs it from the current folder. */
-  export function commandFor(cmd: 'up' | 'build' | 'down' | 'exec' | 'status' | 'rm',
-    name: string, nameFromCwd: string): string;
+  export function commandFor(
+    cmd: 'up' | 'build' | 'down' | 'exec' | 'status' | 'rm',
+    name: string,
+    nameFromCwd: string,
+  ): string;
   ```
   `up`/`build`: `devc-sbx up` for `default`, else `devc-sbx up --name <name>` (they never resolve
   from the current folder). The NAME commands: `devc-sbx exec` when `name === nameFromCwd`
@@ -171,26 +174,26 @@ only what this plan names (`herdr`, `reload`, the error format); keep commits to
   `--yes takes no value`.
 - No command at all: the last two lines of the unknown-command block only, stderr, exit 2.
 
-### Messages (exact texts; `devc-sbx: ` prefix and stderr implied)
+### Messages (exact texts; `devc-sbx:` prefix and stderr implied)
 
-| When                              | Text                                                                                                                                                                                  | Exit |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| PATH is the home folder           | `refusing to mount your home folder /Users/ana; mount a project folder inside it`                                                                                                     | 2    |
-| PATH is `/`                       | `refusing to mount / (the whole disk)`                                                                                                                                                | 2    |
-| PATH overlaps devc-sbx's dirs     | `refusing to mount <folder>: it overlaps <dir>, which holds devc-sbx's own config and credentials`                                                                                    | 2    |
-| no config                         | `no config at /Users/ana/.config/devc-sbx/config.jsonc; run "devc-sbx init"`                                                                                                         | 2    |
-| a config key                      | `config.jsonc: <key path>: <why>`, key paths with quoted map keys: `services.github.repos."acme"`; the repo key's why is `not owner/repo`                                            | 2    |
-| config does not parse             | `config.jsonc line 12: unexpected "}"` (the character at the parse error's offset; `unexpected end of file` at the end)                                                              | 2    |
-| Docker not running                | `Docker is installed but not running. Start Docker Desktop and try again.`                                                                                                           | 3    |
-| Docker not installed              | `Docker is not installed. Install Docker Desktop (https://www.docker.com/products/docker-desktop/), start it, and try again.`                                                         | 3    |
-| `gh` logged out                   | `gh is not logged in. Run "gh auth login" and try again.`                                                                                                                            | 3    |
-| `gh` not installed                | `gh is not installed. Install it (https://cli.github.com), run "gh auth login", and try again.`                                                                                      | 3    |
-| devcontainer up failed            | `the sandbox did not start: <reason>. The proxy is still running; "devc-sbx down" removes it.` (`commandFor('down', …)`)                                                            | 1    |
-| no git identity (warning)         | `warning: no git user.name/email in config.jsonc or your git config; set "git" in config.jsonc to commit in the sandbox`                                                              | —    |
-| risky settings (warning)          | `warning: devc.jsonc weakens the sandbox: <setting> (<meaning>), …` (`riskWarning`; `devc.jsonc` is the user file's basename, whichever of the four names it has)                   | —    |
-| `exec` on a stopped sandbox       | `scratch is not running; start it with "devc-sbx up --name scratch"` (`commandFor('up', …)`)                                                                                         | 1    |
-| `rm` without a terminal           | `not a terminal; rerun with --yes to remove these` (after the list)                                                                                                                  | 2    |
-| `init` wrote nothing              | `nothing written; edit the files in /Users/ana/.config/devc-sbx/ instead`                                                                                                            | 2    |
+| When                          | Text                                                                                                                                                              | Exit |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| PATH is the home folder       | `refusing to mount your home folder /Users/ana; mount a project folder inside it`                                                                                 | 2    |
+| PATH is `/`                   | `refusing to mount / (the whole disk)`                                                                                                                            | 2    |
+| PATH overlaps devc-sbx's dirs | `refusing to mount <folder>: it overlaps <dir>, which holds devc-sbx's own config and credentials`                                                                | 2    |
+| no config                     | `no config at /Users/ana/.config/devc-sbx/config.jsonc; run "devc-sbx init"`                                                                                      | 2    |
+| a config key                  | `config.jsonc: <key path>: <why>`, key paths with quoted map keys: `services.github.repos."acme"`; the repo key's why is `not owner/repo`                         | 2    |
+| config does not parse         | `config.jsonc line 12: unexpected "}"` (the character at the parse error's offset; `unexpected end of file` at the end)                                           | 2    |
+| Docker not running            | `Docker is installed but not running. Start Docker Desktop and try again.`                                                                                        | 3    |
+| Docker not installed          | `Docker is not installed. Install Docker Desktop (https://www.docker.com/products/docker-desktop/), start it, and try again.`                                     | 3    |
+| `gh` logged out               | `gh is not logged in. Run "gh auth login" and try again.`                                                                                                         | 3    |
+| `gh` not installed            | `gh is not installed. Install it (https://cli.github.com), run "gh auth login", and try again.`                                                                   | 3    |
+| devcontainer up failed        | `the sandbox did not start: <reason>. The proxy is still running; "devc-sbx down" removes it.` (`commandFor('down', …)`)                                          | 1    |
+| no git identity (warning)     | `warning: no git user.name/email in config.jsonc or your git config; set "git" in config.jsonc to commit in the sandbox`                                          | —    |
+| risky settings (warning)      | `warning: devc.jsonc weakens the sandbox: <setting> (<meaning>), …` (`riskWarning`; `devc.jsonc` is the user file's basename, whichever of the four names it has) | —    |
+| `exec` on a stopped sandbox   | `scratch is not running; start it with "devc-sbx up --name scratch"` (`commandFor('up', …)`)                                                                      | 1    |
+| `rm` without a terminal       | `not a terminal; rerun with --yes to remove these` (after the list)                                                                                               | 2    |
+| `init` wrote nothing          | `nothing written; edit the files in /Users/ana/.config/devc-sbx/ instead`                                                                                         | 2    |
 
 The `config:` prefix devc-sbx-names used for `workspace.*` messages becomes `config.jsonc:` with
 the rest. The names, modes and maxRepos messages are devc-sbx-names'.
@@ -241,7 +244,7 @@ Up: <name>                                   (build: "Rebuilt: <name>" when it r
 ```
 
 - **Workspace line**:
-  - volume: `volume devc-sbx-<name>-workspace at <target>`, plus ` (empty)` when this run
+  - volume: `volume devc-sbx-<name>-workspace at <target>`, plus `(empty)` when this run
     created the volume.
   - bind: `bind ~/code/acme at <target> · <N> repo(s), <M> worktree(s) frozen`; with `"host"`
     `at its own path`; counts from the folder plan (repos: `primary` and `bare` checkouts;
@@ -249,7 +252,7 @@ Up: <name>                                   (build: "Rebuilt: <name>" when it r
     Singular/plural as `1 repo`, `2 repos`.
 - **`services:`**: `github (<N> repos)` (`1 repo`, `no repos` for none), then `claude` when
   `services.claude` is set (left out otherwise, with no note: `CLAUDE_NOT_CONFIGURED_NOTE` goes),
-  then `jira (read-only)` or `jira (writes allowed)`; joined `, `.
+  then `jira (read-only)` or `jira (writes allowed)`; joined `,`.
 - **Hints**: `commandFor('exec')` / `open a shell`; for a volume sandbox created by this run
   also `devc-sbx exec … -- git clone https://github.com/<repo> <target>/<repo name>` / `clone a
   repo into it`, `<repo>` the first `services.github.repos` key (sorted), or `OWNER/REPO` when
@@ -263,17 +266,17 @@ Up: <name>                                   (build: "Rebuilt: <name>" when it r
 
 The machine is `devc-sbx-<name>`; its `--via` command is
 `shellQuote("<self> exec <name> -- sh -c")`. Whether it is added: `hc machine ls --json`, as
-today (a `--via` machine with that name whose target ends ` exec <name> -- sh -c`).
+today (a `--via` machine with that name whose target ends `exec <name> -- sh -c`).
 
 After a start (new containers: `Up:` or `Rebuilt:`):
 
-| `hc`                              | Machine listed                                       | Not listed                                                                                                         |
-| --------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| found                             | `hc machine update <m>` → `  herdr: updated <m>`     | `auto`: `hc machine add …` → `  herdr: added as <m>`; `prompt` on a TTY: ask; `prompt` off a TTY, `off`, or "n": hint |
-| not on PATH or unreadable answer  | nothing printed                                      | nothing printed                                                                                                    |
+| `hc`                             | Machine listed                                 | Not listed                                                                                                          |
+| -------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| found                            | `hc machine update <m>` → `herdr: updated <m>` | `auto`: `hc machine add …` → `herdr: added as <m>`; `prompt` on a TTY: ask; `prompt` off a TTY, `off`, or "n": hint |
+| not on PATH or unreadable answer | nothing printed                                | nothing printed                                                                                                     |
 
 - The add command: `hc machine add --name <m> --install --via <via>`. The question, through
-  `deps.ask`: `Add this sandbox to Herdr as <m>? [Y/n] `; empty or `y`/`yes` (any case) adds;
+  `deps.ask`: `Add this sandbox to Herdr as <m>? [Y/n]`; empty or `y`/`yes` (any case) adds;
   anything else, or end of input, declines (asked again at the next `up`).
 - The hint row: `hc machine add --name <m> --install --via <via>` / `add it to Herdr`.
 - A failing `hc machine add` or `update`: `devc-sbx: warning: hc machine <add|update> <m> failed:
@@ -304,8 +307,8 @@ interface Applied {
 After a live apply, `config` takes the new values of the **live** keys only; the **build** keys
 keep what the container was built with, so `status` keeps listing them until `build`.
 
-| Live (applied by `up` on a running sandbox)                                                                                     | Build (listed under `needs build:`)                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Live (applied by `up` on a running sandbox)                                                                                                                                                                 | Build (listed under `needs build:`)                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `egress.allow`, `egress.deny`; `services.github.credential`, `services.github.repos…`; `services.claude.credential` (same kind); `services.jira.credential`, `.site`, `.email`, `.write`; credential values | `agents`, `git.name`, `git.email`, `image`, `workspace.target`; `services.claude` or `services.jira` added or removed; the Claude credential's kind; `devc.jsonc` (path or content); bind: checkouts added or removed |
 
 `herdr` and `workspace.maxRepos` are neither: they change what `up` does, not the sandbox.
@@ -339,6 +342,7 @@ Already up: <name>
 Nothing changed: `Already up: <name>` alone. Risky-settings warnings still go to stderr first.
 
 **`policy updated:` lines**, comparing the old and new `policy.json`:
+
 - a listed repo whose push rules changed: `<repo> now pushes <branch globs joined ", ">`, or
   `<repo> now pushes nothing`;
 - a repo added: `<repo> added (<its status policy text>)`; removed: `<repo> removed`;
@@ -346,8 +350,9 @@ Nothing changed: `Already up: <name>` alone. Risky-settings warnings still go to
   refused, Jira's read-only switch): the new `status` policy line for it, as `<label>: <text>`.
 
 **`needs build:` items** (four spaces):
+
 - `<key> is <new> in config.jsonc; the sandbox has <old>` for `agents`, `git.name`, `git.email`,
-  `image`, `workspace.target` (strings as is, lists joined `, `, unset as `(none)`), e.g.
+  `image`, `workspace.target` (strings as is, lists joined `,`, unset as `(none)`), e.g.
   `workspace.target is /work in config.jsonc; the sandbox has /workspaces`;
 - `services.<svc> was added to config.jsonc` / `services.<svc> was removed from config.jsonc`;
 - `services.claude.credential is now <KIND_NAME[new]>; the sandbox has <KIND_NAME[old]>` (`up`
@@ -403,8 +408,8 @@ Remove these? [y/N]
 
 - Kinds padded to 9 characters plus a space; only what exists is listed. Volumes sorted. The
   `herdr` row when `hc machine ls --json` lists the machine.
-- Workspace volume, sandbox running: `    not pushed:` and its lines (six spaces), nothing when
-  there is nothing unpushed. Not running: `    not pushed: unknown (the sandbox is not running;
+- Workspace volume, sandbox running: `not pushed:` and its lines (six spaces), nothing when
+  there is nothing unpushed. Not running: `not pushed: unknown (the sandbox is not running;
   "<commandFor('up')>" to check first)`.
 - Answer `y`/`yes`: everything goes (containers, network, volumes, then `hc machine rm <m>`, then
   the state dir), then `Removed: <name>`. Anything else: `Nothing removed.`, exit 0.
@@ -450,7 +455,7 @@ Status: <name>
   `services.github.repos."acme/api".push`, `services.github.repos."acme/web"` (added or
   removed), `egress.allow`, `services.jira.write`, `services.github.credential`.
 - Hints: running with config changes or a missing Herdr machine (`herdr` not `off`, `hc` found):
-  `commandFor('up')` / note joined with ` and ` from `apply the policy change` (`changes` for
+  `commandFor('up')` / note joined with `and` from `apply the policy change` (`changes` for
   more than one) and `add it to Herdr`; with `needs build:` items: `commandFor('build')` /
   `rebuild with all changes`. Not running: `commandFor('up')` / `start it`.
 - `status` never reads a credential, never starts anything, and never runs `hc machine add`.
@@ -560,4 +565,67 @@ In `devc-sbx/cli`: `deno fmt --check`, `deno lint`, `deno task check`, `deno tas
 
 ## Implementation notes
 
-(Filled in during implementation.)
+- **Modules.** `output.ts`: `hintLines` (no rows: no lines), `commandFor`, `tildePath`,
+  `plural`, `checkoutCounts` (`2 repos, 1 worktree`, `no repos`), `HEADING`, `warning()`.
+  New `config_diff.ts`: `Applied`, `readApplied`/`writeApplied`, `appliedAtStart`,
+  `appliedAfterLive`, `liveChanges` (status's key paths), `buildItems` (up's and status's
+  `needs build:`), `serviceBuildItems`, `devcFile` (path + sha256), `checkoutsOf`. `policy.ts`:
+  `policyEntries` (label/text pairs), `policySummary` (unindented), `repoText`, `claudeText`,
+  `jiraText`. `commands.ts`: `up` splits into `start` and `converge`; `herdrAfterUp`,
+  `herdrListed`, `herdrAddCommand`, `policyChanges` (exported for tests); `herdrLines`,
+  `herdrStatus`, `reload`, `upCommand`, `CLAUDE_NOT_CONFIGURED_NOTE`, `MOVED_KEYS`,
+  `REMOVED_EGRESS_KEYS` and `folder.ts`'s `layoutLine` (now unused) are gone.
+- **`applied.json`** has one field beyond the contract: `frozen: { repos, worktrees }`, the counts
+  of `checkouts`, because the `needs build:` line names how many repos and worktrees the sandbox
+  froze and the paths alone do not say which kind each was. A running sandbox without a readable
+  `applied.json` or `policy.json` (or with damaged placeholders) gets the damaged-state error
+  (`run "devc-sbx build"`) from `up`; `status` then shows no diffs.
+- **`up` on a running sandbox** (both containers running, not new): the folder walk's refusal is
+  deferred for an existing sandbox (a new one still refuses before Docker) and becomes the
+  `~/code/acme: <message>` item when it is running. The user file's guards run only when the
+  folder could be planned. Credentials read: every configured one (Jira's cloud id too). A
+  service that is a build item keeps its running policy block and its `secrets/` file (Claude
+  removed or switched kind, Jira removed); Jira added gets no block and no file. Secrets are
+  compared with their files (trailing newline dropped) and rewritten only when different;
+  anything written gives one SIGHUP. `applied.json` is rewritten after every convergence.
+- **`policy updated:` lines**: a repo whose tags or workflows changed gets its full status line
+  (`acme/api: fetch; push …; tags …`), also when its push rules changed too; push rules alone give
+  `now pushes …`. Other labels that disappear (e.g. `exceptions`) print `<label>: none`;
+  `GitHub repos: none listed` is never a change line. Jira's line when `write`, `site` or
+  `email` changed.
+- **Herdr.** `hc machine ls` failing (non-zero), missing or unreadable is "unknown": nothing
+  printed, nothing run. `rm` lists the `herdr` row and runs `hc machine rm` only when `ls` lists
+  the machine (no warning when `hc` is missing; a failing `rm` is a warning). The add runs
+  `hc machine add … --via '<self> exec <name> -- sh -c'` as argv (unquoted via).
+- **`selfCommand`** leaves a path with nothing special to `sh` unquoted (it always quoted before),
+  so the printed `--via` for `/usr/local/bin/devc-sbx` is the doc's
+  `'/usr/local/bin/devc-sbx exec default -- sh -c'` rather than a nested quote.
+- **`(empty)` and the clone hint** are keyed on this run creating the workspace volume
+  (`docker volume inspect` failing before `docker volume create`), not on the record being new.
+- **`rm` listing order**: containers by name, network, the workspace volume first (with its
+  `not pushed:` block), then the other volumes sorted, `herdr`, `state`. The doc lists
+  `…-workspace` before `…-herdr-core`, which plain sorting would reverse; the doc wins. An
+  unpushed listing that fails prints `not pushed: unknown (could not be listed: <why>)`.
+- **Hint column.** The surface doc's `up`/`build`/Herdr/`Already up` examples used column 26;
+  they now use 24 like the rest (`hintLines`), so `devc-sbx exec scratch` (21 characters) puts
+  its note on the next line.
+- **`status`**: bind workspace target from `workspace.json` (what is mounted; `at its own path`
+  when it is the folder); `herdr:` only when the sandbox container runs and `hc` answers;
+  `config changed:` / `needs build:` only when both containers run and `applied.json` and the
+  config load; the `apply the policy change(s)` / `add it to Herdr` hint, `add it to Herdr` only
+  when `herdr` is not `off`. `policy: (from the last up)` when the proxy is not running.
+- **Usage errors**: `SandboxError` gained `bare` (printed without the `devc-sbx:` prefix) for
+  the no-command case; `main.ts` exports `errorText` (the top-level handler's text) and `run`
+  takes an `Io` for help/version output, so tests check stdout and stderr shapes. `--help`/`-h`
+  anywhere before exec's `--` wins; `devc-sbx version x` is an unexpected argument.
+- **Progress to stderr**: `RunOptions.inherit` takes `'stderr'` (the child's stdout piped and
+  copied to our stderr as it arrives; its stderr inherited), used by `docker build`. The
+  devcontainer runner (`devc/devcontainer_selfexec.ts`) already sends the CLI's log to stderr
+  (`stderr: 'inherit'`; stdout is the piped JSON outcome): unchanged.
+- **Config contract**: besides `herdr`, `reload` and the error format, its "Refused keys" table
+  became one paragraph (unknown key; the parse-error format), since every per-key refusal it
+  listed is gone, and the principle "removed and moved keys are refused with a message" now reads
+  "unknown keys are refused".
+- **README**: the "Upgrading an older config", removed-keys and `clones` paragraphs and the
+  `unsafe` aside are gone; new "Output" and "`up` on a running sandbox" subsections under
+  Commands; Herdr rewritten for the `herdr` key; exit codes say a declined `rm` is 0.

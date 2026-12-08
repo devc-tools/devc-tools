@@ -87,10 +87,16 @@ export interface Risk {
   feature?: string;
 }
 
-/** The warning line for `risks`, or null when there are none. */
-export function riskWarning(risks: readonly Risk[]): string | null {
+/**
+ * The warning line for `risks`, or null when there are none. `file` is the user devcontainer
+ * file's name (`devc.jsonc`, or whichever of the four names it has).
+ */
+export function riskWarning(
+  risks: readonly Risk[],
+  file: string,
+): string | null {
   if (risks.length === 0) return null;
-  return `devc-sbx: WARNING: the user devcontainer weakens the sandbox: ${
+  return `devc-sbx: warning: ${file} weakens the sandbox: ${
     risks.map((r) =>
       `${r.setting}${
         r.feature === undefined ? '' : ` [Feature ${r.feature}]`

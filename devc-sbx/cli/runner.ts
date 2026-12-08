@@ -10,8 +10,12 @@ export interface RunResult {
 }
 
 export interface RunOptions {
-  /** Stream stdout/stderr to the terminal instead of capturing them (a long `docker build`). */
-  inherit?: boolean;
+  /**
+   * Stream the child's output to the terminal instead of capturing it: `true`, stdout and stderr
+   * to ours; `'stderr'`, both to our stderr (a long `docker build`'s log is progress, and stdout
+   * holds results only).
+   */
+  inherit?: boolean | 'stderr';
 }
 
 export interface Runner {
@@ -26,13 +30,23 @@ export interface Runner {
 
 const decoder = new TextDecoder();
 
+/** Writes all of `chunk` to this process's stderr. */
+function writeStderr(chunk: Uint8Array): void {
+  let done = 0;
+  while (done < chunk.length) {
+    done += Deno.stderr.writeSync(chunk.subarray(done));
+  }
+}
+
 export const realRunner: Runner = {
   async run(cmd, args, opts = {}) {
+    const toStderr = opts.inherit === 'stderr';
     const res = await output(cmd, {
       args,
       stdin: 'null',
-      stdout: opts.inherit ? 'inherit' : 'piped',
+      stdout: opts.inherit && !toStderr ? 'inherit' : 'piped',
       stderr: opts.inherit ? 'inherit' : 'piped',
+      ...(toStderr ? { onStdout: writeStderr } : {}),
     });
     return {
       code: res.code,

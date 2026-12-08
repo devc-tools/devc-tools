@@ -1,5 +1,5 @@
 // Where a service's credential comes from, on the host: the `credential` key every service block
-// has (`services.<name>.credential`), validated here, and read here at `up` and `reload`. Shared by
+// has (`services.<name>.credential`), validated here, and read here at `up`. Shared by
 // every service (GitHub today; Claude in devc-sbx-claude-credential). The value is never printed:
 // it goes only to the proxy's credential file.
 
@@ -21,7 +21,7 @@ export interface CredentialHost {
   runner: Runner;
   /** The host user's home, for `~` in a `file`. */
   home: string;
-  /** An environment variable of the terminal `up`/`reload` runs in. */
+  /** An environment variable of the terminal `up` runs in. */
   env(name: string): string | undefined;
 }
 
@@ -29,7 +29,7 @@ const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const KINDS = ['env', 'file', 'command'] as const;
 
 function fail(key: string, why: string): never {
-  throw usageError(`config: ${key}: ${why}`);
+  throw usageError(`config.jsonc: ${key}: ${why}`);
 }
 
 /**

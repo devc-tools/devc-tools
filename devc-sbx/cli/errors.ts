@@ -14,8 +14,15 @@ export const EXIT = {
 /** A failure whose message is written for the user, with the exit code it maps to. */
 export class SandboxError extends Error {
   override name = 'SandboxError';
-  constructor(message: string, readonly code: number = EXIT.runtime) {
+  /** Printed as it is, without the `devc-sbx: ` prefix (the usage lines alone). */
+  readonly bare: boolean;
+  constructor(
+    message: string,
+    readonly code: number = EXIT.runtime,
+    opts: { bare?: boolean } = {},
+  ) {
     super(message);
+    this.bare = opts.bare ?? false;
   }
 }
 

@@ -16,9 +16,9 @@ import {
 import { validateConfig } from '../config.ts';
 import { SandboxError } from '../errors.ts';
 import {
+  claudeText,
   generatePlaceholder,
   policyProblems,
-  policySummary,
   resolvePolicy,
 } from '../policy.ts';
 import { FakeRunner } from './helpers.ts';
@@ -60,10 +60,8 @@ Deno.test('the Claude placeholder carries the kind prefix and is valid in the po
     });
     assertEquals(policyProblems(policy), []);
     assertEquals(
-      policySummary(policy).at(-1),
-      `  claude: ${
-        kind === 'oauth' ? 'setup token' : 'API key'
-      } held by the proxy, used on api.anthropic.com`,
+      claudeText(policy),
+      `${kind === 'oauth' ? 'setup token' : 'API key'} held by the proxy`,
     );
     // A denied host is caught by hand (the schema cannot say it).
     assertEquals(

@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from '@std/assert';
-import { parseArgs } from '../main.ts';
+import { COMMAND_HELP, errorText, parseArgs, run, USAGE } from '../main.ts';
 import { SandboxError } from '../errors.ts';
 
 Deno.test('commands, PATH, NAME and flags', () => {
@@ -30,7 +30,6 @@ Deno.test('commands, PATH, NAME and flags', () => {
   });
   assertEquals(parseArgs(['down', 'acme']).name, 'acme');
   assertEquals(parseArgs(['status', 'acme']).name, 'acme');
-  assertEquals(parseArgs(['reload', 'acme']).name, 'acme');
   assertEquals(parseArgs(['exec', 'acme', '--', 'ls']), {
     command: 'exec',
     name: 'acme',
@@ -76,6 +75,8 @@ Deno.test('bad arguments are exit 2; -p/--profile is not taken', () => {
       ['audit', 'd', '--accept'],
       ['init', 'x'],
       ['status', '--accept-audit=1'],
+      ['reload'],
+      ['version', 'x'],
       ['rm', '--accept'],
       ['rm', '--yes=1'],
     ]
@@ -83,4 +84,167 @@ Deno.test('bad arguments are exit 2; -p/--profile is not taken', () => {
     const err = assertThrows(() => parseArgs(argv), SandboxError);
     assertEquals(err.code, 2, argv.join(' '));
   }
+});
+
+/** `run` with `argv`: what it printed on stdout, the stderr text of a failure, and the exit code. */
+async function cli(
+  argv: string[],
+): Promise<{ out: string[]; err: string; code: number }> {
+  const out: string[] = [];
+  try {
+    const code = await run(argv, undefined, { out: (l) => out.push(l) });
+    return { out, err: '', code };
+  } catch (e) {
+    const { text, code } = errorText(e);
+    return { out, err: text, code };
+  }
+}
+
+/** The surface doc's `devc-sbx --help` block. */
+const DOC_HELP =
+  `devc-sbx — a sandbox for coding agents; a proxy holds the credentials for the services
+they use (GitHub, Jira, Claude) and applies your rules to every request
+
+Usage: devc-sbx <command> [options]
+
+Commands:
+  init                                write starter config files to ~/.config/devc-sbx/
+  up      [PATH] [--name NAME]
+                                      start a sandbox, or bring a running one in line with the config
+                                      (PATH: mount that folder; none: a volume of its own)
+  build   [PATH] [--name NAME]
+                                      rebuild a sandbox (up, replacing a running one)
+  down    [NAME]                      stop a sandbox (its volumes and state are kept)
+  rm      [NAME] [--yes]              remove a sandbox with its volumes and state
+  status  [NAME]                      show a sandbox, its workspace and its policy
+  ls                                  list sandboxes
+  exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
+  version                             print the version (also --version)
+
+Options for every command:
+  -h, --help                          show the command's help
+
+NAME defaults to the sandbox for the current folder, else "default".
+Run "devc-sbx help <command>" or "devc-sbx <command> --help" for details.
+
+Exit codes: 0 ok, 1 failure, 2 bad arguments, config or folder,
+3 Docker or gh missing, not running or not logged in.`;
+
+Deno.test("help: --help, -h and help print the doc's block on stdout", async () => {
+  assertEquals(USAGE, DOC_HELP);
+  for (const argv of [['--help'], ['-h'], ['help']]) {
+    assertEquals(await cli(argv), { out: [DOC_HELP], err: '', code: 0 });
+  }
+});
+
+Deno.test("help: each command's block with <cmd> --help, -h and help <cmd>; --help wins", async () => {
+  assertEquals(
+    COMMAND_HELP.down,
+    'Usage: devc-sbx down [NAME]\n\nStops a sandbox and removes its containers. Volumes and state are kept;\n"devc-sbx up" starts it again.',
+  );
+  assertEquals(
+    COMMAND_HELP.exec,
+    'Usage: devc-sbx exec [NAME] [-- cmd…]\n\nOpens a login shell in a sandbox. With "-- cmd…", runs cmd and exits with its exit code.',
+  );
+  assertEquals(
+    COMMAND_HELP.version,
+    'Usage: devc-sbx version\n\nPrints the version (also devc-sbx --version).',
+  );
+  for (
+    const cmd of [
+      'init',
+      'up',
+      'build',
+      'down',
+      'rm',
+      'status',
+      'ls',
+      'exec',
+      'version',
+    ]
+  ) {
+    const block = COMMAND_HELP[cmd];
+    assertEquals(block.startsWith(`Usage: devc-sbx ${cmd}`), true, cmd);
+    for (const argv of [[cmd, '--help'], [cmd, '-h'], ['help', cmd]]) {
+      assertEquals(await cli(argv), { out: [block], err: '', code: 0 });
+    }
+  }
+  assertEquals((await cli(['up', '--force', 'a', 'b', '--help'])).out, [
+    COMMAND_HELP.up,
+  ]);
+  // exec's command after "--" is the command's own.
+  assertEquals(
+    parseArgs(['exec', '--', 'ls', '--help']).cmd,
+    ['ls', '--help'],
+  );
+});
+
+Deno.test('version and --version print the version', async () => {
+  for (const argv of [['version'], ['--version']]) {
+    assertEquals(await cli(argv), {
+      out: ['devc-sbx 0.1.0'],
+      err: '',
+      code: 0,
+    });
+  }
+});
+
+Deno.test('usage errors: three lines on stderr, exit 2', async () => {
+  const general = [
+    'Usage: devc-sbx <command> [options]',
+    'Run "devc-sbx --help" for the list of commands.',
+  ];
+  assertEquals(await cli(['start']), {
+    out: [],
+    err: ['devc-sbx: unknown command "start"', ...general].join('\n'),
+    code: 2,
+  });
+  assertEquals(
+    (await cli(['help', 'start'])).err,
+    [
+      'devc-sbx: unknown command "start"',
+      ...general,
+    ].join('\n'),
+  );
+  assertEquals(await cli([]), {
+    out: [],
+    err: general.join('\n'),
+    code: 2,
+  });
+  const up = (first: string) =>
+    [
+      first,
+      'Usage: devc-sbx up [PATH] [--name NAME]',
+      'Run "devc-sbx up --help" for details.',
+    ].join('\n');
+  assertEquals(await cli(['up', '--force']), {
+    out: [],
+    err: up('devc-sbx: unknown option "--force" for up'),
+    code: 2,
+  });
+  assertEquals(
+    (await cli(['up', 'a', 'b'])).err,
+    up('devc-sbx: unexpected argument "b" for up'),
+  );
+  assertEquals(
+    (await cli(['up', '--name'])).err,
+    up('devc-sbx: --name needs a value'),
+  );
+  assertEquals(
+    (await cli(['rm', '--yes=1'])).err,
+    [
+      'devc-sbx: --yes takes no value',
+      'Usage: devc-sbx rm [NAME] [--yes]',
+      'Run "devc-sbx rm --help" for details.',
+    ].join('\n'),
+  );
+  assertEquals(
+    (await cli(['ls', 'x'])).err,
+    [
+      'devc-sbx: unexpected argument "x" for ls',
+      'Usage: devc-sbx ls',
+      'Run "devc-sbx ls --help" for details.',
+    ].join('\n'),
+  );
+  assertEquals((await cli(['reload'])).code, 2);
 });
