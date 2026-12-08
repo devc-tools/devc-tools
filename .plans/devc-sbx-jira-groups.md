@@ -21,6 +21,7 @@ docs: no proxy or CLI code changes unless step 0 finds a request the catalog for
 - [ ] README: the Jira groups table, what each acli command needs
 - [ ] Config contract: `services.jira.allow` group list final ("draft" removed); Gaps line closed
 - [ ] Design doc: services doc's Jira table final
+- [ ] Host test cases: one case per group in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) § Jira
 
 ## Step 0: capture pass
 

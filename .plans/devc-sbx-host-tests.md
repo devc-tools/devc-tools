@@ -1,0 +1,85 @@
+# devc-sbx — host test cases
+
+Checks that need a real host (Docker, a logged-in `gh`, real services) and so were not run where
+the code was built. Tick them as you get to them while using the tool; note the date and anything
+odd beside a case. Plans that leave host checks add them here (Jira's groups:
+[devc-sbx-jira-groups](devc-sbx-jira-groups.md)).
+
+Run devc-sbx from the checkout (`deno run -A devc-sbx/cli/main.ts …`, written `devc-sbx` below)
+unless an installed one is current. `~/.config/devc-sbx/config.jsonc` is "the config".
+
+## Gated e2e
+
+- [ ] `DEVC_SBX_E2E=1 deno task test` in `devc-sbx/cli` (the Claude e2e needs
+      `services.claude`; the Jira one the `DEVC_SBX_E2E_JIRA_*` variables): all pass
+
+## Sandbox basics
+
+- [ ] `devc-sbx up` with the `init` config: volume sandbox `default`, workspace at `/workspaces`
+- [ ] `devc-sbx up ~/code-sbx` (a folder of repos): bind mode at `/workspaces`, repos and worktrees
+      frozen (their `.git/config` and hooks read-only in the sandbox)
+- [ ] `workspace.target: "host"` on a folder: everything at its own host path
+- [ ] A volume sandbox: clone inside, `down`, `up` again: the clone is still there; `devc-sbx rm`
+      lists unpushed work and removes the volume
+- [ ] Podman as Docker: `up`, `exec`, `down`
+- [ ] Changing `agents` on a running sandbox: `up` lists it under `needs build:`; `devc-sbx build`
+      applies it
+
+## Credentials and `services`
+
+- [ ] GitHub with no `credential`: `gh auth token` is used (pushes to a listed repo work)
+- [ ] GitHub with `"credential": { "source": { "env": "GH_X" } }`: works with `GH_X` set; `up`
+      fails with a clear error when it is unset
+- [ ] A `file` source with mode 0644: refused with the `chmod 600` command
+- [ ] Inside the sandbox, `env`, `/run/devc-sbx/services/*` and `docker inspect` of the sandbox
+      show only placeholders (`DEVCSBX_…`), never a real token
+
+## Claude (`services.claude`)
+
+- [ ] `claude setup-token` into a 0600 file; `"claude": { "credential": { "source": { "file": … } } }`;
+      `up`: `claude` works without `/login`; onboarding, `/status`, `/usage` behave
+- [ ] A new token in the file, `up` on the running sandbox: applied live, claude keeps working
+- [ ] A Console API key (`sk-ant-api03-`) instead: works; switching kinds lists `needs build:`
+- [ ] Without `services.claude`: `up` says each sandbox keeps its own login
+
+## Custom service
+
+- [ ] A bearer-token API (any you have) as a custom service with one `GET` rule: that request
+      works through the sandbox's client, another path is refused with `devc-sbx: services.<name>: …`
+- [ ] With no `allow`: `services:` line shows `(no access)`; every request on its hosts refused
+- [ ] Changing `credential.target.env` on a running sandbox: listed under `needs build:`
+- [ ] The placeholder sent in another header than `auth` names: refused
+
+## GitHub API (`gh`)
+
+Config for these: `"allow": ["user.read"]` at the top of `services.github`; a test repo listed
+with `push` rules and `"allow": ["repo.read", …]`.
+
+- [ ] `gh auth status`: refused without `user.read`, works with it
+- [ ] `gh pr view`, `gh pr list`, `gh issue list`, `gh run list`: work with `repo.read`; refused
+      without it
+- [ ] `gh pr create`, `gh pr comment`: work with `pr.create`, `pr.comment`
+- [ ] `gh pr merge`: refused until `pr.merge` is listed **and** a push rule covers the base
+      (`{ "branch": "main", "default": true }` for the default branch)
+- [ ] `gh pr merge --delete-branch`: refused without a rule matching the head branch with
+      `"delete": true`
+- [ ] A PR that adds a file under `.github/workflows/`, `workflows: false`: `gh pr merge` refused
+- [ ] `gh release create v0.0.1-test`: needs `release.create` and a `tags` rule matching it;
+      `gh release delete --cleanup-tag`: needs a tag rule with `"delete": true`
+- [ ] `gh pr list --search "…"` (scoped to the repo) works with `repo.read`; `gh search prs` with
+      no `repo:` refused without `search.read`
+- [ ] `gh api graphql -f query='{ viewer { repositories(first: 5) { nodes { name } } } }'`: refused
+- [ ] A repo not listed: every `gh` API call for it refused
+- [ ] Node and PR lookups against real GitHub (only tested against a fake): `gh pr comment`,
+      `gh pr review --comment`, resolving a review thread all work on a listed repo
+
+## Jira (`services.jira`)
+
+Needs a machine with Jira access.
+
+- [ ] `allow: ["issue.read"]`: `acli jira workitem search`, `workitem view`, `project list` work
+- [ ] No `allow`: `up` does not log acli in; `services:` shows `jira (no access)`; adding
+      `issue.read` and `up` logs it in
+- [ ] A write (`acli jira workitem comment create`) refused with `issue.read` only (acli prints a
+      generic error; the proxy log has the reason)
+- [ ] Groups from devc-sbx-jira-groups: added here when that plan is built
