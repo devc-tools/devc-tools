@@ -26,8 +26,11 @@ What changes:
 - `status` has the doc's layout: `config changed:` (what `up` applies) vs `needs build:`.
 - Policy wording: `fetch only`, `other GitHub repos:`, Claude and Jira on lines of their own.
 
-Greenfield, as devc-sbx-names: no compatibility code. The `herdr` refusal in `MOVED_KEYS` goes
-(the key is valid again, with a new meaning). Design: [design/devc-sbx.md](design/devc-sbx.md).
+Greenfield, as devc-sbx-names: no compatibility code. Every refusal of an old key goes:
+`MOVED_KEYS` and `REMOVED_EGRESS_KEYS` in `config.ts` (and any other "removed; …"/"moved; …"
+refusal of an earlier layout, such as a repo's `read` or `services.github.unlisted`) are deleted.
+Old keys are then just unknown keys, refused by the ordinary unknown-key error. The `herdr` key is
+valid again, with a new meaning. Design: [design/devc-sbx.md](design/devc-sbx.md).
 
 ## Running unattended
 
@@ -49,7 +52,7 @@ only what this plan names (`herdr`, `reload`, the error format); keep commits to
 - [ ] Progress (`Building the proxy image…`, `Starting the sandbox…`, the devcontainer and
       `docker build` logs) on stderr only; stdout holds results only
 - [ ] Error and warning texts (Contracts, "Messages")
-- [ ] `config.ts`: `herdr` key; `MOVED_KEYS.herdr` removed; config errors prefixed
+- [ ] `config.ts`: `herdr` key; `MOVED_KEYS`, `REMOVED_EGRESS_KEYS` and every other old-layout refusal removed (old keys are plain unknown keys); config errors prefixed
       `config.jsonc:` with `."key"` paths; parse errors `config.jsonc line N: unexpected "x"`;
       starter config (`herdr`, no `reload`)
 - [ ] `init` output
@@ -201,7 +204,8 @@ the rest. The names, modes and maxRepos messages are devc-sbx-names'.
 - Top-level, between `git` and `image` (sandbox settings alphabetical). `SandboxConfig.herdr:
   'prompt' | 'auto' | 'off'`. Anything else: exit 2, `config.jsonc: herdr: must be "prompt",
   "auto" or "off"`.
-- `MOVED_KEYS.herdr` is removed. The other refused keys are untouched by this plan.
+- `MOVED_KEYS`, `REMOVED_EGRESS_KEYS` and every other old-layout refusal are removed, with their
+  tests; an old key gets the ordinary unknown-key error.
 - `STARTER_CONFIG` gains a commented `// "herdr": "prompt",` with a two-line comment (what each
   value does). Its `services.*.credential` comments say `up` (not `up` and `reload`).
 
@@ -525,7 +529,7 @@ Nothing.
   `needs build:` and both hints; volume stopped with a config that does not parse and
   `policy: (from the last up)`).
 - `exec` on a stopped sandbox: the message, exit 1.
-- Config: `herdr` values and the refusal; `MOVED_KEYS.herdr` gone; key path format
+- Config: `herdr` values and the refusal; old-layout refusals gone (`clones`, `paths`, `egress.mode` are plain unknown keys); key path format
   `services.github.repos."acme": not owner/repo`; parse error `config.jsonc line N: unexpected
   "}"`; the starter config validates and mentions no `reload`.
 - Messages table: each row once (Docker, gh, home, `/`, no config, devcontainer failure, git

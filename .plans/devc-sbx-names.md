@@ -221,7 +221,7 @@ export function resolveName(home: string, cwd: string, arg?: string): Promise<st
   `the current folder is in the sandboxes acme and acme-2; name one (devc-sbx ls lists them)`.
 - `Deps` gains `cwd: string` (`Deno.cwd()` in `defaultDeps`; `fakeDeps` sets it).
 - **Unknown name**: no record and no labelled container, volume or network for it:
-  `No sandbox named <name>` on stdout, exit 2 (the doc's `rm nope` example), for `down`, `rm`,
+  `devc-sbx: no sandbox named <name>; "devc-sbx ls" lists them` on stderr, exit 2, for `down`, `rm`,
   `status`, `reload` and `exec`. A NAME that fails `NAME_RE` is an unknown name too.
 - `rm` still removes a sandbox whose record is missing but whose labelled resources exist; it
   removes the state directory with the record.
@@ -351,7 +351,7 @@ Nothing.
 - `up --name acme` (no PATH) on a bind record restarts it on `record.folder`.
 - A `devc.jsonc` mount of `${localWorkspaceFolder}` in a volume sandbox is refused.
 - `down`/`status`/`rm`/`exec`/`reload` resolve the name; an unknown name prints
-  `No sandbox named nope`, exit 2.
+  `devc-sbx: no sandbox named nope; "devc-sbx ls" lists them` on stderr, exit 2.
 - `ls`: the doc's three-row table and the empty case, byte for byte.
 - Config: `workspace.mode` → unknown key; `maxRepos` default 500, `0`, `1.5`, `"10"` refused;
   `planFolder` over the limit prints the new message; the starter config validates.

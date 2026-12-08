@@ -285,7 +285,7 @@ Already up: default
 
 ```
 $ devc-sbx up
-devc-sbx: warning: devc.jsonc weakens the sandbox: runArgs --privileged (full access to the host kernel)   # stderr
+devc-sbx: warning: devc.jsonc weakens the sandbox: --pid=host (the sandbox sees and can signal this machine's processes)   # stderr
 devc-sbx: warning: no git user.name/email in config.jsonc or your git config; set "git" in config.jsonc to commit in the sandbox   # stderr
 Up: default
   …
@@ -384,7 +384,7 @@ This removes the sandbox scratch:
   …
 
 $ devc-sbx rm nope
-No sandbox named nope                                                # exit 2
+devc-sbx: no sandbox named nope; "devc-sbx ls" lists them           # stderr, exit 2
 
 $ devc-sbx rm < /dev/null
 This removes the sandbox default:
@@ -425,7 +425,7 @@ Status: acme
   policy:
     acme/api: fetch; push feature/*
     acme/web: fetch only
-    other GitHub repos: refused
+    other GitHub repos: public ones, without your credential
     other sites: open
     this machine and local network: refused
 ```

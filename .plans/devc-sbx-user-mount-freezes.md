@@ -121,11 +121,12 @@ reading it a second time. Message: `Feature <id>: mounts[…]: <source> is (or h
 
 ### Output
 
-The `mount … (is the git repo …)` risk is no longer produced. `up` and `status` (current CLI) add
-one line per user bind that holds repos, after `workspace:`:
+The `mount … (is the git repo …)` risk is no longer produced. `up` and `status` add one line per
+user bind that holds repos, after the workspace line, in the format of
+`.plans/design/devc-sbx-cli-surface.md`:
 
 ```
-  mount: /Users/ana/work/web at /workspaces/web (1 repo, git metadata frozen)
+  mount ~/work/web at /workspaces/web · 1 repo frozen
 ```
 
 ## Concept boundaries
