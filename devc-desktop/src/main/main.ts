@@ -711,6 +711,16 @@ async function main(): Promise<void> {
       const toggle = wc.isFocused();
       if (e.message === 'devc-desktop:sidebar hide' && toggle) setColumn(false);
       if (e.message === 'devc-desktop:sidebar show' && toggle) setColumn(true);
+      // The pointer on `/main`'s toggle shows an auto-hide column, as the window's left edge does.
+      // Not while the pointer is still where the column was hidden from (its own toggle is in
+      // the same place): until it has left the toggle.
+      if (
+        e.message === 'devc-desktop:sidebar peek' && view === devcView &&
+        win.isFocused() && peekHeldAt === null
+      ) setPeek(true);
+      if (e.message === 'devc-desktop:sidebar peek-end' && view === devcView) {
+        peekHeldAt = null;
+      }
       // The tile windows' lines come from `/main` only.
       if (view === devcView) tileWindowLine(win, e.message);
       // The trash on a host tile's tab (`/main`) or its sidebar row (`/sidebar`).
@@ -1420,6 +1430,11 @@ async function main(): Promise<void> {
   function setColumn(open: boolean): void {
     // Hidden while auto-hiding: a shown column hides. Shown: it stays, and auto-hide is off.
     if (sidebarAutoHide && !open) {
+      if (peeking) {
+        const cursor = screen.getCursorScreenPoint();
+        const content = win.getContentBounds();
+        peekHeldAt = { x: cursor.x - content.x, y: cursor.y - content.y };
+      }
       setPeek(false);
       return;
     }
@@ -1465,7 +1480,8 @@ async function main(): Promise<void> {
 
   // ---- auto-hide sidebar ---------------------------------------------------------------------------
   // While Layout → Auto-Hide Sidebar is on, `/main` keeps the window's full width and the column is
-  // hidden. The pointer at the window's left edge shows the column (and its rail) over `/main`;
+  // hidden. The pointer at the window's left edge, or on `/main`'s corner toggle (the page says
+  // so: `devc-desktop:sidebar peek`), shows the column (and its rail) over `/main`;
   // it hides again once the pointer has been off it for AUTOHIDE_GRACE. The views report no
   // pointer leaving them, nor the pointer outside the window, so the app polls the cursor while
   // the window is focused. A dialog or overlay menu open from the column, or a rail or pane
@@ -1475,6 +1491,13 @@ async function main(): Promise<void> {
   let autoHideTimer: ReturnType<typeof setInterval> | null = null;
   /** When the pointer was last on the shown column, or a drag in it last moved, in ms. */
   let autoHideKeptAt = 0;
+  /**
+   * Where the pointer was when the column was hidden from under it (its toggle, Cmd+B): `/main`'s
+   * toggle, in the same place, doesn't show it again until the pointer has left it (the page's
+   * `peek-end`, or the pointer {@link PEEK_HOLD_MOVE} away, in case `/main` never saw it there).
+   */
+  let peekHeldAt: { x: number; y: number } | null = null;
+  const PEEK_HOLD_MOVE = 40;
 
   /** Layout → Auto-Hide Sidebar. */
   function setAutoHide(on: boolean): void {
@@ -1533,10 +1556,12 @@ async function main(): Promise<void> {
     if (!sidebarAutoHide || !showingDevc || !win.isFocused()) return;
     const cursor = screen.getCursorScreenPoint();
     const content = win.getContentBounds();
-    const at = autoHideAt(
-      { x: cursor.x - content.x, y: cursor.y - content.y },
-      laid,
-    );
+    const p = { x: cursor.x - content.x, y: cursor.y - content.y };
+    if (
+      peekHeldAt !== null &&
+      Math.hypot(p.x - peekHeldAt.x, p.y - peekHeldAt.y) > PEEK_HOLD_MOVE
+    ) peekHeldAt = null;
+    const at = autoHideAt(p, laid);
     const now = Date.now();
     if (at === 'peek' || at === 'keep' || columnBusy()) {
       autoHideKeptAt = now;
