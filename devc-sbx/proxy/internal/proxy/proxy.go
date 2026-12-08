@@ -49,6 +49,10 @@ type Options struct {
 	CA          *ca.CA
 	StateDir    string
 	Log         io.Writer // decision lines; stderr when nil
+	// CaptureGitHubAPI turns on the GitHub API capture (capture.go): api.github.com and
+	// uploads.github.com forwarded with the real token, no rule applied, every request logged.
+	// Only --capture-github-api sets it.
+	CaptureGitHubAPI bool
 
 	// Test-only overrides; no flag sets them.
 
@@ -83,6 +87,8 @@ type Server struct {
 	stateDir string
 	logw     io.Writer
 	logMu    sync.Mutex
+	// captureAPI: the GitHub API capture is on.
+	captureAPI bool
 
 	upstream  *http.Transport
 	netDial   func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -111,11 +117,12 @@ func New(o Options) (*Server, error) {
 		return nil, errors.New("proxy: Policy, CA and StateDir are required")
 	}
 	s := &Server{
-		ca:       o.CA,
-		stateDir: o.StateDir,
-		logw:     o.Log,
-		inner:    map[*http.Server]struct{}{},
-		tunnels:  map[net.Conn]struct{}{},
+		ca:         o.CA,
+		stateDir:   o.StateDir,
+		logw:       o.Log,
+		captureAPI: o.CaptureGitHubAPI,
+		inner:      map[*http.Server]struct{}{},
+		tunnels:    map[net.Conn]struct{}{},
 	}
 	if s.logw == nil {
 		s.logw = os.Stderr

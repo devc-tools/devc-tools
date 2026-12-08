@@ -99,8 +99,10 @@ import {
   resolvePolicy,
 } from './policy.ts';
 import {
+  CAPTURE_ENV,
   containerLabels,
   herdrVolumeName,
+  LABEL_CAPTURE,
   LABEL_NAME,
   LABEL_ROLE,
   labelArgs,
@@ -604,6 +606,32 @@ async function userDevcontainer(
   };
 }
 
+/** {@link LABEL_CAPTURE}'s value on a proxy in the GitHub API capture mode. */
+const CAPTURE_GITHUB_API = 'github-api';
+
+/**
+ * Whether `up` starts the proxy in the GitHub API capture mode: {@link CAPTURE_ENV} is `1`. Unset
+ * or empty: no. Anything else is a usage error, so a typo never silently picks either.
+ */
+export function captureRequested(deps: Deps): boolean {
+  const v = deps.env(CAPTURE_ENV);
+  if (v === undefined || v === '') return false;
+  if (v === '1') return true;
+  throw usageError(`${CAPTURE_ENV} must be 1 or unset (got "${v}")`);
+}
+
+/** The warning lines `up` and `status` print while a sandbox's proxy is in the capture mode. */
+export function captureWarningLines(name: string): string[] {
+  return [
+    warning(
+      `GITHUB API CAPTURE IS ON for ${name}: the proxy forwards every api.github.com and uploads.github.com request with your real GitHub token, applying no rule, and logs each one.`,
+    ),
+    warning(
+      `for the capture pass on a throwaway test repo only (devc-sbx/capture/github/capture.sh); end it with "devc-sbx down ${name}" and an up without ${CAPTURE_ENV}.`,
+    ),
+  ];
+}
+
 export interface UpOptions {
   /** `--name`: the sandbox's name (default: the folder's with PATH, `default` without). */
   name?: string;
@@ -707,6 +735,7 @@ export async function up(
   const folder = record.folder ?? null;
   if (folder !== null) assertFolderAllowed(folder, deps.home);
   const profile = DEFAULT_PROFILE;
+  const capture = captureRequested(deps);
   const { config } = await loadConfig(deps.home, profile);
   if (volumeMode && config.workspace.target === HOST_TARGET) {
     throw usageError(
@@ -786,6 +815,17 @@ export async function up(
     !opts.rebuild && !isNew && proxyRow?.state === 'running' &&
     sandboxRow?.state === 'running'
   ) {
+    if (capture) {
+      throw usageError(
+        `${CAPTURE_ENV} applies when a sandbox starts, and ${name} is running; run "devc-sbx down ${name}" first`,
+      );
+    }
+    if (
+      await docker.containerLabel(proxyRow.id, LABEL_CAPTURE) ===
+        CAPTURE_GITHUB_API
+    ) {
+      for (const l of captureWarningLines(name)) deps.err(l);
+    }
     printWarnings(deps, (await savedRisks(paths)) ?? risks, userFile.path);
     return await converge(deps, {
       name,
@@ -814,6 +854,7 @@ export async function up(
     paths,
     docker,
     existing,
+    capture,
   });
 }
 
@@ -822,6 +863,8 @@ interface StartContext {
   record: SandboxRecord;
   isNew: boolean;
   rebuild: boolean;
+  /** Start the proxy in the GitHub API capture mode ({@link CAPTURE_ENV}). */
+  capture: boolean;
   config: SandboxConfig;
   userFile: { path: string | null; layer: ConfigObject };
   devc: DevcFile | null;
@@ -845,13 +888,10 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   const localFolder = folder ?? paths.devcontainerDir;
   const profile = DEFAULT_PROFILE;
   const names = resourceNames(name);
-  const proxyLabels = containerLabels(
-    name,
-    'proxy',
-    record.mode,
-    folder,
-    profile,
-  );
+  const proxyLabels = {
+    ...containerLabels(name, 'proxy', record.mode, folder, profile),
+    ...(ctx.capture ? { [LABEL_CAPTURE]: CAPTURE_GITHUB_API } : {}),
+  };
   const sandboxLabels = containerLabels(
     name,
     'sandbox',
@@ -1069,9 +1109,11 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
       `${PROXY_SECRETS_DIR}/github-token`,
       '--service-credentials-dir',
       PROXY_SERVICES_DIR,
+      ...(ctx.capture ? ['--capture-github-api'] : []),
     ],
     'starting the proxy',
   );
+  if (ctx.capture) { for (const l of captureWarningLines(name)) deps.err(l); }
   // The proxy alone reaches the internet: the default bridge network as well as the internal one.
   // It does not listen there (--listen-net above), whichever happens first.
   await docker.must(
@@ -1191,6 +1233,11 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     }`,
   );
   deps.out(`  services: ${servicesSummary(config)}`);
+  if (ctx.capture) {
+    deps.out(
+      '  capture: GitHub API, log-only (every API request forwarded with your token)',
+    );
+  }
   const exec = commandFor('exec', name, fromCwd);
   const hints: Hint[] = [
     [exec, 'open a shell'],
@@ -1667,6 +1714,15 @@ export async function status(
     deps.out(
       `  ${role}: ${r === undefined ? 'stopped' : `${r.state} (${r.name})`}`,
     );
+  }
+  if (
+    proxy !== undefined &&
+    await docker.containerLabel(proxy.id, LABEL_CAPTURE) === CAPTURE_GITHUB_API
+  ) {
+    deps.out(
+      '  capture: GitHub API, log-only (every API request forwarded with your token)',
+    );
+    for (const l of captureWarningLines(name)) deps.err(l);
   }
 
   let config: SandboxConfig | null = null;

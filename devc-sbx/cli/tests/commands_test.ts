@@ -3990,3 +3990,84 @@ Deno.test('up: the risky-settings warning, then the git identity warning, then p
     assertEquals(deps.lines[0], 'Up: default');
   });
 });
+
+// The GitHub API capture pass (devc-sbx-gh-api step 0): DEVC_SBX_CAPTURE_GITHUB_API=1 only.
+
+/** The `docker run -d` that starts the proxy. */
+function proxyRun(runner: FakeRunner): string[] {
+  return argsOf(
+    runner.find('docker', 'run', '-d').filter((c) =>
+      c.args.includes('devc-sbx-proxy:dev')
+    ),
+  );
+}
+
+Deno.test('capture: off by default; DEVC_SBX_CAPTURE_GITHUB_API=1 starts the proxy with the flag, a label and warnings', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const runner = healthyRunner();
+    const deps = fakeDeps(home, runner);
+    assertEquals(await up(deps, folder), 0);
+    const off = proxyRun(runner);
+    assert(!off.includes('--capture-github-api'));
+    assert(!off.some((a) => a.startsWith('devc-sbx.capture')));
+    assert(!deps.errs.some((l) => l.includes('CAPTURE')));
+    assert(!deps.lines.some((l) => l.includes('capture')));
+    await down(fakeDeps(home, new FakeRunner()), 'work');
+
+    const runner2 = healthyRunner();
+    const deps2 = fakeDeps(home, runner2);
+    deps2.envVars.DEVC_SBX_CAPTURE_GITHUB_API = '1';
+    assertEquals(await up(deps2, folder), 0);
+    const on = proxyRun(runner2);
+    assertEquals(on.at(-1), '--capture-github-api');
+    assertStringIncludes(on.join(' '), '--label devc-sbx.capture=github-api');
+    assert(
+      deps2.errs.some((l) => l.includes('GITHUB API CAPTURE IS ON for work')),
+      deps2.errs.join('\n'),
+    );
+    assert(
+      deps2.lines.includes(
+        '  capture: GitHub API, log-only (every API request forwarded with your token)',
+      ),
+    );
+  });
+});
+
+Deno.test('capture: any other value is exit 2; a running sandbox is never switched; status and up warn while it is on', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const badRunner = healthyRunner();
+    const bad = fakeDeps(home, badRunner);
+    bad.envVars.DEVC_SBX_CAPTURE_GITHUB_API = 'yes';
+    const err = await assertRejects(() => up(bad, folder), SandboxError);
+    assertEquals(err.code, 2);
+    assertStringIncludes(err.message, 'must be 1 or unset');
+    assertEquals(badRunner.calls.length, 0);
+
+    assertEquals(await up(fakeDeps(home, healthyRunner()), folder), 0);
+    const running = fakeDeps(home, runningRunner());
+    running.envVars.DEVC_SBX_CAPTURE_GITHUB_API = '1';
+    const err2 = await assertRejects(() => up(running, folder), SandboxError);
+    assertEquals(err2.code, 2);
+    assertStringIncludes(err2.message, 'applies when a sandbox starts');
+
+    // A running proxy labelled for the capture: up and status say so every time.
+    const labelled = () =>
+      runningRunner().on(
+        (c) =>
+          c.cmd === 'docker' && c.args[0] === 'container' &&
+          c.args.includes('{{index .Config.Labels "devc-sbx.capture"}}'),
+        { stdout: 'github-api\n' },
+      );
+    const again = fakeDeps(home, labelled());
+    assertEquals(await up(again, folder), 0);
+    assert(again.errs.some((l) => l.includes('GITHUB API CAPTURE IS ON')));
+    const st = fakeDeps(home, labelled());
+    assertEquals(await status(st, 'work'), 0);
+    assert(st.lines.includes(
+      '  capture: GitHub API, log-only (every API request forwarded with your token)',
+    ));
+    assert(st.errs.some((l) => l.includes('GITHUB API CAPTURE IS ON')));
+  });
+});

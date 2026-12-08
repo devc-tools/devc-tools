@@ -77,6 +77,8 @@ type fakeGitHub struct {
 	seen []string // "<host> <path> <auth kind>"
 	// anthropic: requests to api.anthropic.com, "<path> authorization=<v> x-api-key=<v>".
 	anthropic []string
+	// graphql: the bodies of POST api.github.com/graphql.
+	graphql []string
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -110,6 +112,14 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.seen = append(f.seen, host+" "+r.URL.Path+" "+kind)
 	f.mu.Unlock()
 
+	if host == hostAPI && r.Method == http.MethodPost && r.URL.Path == "/graphql" {
+		b, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.graphql = append(f.graphql, string(b))
+		f.mu.Unlock()
+		io.WriteString(w, `{"data":{}}`)
+		return
+	}
 	if host == hostAPI {
 		repo, ok := strings.CutPrefix(r.URL.Path, "/repos/")
 		if !ok || auth != "token "+realToken {
@@ -227,6 +237,11 @@ func requireGit(t *testing.T) string {
 }
 
 func newHarness(t *testing.T, policyJSON string) *harness {
+	return newHarnessWith(t, policyJSON, nil)
+}
+
+// newHarnessWith is newHarness with the proxy's options changed by opts (when not nil).
+func newHarnessWith(t *testing.T, policyJSON string, opts func(*Options)) *harness {
 	backend := requireGit(t)
 	dir := t.TempDir()
 	h := &harness{t: t, dir: dir, logs: &syncBuffer{}, net: &fakeNet{names: map[string][]netip.Addr{}, routes: map[string]string{}}}
@@ -269,7 +284,7 @@ func newHarness(t *testing.T, policyJSON string) *harness {
 	h.proxyCA = filepath.Join(dir, "proxy-ca.pem")
 	os.WriteFile(h.proxyCA, pca.CertPEM, 0o644)
 	var d net.Dialer
-	h.srv, err = New(Options{
+	o := Options{
 		Policy: pol, Token: realToken, CA: pca, StateDir: state, Log: h.logs,
 		UpstreamDial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return d.DialContext(ctx, network, upAddr)
@@ -280,7 +295,11 @@ func newHarness(t *testing.T, policyJSON string) *harness {
 		TunnelDial:      h.net.dial,
 		Resolve:         h.net.resolve,
 		InterfaceAddrs:  func() ([]net.Addr, error) { return testAttached, nil },
-	})
+	}
+	if opts != nil {
+		opts(&o)
+	}
+	h.srv, err = New(o)
 	if err != nil {
 		t.Fatal(err)
 	}

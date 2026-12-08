@@ -21,7 +21,7 @@ when the config's `egress.allow` holds `"*"` (else `"allowlist"`, with `"*"` lef
 
 ```
 devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]]
-               [--credential-file <file>] [--service-credentials-dir <dir>]
+               [--credential-file <file>] [--service-credentials-dir <dir>] [--capture-github-api]
 devc-sbx-proxy ca-cert --state-dir <dir>   # print the CA's public PEM, creating the CA if missing
 devc-sbx-proxy version
 ```
@@ -44,6 +44,14 @@ devc-sbx-proxy version
   has is the CLI's check, not the proxy's (it picks the entry's auth from it).
 - `--state-dir` (default `/var/lib/devc-sbx`, the shared `devc-sbx-proxy-cache` volume):
   `ca/ca.key` (0600), `ca/ca.crt`, `clones/<owner>/<repo>.git` (check clones), `tmp/`.
+- `--capture-github-api` (off by default): **the GitHub API capture pass only** (devc-sbx-gh-api's
+  step 0, [../capture/github/capture.sh](../capture/github/capture.sh)). Every request to
+  `api.github.com` and `uploads.github.com` is forwarded with the real token swapped in for the
+  placeholder (`token <real>`), no rule applied, and logged as a `capture` line (see Log). A
+  `capture` event at start says so. The CLI passes it only when `up` starts a sandbox with
+  `DEVC_SBX_CAPTURE_GITHUB_API=1` in its environment (never on a running sandbox, never from
+  the config), and labels the proxy `devc-sbx.capture=github-api`, which `up` and `status` warn
+  about while it runs.
 - The policy, the credential file and the services directory are re-read on `SIGHUP` and when
   any of them changes (polled every 2 s). `SIGTERM` waits up to 30 s for in-flight requests, then exits 0.
 
@@ -228,6 +236,15 @@ A push refused for workflow files also has a top-level `"workflows": ["<path>", 
 query or a header, placeholders in the path shown as `<placeholder>`; `reason`
 `credential injected` when swapped), `tunnel` or `http` (plain HTTP).
 Start, reload and stop are logged as `{"t":…,"event":…,"msg":…}`.
+
+With `--capture-github-api`, `t` is to the nanosecond on every line, and each API request is one
+line with `op` `capture` (verdict `allow`): `method`, `path`, `query` (the query's keys, never
+their values), `auth` (`placeholder`, `mangled`, `other`, `none`), `token` (the real token was
+sent), `status`, and for `POST /graphql` a `graphql` object: `operations` (`type`, `name`,
+top-level `fields`, fragments followed), `variables` (names, nested keys as dotted paths) and
+`args` (`<field>.<argument>[.<key>]=<value>` for the repo- and id-naming arguments only: owner,
+name, repo, id, ids, `*Id`), or an `error` that quotes nothing of the body. Never a header, a
+body or a token.
 
 ## Build and test
 

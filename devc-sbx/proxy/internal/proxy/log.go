@@ -24,8 +24,17 @@ type entry struct {
 	Workflows []string `json:"workflows,omitempty"`
 }
 
+// logTime is a log line's "t": to the second, or to the nanosecond while the GitHub API capture
+// is on (its report places each line in the command that made it).
+func (s *Server) logTime() string {
+	if s.captureAPI {
+		return time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	return time.Now().UTC().Format(time.RFC3339)
+}
+
 func (s *Server) logLine(e entry) {
-	e.T = time.Now().UTC().Format(time.RFC3339)
+	e.T = s.logTime()
 	b, err := json.Marshal(e)
 	if err != nil {
 		return
@@ -42,7 +51,7 @@ func (s *Server) LogEvent(event, msg string) {
 		T     string `json:"t"`
 		Event string `json:"event"`
 		Msg   string `json:"msg"`
-	}{time.Now().UTC().Format(time.RFC3339), event, msg})
+	}{s.logTime(), event, msg})
 	if err != nil {
 		return
 	}

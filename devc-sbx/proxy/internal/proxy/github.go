@@ -53,6 +53,10 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Host first: GitHub's hosts never get a credentials entry's token, so their placeholders go.
 	stripAll(r.Header, st.policy.Placeholders()[1:])
 
+	if host != hostGitHub && s.captureAPI {
+		s.serveAPICapture(w, r, st, host)
+		return
+	}
 	if host != hostGitHub {
 		// api.github.com and uploads.github.com open in a later plan (devc-sbx-gh-api).
 		stripPlaceholder(r.Header, st.policy.Placeholder)

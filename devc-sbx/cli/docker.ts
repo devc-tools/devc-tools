@@ -96,6 +96,20 @@ export class Docker {
     return v === '<no value>' ? '' : v;
   }
 
+  /** A container's label: null when the container cannot be inspected, '' when unset. */
+  async containerLabel(id: string, label: string): Promise<string | null> {
+    const res = await this.docker([
+      'container',
+      'inspect',
+      '--format',
+      `{{index .Config.Labels ${JSON.stringify(label)}}}`,
+      id,
+    ]);
+    if (res.code !== 0) return null;
+    const v = res.stdout.trim();
+    return v === '<no value>' ? '' : v;
+  }
+
   async imageExists(tag: string): Promise<boolean> {
     return (await this.docker(['image', 'inspect', '--format', '{{.Id}}', tag]))
       .code === 0;

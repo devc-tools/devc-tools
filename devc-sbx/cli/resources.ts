@@ -12,6 +12,17 @@ export const LABEL_MODE = 'devc-sbx.mode';
 /** A bind sandbox's folder (bind sandboxes only). */
 export const LABEL_FOLDER = 'devc-sbx.folder';
 export const LABEL_PROFILE = 'devc-sbx.profile';
+/**
+ * On a proxy started for the GitHub API capture pass ({@link CAPTURE_ENV}): `github-api`. Absent
+ * otherwise.
+ */
+export const LABEL_CAPTURE = 'devc-sbx.capture';
+/**
+ * The environment variable `up` reads to start the proxy in the GitHub API capture mode
+ * (devc-sbx-gh-api's step 0, `devc-sbx/capture/github/capture.sh`): `1` turns it on. Not a config
+ * setting, and never applied to a running sandbox.
+ */
+export const CAPTURE_ENV = 'DEVC_SBX_CAPTURE_GITHUB_API';
 
 /** The check-clone and CA volume every proxy shares, at {@link PROXY_STATE_DIR}. */
 export const PROXY_CACHE_VOLUME = 'devc-sbx-proxy-cache';

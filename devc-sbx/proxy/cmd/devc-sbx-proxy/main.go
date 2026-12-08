@@ -2,7 +2,7 @@
 // service credentials).
 //
 //	devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>]
-//	  [--service-credentials-dir <dir>]
+//	  [--service-credentials-dir <dir>] [--capture-github-api]
 //	devc-sbx-proxy ca-cert --state-dir <dir>
 //	devc-sbx-proxy version
 package main
@@ -82,11 +82,12 @@ func serve(args []string) int {
 	listenNet := fs.String("listen-net", "", "comma-separated subnets: listen only on this host's addresses in them, on --listen's port")
 	credPath := fs.String("credential-file", defaultCredential, "file holding the GitHub token")
 	svcDir := fs.String("service-credentials-dir", defaultServices, "dir holding one file per credentials entry, named by its service")
+	capture := fs.Bool("capture-github-api", false, "the GitHub API capture pass only: forward every api.github.com and uploads.github.com request with the real token, no rule applied, and log each")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *policyPath == "" || fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>] [--service-credentials-dir <dir>]")
+		fmt.Fprintln(os.Stderr, "usage: devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>] [--service-credentials-dir <dir>] [--capture-github-api]")
 		return 2
 	}
 	subnets, err := parseSubnets(*listenNet)
@@ -107,7 +108,7 @@ func serve(args []string) int {
 		fmt.Fprintln(os.Stderr, "devc-sbx-proxy: CA:", err)
 		return 1
 	}
-	srv, err := proxy.New(proxy.Options{Policy: pol, Token: token, Credentials: creds, CA: c, StateDir: *stateDir})
+	srv, err := proxy.New(proxy.Options{Policy: pol, Token: token, Credentials: creds, CA: c, StateDir: *stateDir, CaptureGitHubAPI: *capture})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "devc-sbx-proxy:", err)
 		return 1
@@ -144,6 +145,9 @@ func serve(args []string) int {
 		bound[i] = ln.Addr().String()
 	}
 	srv.LogEvent("start", "devc-sbx-proxy "+version+" listening on "+strings.Join(bound, ", "))
+	if *capture {
+		srv.LogEvent("capture", proxy.CaptureWarning)
+	}
 
 	reload := func(why string) {
 		p, err := policy.Load(*policyPath)

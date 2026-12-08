@@ -18,7 +18,8 @@ rule is listed as a step 0 finding before it is built.
 
 - [ ] Step 0: capture the requests `gh` makes for each command in the candidate groups (run `gh`
       through the proxy in a log-only mode against a test repo); write the catalog into this plan;
-      the user confirms the groups
+      the user confirms the groups. **Tooling ready, capture not run** (2026-12-08): see
+      [Step 0: the capture pass](#step-0-the-capture-pass)
 - [ ] Catalog: `devc-sbx/proxy/catalog/github.json` (Contracts), the GitHub additions to the
       catalog format (`graphql`, the `owner`/`repo` params)
 - [ ] Config: `services.github.allow` and `services.github.repos.<repo>.allow`, names checked
@@ -33,6 +34,66 @@ rule is listed as a step 0 finding before it is built.
 - [ ] Fixtures and tests
 - [ ] README: the groups, `user.read` for `gh auth status`, what has no group yet
 - [ ] Config contract: GitHub `allow` Gap closed; services doc's GitHub table final
+
+## Step 0: the capture pass
+
+**Tooling ready, capture not run.** Built 2026-12-08; it needs Docker and a logged-in `gh`, so it
+runs on the user's machine.
+
+### The capture mode (decided 2026-12-08)
+
+- **Proxy:** `--capture-github-api` (off by default). `api.github.com` and `uploads.github.com`
+  are MITM'd as now, but every request is forwarded with the real token swapped in for the
+  placeholder (`token <real>`), no rule applied, and logged as an `op: "capture"` line: method,
+  host, path, query keys (never values), `auth` (what the request carried), `token` (whether the
+  real one went), status, and for `POST /graphql` the operations (type, name, top-level fields,
+  fragments followed), the variable names (nested keys as dotted paths) and the owner, name, repo,
+  id and `*Id` argument values (variables resolved). No header, body or token. Parsed with
+  `github.com/vektah/gqlparser/v2` (the dependency the matcher uses). While it is on, `t` is to
+  the nanosecond and a `capture` event at start says so. Code: `internal/proxy/capture.go`,
+  `graphql.go`; tests in `capture_test.go`.
+- **CLI:** `DEVC_SBX_CAPTURE_GITHUB_API=1` in `up`'s environment, read only when `up` starts a
+  sandbox (or `build` replaces one). Any other non-empty value is exit 2; set on a running
+  sandbox, exit 2 (`down` first). The proxy is labelled `devc-sbx.capture=github-api`; `up`
+  prints two warnings and a `capture:` line, and `up` (on a running sandbox) and `status` warn
+  again while the label is there. **Not a config setting** and not in the config contract: it
+  goes away with this plan's proxy work (or stays as a hidden dev switch; decide then).
+
+### How to run the capture
+
+On a machine with Docker, a logged-in `gh` (with the `workflow` scope for the Actions writes:
+`gh auth refresh -s workflow`), Deno and this checkout:
+
+1. Make a **throwaway** repo, e.g. `gh repo create <you>/devc-sbx-capture --private --add-readme`.
+   The script writes to it: two branches, two PRs (one **merged** into the default branch, one
+   closed), review comments and threads, an issue (closed, then deleted: needs admin), a label,
+   a release with its tag and assets (deleted), and a `workflow_dispatch` workflow file on the
+   default branch (dispatched, run cancelled, rerun, cancelled and deleted; the file removed).
+   It never edits, closes or deletes anything it did not create.
+2. Run, from the checkout:
+
+   ```sh
+   devc-sbx/capture/github/capture.sh --repo <you>/devc-sbx-capture
+   ```
+
+   It checks your permission on the repo, says what it will do and asks you to type the repo
+   name (`--yes` skips that), starts a volume sandbox `gh-capture` (`--name`; it must not exist)
+   in capture mode with your normal `config.jsonc`, runs
+   [driver.sh](../devc-sbx/capture/github/driver.sh) in it (each command of the draft Operations
+   table, plus devc-bridge's review GraphQL as `gh api graphql`), collects the proxy log, writes
+   the report and removes the sandbox (`--keep` leaves it running, still in capture mode).
+   `DEVC_SBX` overrides the devc-sbx command (default `deno run …` on the checkout's
+   `cli/main.ts`). Egress must let the sandbox reach `objects.githubusercontent.com` (release
+   downloads; the default `"*"` does).
+3. Output in `./gh-capture-<time>/`: `report.md` (each command's requests, then **By group**: each
+   group's distinct requests, paths templated: the catalog's input; holds the repo's name and
+   object ids, no token or body), `proxy.log`, `commands.tsv`, `transcript.txt` (command output:
+   your repo's data, review before sharing). A last scan redacts your `gh auth token` from every
+   output file and says so if it was found (it should never be).
+4. Share `report.md`; the catalog and the groups are written from it into this plan.
+
+Not captured: Copilot review requests (each spends a review), `gh pr checkout` and other git
+paths (github.com, already governed), repo settings and the other "no group" operations.
 
 ## Existing touchpoints
 
