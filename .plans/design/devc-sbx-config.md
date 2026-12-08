@@ -155,18 +155,21 @@ credential, where a service has more than one, is detected from the value (see `
 
 ### `services.jira`
 
-Planned ([devc-sbx-jira](../devc-sbx-jira.md), ready, not built). Jira Cloud through Atlassian's
-own CLI, `acli`, installed in the sandbox when this block is set and logged in with a placeholder.
+Built ([devc-sbx-jira](../devc-sbx-jira.md)). Jira Cloud through Atlassian's own CLI, `acli`,
+installed in the sandbox image when this block is set and logged in at `up` with a placeholder.
 
 - `credential`: no default; required in the block. A classic Atlassian API token (not `--web`
-  OAuth; scoped tokens are reported to fail with acli). No prefix check: a value with whitespace
-  inside is refused (exit 2).
-- `site`: required; `"<name>.atlassian.net"`.
+  OAuth; scoped tokens are reported to fail with acli). No prefix check; like every credential
+  source, a value of more than one word is refused (exit 3, never echoed).
+- `site`: required; `"<name>.atlassian.net"`, lower case, no scheme, port or path. Its cloud id
+  is read from `https://<site>/_edge/tenant_info` at `up` and `reload` (a failure is exit 1).
 - `email`: required; the Atlassian account's email (no default from `git`).
 - `write`: `false` (default) lets only reads through the proxy; `true` lets everything the token
   can do.
 - Its hosts (`api.atlassian.com`, where the token is used on the site's Jira paths only, and the
   site) are always reachable and cannot be covered by `egress.deny`.
+- `reload` re-reads the token, the cloud id and `write`, and logs acli in again when `site` or
+  `email` changed; adding or removing the block takes `devc-sbx build` (acli is in the image).
 
 ### Later
 
@@ -191,11 +194,10 @@ Exit 2, naming the key:
 
 ## Gaps (today's code vs this contract)
 
-- `services.jira` is not built yet ([devc-sbx-jira](../devc-sbx-jira.md); ready). Today the key
-  is refused as unknown.
+None.
 
-Earlier: devc-sbx-config-contract (2026-12-07) closed the egress, `read`, GitHub-credential and
-starter config gaps; devc-sbx-claude-credential (2026-12-07) built `services.claude` (its
+Earlier: devc-sbx-jira (2026-12-07) built `services.jira`; devc-sbx-config-contract
+(2026-12-07) closed the egress, `read`, GitHub-credential and starter config gaps; devc-sbx-claude-credential (2026-12-07) built `services.claude` (its
 `credential` through the shared credential-source module, the kind from the prefix); the
 `services.github.unlisted` cut (2026-12-07) made repos not listed follow `egress` (the policy's
 `github.unlisted` is derived: `"anonymous"` with `"*"`, `"refuse"` with an allowlist).

@@ -17,19 +17,19 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 
 ## Sub-plans
 
-| Order | Plan                                                           | What                                                                                                                                                                                                                                  |
-| ----- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | [devc-sbx-proxy-git](../devc-sbx-proxy-git.md)                 | Go proxy: MITM, placeholder auth, git push/fetch rules                                                                                                                                                                                |
-| 2     | [devc-sbx-cli](../devc-sbx-cli.md)                             | Deno CLI: sidecar, network, CA, folder mount with git freezes and audit (audit removed 2026-12-07), clones volume (removed by workspace-modes)                                                                                        |
-| 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)                       | `gh` / REST / GraphQL rules on api.github.com                                                                                                                                                                                         |
-| —     | [devc-sbx-user-devcontainer](../devc-sbx-user-devcontainer.md) | A user devcontainer layer in `~/.config/devc-sbx/`, guarded                                                                                                                                                                           |
-| —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md)     | `paths.target`: host paths, or the folder at a target (`/workspaces`)                                                                                                                                                                 |
-| —     | [devc-sbx-config-layout](../devc-sbx-config-layout.md)         | Config layout: sandbox settings, then `services` (`services.github`); `workspace.target` (default `/workspaces`, or `"host"`) replaces `paths`; old keys refused                                                                      |
-| —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md)     | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks (audit removed 2026-12-07)                                                              |
-| —     | [devc-sbx-config-contract](../devc-sbx-config-contract.md)     | Config in line with [the contract](devc-sbx-config.md): `egress` is `{ allow, deny }` (`"*"` = any public host); repo `read` removed; `services.github.credential` (env, file or command)                                             |
-| —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host from `services.claude.credential` (kind from the prefix); own placeholder in the sandbox, swapped only on api.anthropic.com                                                     |
-| —     | [devc-sbx-jira](../devc-sbx-jira.md)                           | **Ready.** `services.jira`: Atlassian's `acli` in the sandbox with a placeholder API token; the proxy swaps it inside Basic auth on `api.atlassian.com`, the site's Jira paths only; `write: false` (default) lets only reads through |
-| later | (not written)                                                  | GitHub App tokens, release publishing of the image                                                                                                                                                                                    |
+| Order | Plan                                                           | What                                                                                                                                                                                                                       |
+| ----- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | [devc-sbx-proxy-git](../devc-sbx-proxy-git.md)                 | Go proxy: MITM, placeholder auth, git push/fetch rules                                                                                                                                                                     |
+| 2     | [devc-sbx-cli](../devc-sbx-cli.md)                             | Deno CLI: sidecar, network, CA, folder mount with git freezes and audit (audit removed 2026-12-07), clones volume (removed by workspace-modes)                                                                             |
+| 3     | [devc-sbx-gh-api](../devc-sbx-gh-api.md)                       | `gh` / REST / GraphQL rules on api.github.com                                                                                                                                                                              |
+| —     | [devc-sbx-user-devcontainer](../devc-sbx-user-devcontainer.md) | A user devcontainer layer in `~/.config/devc-sbx/`, guarded                                                                                                                                                                |
+| —     | [devc-sbx-workspace-paths](../devc-sbx-workspace-paths.md)     | `paths.target`: host paths, or the folder at a target (`/workspaces`)                                                                                                                                                      |
+| —     | [devc-sbx-config-layout](../devc-sbx-config-layout.md)         | Config layout: sandbox settings, then `services` (`services.github`); `workspace.target` (default `/workspaces`, or `"host"`) replaces `paths`; old keys refused                                                           |
+| —     | [devc-sbx-workspace-modes](../devc-sbx-workspace-modes.md)     | Workspace `bind` (default; top level writable) or `volume`; clones volume removed; `devc-sbx rm`; audit adds `info/`, `.gitmodules`, gitlinks (audit removed 2026-12-07)                                                   |
+| —     | [devc-sbx-config-contract](../devc-sbx-config-contract.md)     | Config in line with [the contract](devc-sbx-config.md): `egress` is `{ allow, deny }` (`"*"` = any public host); repo `read` removed; `services.github.credential` (env, file or command)                                  |
+| —     | [devc-sbx-claude-credential](../devc-sbx-claude-credential.md) | Claude credential only in the proxy, read on the host from `services.claude.credential` (kind from the prefix); own placeholder in the sandbox, swapped only on api.anthropic.com                                          |
+| —     | [devc-sbx-jira](../devc-sbx-jira.md)                           | `services.jira`: Atlassian's `acli` in the sandbox with a placeholder API token; the proxy swaps it inside Basic auth on `api.atlassian.com`, the site's Jira paths only; `write: false` (default) lets only reads through |
+| later | (not written)                                                  | GitHub App tokens, release publishing of the image                                                                                                                                                                         |
 
 ## Threat model
 
@@ -39,11 +39,14 @@ craft any HTTP request.
 1. **No real credential enters the sandbox** — not in env, files, mounts, or `docker inspect` of the
    sandbox container. Only the proxy container holds one. The Claude credential too, when
    `services.claude` is set (devc-sbx-claude-credential); without it, a Claude login made inside
-   a sandbox is the user's own choice, and stays in that sandbox's Claude home.
+   a sandbox is the user's own choice, and stays in that sandbox's Claude home. The Jira API
+   token too, when `services.jira` is set (devc-sbx-jira): acli in the sandbox holds a
+   placeholder only.
 2. **The proxy injects a credential only on requests its rules allow**, and only toward that
    credential's own hosts: the GitHub token toward GitHub's hosts, the Claude credential toward
-   `api.anthropic.com`. The host decides first; each credential has its own placeholder. A
-   placeholder sent anywhere else is just a string.
+   `api.anthropic.com`, the Jira API token toward `api.atlassian.com`, under the site's Jira
+   paths only (reads only, unless `services.jira.write`). The host decides first; each credential
+   has its own placeholder. A placeholder sent anywhere else is just a string.
 3. **The host should not run anything from a bind-mounted folder without checking it.** In
    bind mode the folder's contents, git metadata included, are writable by the agent: new
    repos, worktrees, `.gitmodules`, ignored files, `.git/info/`. The host should not run
@@ -172,6 +175,15 @@ host
   MITMs `api.anthropic.com` (the only host the capture pass saw the credential go to) and swaps it
   there, in its own header only. No helper creates the token; the user runs `claude setup-token`
   and stores it. Unset: each sandbox keeps its own login, and `up` says so once.
+- **Jira through acli, the token in the proxy** (devc-sbx-jira, decided and built 2026-12-07):
+  `services.jira` (`credential`, `site`, `email`, `write`) installs Atlassian's `acli` in the
+  image (apt) and logs it in at `up` with its own placeholder; the proxy holds the classic API
+  token (`secrets/jira-token`) and swaps the placeholder inside `Authorization: Basic
+  base64(<email>:<token>)` on `api.atlassian.com` only, under `/ex/jira/<cloudId>/` and
+  `/cli/<cloudId>/api/v1/jira/` (the capture pass saw the token nowhere else). The CLI reads the
+  cloud id from the site's `/_edge/tenant_info` at `up` and `reload`. `write: false` (default)
+  lets only `GET`/`HEAD`/`OPTIONS` and acli's three search `POST`s through there. acli over the
+  Teamwork Graph CLI (`twg`) for now; Atlassian plans to deprecate acli. Policy version 3.
 - **No git audit, no `unsafe`** (decided 2026-12-07, to simplify: features without a concrete
   use case go). The git audit (a snapshot at `up` of every repo's git config, hooks, links,
   `.git/info/`, `.gitmodules` and gitlinks; `devc-sbx audit`, reports at `up`/`down`/`rm`/
@@ -249,15 +261,22 @@ note is at `/etc/claude-code/CLAUDE.md`.
 ## Later (not planned yet)
 
 - GitHub App installation tokens minted by the proxy, scoped to configured repos.
-- Jira (planned: [devc-sbx-jira](../devc-sbx-jira.md)): a third host family behind the same per-host rule interface. The rule for it and any
-  later credential: **each credential gets its own placeholder**, and a placeholder is swapped
+- Jira ([devc-sbx-jira](../devc-sbx-jira.md), built): a third host family behind the same
+  per-host rule interface. The rule for it and any later credential: **each credential gets its
+  own placeholder**, and a placeholder is swapped
   only on its own credential's hosts. The proxy decides by **destination host first**: the host
   picks the one credential that may be injected there (none for a tunnelled host), and only then
   is the request checked for that credential's placeholder. So a credential can only ever be
   sent to its own hosts, whatever placeholder a request carries — the GitHub token never goes to
   Jira, and a GitHub placeholder sent to Jira is just a string (stripped, never swapped). Built
-  for the Claude credential (devc-sbx-claude-credential): the proxy's `CredentialFor(host)` picks
-  GitHub, Anthropic or none, and each handler strips the other credential's placeholder.
+  for the Claude credential (devc-sbx-claude-credential) and Jira (devc-sbx-jira): the proxy's
+  `CredentialFor(host)` picks GitHub, Anthropic, Jira or none, and each handler strips the other
+  credentials' placeholders.
+- Jira through the Teamwork Graph CLI (`twg`), Atlassian's recommended CLI, once it ships for
+  Linux arm64 and documents API-token auth (its documented sign-in is OAuth with tokens it
+  refreshes itself, which the proxy cannot hold). Its rule would be on GraphQL (queries pass,
+  mutations refused on `api.atlassian.com/graphql`); it needs its own capture pass. The proxy
+  side (token held, swapped on `api.atlassian.com`) carries over.
 - Publishing `ghcr.io/devc-tools/devc-sbx-proxy` from `release.yml`, version pinned by the CLI.
 - Content checks on push (LFS pointers), run in the check clone.
 - Reading a safe subset of a folder's `.devcontainer/devcontainer.json`, opt-in.

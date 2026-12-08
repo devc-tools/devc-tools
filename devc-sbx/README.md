@@ -95,6 +95,12 @@ this order.
     },
     "claude": { // optional; see "Claude without a login"
       "credential": { "file": "~/.config/devc-sbx/claude-token" } // or "env" / "command"
+    },
+    "jira": { // optional; see "Jira"
+      "credential": { "file": "~/.config/devc-sbx/jira-token" }, // or "env" / "command"
+      "site": "yourcompany.atlassian.net",
+      "email": "you@example.com",
+      "write": false // default: reads only
     }
   }
 }
@@ -172,7 +178,8 @@ an ordinary mount in `devc.jsonc`: `"mounts": ["type=volume,source=my-scratch,ta
   - **`"deny"`** refuses its entries whatever `"allow"` says, before anything else. It cannot
     name `github.com`, `api.github.com` or `uploads.github.com` (the repo rules govern those), or
     be `"*"`. With `services.claude` set it cannot cover `api.anthropic.com` either, which is
-    always reachable then (an allowlist need not list it).
+    always reachable then (an allowlist need not list it); with `services.jira` set, neither
+    `api.atlassian.com` nor the Jira site.
 - **`workspace`**: bind the folder (the default) or use a Docker volume, and where it is in the
   sandbox; see [the workspace](#the-workspace-bind-or-volume).
 - **`git`**: the name and email for commits made in the sandbox. Without it, your own git config's
@@ -265,6 +272,71 @@ through the proxy but cannot take the token.
   delete its `.credentials.json`.
 - The stand-in starts with the real prefix (`sk-ant-oat01-DEVCSBX_…`), since Claude Code and pi
   look at it; sent anywhere but `api.anthropic.com` it is just a string.
+
+### Jira
+
+With `services.jira` set, the sandbox gets Atlassian's own CLI, `acli`, logged in to your Jira
+Cloud site, and the proxy holds your Atlassian API token: acli is logged in with a stand-in, and
+the proxy swaps it for the real token on `api.atlassian.com`, only under your site's Jira paths.
+By default only reads get through.
+
+1. Create an API token at
+   [id.atlassian.com/manage-profile/security/api-tokens](https://id.atlassian.com/manage-profile/security/api-tokens):
+   **Create API token** (the classic kind, not "with scopes": acli refuses scoped and
+   service-account tokens, and says so only when it logs in).
+2. Save it where only you can read it, e.g. a file:
+
+   ```sh
+   touch ~/.config/devc-sbx/jira-token && chmod 600 ~/.config/devc-sbx/jira-token
+   # then paste the token into that file with your editor
+   ```
+
+3. Add the block, in `~/.config/devc-sbx/config.jsonc`:
+
+   ```jsonc
+   "services": {
+     "github": { … },
+     "jira": {
+       "credential": { "file": "~/.config/devc-sbx/jira-token" }, // or { "env": … }, { "command": [...] }
+       "site": "yourcompany.atlassian.net",
+       "email": "you@example.com", // your Atlassian account's email (often not your git email)
+       "write": false // the default: reads only; true lets everything the token can do through
+     }
+   }
+   ```
+
+   The credential forms and their checks are those of
+   [the GitHub credential](#the-github-credential). `site` is the host only (no `https://`).
+   `egress.deny` may not cover `api.atlassian.com` or the site.
+
+4. `devc-sbx build` (or `up`, if it is not running). `up` reads the site's cloud id from
+   `https://<site>/_edge/tenant_info`, installs acli in the image (from Atlassian's apt
+   repository: the image needs `apt-get`, as the default Ubuntu image has), and runs
+   `acli jira auth login` in the sandbox with the stand-in. The summary shows
+   `jira: API token held by the proxy, used on api.atlassian.com for <site>; read-only`.
+
+Then, in the sandbox: `acli jira workitem search --jql 'project = AB' --limit 10`,
+`acli jira workitem view AB-123`, and so on.
+
+- **Read-only** (`"write": false`): on the Jira paths, `GET`, `HEAD` and `OPTIONS` pass, and three
+  `POST`s acli's searches send (`…/rest/api/3/jql/parse`, `…/api/v1/jira/issue/search/jql` and
+  `…/issue/search/approximate-count`); every other request there is refused. With
+  `"write": true` everything the token can do passes.
+- **A refusal shows only acli's own message**, such as `✗ Error: failed to fetch work item
+  details`: acli does not print the proxy's reason. The proxy's log has it
+  (`docker logs devc-sbx-<id>-proxy`, a line with `"op":"jira"`, the method, path and reason,
+  e.g. `services.jira.write is false; POST /ex/jira/…/rest/api/3/issue is a write`).
+- **Only an API token.** acli's browser login (`acli jira auth login --web`) refreshes and
+  rotates its tokens, which the proxy cannot follow; it is not supported.
+- **`reload`** reads the token, the cloud id and `write` again; a new `site` or `email` logs acli
+  in again. Adding or removing `services.jira` takes `devc-sbx build` (acli is part of the
+  image); `reload` says so.
+- **acli's own traffic**: it checks for updates on `api.atlassian.com` (no token), sends usage
+  analytics to `as.atlassian.com` on every command and error reports to Sentry. These are
+  ordinary hosts: with an allowlist they are refused unless you list them (reads work without
+  them); `as.atlassian.com` was not tried refused.
+- The stand-in is a plain `DEVCSBX_…` string; acli's stored login
+  (`~/.config/acli/jira_config.yaml` in the sandbox) holds only it.
 
 ## Your own devcontainer settings: `devc.jsonc`
 
@@ -614,7 +686,8 @@ skips it.
 - `~/.config/devc-sbx/config.jsonc` — your settings; `devc.jsonc` — your devcontainer settings.
 - `~/.cache/devc-sbx/<id>/` — one sandbox's state: the resolved rules (`policy.json`), your
   token (`secrets/github-token`, readable only by you, seen only by the proxy) and, with
-  `services.claude`, your Claude token (`secrets/anthropic-credential`, the same), the proxy's
+  `services.claude`, your Claude token (`secrets/anthropic-credential`, the same), with
+  `services.jira`, your Atlassian API token (`secrets/jira-token`, the same), the proxy's
   certificate, the risky settings found at the last `up` (`warnings.json`),
   the workspace it mounted (`workspace.json`), the sandbox's environment for login shells
   (`login-env.sh`) and the generated container config. `<id>` comes
@@ -642,6 +715,16 @@ it:
 
 ```sh
 DEVC_SBX_E2E=1 DEVC_SBX_E2E_REPO=<owner>/<repo> deno task test
+```
+
+The `services.jira` end-to-end test also needs a real Atlassian API token and runs only when all
+four variables are set (it reads, and checks a write is refused; it creates nothing):
+
+```sh
+DEVC_SBX_E2E=1 DEVC_SBX_E2E_REPO=<owner>/<repo> \
+  DEVC_SBX_E2E_JIRA_TOKEN_FILE=~/.config/devc-sbx/jira-token \
+  DEVC_SBX_E2E_JIRA_SITE=<name>.atlassian.net DEVC_SBX_E2E_JIRA_EMAIL=<you@example.com> \
+  DEVC_SBX_E2E_JIRA_PROJECT=<KEY> deno task test
 ```
 
 The proxy is documented in [proxy/README.md](proxy/README.md).

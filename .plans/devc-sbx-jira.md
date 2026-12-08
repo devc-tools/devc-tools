@@ -1,6 +1,6 @@
 # devc-sbx-jira — Jira through the proxy, with Atlassian's CLI
 
-**Ready.** The shape is decided with the user (2026-12-07), step 0 has run (acli 1.3.42-stable,
+**Built, Go tests not run** (2026-12-07; see "Implementation notes"). The shape is decided with the user (2026-12-07), step 0 has run (acli 1.3.42-stable,
 2026-12-07; findings below and in Contracts), and the user chose acli over the Teamwork Graph CLI
 for now (deprecation notice below).
 
@@ -96,29 +96,30 @@ on `api.atlassian.com`) carries over.
 
 - [x] Step 0: capture pass (below); findings written into Contracts and "What is known"
 - [x] Decide with the user: acli or the Teamwork Graph CLI (acli; `twg` later)
-- [ ] Config: `services.jira` (Contracts), accepted under `services` after `github`, `claude`;
+- [x] Config: `services.jira` (Contracts), accepted under `services` after `github`, `claude`;
       starter config comment block after `claude`
-- [ ] CLI: read `services.jira.credential` with `readCredential` at `up` and `reload`;
+- [x] CLI: read `services.jira.credential` with `readCredential` at `up` and `reload`;
       `secrets/jira-token`; `--jira-credential-file` for the proxy; placeholder kept across
       `reload` (like Claude's)
-- [ ] Sandbox: acli installed when `services.jira` is set (refused on an image without
+- [x] Sandbox: acli installed when `services.jira` is set (refused on an image without
       `apt-get`); the placeholder login run in the sandbox at `up` (and at `reload` when `site` or
       `email` changed); `reload` refuses adding or removing `services.jira`
-- [ ] Policy: the `jira` block (schema version 3; Contracts); fixtures
-- [ ] Proxy: MITM the Jira hosts; the Basic-auth swap; the read-only check; strip the Jira
+- [x] Policy: the `jira` block (schema version 3; Contracts); fixtures
+- [x] Proxy: MITM the Jira hosts; the Basic-auth swap; the read-only check; strip the Jira
       placeholder on every other MITM host and the others' on the Jira hosts; log lines
-- [ ] CLI: the cloud id from `https://<site>/_edge/tenant_info` at `up` and `reload` (Contracts)
-- [ ] Proxy: an allowlist admits `api.atlassian.com` and the site when `services.jira` is set;
+- [x] CLI: the cloud id from `https://<site>/_edge/tenant_info` at `up` and `reload` (Contracts)
+- [x] Proxy: an allowlist admits `api.atlassian.com` and the site when `services.jira` is set;
       `egress.deny` covering either is refused at `up` (as Anthropic's)
-- [ ] `up`/`status`/`reload` summary line
-- [ ] Tests: CLI (config, refusals, credential, policy, summary), Go (swap, strip, read-only,
+- [x] `up`/`status`/`reload` summary line
+- [x] Tests: CLI (config, refusals, credential, policy, summary), Go (swap, strip, read-only,
       host-first), shared fixtures; a gated e2e (env-gated like the Claude one)
-- [ ] README: "Jira" section (making the API token, storing it, the config, read-only and the
+- [x] README: "Jira" section (making the API token, storing it, the config, read-only and the
       three search POSTs, that acli prints only a generic error for a refusal and the proxy log
       has the reason, why `--web` is not supported, acli's telemetry hosts); proxy README
       (`--jira-credential-file`, op `jira`)
 - [ ] Design doc (Sub-plans row status, Decisions bullet, threat model item 2 names Jira, Later:
-      `twg`), the contract's `services.jira` (built) and Gaps, PLAN.md
+      `twg`), the contract's `services.jira` (built) and Gaps, PLAN.md (all done but PLAN.md's
+      close, which waits for the Go checks)
 
 ## Validation
 
@@ -132,7 +133,7 @@ on `api.atlassian.com`) carries over.
       `PUT`/`DELETE` with the exact `errorMessages` text; strip the Jira placeholder on GitHub and
       Anthropic hosts and theirs on `api.atlassian.com`; log op `jira` with no token or Basic
       header; read `--jira-credential-file` and re-read it on SIGHUP.
-- [ ] `cd devc-sbx/cli && deno fmt --check && deno lint && deno task check && deno task test`
+- [x] `cd devc-sbx/cli && deno fmt --check && deno lint && deno task check && deno task test`
       passes, with tests that: accept the Contracts config; refuse (exit 2) a missing
       `credential`, `site` or `email`, a site not matching `^[a-z0-9][a-z0-9-]*\.atlassian\.net$`,
       a non-boolean `write`, an unknown key, `egress.deny` covering `api.atlassian.com` or the
@@ -157,7 +158,47 @@ on `api.atlassian.com`) carries over.
       non-zero and the proxy log has an op `jira` refusal for `POST`; the real token is found
       neither by `grep -rF` over `/home/vscode` nor in `env`; `~/.config/acli/jira_config.yaml`
       contains the placeholder. Host check (the user runs it; not runnable in the dev container).
-- [ ] `deno fmt` on the touched markdown.
+- [x] `deno fmt` on the touched markdown.
+
+## Implementation notes
+
+Built 2026-12-07. Where the code differs from the text above, and why:
+
+- **Go not verified here.** The dev container has neither a Go toolchain nor Docker, and
+  downloaded binaries are not run in it, so `go test ./...` (and `gofmt -l .`, `go vet ./...`) in
+  `devc-sbx/proxy` has not run. The Go code (`jira.go`, `jira_test.go`, the `policy.go` loader,
+  `main.go`'s `--jira-credential-file`, the strips) was checked by reading only. The Deno side
+  validates the same shared fixtures and passes. Run the Go checks on a host with Go 1.27 before
+  closing this plan.
+- **Whitespace in the token is exit 3, not 2.** `readCredential` (shared, reused as is) refuses a
+  value of more than one word with exit 3 for every service, never echoing it. The contract
+  (`design/devc-sbx-config.md`) now says so.
+- **Schema version rule as one nested `if`/`then`/`else`.** The schema's top level holds one
+  `if`, and the CLI's validator has no `allOf`: `jira` present → `version` 3; else `version` 1
+  or 2, and 2 with `anthropic`. The accepted set is the one Contracts asks for (version 3 exactly
+  when `jira` is present, `anthropic` with 2 or 3). `policy.go` checks the same by hand.
+- **Read-only applies to every request on the Jira paths**, with the placeholder or not: a
+  request with no credential is forwarded with its headers untouched, but a write there is still
+  refused under `write: false`. The `.`/`..`/empty-segment/`%2F` refusal is only for requests
+  carrying the placeholder, as written.
+- **Both loaders also refuse `egress.deny` covering the site** (the config refuses it; the policy
+  now does too), besides `api.atlassian.com`. Extra invalid fixtures: `jira-two-hosts`,
+  `jira-missing-write`, `jira-email-colon`, `jira-denied-host`, `jira-denied-site`,
+  `jira-version-3-without`.
+- **The placeholder anywhere else** means any other request header (cookies included), raw or
+  inside a Basic credential, or the query (raw or percent-decoded).
+- **`Deps.fetch`** is set in `defaultDeps()` (`commands.ts`, where `Deps` is built), not in
+  `main.ts`, which is unchanged. `deno task test` gains `--allow-net` for the e2e's real
+  `tenant_info` request (the unit tests stub `fetch`).
+- **The login at `up`** uses the same `docker exec` argv builder as `execCaptured`, with the
+  connection `up` has just got (`execCaptured` would list the containers again); `reload` uses
+  `execCaptured`. At `reload` the login runs right after the SIGHUP; the proxy reloads within
+  milliseconds of the signal, well before a `docker exec` starts acli.
+- **Log lines** gain `method` and `path` (omitted when empty); only op `jira` sets them.
+- **SIGHUP re-read** is tested on `readJira` (re-reading a rotated file), not by signalling a
+  running proxy; the reload closure calls it as it does `readAnthropic`.
+- **e2e: the real-token search** reads `/home/vscode` out of the sandbox as a tar and searches
+  it on the host, rather than `grep -rF` in the sandbox, which would hand the sandbox the token.
 
 ## Relevant Files
 
@@ -173,6 +214,11 @@ on `api.atlassian.com`) carries over.
 - `devc-sbx/proxy/internal/policy/policy.go` (and its test), `devc-sbx/proxy/internal/proxy/jira.go`
   (new) and `jira_test.go` (new), `auth.go`, `auth_test.go`, `proxy.go`, `egress.go`,
   `egress_test.go`, `devc-sbx/proxy/cmd/devc-sbx-proxy/main.go`
+- As built, also: `devc-sbx/cli/deno.json` (`--allow-net` for the e2e),
+  `devc-sbx/cli/tests/sandbox_config_test.ts`, `devc-sbx/proxy/internal/policy/egress.go` (the
+  allowlist admits; `proxy/egress.go` unchanged), `log.go`, `github.go`, `anthropic.go`,
+  `integration_test.go` (`SetPolicy` gains the Jira token), `cmd/devc-sbx-proxy/main_test.go`;
+  `auth.go` and `auth_test.go` unchanged (the Jira strip lives in `jira.go`)
 - `devc-sbx/README.md`, `devc-sbx/proxy/README.md`
 - `.plans/design/devc-sbx.md`, `.plans/design/devc-sbx-config.md`, `.plans/PLAN.md`
 
