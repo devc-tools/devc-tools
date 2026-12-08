@@ -2,7 +2,7 @@
 
 **Not ready: step 0 (a capture pass on a machine with Jira access) first; the user confirms the
 groups.** Last of three, after [devc-sbx-services](archived/devc-sbx-services.md) (the catalog, the
-matcher, `allow` replacing `write`) and [devc-sbx-gh-api](devc-sbx-gh-api.md). Built on a machine
+matcher, `allow` replacing `write`) and [devc-sbx-gh-api](archived/devc-sbx-gh-api.md). Built on a machine
 that can reach a real Jira Cloud site with a classic API token.
 
 Fills `devc-sbx/proxy/catalog/jira.json` with the groups in

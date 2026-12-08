@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; shared ~/.config/devc/.claude during the transition, now with `services.claude` holding the token in the proxy and `CLAUDE_CONFIG_DIR` owned at `/home/vscode/.claude`; bind and volume workspaces). The config contract is [design/devc-sbx-config.md](design/devc-sbx-config.md) (agreed 2026-12-07; no gaps left): devc-sbx-config-contract and devc-sbx-claude-credential are done (host checks open, see their Completed entries). Open for the user: devc-sbx-services host checks (move each `credential` under `source` and Jira's `write` to `allow` in `~/.config/devc-sbx/config.jsonc`; the gated e2e; Claude, Jira and a custom service by hand; see its Completed entry); devc-sbx-claude-credential host checks (`claude setup-token` into a 0600 file, `services.claude.credential`, `down`/`up`; claude without `/login`; onboarding, `/status`, `/usage` with a setup token; `reload` with a new token; see its Completed entry); devc-sbx-config-contract host checks (remove `egress.mode`/`egress.private`, any repo `read` and `services.github.unlisted` from `~/.config/devc-sbx/config.jsonc`; `up` with defaults; a GitHub `env` credential, set and unset); devc-sbx-workspace-modes host checks (remove `clones` from `~/.config/devc-sbx/config.jsonc`; the e2e run; bind mode in ~/code-sbx; volume mode; see its Completed entry); devc-sbx-config-layout host checks (move `github` under `services`, rename or drop `paths` in `~/.config/devc-sbx/config.jsonc`; `up` on ~/code-sbx with defaults gives `/workspaces`); devc-sbx-workspace-paths host checks (now with the default target on a folder of repos); podman host checks; devc-sbx-gh-api is ready to build (capture run, groups confirmed 2026-12-08).
+Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; shared ~/.config/devc/.claude during the transition, now with `services.claude` holding the token in the proxy and `CLAUDE_CONFIG_DIR` owned at `/home/vscode/.claude`; bind and volume workspaces). The config contract is [design/devc-sbx-config.md](design/devc-sbx-config.md) (agreed 2026-12-07; no gaps left): devc-sbx-config-contract and devc-sbx-claude-credential are done (host checks open, see their Completed entries). Open for the user: devc-sbx-services host checks (move each `credential` under `source` and Jira's `write` to `allow` in `~/.config/devc-sbx/config.jsonc`; the gated e2e; Claude, Jira and a custom service by hand; see its Completed entry); devc-sbx-claude-credential host checks (`claude setup-token` into a 0600 file, `services.claude.credential`, `down`/`up`; claude without `/login`; onboarding, `/status`, `/usage` with a setup token; `reload` with a new token; see its Completed entry); devc-sbx-config-contract host checks (remove `egress.mode`/`egress.private`, any repo `read` and `services.github.unlisted` from `~/.config/devc-sbx/config.jsonc`; `up` with defaults; a GitHub `env` credential, set and unset); devc-sbx-workspace-modes host checks (remove `clones` from `~/.config/devc-sbx/config.jsonc`; the e2e run; bind mode in ~/code-sbx; volume mode; see its Completed entry); devc-sbx-config-layout host checks (move `github` under `services`, rename or drop `paths` in `~/.config/devc-sbx/config.jsonc`; `up` on ~/code-sbx with defaults gives `/workspaces`); devc-sbx-workspace-paths host checks (now with the default target on a folder of repos); podman host checks; devc-sbx-gh-api host checks (add `allow` groups to `~/.config/devc-sbx/config.jsonc`: `user.read` for `gh auth status`, `repo.read` plus write groups per repo; `gh pr view/create/comment` allowed, `gh pr merge` refused until `pr.merge` and a push rule for the base, `--delete-branch` refused without a `delete` rule; see its Completed entry).
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -20,14 +20,6 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
   folder: `planFolder` runs on each writable bind source at its target, in both workspace modes,
   with the same refusals. This replaces the "git repo, no freezes" warning. A Feature's mount that
   reaches a repo is refused.
-
-- [devc-sbx-gh-api](devc-sbx-gh-api.md) — **ready** (capture run and groups confirmed
-  2026-12-08). Opens api.github.com under account-level (`user.read`, `search.read`) and per-repo
-  `allow` groups from `catalog/github.json` (`repo.read` for every read; PR, issue, Actions and
-  release writes): REST by the shared matcher, GraphQL by parsing with node id → repo and type
-  resolution; search scoped by `repo:`; API ref changes (merges into any base, branch and tag
-  deletes, release tags) checked against the push, tag and workflow rules. The real `gh` then works
-  with the placeholder token, and sandboxes no longer need devc-bridge's `gh-pr-*`.
 
 - [devc-sbx-jira-groups](devc-sbx-jira-groups.md) — **not ready (capture pass on a machine with
   Jira access); last.** Jira groups beyond `issue.read` (comment, worklog, create, edit,
@@ -252,6 +244,33 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-gh-api](archived/devc-sbx-gh-api.md) (2026-12-08): `gh` and the GitHub API through
+  the proxy. api.github.com and uploads.github.com are judged per request by
+  `proxy/catalog/github.json`:
+  - **Groups**: account-level `user.read` (identity `viewer`, `/user`) and `search.read` in
+    `services.github.allow`. Per repo: `repo.read` for every read, plus PR, issue, Actions and
+    release write groups.
+  - **REST**: rules bound to the request's listed repo; an unlisted repo gets no API access.
+  - **GraphQL**: one operation per document; nested selections walked in-repo or foreign
+    (identity fields only). Node ids are resolved proxy-side with the real token, and mutations
+    are grouped by the resolved type.
+  - **Search** scoped by `repo:`, else `search.read`.
+  - **API ref changes**: merges and auto-merge into any base are checked as a push, the
+    workflow check included. `--delete-branch` and release tags need their rules. Contents and
+    git-data writes are in no group.
+  - **CLI**: both `allow`s validated against the catalog, written to the policy, applied live,
+    shown in `status` and the `services:` line.
+  - **Capture switch**: kept as a hidden dev switch.
+  - **Docs**: README, proxy README and design docs updated; config contract Gap closed.
+
+  Verified:
+  - In `devc-sbx/cli`: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test`
+    (216 passed, 5 gated e2e ignored).
+  - In `devc-sbx/proxy`: `gofmt -l`, `go vet ./...`, `go test ./...` (fixtures from the
+    capture's request shapes; an integration test with a fake GitHub and real check clones).
+
+  Not run (host): the gated e2e, and real `gh` in a sandbox (the plan's Validation).
 
 - [devc-sbx-services](archived/devc-sbx-services.md) (2026-12-08): the service model of
   [design/devc-sbx-services.md](design/devc-sbx-services.md). Every service's `credential` is
@@ -3202,3 +3221,4 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc-sbx Herdr auto-update — `up` runs `hc machine update` for an added sandbox                                     | [devc-sbx-herdr-auto-update](archived/devc-sbx-herdr-auto-update.md)               | complete    |
 | devc-sbx Jira — `services.jira`: acli with a placeholder token swapped on `api.atlassian.com`; read-only by default | [devc-sbx-jira](archived/devc-sbx-jira.md)                                         | complete    |
 | devc-sbx services — `credential.source`/`target`, custom services, catalog groups, one credentials handler        | [devc-sbx-services](archived/devc-sbx-services.md)                                 | complete    |
+| devc-sbx GitHub API — `gh` through the proxy under account-level and per-repo `allow` groups                      | [devc-sbx-gh-api](archived/devc-sbx-gh-api.md)                                     | complete    |

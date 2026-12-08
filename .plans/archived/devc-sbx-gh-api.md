@@ -1,12 +1,14 @@
 # devc-sbx-gh-api — `gh` and the GitHub API through the proxy
 
-**Ready** (2026-12-08): step 0's capture ran (`gh-capture-20261208105945/`, local and
-git-ignored) and the user confirmed the groups and rules below.
-Second of three: after [devc-sbx-services](archived/devc-sbx-services.md) (the catalog format, the path
-matcher, policy version 1), before [devc-sbx-jira-groups](devc-sbx-jira-groups.md).
+**Done** (2026-12-08; see [Implementation notes](#implementation-notes)): built and verified
+by the proxy's and CLI's tests; the host checks (Validation) are left for the user. Step 0's
+capture ran (`gh-capture-20261208105945/`, local and git-ignored) and the user confirmed the
+groups and rules below.
+Second of three: after [devc-sbx-services](devc-sbx-services.md) (the catalog format, the path
+matcher, policy version 1), before [devc-sbx-jira-groups](../devc-sbx-jira-groups.md).
 
 Opens api.github.com (refused since devc-sbx-proxy-git) under account-level and per-repo `allow`
-groups ([design/devc-sbx-services.md](design/devc-sbx-services.md) § `github`, decided
+groups ([design/devc-sbx-services.md](../design/devc-sbx-services.md) § `github`, decided
 2026-12-08), so the real `gh` CLI works in the sandbox with the placeholder `GH_TOKEN`. REST is
 matched by the shared method and path matcher; GraphQL (`POST /graphql`, which most `gh pr`
 commands use) by parsing the document. Nothing is allowed until a group is listed.
@@ -17,32 +19,32 @@ rule is listed as a step 0 finding before it is built.
 
 ## Checklist
 
-- [ ] Step 0: capture the requests `gh` makes for each command in the candidate groups (run `gh`
+- [x] Step 0: capture the requests `gh` makes for each command in the candidate groups (run `gh`
       through the proxy in a log-only mode against a test repo); write the catalog into this plan;
       the user confirms the groups. Done 2026-12-08: findings in
       [Step 0 findings](#step-0-findings), groups in Contracts
-- [ ] `.gitignore`: `gh-capture-*/` (the capture's output, written in the checkout)
-- [ ] Catalog: `devc-sbx/proxy/catalog/github.json` (Contracts), the GitHub additions to the
+- [x] `.gitignore`: `gh-capture-*/` (the capture's output, written in the checkout)
+- [x] Catalog: `devc-sbx/proxy/catalog/github.json` (Contracts), the GitHub additions to the
       catalog format (`graphql`, the `owner`/`repo` params)
-- [ ] Config: `services.github.allow` and `services.github.repos.<repo>.allow`, names checked
+- [x] Config: `services.github.allow` and `services.github.repos.<repo>.allow`, names checked
       against the catalog (exit 2 `unknown group <g> (groups: …)`); default none
-- [ ] Policy: `github.allow` and `github.repos.<repo>.allow` (version 1, Contracts); schema, Go
+- [x] Policy: `github.allow` and `github.repos.<repo>.allow` (version 1, Contracts); schema, Go
       types, CLI types, fixtures
-- [ ] Proxy: MITM `api.github.com` (and `uploads.github.com` if a group needs it) under the
+- [x] Proxy: MITM `api.github.com` (and `uploads.github.com` if a group needs it) under the
       groups; REST through the shared matcher with `{owner}`/`{repo}` bound per listed repo
-- [ ] Proxy: GraphQL matcher (`github.com/vektah/gqlparser/v2`, already a dependency), with
+- [x] Proxy: GraphQL matcher (`github.com/vektah/gqlparser/v2`, already a dependency), with
       node-ID → repo and type resolution (Contracts → GraphQL)
-- [ ] Proxy: search scoped by `repo:` qualifiers (Contracts → Search)
-- [ ] Proxy: ref-changing operations checked against `push`/`tags`/`workflows` (Contracts → Ref
+- [x] Proxy: search scoped by `repo:` qualifiers (Contracts → Search)
+- [x] Proxy: ref-changing operations checked against `push`/`tags`/`workflows` (Contracts → Ref
       changes)
-- [ ] Capture mode: keep `--capture-github-api` / `DEVC_SBX_CAPTURE_GITHUB_API` as a hidden dev
+- [x] Capture mode: keep `--capture-github-api` / `DEVC_SBX_CAPTURE_GITHUB_API` as a hidden dev
       switch for later capture passes (it never applies rules), or remove it with the scripts;
-      decide while building, record it
-- [ ] Response handling: none (responses pass through)
-- [ ] `up` live: both `allow`s; `services:` line and `status` (Contracts)
-- [ ] Fixtures and tests
-- [ ] README: the groups, `user.read` for `gh auth status`, what has no group yet
-- [ ] Config contract: GitHub `allow` Gap closed; services doc's GitHub table final
+      decide while building, record it. Kept (Implementation notes)
+- [x] Response handling: none (responses pass through)
+- [x] `up` live: both `allow`s; `services:` line and `status` (Contracts)
+- [x] Fixtures and tests
+- [x] README: the groups, `user.read` for `gh auth status`, what has no group yet
+- [x] Config contract: GitHub `allow` Gap closed; services doc's GitHub table final
 
 ## Step 0: the capture pass
 
@@ -88,7 +90,7 @@ On a machine with Docker, a logged-in `gh` (with the `workflow` scope for the Ac
    It checks your permission on the repo, says what it will do and asks you to type the repo
    name (`--yes` skips that), starts a volume sandbox `gh-capture` (`--name`; it must not exist)
    in capture mode with your normal `config.jsonc`, runs
-   [driver.sh](../devc-sbx/capture/github/driver.sh) in it (each command of the draft Operations
+   [driver.sh](../../devc-sbx/capture/github/driver.sh) in it (each command of the draft Operations
    table, plus devc-bridge's review GraphQL as `gh api graphql`), collects the proxy log, writes
    the report and removes the sandbox (`--keep` leaves it running, still in capture mode).
    `DEVC_SBX` overrides the devc-sbx command (default `deno run …` on the checkout's
@@ -154,7 +156,7 @@ rules already allow.
   "credential": { "source": { "command": ["gh", "auth", "token"] } },
   "allow": ["user.read"],
   "repos": {
-    "emeraldwalk/devc-tools": { "push": [ … ], "allow": ["repo.read", "pr.read", "pr.create", "pr.comment"] }
+    "emeraldwalk/devc-tools": { "push": [ … ], "allow": ["repo.read", "pr.create", "pr.comment"] }
   }
 }
 ```
@@ -206,7 +208,7 @@ Account-level (`services.github.allow`):
 
 Per repo (`services.github.repos.<repo>.allow`):
 
-| Group              | `gh` commands (captured)                                                       | Also needs              |
+| Group              | `gh` commands (../captured)                                                       | Also needs              |
 | ------------------ | ------------------------------------------------------------------------------- | ----------------------- |
 | `repo.read`        | every REST `GET`/`HEAD` under `/repos/{owner}/{repo}/` and every GraphQL query scoped to the repo: `repo view`, `pr list/view/diff/checks/status`, review threads, `issue list/view/status`, `run list/view` and logs, `workflow list/view`, `release list/view/download`, labels | |
 | `pr.create`        | `pr create` (also `--draft`)                                                     |                         |
@@ -314,3 +316,102 @@ merges API, `PUT pulls/{n}/update-branch`, …) is in any group.
   allowed, `gh pr merge` refused with the `devc-sbx:` message until `pr.merge` is listed;
   `gh auth status` refused until `user.read` is listed; `gh pr merge --delete-branch` refused
   without a matching `delete` rule.
+
+## Implementation notes
+
+Built 2026-12-08 on `main`. Code: `proxy/catalog/github.json` and the catalog loader's GitHub
+form; `proxy/internal/ghapi/` (the decision: `ghapi.go` REST and entry point, `graphql.go`,
+`search.go`, `refs.go`); `proxy/internal/proxy/api.go` (the handler on `api.github.com` and
+`uploads.github.com`, the `Lookup` on GitHub with the real token, the node cache) and
+`clones.go` (`mergeGuarded`, `targetGuarded`); policy `github.allow` / `repos.<r>.allow` (schema,
+Go, CLI); CLI config, policy, `status`, `services:` line and live apply.
+
+**Capture switch: kept** as a hidden dev switch (`--capture-github-api`, set only by
+`DEVC_SBX_CAPTURE_GITHUB_API=1` at `up`; warnings at `up` and `status` unchanged). A later group
+(repo settings, Projects, gists) needs the same capture pass, and the mode never applies rules,
+so keeping it costs nothing at run time. `capture/github/` stays with it.
+
+**Deviations** (each keeps the security contracts; the design doc's "As built" repeats them):
+
+1. **Nested GraphQL selections.** Matching said "refuse fields returning another repository".
+   That is not enough: many edges reach other repos without being `Repository`-typed (an
+   author's `pullRequests`, a cross-reference's `source`, a commit's
+   `associatedPullRequests`, a linked project's items). Without a schema in the proxy, the
+   walker works by field name in two modes:
+   - **In the repo** (below `repository`, a resolved `node`/`nodes`, `search` results and a
+     mutation's own payload edges): any leaf. An object field stays in the repo only if it is
+     one of the in-repo edges (`pullRequest(s)`, `issue(s)`, `comments`, `reviews`,
+     `reviewThreads`, `commits`, `labels`, `milestone`, `headRef`/`baseRef`/`refs`,
+     `statusCheckRollup`/`checkSuites`/`checkRuns`, `releases`, `tree`/`entries`/`object`, …;
+     `inRepoEdges` in `graphql.go`). Each was checked against GitHub's public schema: from the
+     types reachable this way, they return the same repo's objects.
+   - **Foreign**, below any other object field: only identity leaves (`id`, `number`, `title`,
+     `state`, `url`, `name`, `nameWithOwner`, `login`, `totalCount`, page info, `description`,
+     `color`, …) and the edges `owner`, `repository`, `author`, `user`, `organization`,
+     `project`, `column`, `fieldValueByName`, `nodes`/`edges`/`node`/`pageInfo`.
+   - A fragment on an account, repository or project type below the top switches to foreign.
+   So `gh pr view` can still show a linked issue's or a parent issue's title and state from
+   another repo, as GitHub shows them on the listed repo's pages, but never a body, comments or
+   anything listed below it. Every captured `gh` document fits.
+2. **The node cache** keeps an id's repo and type for 10 minutes, not for the proxy's life. An
+   issue can be transferred to another repo, so the repo of an id is not immutable.
+3. **`createPullRequest`'s `headRepositoryId`** is an id like any other: it must resolve to the
+   same repo. A PR from a fork that sets it is refused. `gh pr create` in a listed repo does not
+   set it.
+4. **Auto-merge is checked when it is enabled** (as a merge now: push rule and workflow check
+   on the current head). GitHub merges later without asking the proxy, and a head pushed after
+   that is not re-checked as a merge. A head push from the sandbox to a listed repo is still
+   checked by the push rules (workflow files included).
+5. **Merge race.** The check reads the PR's head and runs the workflow check on it. If the head
+   moves between the check and GitHub's merge, the merge takes the new head. `expectedHeadOid`,
+   when the client sends it, must equal the checked head; the proxy does not add it.
+6. **The merge's workflow check.** On the check clone, with `refs/pull/<n>/head` fetched into the
+   push quarantine (no ref written in the clone), a path under `.github/workflows` or
+   `.github/actions` is refused when it is changed by the PR (merge-base → head) and differs
+   between base and head, and either differs from the default branch or was changed on the base
+   too. The last case is a real merge of both versions; it is refused rather than computed.
+7. **Ref-changing mutations** other than merge and auto-merge (`createRef`, `updateRef(s)`,
+   `deleteRef`, `createCommitOnBranch`, `mergeBranch`, `updatePullRequestBranch`,
+   `revertPullRequest`, `enqueuePullRequest`, `createLinkedBranch`, `cloneTemplateRepository`)
+   are refused by name. The catalog loader refuses a group that lists one.
+8. **Release tags.** A release create or edit whose tag does not exist needs a tag rule. With
+   `workflows: false`, the release's target (a branch on GitHub, or a commit on one, read in the
+   check clone) must bring no guarded file that differs from the default branch. A `PATCH`
+   without `tag_name` (publishing a draft) reads the release's tag from GitHub first.
+9. **Search** counts as unscoped (needing `search.read`) for any of: no `repo:`; a repo not
+   listed or without `repo.read`; `org:`, `user:` or `owner:`; `-repo:`; parentheses; an
+   upper-case `OR`/`NOT`; a comma list in `repo:`; an unterminated quote; or a search type that
+   is not repo-scoped (users, topics, labels…).
+10. **Request hygiene.** The proxy refuses method overrides (`_method`, `X-HTTP-Method-Override`,
+    `X-HTTP-Method`), dot segments, and encoded slashes. One exception: inside a ref name
+    (`git/refs/heads/<name>`, `git/refs/tags/<name>`), where `gh` sends `feature%2Fa`, an
+    encoded slash is allowed when the decoded name is a valid ref name. Request bodies:
+    - A GraphQL body is one JSON object (`query`, `variables`, `operationName` only), with no
+      key twice at any depth.
+    - GraphQL and release bodies: at most 1 MiB, identity encoding only.
+11. **REST rules apply on both API hosts**: `release.create`'s asset upload is
+    `uploads.github.com`; an account path there is refused like on `api.github.com`.
+12. **Same-command analogs beyond the capture**, added to the group of the captured command:
+    - `run rerun --failed` / `--job` (`rerun-failed-jobs`, `jobs/{n}/rerun`) in
+      `actions.rerun`.
+    - `disablePullRequestAutoMerge` (`pr merge --disable-auto`) in `pr.merge`.
+    - `removeLabelsFromLabelable` on issues in `issue.edit`.
+13. **`status`** shows a repo's groups as `; api <groups>` after its rules, and an account
+    line `GitHub API, no repo: <groups>` only when there are some. The `services:` line counts
+    groups: `github (2 repos, 5 groups)`, without the count when there are none.
+
+**Fixtures.**
+- `schema/fixtures/github-api/capture.json` is every request shape of the capture, keyed by
+  capture command and tested against each group alone (`TestCapturedRequests`).
+- `proxy.log` records shapes, not documents. The GraphQL documents were therefore rebuilt from
+  `gh`'s own query builders and validated against GitHub's public schema. Repo names and ids are
+  fixture values (`o/r`, `PR_kwDOFixture…`).
+- `github-api*/cases.json` hold the refusal cases. `schema/invalid/github-allow-*.json` hold
+  the bad group lists.
+
+**Not verified here** (no Docker or `gh` in this environment):
+- The Validation host checks: real `gh` in a sandbox, `gh auth status` with and without
+  `user.read`, `gh pr merge` refused then allowed, `--delete-branch`.
+- The gated e2e tests.
+- GitHub's real answers to the proxy's node and PR lookups. The queries were validated against
+  the public schema and tested against a fake GitHub only.
