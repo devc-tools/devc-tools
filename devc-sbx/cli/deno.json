@@ -2,8 +2,9 @@
   "tasks": {
     "check": "deno check main.ts tests/",
     // `--allow-run` spawns `docker`, `gh`, `git` and the devcontainer CLI (via devc-core's
-    // exec.ts); the unit tests drive everything but `git` through a fake runner.
-    "test": "deno test --allow-run --allow-read --allow-write --allow-env --allow-sys",
+    // exec.ts); the unit tests drive everything but `git` through a fake runner. `--allow-net`
+    // is the gated e2e's (the Jira site's cloud id); the unit tests stub `fetch`.
+    "test": "deno test --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net",
     // `--allow-sys` and `--allow-net` are the embedded devcontainer CLI's (see
     // devc/devcontainer_selfexec.ts), which this program re-execs itself to run.
     "run": "deno run --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net main.ts"

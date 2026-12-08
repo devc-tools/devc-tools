@@ -99,6 +99,8 @@ export interface StatePaths {
   token: string;
   /** The real Claude credential (0600), when `services.claude` is configured. */
   anthropicCredential: string;
+  /** The real Jira API token (0600), when `services.jira` is configured. */
+  jiraCredential: string;
   /** The proxy CA's public certificate. */
   caCert: string;
   /** The sandbox's `/etc/gitconfig`. */
@@ -127,6 +129,7 @@ export function statePaths(home: string, id: string): StatePaths {
     secretsDir: `${dir}/secrets`,
     token: `${dir}/secrets/github-token`,
     anthropicCredential: `${dir}/secrets/anthropic-credential`,
+    jiraCredential: `${dir}/secrets/jira-token`,
     caCert: `${dir}/ca.crt`,
     gitconfig: `${dir}/gitconfig`,
     loginEnv: `${dir}/login-env.sh`,

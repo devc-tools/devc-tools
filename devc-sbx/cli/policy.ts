@@ -37,9 +37,25 @@ export interface PolicyAnthropic {
   hosts: string[];
 }
 
+/**
+ * The Jira credential's block (policy version 3): its placeholder, the Basic user part, the site
+ * and its cloud id, the one host the token is swapped on, and whether writes pass.
+ */
+export interface PolicyJira {
+  placeholder: string;
+  email: string;
+  site: string;
+  cloudId: string;
+  hosts: string[];
+  write: boolean;
+}
+
 export interface Policy {
-  /** 2 with `anthropic`, else 1 (so a proxy from before version 2 still reloads it). */
-  version: 1 | 2;
+  /**
+   * 3 with `jira`, else 2 with `anthropic`, else 1 (so an older proxy still reloads what it
+   * knows).
+   */
+  version: 1 | 2 | 3;
   placeholder: string;
   github: {
     repos: Record<string, PolicyRepo>;
@@ -54,6 +70,8 @@ export interface Policy {
   };
   /** Present when `services.claude` is configured. */
   anthropic?: PolicyAnthropic;
+  /** Present when `services.jira` is configured. */
+  jira?: PolicyJira;
 }
 
 const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -77,13 +95,14 @@ export function generatePlaceholder(): string {
 export const PLACEHOLDER_RE = /^(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$/;
 
 /**
- * The policy for `config`, with `placeholder`, and the Claude credential's block when one is
- * configured. Pure.
+ * The policy for `config`, with `placeholder`, and the Claude and Jira credentials' blocks when
+ * they are configured. Pure.
  */
 export function resolvePolicy(
   config: SandboxConfig,
   placeholder: string,
   anthropic?: PolicyAnthropic,
+  jira?: PolicyJira,
 ): Policy {
   const repos: Record<string, PolicyRepo> = {};
   for (const [name, entry] of Object.entries(config.services.github.repos)) {
@@ -105,7 +124,7 @@ export function resolvePolicy(
   }
   const open = config.egress.allow.includes(EGRESS_ANY);
   return {
-    version: anthropic === undefined ? 1 : 2,
+    version: jira !== undefined ? 3 : anthropic !== undefined ? 2 : 1,
     placeholder,
     // Repos not listed follow egress: open lets public ones through without the credential (as
     // their archives on codeload.github.com already are); an allowlist refuses them.
@@ -117,6 +136,7 @@ export function resolvePolicy(
       deny: [...config.egress.deny],
     },
     ...(anthropic === undefined ? {} : { anthropic }),
+    ...(jira === undefined ? {} : { jira }),
   };
 }
 
@@ -129,7 +149,7 @@ export function policyProblems(policy: unknown): string[] {
     policySchema as Record<string, unknown>,
     policy,
   );
-  problems.push(...anthropicDenied(policy));
+  problems.push(...anthropicDenied(policy), ...jiraHandChecks(policy));
   const repos = (policy as { github?: { repos?: unknown } })?.github?.repos;
   if (typeof repos === 'object' && repos !== null) {
     const seen = new Map<string, string>();
@@ -160,6 +180,46 @@ function anthropicDenied(policy: unknown): string[] {
     for (const d of deny) {
       if (typeof h === 'string' && typeof d === 'string' && denyCovers(d, h)) {
         out.push(`$.anthropic.hosts: "${h}" is also in egress.deny ("${d}")`);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The Jira block's rules the schema cannot state: its placeholder is neither the GitHub nor the
+ * Claude one, and neither its host nor the site is in `egress.deny`.
+ */
+function jiraHandChecks(policy: unknown): string[] {
+  const p = policy as {
+    placeholder?: unknown;
+    anthropic?: { placeholder?: unknown };
+    jira?: { placeholder?: unknown; hosts?: unknown; site?: unknown };
+    egress?: { deny?: unknown };
+  };
+  const j = p?.jira;
+  if (typeof j !== 'object' || j === null) return [];
+  const out: string[] = [];
+  if (
+    typeof j.placeholder === 'string' &&
+    (j.placeholder === p.placeholder ||
+      j.placeholder === p.anthropic?.placeholder)
+  ) {
+    out.push('$.jira.placeholder: must differ from the other placeholders');
+  }
+  const deny = p.egress?.deny;
+  const hosts = [
+    ...(Array.isArray(j.hosts) ? j.hosts : []),
+    ...(typeof j.site === 'string' ? [j.site] : []),
+  ];
+  if (Array.isArray(deny)) {
+    for (const h of hosts) {
+      for (const d of deny) {
+        if (
+          typeof h === 'string' && typeof d === 'string' && denyCovers(d, h)
+        ) {
+          out.push(`$.jira: "${h}" is also in egress.deny ("${d}")`);
+        }
       }
     }
   }
@@ -226,6 +286,15 @@ export function policySummary(policy: Policy): string[] {
       `  claude: ${
         policy.anthropic.header === 'x-api-key' ? 'API key' : 'setup token'
       } held by the proxy, used on ${policy.anthropic.hosts.join(', ')}`,
+    );
+  }
+  if (policy.jira !== undefined) {
+    lines.push(
+      `  jira: API token held by the proxy, used on ${
+        policy.jira.hosts.join(', ')
+      } for ${policy.jira.site}; ${
+        policy.jira.write ? 'writes allowed' : 'read-only'
+      }`,
     );
   }
   return lines;

@@ -29,8 +29,10 @@ import { sandboxId } from '../resources.ts';
 import { statePaths } from '../paths.ts';
 import { parseConfig } from '../config.ts';
 import { parseUserDevcontainer } from '../user_devcontainer.ts';
+import { ACLI_STEP } from '../sandbox_config.ts';
 import {
   type Call,
+  FAKE_CLOUD_ID,
   FAKE_PEM,
   fakeDeps,
   FakeDevcontainer,
@@ -2109,6 +2111,312 @@ Deno.test('up writes the sandbox env as login-shell exports: placeholders only',
       (merged.mounts as string[]).includes(
         `type=bind,source=${paths.loginEnv},target=/etc/profile.d/devc-sbx-env.sh,readonly`,
       ),
+    );
+  });
+});
+
+// services.jira
+
+const JIRA_TOKEN = 'ATATT3xFfGF0REALjiraTOKEN0123456789';
+const JIRA = {
+  credential: { env: 'JIRA_SBX_TOKEN' },
+  site: 'yourcompany.atlassian.net',
+  email: 'you@example.com',
+};
+
+function jiraConfig(jira: Record<string, unknown> | null = {}): string {
+  return JSON.stringify({
+    agents: [],
+    workspace: { target: 'host' },
+    services: {
+      github: { repos: { 'o/r': {} } },
+      ...(jira === null ? {} : { jira: { ...JIRA, ...jira } }),
+    },
+  });
+}
+
+/** The acli login runs (`docker exec … sh -c 'printf … | acli jira auth login …'`). */
+function logins(runner: FakeRunner): Call[] {
+  return runner.calls.filter((c) =>
+    c.cmd === 'docker' && c.args[0] === 'exec' &&
+    c.args.some((a) => a.includes('acli jira auth login'))
+  );
+}
+
+function jiraDeps(home: string, runner: FakeRunner, token = JIRA_TOKEN) {
+  const deps = fakeDeps(home, runner);
+  deps.envVars.JIRA_SBX_TOKEN = token;
+  return deps;
+}
+
+Deno.test('up with services.jira: the token only in secrets/, acli installed and logged in with a placeholder', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, jiraConfig());
+    const runner = healthyRunner();
+    const deps = jiraDeps(home, runner);
+    assertEquals(await up(deps, folder), 0);
+    const paths = statePaths(home, await sandboxId(folder));
+
+    assertEquals(
+      await Deno.readTextFile(paths.jiraCredential),
+      JIRA_TOKEN + '\n',
+    );
+    assertEquals((await Deno.stat(paths.jiraCredential)).mode! & 0o777, 0o600);
+    assertEquals(deps.fetches.urls, [
+      'https://yourcompany.atlassian.net/_edge/tenant_info',
+    ]);
+    const policy = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(policyProblems(policy), []);
+    assertEquals(policy.version, 3);
+    const ph = policy.jira.placeholder as string;
+    assertMatch(ph, /^DEVCSBX_[0-9A-Za-z]{40}$/);
+    assertNotEquals(ph, policy.placeholder);
+    assertEquals(policy.jira, {
+      placeholder: ph,
+      email: 'you@example.com',
+      site: 'yourcompany.atlassian.net',
+      cloudId: FAKE_CLOUD_ID,
+      hosts: ['api.atlassian.com'],
+      write: false,
+    });
+
+    const proxyRun = argsOf(runner.find('docker', 'run', '-d'));
+    const i = proxyRun.indexOf('--jira-credential-file');
+    assertEquals(proxyRun[i + 1], '/run/devc-sbx/jira-token');
+
+    const dockerfile = await Deno.readTextFile(
+      `${paths.devcontainerDir}/Dockerfile`,
+    );
+    assertStringIncludes(dockerfile, 'update-ca-certificates');
+    assert(dockerfile.endsWith(ACLI_STEP), dockerfile);
+
+    // The login: once, as the remote user, after the proxy started, with the placeholder.
+    const login = logins(runner);
+    assertEquals(login.length, 1);
+    assertEquals(login[0].args.slice(0, 1), ['exec']);
+    assertEquals(login[0].args[login[0].args.indexOf('-u') + 1], 'vscode');
+    assertEquals(login[0].args.slice(-7), [
+      'sh',
+      '-c',
+      'printf %s "$1" | acli jira auth login --site "$2" --email "$3" --token',
+      'sh',
+      ph,
+      'yourcompany.atlassian.net',
+      'you@example.com',
+    ]);
+    assert(
+      runner.calls.indexOf(login[0]) >
+        runner.calls.indexOf(runner.find('docker', 'run', '-d')[0]),
+    );
+
+    // The real value nowhere else: files, command lines, output.
+    for (const file of await filesUnder(paths.dir)) {
+      if (file === paths.jiraCredential) continue;
+      assertEquals(
+        (await Deno.readTextFile(file)).includes('REALjira'),
+        false,
+        file,
+      );
+    }
+    for (const c of runner.calls) {
+      assertEquals(c.args.join(' ').includes('REALjira'), false);
+    }
+    for (const l of [...deps.lines, ...deps.errs]) {
+      assertEquals(l.includes('REALjira'), false, l);
+    }
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      '  jira: API token held by the proxy, used on api.atlassian.com for yourcompany.atlassian.net; read-only',
+    );
+  });
+});
+
+Deno.test('up without services.jira: no acli, no login, no token file, no jira line', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, jiraConfig(null));
+    const runner = healthyRunner();
+    const deps = fakeDeps(home, runner);
+    assertEquals(await up(deps, folder), 0);
+    const paths = statePaths(home, await sandboxId(folder));
+    await assertRejects(() => Deno.stat(paths.jiraCredential));
+    const dockerfile = await Deno.readTextFile(
+      `${paths.devcontainerDir}/Dockerfile`,
+    );
+    assertEquals(dockerfile.includes('acli'), false);
+    assertEquals(logins(runner), []);
+    assertEquals(deps.fetches.urls, []);
+    const policy = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(policy.version, 1);
+    assertEquals(deps.lines.some((l) => l.includes('jira')), false);
+  });
+});
+
+Deno.test('up with services.jira: a write switch prints "writes allowed"', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, jiraConfig({ write: true }));
+    const deps = jiraDeps(home, healthyRunner());
+    assertEquals(await up(deps, folder), 0);
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      '  jira: API token held by the proxy, used on api.atlassian.com for yourcompany.atlassian.net; writes allowed',
+    );
+  });
+});
+
+Deno.test('up with services.jira: no cloud id is exit 1 before anything starts; a failed login is exit 1, the sandbox left running', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, jiraConfig());
+    const runner = healthyRunner();
+    const deps = jiraDeps(home, runner);
+    deps.fetches.answer = () => new Response('', { status: 404 });
+    const err = await assertRejects(() => up(deps, folder), SandboxError);
+    assertEquals(err.code, 1);
+    assertStringIncludes(
+      err.message,
+      'services.jira.site: could not read the cloud id of yourcompany.atlassian.net',
+    );
+    assertEquals(runner.find('docker', 'run').length, 0);
+    assertEquals((deps.devcontainer as FakeDevcontainer).ups.length, 0);
+
+    const lr = healthyRunner().on(
+      (c) => c.cmd === 'docker' && c.args[0] === 'exec',
+      { code: 1, stdout: '\x1b[31m✗ Error: Unauthorized\x1b[0m\n' },
+    );
+    const ld = jiraDeps(home, lr);
+    const lerr = await assertRejects(() => up(ld, folder), SandboxError);
+    assertEquals(lerr.code, 1);
+    assertEquals(
+      lerr.message,
+      'services.jira: acli login failed: ✗ Error: Unauthorized',
+    );
+    assertEquals(lr.find('docker', 'rm').length, 0);
+    assertEquals(lr.find('docker', 'run', '-d').length, 1);
+  });
+});
+
+Deno.test('reload with services.jira: placeholder kept, token and rules re-read; login again only when site or email changed', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, jiraConfig());
+    await up(jiraDeps(home, healthyRunner()), folder);
+    const paths = statePaths(home, await sandboxId(folder));
+    const first = JSON.parse(await Deno.readTextFile(paths.policy));
+    const writeConfig = (jira: Record<string, unknown> | null) =>
+      Deno.writeTextFile(
+        `${home}/.config/devc-sbx/config.jsonc`,
+        jiraConfig(jira),
+      );
+
+    // A rotated token and write: true: the policy and secrets change, no login.
+    await writeConfig({ write: true });
+    const rr = runningRunner();
+    const r = jiraDeps(home, rr, 'ATATT3xROTATED');
+    assertEquals(await reload(r, folder), 0);
+    const second = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(second.jira, { ...first.jira, write: true });
+    assertEquals(second.placeholder, first.placeholder);
+    assertEquals(
+      await Deno.readTextFile(paths.jiraCredential),
+      'ATATT3xROTATED\n',
+    );
+    assertEquals(r.fetches.urls, [
+      'https://yourcompany.atlassian.net/_edge/tenant_info',
+    ]);
+    assertEquals(argsOf(rr.find('docker', 'kill')).at(-1), 'p1');
+    assertEquals(logins(rr), []);
+    assertStringIncludes(r.lines.join('\n'), '; writes allowed');
+
+    // Another site: its cloud id, then the login again, after the SIGHUP.
+    const otherId = 'ffffffff-4e5f-6789-abcd-ef0123456789';
+    await writeConfig({ site: 'other.atlassian.net' });
+    const sr = runningRunner();
+    const s = jiraDeps(home, sr);
+    s.fetches.answer = () => Response.json({ cloudId: otherId });
+    assertEquals(await reload(s, folder), 0);
+    const third = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(third.jira.site, 'other.atlassian.net');
+    assertEquals(third.jira.cloudId, otherId);
+    assertEquals(third.jira.placeholder, first.jira.placeholder);
+    assertEquals(s.fetches.urls, [
+      'https://other.atlassian.net/_edge/tenant_info',
+    ]);
+    const login = logins(sr);
+    assertEquals(login.length, 1);
+    assertEquals(login[0].args.slice(-3), [
+      first.jira.placeholder,
+      'other.atlassian.net',
+      'you@example.com',
+    ]);
+    assert(
+      sr.calls.indexOf(login[0]) >
+        sr.calls.indexOf(sr.find('docker', 'kill')[0]),
+    );
+
+    // Another email: the login again.
+    await writeConfig({ site: 'other.atlassian.net', email: 'me@example.org' });
+    const er = runningRunner();
+    const e = jiraDeps(home, er);
+    e.fetches.answer = () => Response.json({ cloudId: otherId });
+    assertEquals(await reload(e, folder), 0);
+    assertEquals(logins(er).length, 1);
+    assertEquals(logins(er)[0].args.at(-1), 'me@example.org');
+
+    // No cloud id: exit 1, nothing changed.
+    const before = await Deno.readTextFile(paths.policy);
+    const fr = runningRunner();
+    const f = jiraDeps(home, fr);
+    f.fetches.answer = () => new TypeError('dns error');
+    const ferr = await assertRejects(() => reload(f, folder), SandboxError);
+    assertEquals(ferr.code, 1);
+    assertEquals(await Deno.readTextFile(paths.policy), before);
+    assertEquals(fr.find('docker', 'kill').length, 0);
+
+    // Removed from the config: the image has acli; build to change it.
+    await writeConfig(null);
+    const xr = runningRunner();
+    const xerr = await assertRejects(
+      () => reload(jiraDeps(home, xr), folder),
+      SandboxError,
+    );
+    assertEquals(xerr.code, 2);
+    assertEquals(
+      xerr.message,
+      'services.jira: the sandbox was started with it; run "devc-sbx build" to change it',
+    );
+    assertEquals(xr.find('docker', 'kill').length, 0);
+  });
+});
+
+Deno.test('reload refuses adding services.jira to a sandbox started without it', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, jiraConfig(null));
+    await up(fakeDeps(home, healthyRunner()), folder);
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      jiraConfig(),
+    );
+    const rr = runningRunner();
+    const err = await assertRejects(
+      () => reload(jiraDeps(home, rr), folder),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertEquals(
+      err.message,
+      'services.jira: the sandbox was started without it; run "devc-sbx build" to change it',
+    );
+    assertEquals(rr.find('docker', 'kill').length, 0);
+  });
+});
+
+Deno.test('status prints the jira line from the policy', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, jiraConfig());
+    await up(jiraDeps(home, healthyRunner()), folder);
+    const deps = fakeDeps(home, runningRunner());
+    assertEquals(await status(deps, folder), 0);
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      '  jira: API token held by the proxy, used on api.atlassian.com for yourcompany.atlassian.net; read-only',
     );
   });
 });

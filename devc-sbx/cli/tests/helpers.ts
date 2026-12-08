@@ -155,6 +155,38 @@ export class FakeDevcontainer implements DevcontainerRunner {
 export const FAKE_PEM =
   '-----BEGIN CERTIFICATE-----\nMIIBfake\n-----END CERTIFICATE-----\n';
 
+/** The cloud id the stub `fetch` answers a site's `tenant_info` with by default. */
+export const FAKE_CLOUD_ID = '0a1b2c3d-4e5f-6789-abcd-ef0123456789';
+
+/** What the stub `fetch` answers: a response, or an error it throws. */
+export type FetchAnswer = Response | Error;
+
+/**
+ * A stub `fetch`: every URL is recorded in `urls`; `answer` decides the reply (by default a
+ * `tenant_info` with {@link FAKE_CLOUD_ID}). No network.
+ */
+export function stubFetch(): {
+  fetch: typeof globalThis.fetch;
+  urls: string[];
+  answer: (url: string) => FetchAnswer;
+} {
+  const stub = {
+    urls: [] as string[],
+    answer: (_url: string): FetchAnswer =>
+      new Response(JSON.stringify({ cloudId: FAKE_CLOUD_ID }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    fetch: (input: string | URL | Request): Promise<Response> => {
+      const url = input instanceof Request ? input.url : String(input);
+      stub.urls.push(url);
+      const a = stub.answer(url);
+      return a instanceof Error ? Promise.reject(a) : Promise.resolve(a);
+    },
+  };
+  return stub as typeof stub & { fetch: typeof globalThis.fetch };
+}
+
 /** Deps over a temp `home`, a fake runner and a fake devcontainer CLI; output collected. */
 export function fakeDeps(
   home: string,
@@ -165,6 +197,7 @@ export function fakeDeps(
   errs: string[];
   answers: string[];
   envVars: Record<string, string>;
+  fetches: ReturnType<typeof stubFetch>;
 } {
   const lines: string[] = [];
   const errs: string[] = [];
@@ -172,6 +205,7 @@ export function fakeDeps(
   const answers: string[] = [];
   /** The terminal's environment variables `env` answers from. */
   const envVars: Record<string, string> = {};
+  const fetches = stubFetch();
   return {
     runner,
     devcontainer,
@@ -189,7 +223,9 @@ export function fakeDeps(
       return Promise.resolve(answers.shift() ?? null);
     },
     env: (name) => envVars[name],
+    fetch: (input, init) => fetches.fetch(input, init),
     lines,
+    fetches,
     errs,
     answers,
     envVars,

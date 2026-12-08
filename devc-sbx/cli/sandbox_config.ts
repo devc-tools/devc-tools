@@ -238,6 +238,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
 export function dockerfileText(
   image: string,
   volumeTarget: string | null = null,
+  opts: { acli?: boolean } = {},
 ): string {
   const mkdir = volumeTarget === null
     ? ''
@@ -254,8 +255,26 @@ USER root
 COPY ca.crt /usr/local/share/ca-certificates/devc-sbx-proxy.crt
 RUN if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates; \\
     else echo "devc-sbx: the image has no update-ca-certificates, so the proxy's CA cannot be trusted" >&2; exit 1; fi${mkdir}${herdrDirs}${zshHook}
-`;
+${opts.acli ? ACLI_STEP : ''}`;
 }
+
+/**
+ * The `RUN` that installs Atlassian's acli from its apt repository (`services.jira`), as the
+ * devc-sbx-jira capture pass did (devc-sbx/capture/jira/Dockerfile). An image without `apt-get`
+ * is refused with a message.
+ */
+export const ACLI_STEP =
+  `RUN if ! command -v apt-get >/dev/null 2>&1; then echo "devc-sbx: services.jira installs acli with apt-get; the image has none (use a Debian or Ubuntu image)" >&2; exit 1; fi \\
+ && apt-get update \\
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gnupg \\
+ && mkdir -p -m 755 /etc/apt/keyrings \\
+ && curl -fsSL https://acli.atlassian.com/gpg/public-key.asc | gpg --dearmor -o /etc/apt/keyrings/acli-archive-keyring.gpg \\
+ && chmod go+r /etc/apt/keyrings/acli-archive-keyring.gpg \\
+ && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/acli-archive-keyring.gpg] https://acli.atlassian.com/linux/deb stable main" > /etc/apt/sources.list.d/acli.list \\
+ && apt-get update \\
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends acli \\
+ && rm -rf /var/lib/apt/lists/*
+`;
 
 /** A git config value, quoted. Validation keeps newlines out. */
 function gitValue(value: string): string {

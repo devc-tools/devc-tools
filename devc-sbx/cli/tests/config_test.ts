@@ -571,3 +571,94 @@ Deno.test('services.claude: one credential, a Claude-using agent, none of its ho
   // A top-level "claude" is an unknown key, as any other.
   refuses({ claude: { credential: { env: 'K' } } }, 'claude');
 });
+
+Deno.test('services.jira: credential, site and email required; write defaults to false; its hosts never denied', () => {
+  const jira = (raw: Record<string, unknown>) =>
+    validateConfig({ services: { jira: raw } }).services.jira;
+  const ok = {
+    credential: { file: '~/.config/devc-sbx/jira-token' },
+    site: 'yourcompany.atlassian.net',
+    email: 'you@example.com',
+  };
+  assertEquals(validateConfig({}).services.jira, undefined);
+  // The Contracts config, with and without "write".
+  assertEquals(jira({ ...ok, write: false }), { ...ok, write: false });
+  assertEquals(jira(ok), { ...ok, write: false });
+  assertEquals(jira({ ...ok, write: true }), { ...ok, write: true });
+  assertEquals(
+    parseConfig(
+      `{ "services": { "jira": {
+        "credential": { "file": "~/.config/devc-sbx/jira-token" }, // env / file / command
+        "site": "yourcompany.atlassian.net",
+        "email": "you@example.com",
+        "write": false // default
+      } } }`,
+      'contract',
+    ).services.jira,
+    { ...ok, write: false },
+  );
+  // Any agent list: acli is not an agent.
+  assertEquals(
+    validateConfig({ agents: [], services: { jira: ok } }).services.jira?.site,
+    ok.site,
+  );
+
+  const k = 'services.jira';
+  const without = (key: string) =>
+    Object.fromEntries(Object.entries(ok).filter(([x]) => x !== key));
+  refuses({ services: { jira: without('credential') } }, `${k}.credential`);
+  refuses({ services: { jira: without('site') } }, `${k}.site`);
+  refuses({ services: { jira: without('email') } }, `${k}.email`);
+  refuses({ services: { jira: { ...ok, credential: {} } } }, `${k}.credential`);
+  for (
+    const site of [
+      'https://yourcompany.atlassian.net',
+      'yourcompany.atlassian.net/',
+      'yourcompany.atlassian.net:443',
+      'YourCompany.atlassian.net',
+      'yourcompany.jira.com',
+      'atlassian.net',
+      '-x.atlassian.net',
+      'a.b.atlassian.net',
+      '',
+    ]
+  ) {
+    refuses({ services: { jira: { ...ok, site } } }, `${k}.site`);
+  }
+  for (const email of ['', 'a b@example.com', 'a:b@example.com', 3]) {
+    refuses({ services: { jira: { ...ok, email } } }, `${k}.email`);
+  }
+  for (const write of ['false', 0, null]) {
+    refuses({ services: { jira: { ...ok, write } } }, `${k}.write`);
+  }
+  refuses({ services: { jira: { ...ok, token: 'x' } } }, `${k}.token`);
+  refuses({ services: { jira: 'x' } }, k);
+
+  // Neither api.atlassian.com nor the site is ever refused by egress; without services.jira
+  // either may be.
+  for (
+    const d of [
+      'api.atlassian.com',
+      '*.atlassian.com',
+      'api.atlassian.com:443',
+      'yourcompany.atlassian.net',
+      '*.atlassian.net',
+    ]
+  ) {
+    const err = assertThrows(
+      () => validateConfig({ egress: { deny: [d] }, services: { jira: ok } }),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertStringIncludes(err.message, 'egress.deny[0]');
+    assertStringIncludes(
+      err.message,
+      'which carries the Jira credential (services.jira); remove it, or remove "jira" from services',
+    );
+    validateConfig({ egress: { deny: [d] } });
+  }
+  validateConfig({
+    egress: { deny: ['as.atlassian.com', 'other.atlassian.net'] },
+    services: { jira: ok },
+  });
+});

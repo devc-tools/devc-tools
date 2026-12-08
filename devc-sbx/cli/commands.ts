@@ -110,7 +110,16 @@ import {
   placeholderKind,
   readClaudeCredential,
 } from './claude.ts';
-import { CLAUDE_AGENTS } from './config.ts';
+import { CLAUDE_AGENTS, type JiraService } from './config.ts';
+import {
+  generateJiraPlaceholder,
+  JIRA_PLACEHOLDER_RE,
+  jiraLoginCommand,
+  jiraLoginError,
+  jiraPolicy,
+  readJiraCredential,
+  resolveCloudId,
+} from './jira.ts';
 import {
   enableRelativeWorktreesAtUp,
   type RelativeWorktreesOutcome,
@@ -138,6 +147,8 @@ export interface Deps {
   env(name: string): string | undefined;
   /** This program as shell words, already quoted ({@link selfCommand}): the printed `hc` line's. */
   self: string;
+  /** HTTP from the host (the Jira site's cloud id); never called directly. */
+  fetch: typeof globalThis.fetch;
 }
 
 /**
@@ -236,6 +247,7 @@ export function defaultDeps(): Deps {
     ask: (q) => Promise.resolve(prompt(q.trimEnd())),
     env: (name) => Deno.env.get(name),
     self: selfCommand(Deno.execPath(), Deno.mainModule),
+    fetch: (input, init) => fetch(input, init),
   };
 }
 
@@ -273,23 +285,42 @@ async function readPolicy(path: string): Promise<Policy | null> {
 
 /**
  * Writes the proxy's credential files (0600 in the 0700 `secrets/`): the GitHub token, and the
- * Claude credential or, when none is configured, no file for it.
+ * Claude credential and the Jira token or, for one not configured, no file for it.
  */
 async function writeCredential(
   paths: StatePaths,
   token: string,
   claude: ClaudeCredential | null,
+  jira: string | null,
 ): Promise<void> {
   await Deno.mkdir(paths.secretsDir, { recursive: true, mode: 0o700 });
   await Deno.chmod(paths.secretsDir, 0o700);
   await writeInPlace(paths.token, token + '\n', 0o600);
-  if (claude !== null) {
-    await writeInPlace(paths.anthropicCredential, claude.value + '\n', 0o600);
-  } else {
-    await Deno.remove(paths.anthropicCredential).catch((err) => {
-      if (!isNotFound(err)) throw err;
-    });
+  for (
+    const [path, value] of [
+      [paths.anthropicCredential, claude?.value ?? null],
+      [paths.jiraCredential, jira],
+    ] as const
+  ) {
+    if (value !== null) {
+      await writeInPlace(path, value + '\n', 0o600);
+    } else {
+      await Deno.remove(path).catch((err) => {
+        if (!isNotFound(err)) throw err;
+      });
+    }
   }
+}
+
+/** The configured Jira token and the site's cloud id, read on the host; null when not set. */
+async function jiraCredential(
+  config: SandboxConfig,
+  deps: Deps,
+): Promise<{ token: string; cloudId: string } | null> {
+  const jira = config.services.jira;
+  if (jira === undefined) return null;
+  const token = await readJiraCredential(jira.credential, deps);
+  return { token, cloudId: await resolveCloudId(deps.fetch, jira.site) };
 }
 
 /** The configured Claude credential, read on the host; null when `services.claude` is not set. */
@@ -467,6 +498,7 @@ export async function up(
   // Read only now: a running sandbox reads no credential. Before anything is removed or started.
   const token = await githubCredential(config.services.github.credential, deps);
   const claude = await claudeCredential(config, deps);
+  const jira = await jiraCredential(config, deps);
   await docker.removeContainers(existing.map((r) => r.id));
 
   // The sandbox's devcontainer config, checked by the devcontainer CLI's own merged view (which
@@ -476,11 +508,15 @@ export async function up(
   const claudePlaceholder = claude === null
     ? undefined
     : generateClaudePlaceholder(claude.kind);
+  const jiraPlaceholder = jira === null
+    ? undefined
+    : generateJiraPlaceholder(placeholder);
   await writeInPlace(
     `${paths.devcontainerDir}/Dockerfile`,
     dockerfileText(
       config.image,
       volumeMode ? workspace.workspaceFolder : null,
+      { acli: jira !== null },
     ),
     0o644,
   );
@@ -555,10 +591,13 @@ export async function up(
     claudePlaceholder === undefined
       ? undefined
       : anthropicPolicy(claudePlaceholder),
+    jira === null || jiraPlaceholder === undefined
+      ? undefined
+      : jiraPolicy(jiraPlaceholder, config.services.jira!, jira.cloudId),
   );
   assertValidPolicy(policy);
   await writeInPlace(paths.policy, policyText(policy), 0o644);
-  await writeCredential(paths, token, claude);
+  await writeCredential(paths, token, claude, jira?.token ?? null);
 
   // Before any container starts.
   let relative: RelativeWorktreesOutcome | null = null;
@@ -656,6 +695,8 @@ export async function up(
       `${PROXY_SECRETS_DIR}/github-token`,
       '--anthropic-credential-file',
       `${PROXY_SECRETS_DIR}/anthropic-credential`,
+      '--jira-credential-file',
+      `${PROXY_SECRETS_DIR}/jira-token`,
     ],
     'starting the proxy',
   );
@@ -742,6 +783,14 @@ export async function up(
     JSON.stringify(info, null, 2) + '\n',
     0o644,
   );
+  if (policy.jira !== undefined) {
+    // The proxy has the policy and the token: acli checks the placeholder online at login.
+    await jiraLogin(
+      (cmd) => deps.runner.run('docker', dockerExecArgv(info, { cmd })),
+      policy.jira.placeholder,
+      config.services.jira!,
+    );
+  }
 
   deps.out(`devc-sbx is up for ${folder}`);
   if (plan !== null) {
@@ -768,6 +817,23 @@ export async function up(
   }
   deps.out('Open a shell in it with "devc-sbx exec".');
   return EXIT.ok;
+}
+
+/**
+ * Logs acli in, in the sandbox, with the Jira placeholder. A failure is exit 1 (the sandbox is
+ * left running).
+ */
+async function jiraLogin(
+  run: (
+    cmd: string[],
+  ) => Promise<{ code: number; stdout: string; stderr: string }>,
+  placeholder: string,
+  service: JiraService,
+): Promise<void> {
+  const res = await run(
+    jiraLoginCommand(placeholder, service.site, service.email),
+  );
+  if (res.code !== 0) throw jiraLoginError(res.stdout, res.stderr);
 }
 
 /**
@@ -969,8 +1035,26 @@ export async function reload(
       `the sandbox's policy at ${paths.policy} is damaged; run "devc-sbx build"`,
     );
   }
+  const oldJira = old.jira;
+  if (
+    oldJira !== undefined &&
+    !JIRA_PLACEHOLDER_RE.test(String(oldJira.placeholder))
+  ) {
+    throw new SandboxError(
+      `the sandbox's policy at ${paths.policy} is damaged; run "devc-sbx build"`,
+    );
+  }
+  // acli is installed in the image only when services.jira was set at up.
+  if ((oldJira !== undefined) !== (config.services.jira !== undefined)) {
+    throw usageError(
+      `services.jira: the sandbox was started ${
+        oldJira === undefined ? 'without' : 'with'
+      } it; run "devc-sbx build" to change it`,
+    );
+  }
   const token = await githubCredential(config.services.github.credential, deps);
   const claude = await claudeCredential(config, deps);
+  const jira = await jiraCredential(config, deps);
   // The sandbox's env was set at up: the Claude credential's kind (or its absence) cannot change.
   const was: ClaudeKind | null = oldClaude === undefined
     ? null
@@ -991,11 +1075,26 @@ export async function reload(
     config,
     old.placeholder,
     oldClaude === undefined ? undefined : anthropicPolicy(oldClaude),
+    oldJira === undefined || jira === null
+      ? undefined
+      : jiraPolicy(oldJira.placeholder, config.services.jira!, jira.cloudId),
   );
   assertValidPolicy(policy);
   await writeInPlace(paths.policy, policyText(policy), 0o644);
-  await writeCredential(paths, token, claude);
+  await writeCredential(paths, token, claude, jira?.token ?? null);
   await docker.signal(proxy.id, 'HUP');
+  const nowJira = policy.jira;
+  if (
+    oldJira !== undefined && nowJira !== undefined &&
+    (oldJira.site !== nowJira.site || oldJira.email !== nowJira.email)
+  ) {
+    // acli's stored login names the site and email: log in again, through the reloaded proxy.
+    await jiraLogin(
+      (cmd) => execCaptured(deps, folder, cmd),
+      nowJira.placeholder,
+      config.services.jira!,
+    );
+  }
   deps.out('devc-sbx: proxy reloaded with:');
   for (const l of policySummary(policy)) deps.out(l);
   deps.out(

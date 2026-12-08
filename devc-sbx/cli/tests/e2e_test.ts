@@ -8,6 +8,11 @@
 // octocat/Hello-World) is a public repo the config does not list: under open egress it can be
 // cloned without the credential, and a push to it is refused. The config is written to a temp
 // home; `docker` and `gh` still use the real one.
+//
+// The Jira test needs a real Atlassian API token as well, and runs only when every one of
+// DEVC_SBX_E2E_JIRA_TOKEN_FILE (a file holding the token, chmod 600), DEVC_SBX_E2E_JIRA_SITE
+// (<name>.atlassian.net), DEVC_SBX_E2E_JIRA_EMAIL and DEVC_SBX_E2E_JIRA_PROJECT (a project key
+// the account can read; nothing is created in it) is set.
 
 import { assert, assertEquals, assertStringIncludes } from '@std/assert';
 import {
@@ -18,7 +23,13 @@ import {
   rm,
   up,
 } from '../commands.ts';
-import { PROXY_IMAGE, PROXY_PORT, sandboxId } from '../resources.ts';
+import {
+  PROXY_IMAGE,
+  PROXY_PORT,
+  resourceNames,
+  sandboxId,
+} from '../resources.ts';
+import { statePaths } from '../paths.ts';
 import { git, makeRepo, withTemp } from './helpers.ts';
 import { devcontainerArgv } from '../../../devc/devcontainer_selfexec.ts';
 import type { DevcontainerRunner } from '@devc-tools/core/devcontainer.ts';
@@ -562,6 +573,103 @@ Deno.test({
         // In another form it is refused by the proxy.
         const mangled = await status(`-H "x-api-key: ${ph}"`);
         assertEquals(mangled.stdout, '403');
+      } finally {
+        assertEquals(await down(deps, folder), 0, lines.join('\n'));
+        await rm(deps, folder, { yes: true });
+      }
+    });
+  },
+});
+
+const jiraEnv = {
+  tokenFile: Deno.env.get('DEVC_SBX_E2E_JIRA_TOKEN_FILE') ?? '',
+  site: Deno.env.get('DEVC_SBX_E2E_JIRA_SITE') ?? '',
+  email: Deno.env.get('DEVC_SBX_E2E_JIRA_EMAIL') ?? '',
+  project: Deno.env.get('DEVC_SBX_E2E_JIRA_PROJECT') ?? '',
+};
+
+Deno.test({
+  name:
+    'e2e: services.jira: acli logged in with a placeholder, reads pass, a write is refused by the proxy',
+  ignore: !enabled || Object.values(jiraEnv).some((v) => v === ''),
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    const token = (await Deno.readTextFile(jiraEnv.tokenFile)).trim();
+    await withTemp(async (t) => {
+      const home = `${t}/home`;
+      await Deno.mkdir(`${home}/.config/devc-sbx`, { recursive: true });
+      await Deno.writeTextFile(
+        `${home}/.config/devc-sbx/config.jsonc`,
+        JSON.stringify({
+          agents: [],
+          services: {
+            github: { repos: {} },
+            // "write" unset: read-only.
+            jira: {
+              credential: { file: jiraEnv.tokenFile },
+              site: jiraEnv.site,
+              email: jiraEnv.email,
+            },
+          },
+        }),
+      );
+      const folder = `${t}/work`;
+      await Deno.mkdir(folder);
+      const lines: string[] = [];
+      const deps: Deps = {
+        ...defaultDeps(),
+        devcontainer: mainRunner,
+        home,
+        out: (l) => lines.push(l),
+        err: (l) => lines.push(l),
+      };
+      const sh = (script: string, ...args: string[]) =>
+        execCaptured(deps, folder, ['sh', '-c', script, 'sh', ...args]);
+      assertEquals(await up(deps, folder), 0, lines.join('\n'));
+      try {
+        const id = await sandboxId(folder);
+        const policy = JSON.parse(
+          await Deno.readTextFile(statePaths(home, id).policy),
+        );
+        const ph = policy.jira.placeholder as string;
+
+        const st = await sh('acli jira auth status');
+        assertEquals(st.code, 0, st.stdout + st.stderr);
+        const search = await sh(
+          "acli jira workitem search --jql 'order by created DESC' --limit 1 --json",
+        );
+        assertEquals(search.code, 0, search.stdout + search.stderr);
+        const create = await sh(
+          'acli jira workitem create --project "$1" --type Task --summary devc-sbx-e2e',
+          jiraEnv.project,
+        );
+        assert(create.code !== 0, create.stdout + create.stderr);
+        const logs = await new Deno.Command('docker', {
+          args: ['logs', resourceNames(id).proxy],
+          stdout: 'piped',
+          stderr: 'piped',
+        }).output();
+        const log = new TextDecoder().decode(logs.stdout) +
+          new TextDecoder().decode(logs.stderr);
+        assert(
+          log.split('\n').some((l) =>
+            l.includes('"op":"jira","method":"POST"') &&
+            l.includes('"verdict":"refuse"') &&
+            l.includes('services.jira.write is false')
+          ),
+          log,
+        );
+        assertEquals(log.includes(token), false, 'the token is in the log');
+
+        // The real token nowhere in the sandbox: its home (read out as a tar, so the token is
+        // never handed to the sandbox to grep for) and its environment.
+        const homeTar = await sh('tar -C /home/vscode -cf - . 2>/dev/null');
+        assertEquals(homeTar.stdout.includes(token), false, 'token in home');
+        const env = await sh('env');
+        assertEquals(env.stdout.includes(token), false, 'token in env');
+        const stored = await sh('cat ~/.config/acli/jira_config.yaml');
+        assertStringIncludes(stored.stdout, ph);
       } finally {
         assertEquals(await down(deps, folder), 0, lines.join('\n'));
         await rm(deps, folder, { yes: true });

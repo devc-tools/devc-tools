@@ -101,6 +101,26 @@ export const CLAUDE_AGENTS: readonly string[] = ['claude', 'pi', 'opencode'];
  */
 export const ANTHROPIC_HOSTS: readonly string[] = ['api.anthropic.com'];
 
+/** The Jira service block (`services.jira`). */
+export interface JiraService {
+  /** Where `up` and `reload` read the Atlassian API token (no default). */
+  credential: CredentialSource;
+  /** The Jira Cloud site, `<name>.atlassian.net`. */
+  site: string;
+  /** The Atlassian account's email: the Basic auth user name. */
+  email: string;
+  /** Whether writes pass (default false: reads only). */
+  write: boolean;
+}
+
+/**
+ * The only host the proxy swaps the Jira placeholder on (the devc-sbx-jira capture pass: acli
+ * sends the token nowhere else). Never refused by egress, nor is the site.
+ */
+export const JIRA_HOSTS: readonly string[] = ['api.atlassian.com'];
+/** `services.jira.site`: a Jira Cloud site's host, as the policy schema has it. */
+export const JIRA_SITE_RE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/;
+
 /** The GitHub service block (`services.github`). */
 export interface GitHubService {
   /** Where `up` and `reload` read the GitHub token (default {@link DEFAULT_GITHUB_CREDENTIAL}). */
@@ -134,7 +154,11 @@ export interface SandboxConfig {
    */
   workspace: { mode: WorkspaceMode; target: string };
   /** The services the proxy holds credentials for. */
-  services: { github: GitHubService; claude?: ClaudeService };
+  services: {
+    github: GitHubService;
+    claude?: ClaudeService;
+    jira?: JiraService;
+  };
 }
 
 /** `owner/repo`, as the policy schema's `propertyNames` has it. */
@@ -382,6 +406,47 @@ function readClaude(v: unknown, where: string): ClaudeService {
 }
 
 /**
+ * The Jira service block: its credential (no default), the site, the account's email and the
+ * read-only switch.
+ */
+function readJira(v: unknown, where: string): JiraService {
+  const jira = obj(v, where);
+  onlyKeys(jira, ['credential', 'site', 'email', 'write'], where);
+  if (jira.credential === undefined) {
+    fail(
+      `${where}.credential`,
+      'missing; e.g. { "file": "~/.config/devc-sbx/jira-token" } holding an Atlassian API token (or remove "jira")',
+    );
+  }
+  const credential = parseCredentialSource(
+    jira.credential,
+    `${where}.credential`,
+  );
+  if (jira.site === undefined) {
+    fail(`${where}.site`, 'missing; e.g. "yourcompany.atlassian.net"');
+  }
+  const site = str(jira.site, `${where}.site`);
+  if (!JIRA_SITE_RE.test(site)) {
+    fail(
+      `${where}.site`,
+      `"${site}" must be a Jira Cloud site's host, <name>.atlassian.net in lower case (no https://, port or path)`,
+    );
+  }
+  if (jira.email === undefined) {
+    fail(
+      `${where}.email`,
+      "missing; the Atlassian account's email (often not your git email)",
+    );
+  }
+  const email = str(jira.email, `${where}.email`);
+  if (/[\s:]/.test(email)) {
+    fail(`${where}.email`, 'must be an email address (no spaces or colons)');
+  }
+  const write = bool(jira.write, `${where}.write`) ?? false;
+  return { credential, site, email, write };
+}
+
+/**
  * Top-level keys of earlier config layouts, refused with where their settings went. Never
  * migrated silently: the user moves them.
  */
@@ -503,7 +568,7 @@ export function validateConfig(raw: unknown): SandboxConfig {
   }
 
   const servicesRaw = obj(raw.services, 'services');
-  onlyKeys(servicesRaw, ['github', 'claude'], 'services');
+  onlyKeys(servicesRaw, ['github', 'claude', 'jira'], 'services');
   const github = readGitHub(servicesRaw.github, 'services.github');
   const claude = servicesRaw.claude === undefined
     ? undefined
@@ -527,6 +592,20 @@ export function validateConfig(raw: unknown): SandboxConfig {
       }
     });
   }
+  const jira = servicesRaw.jira === undefined
+    ? undefined
+    : readJira(servicesRaw.jira, 'services.jira');
+  if (jira !== undefined) {
+    deny.forEach((d, i) => {
+      const host = [...JIRA_HOSTS, jira.site].find((h) => denyCovers(d, h));
+      if (host !== undefined) {
+        fail(
+          `egress.deny[${i}]`,
+          `"${d}" covers ${host}, which carries the Jira credential (services.jira); remove it, or remove "jira" from services`,
+        );
+      }
+    });
+  }
 
   return {
     agents,
@@ -534,7 +613,11 @@ export function validateConfig(raw: unknown): SandboxConfig {
     git,
     image,
     workspace: { mode: wsMode, target },
-    services: claude === undefined ? { github } : { github, claude },
+    services: {
+      github,
+      ...(claude === undefined ? {} : { claude }),
+      ...(jira === undefined ? {} : { jira }),
+    },
   };
 }
 
@@ -654,6 +737,17 @@ export const STARTER_CONFIG =
     // "claude": {
     //   "credential": { "file": "~/.config/devc-sbx/claude-token" }
     //   // or { "env": "NAME" }, or { "command": [...] } (a keychain or password manager)
+    // },
+    // Jira with Atlassian's CLI (acli) in the sandbox: create an API token (no scopes) at
+    // id.atlassian.com/manage-profile/security/api-tokens, save it in a file only you can read
+    // (chmod 600), and point at it. The proxy holds it and acli is logged in with a stand-in.
+    // "jira": {
+    //   "credential": { "file": "~/.config/devc-sbx/jira-token" },
+    //   "site": "yourcompany.atlassian.net",
+    //   // Your Atlassian account's email (often not your git email).
+    //   "email": "you@example.com",
+    //   // false: acli can only read; true: everything the token can do.
+    //   "write": false
     // }
   }
 }

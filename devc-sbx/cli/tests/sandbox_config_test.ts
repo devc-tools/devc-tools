@@ -1,7 +1,8 @@
-import { assertEquals, assertStringIncludes } from '@std/assert';
+import { assert, assertEquals, assertStringIncludes } from '@std/assert';
 import { validateConfig } from '../config.ts';
 import { planFolder } from '../folder.ts';
 import {
+  ACLI_STEP,
   agentNoteText,
   AGENTS_FEATURE,
   bindWorkspace,
@@ -438,4 +439,31 @@ Deno.test('the Dockerfile hooks the login env file into zsh when zsh is installe
     dockerfileText('ubuntu:24.04'),
     `chmod 700 /home/vscode/.local/state/herdr-core; fi \\\n && if command -v zsh >/dev/null 2>&1; then f=/etc/zshenv; [ -d /etc/zsh ] && f=/etc/zsh/zshenv; echo '[ -r /etc/profile.d/devc-sbx-env.sh ] && . /etc/profile.d/devc-sbx-env.sh' >> "$f"; fi\n`,
   );
+});
+
+Deno.test('services.jira adds the acli step after the CA step; unset, the Dockerfile is unchanged', () => {
+  for (const vol of [null, '/workspaces']) {
+    const plain = dockerfileText('ubuntu:24.04', vol);
+    assertEquals(dockerfileText('ubuntu:24.04', vol, {}), plain);
+    assertEquals(dockerfileText('ubuntu:24.04', vol, { acli: false }), plain);
+    const withAcli = dockerfileText('ubuntu:24.04', vol, { acli: true });
+    assertEquals(withAcli, plain + ACLI_STEP);
+  }
+  // The apt route of the capture pass, refused on an image without apt-get.
+  assert(ACLI_STEP.startsWith('RUN if ! command -v apt-get'));
+  assertStringIncludes(
+    ACLI_STEP,
+    'echo "devc-sbx: services.jira installs acli with apt-get; the image has none (use a Debian or Ubuntu image)" >&2; exit 1; fi',
+  );
+  for (
+    const part of [
+      'apt-get install -y --no-install-recommends ca-certificates curl gnupg',
+      'curl -fsSL https://acli.atlassian.com/gpg/public-key.asc | gpg --dearmor -o /etc/apt/keyrings/acli-archive-keyring.gpg',
+      'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/acli-archive-keyring.gpg] https://acli.atlassian.com/linux/deb stable main" > /etc/apt/sources.list.d/acli.list',
+      'apt-get install -y --no-install-recommends acli',
+      '&& rm -rf /var/lib/apt/lists/*\n',
+    ]
+  ) {
+    assertStringIncludes(ACLI_STEP, part);
+  }
 });
