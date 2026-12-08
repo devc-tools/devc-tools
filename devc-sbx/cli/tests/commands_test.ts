@@ -15,6 +15,7 @@ import {
   herdrMachineName,
   herdrStatus,
   init,
+  ls,
   reload,
   rm,
   selfCommand,
@@ -25,8 +26,8 @@ import {
 import { proxySourceHash } from '../proxy_image.ts';
 import { SandboxError } from '../errors.ts';
 import { policyProblems } from '../policy.ts';
-import { sandboxId } from '../resources.ts';
 import { statePaths } from '../paths.ts';
+import { writeSandboxRecord } from '../names.ts';
 import { parseConfig } from '../config.ts';
 import { parseUserDevcontainer } from '../user_devcontainer.ts';
 import { ACLI_STEP } from '../sandbox_config.ts';
@@ -97,6 +98,11 @@ async function filesUnder(dir: string): Promise<string[]> {
   return out;
 }
 
+/** The record of a bind sandbox `work` on `folder`, as a first `up` writes it. */
+async function workRecord(home: string, folder: string): Promise<void> {
+  await writeSandboxRecord(home, { name: 'work', mode: 'bind', folder });
+}
+
 function argsOf(calls: Call[]): string[] {
   assertEquals(calls.length, 1, JSON.stringify(calls));
   return calls[0].args;
@@ -110,7 +116,7 @@ Deno.test('up: policy, credential, proxy, network, sandbox; the token only in se
     const deps = fakeDeps(home, runner, dc);
     assertEquals(await up(deps, folder), 0);
 
-    const id = await sandboxId(folder);
+    const id = 'work';
     const paths = statePaths(home, id);
 
     const policy = JSON.parse(await Deno.readTextFile(paths.policy));
@@ -144,7 +150,7 @@ Deno.test('up: policy, credential, proxy, network, sandbox; the token only in se
         'create',
         '--internal',
         '--label',
-        `devc-sbx.id=${id}`,
+        `devc-sbx.name=${id}`,
         `devc-sbx-${id}-int`,
       ],
     );
@@ -162,7 +168,7 @@ Deno.test('up: policy, credential, proxy, network, sandbox; the token only in se
     ]);
     for (
       const want of [
-        `devc-sbx.id=${id}`,
+        `devc-sbx.name=${id}`,
         'devc-sbx.role=proxy',
         `devc-sbx.folder=${folder}`,
         'devc-sbx.profile=default',
@@ -203,7 +209,7 @@ Deno.test('up: policy, credential, proxy, network, sandbox; the token only in se
       '--include-merged-configuration',
       '--include-features-configuration',
       '--id-label',
-      `devc-sbx.id=${id}`,
+      `devc-sbx.name=${id}`,
       '--id-label',
       'devc-sbx.role=sandbox',
     ]);
@@ -214,7 +220,7 @@ Deno.test('up: policy, credential, proxy, network, sandbox; the token only in se
       '--no-lockfile',
       '--remove-existing-container',
       '--id-label',
-      `devc-sbx.id=${id}`,
+      `devc-sbx.name=${id}`,
       '--id-label',
       'devc-sbx.role=sandbox',
       '--config',
@@ -396,6 +402,7 @@ Deno.test('up when already running changes nothing', async () => {
     });
     const dc = new FakeDevcontainer();
     const deps = fakeDeps(home, runner, dc);
+    await workRecord(home, folder);
     assertEquals(await up(deps, folder), 0);
     assertStringIncludes(deps.lines.join('\n'), 'already up');
     assertStringIncludes(deps.lines.join('\n'), '"devc-sbx build"');
@@ -413,10 +420,7 @@ Deno.test('build replaces a running sandbox: removes it, then starts a new one',
     assertEquals(await build(deps, folder), 0);
     const text = deps.lines.join('\n');
     assertEquals(text.includes('already up'), false);
-    assertStringIncludes(
-      text,
-      `devc-sbx is up for ${await Deno.realPath(folder)}`,
-    );
+    assertStringIncludes(text, 'devc-sbx is up for work');
     const rmAt = runner.calls.findIndex((c) =>
       c.cmd === 'docker' && c.args[0] === 'rm' && c.args.includes('p1') &&
       c.args.includes('s1')
@@ -480,6 +484,7 @@ Deno.test("up when already running reads no credential, GitHub's or Claude's", a
       return undefined;
     };
     // Unset, it would fail: "already up" comes first.
+    await workRecord(home, folder);
     assertEquals(await up(deps, folder), 0);
     assertStringIncludes(deps.lines.join('\n'), 'already up');
     assertEquals(runner.find('gh').length, 0);
@@ -503,13 +508,20 @@ Deno.test('up: Docker or gh missing or logged out is exit 3', async () => {
         'not running',
       ],
       [
-        new FakeRunner().on(
+        new FakeRunner().on(starts('docker', 'network', 'inspect'), {
+          code: 1,
+        }).on(
           starts('gh'),
           new Error('gh not found on PATH — install it and try again'),
         ),
         'gh auth login',
       ],
-      [new FakeRunner().on(starts('gh'), { code: 1 }), 'gh auth login'],
+      [
+        new FakeRunner().on(starts('docker', 'network', 'inspect'), {
+          code: 1,
+        }).on(starts('gh'), { code: 1 }),
+        'gh auth login',
+      ],
     ];
     for (const [runner, needle] of cases) {
       const err = await assertRejects(
@@ -571,9 +583,9 @@ Deno.test('down removes containers and network', async () => {
         'p1\tn\tproxy\trunning\tdefault\ns1\tm\tsandbox\trunning\tdefault\n',
     });
     const deps = fakeDeps(home, runner);
-    assertEquals(await down(deps, folder), 0);
+    assertEquals(await down(deps, 'work'), 0);
     assertEquals(argsOf(runner.find('docker', 'rm')), ['rm', '-f', 'p1', 's1']);
-    const id = await sandboxId(folder);
+    const id = 'work';
     assertEquals(argsOf(runner.find('docker', 'network', 'rm')), [
       'network',
       'rm',
@@ -581,7 +593,7 @@ Deno.test('down removes containers and network', async () => {
     ]);
     assertEquals(runner.find('docker', 'volume').length, 0);
     assertEquals(deps.lines, [
-      `devc-sbx: stopped and removed the sandbox for ${folder} (volumes kept)`,
+      'devc-sbx: stopped and removed the sandbox work (volumes kept)',
     ]);
     assertEquals(deps.errs, []);
   });
@@ -591,7 +603,7 @@ Deno.test('reload keeps the placeholder, takes the new rules, and SIGHUPs the pr
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     await up(fakeDeps(home, healthyRunner()), folder);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
     const first = JSON.parse(await Deno.readTextFile(paths.policy));
     await Deno.writeTextFile(
       `${home}/.config/devc-sbx/config.jsonc`,
@@ -600,7 +612,7 @@ Deno.test('reload keeps the placeholder, takes the new rules, and SIGHUPs the pr
     const runner = healthyRunner().on(starts('docker', 'ps'), {
       stdout: 'p1\tn\tproxy\trunning\tdefault\n',
     });
-    assertEquals(await reload(fakeDeps(home, runner), folder), 0);
+    assertEquals(await reload(fakeDeps(home, runner), 'work'), 0);
     const second = JSON.parse(await Deno.readTextFile(paths.policy));
     assertEquals(second.placeholder, first.placeholder);
     assertEquals(Object.keys(second.github.repos), ['o/new']);
@@ -624,7 +636,7 @@ Deno.test('up and reload read services.github.credential from an env variable', 
         },
       }),
     );
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
 
     // Unset: exit 3 naming the key and the variable, before anything starts.
     const unset = healthyRunner();
@@ -653,7 +665,7 @@ Deno.test('up and reload read services.github.credential from an env variable', 
     });
     const reloadDeps = fakeDeps(home, again);
     reloadDeps.envVars.GH_SBX_TOKEN = 'ghp_ROTATED';
-    assertEquals(await reload(reloadDeps, folder), 0);
+    assertEquals(await reload(reloadDeps, 'work'), 0);
     assertEquals(await Deno.readTextFile(paths.token), 'ghp_ROTATED\n');
     for (const l of [...deps.lines, ...deps.errs, ...reloadDeps.lines]) {
       assertEquals(l.includes('ghp_'), false, l);
@@ -665,13 +677,13 @@ Deno.test('reload re-runs gh auth token by default', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     await up(fakeDeps(home, healthyRunner()), folder);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
     const runner = new FakeRunner()
       .on(starts('gh', 'auth', 'token'), { stdout: 'ghp_NEW\n' })
       .on(starts('docker', 'ps'), {
         stdout: 'p1\tn\tproxy\trunning\tdefault\n',
       });
-    assertEquals(await reload(fakeDeps(home, runner), folder), 0);
+    assertEquals(await reload(fakeDeps(home, runner), 'work'), 0);
     assertEquals(runner.find('gh', 'auth', 'token').length, 1);
     assertEquals(await Deno.readTextFile(paths.token), 'ghp_NEW\n');
   });
@@ -680,10 +692,11 @@ Deno.test('reload re-runs gh auth token by default', async () => {
 Deno.test('reload with no running proxy is an error', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
+    await workRecord(home, folder);
     await assertRejects(
-      () => reload(fakeDeps(home, new FakeRunner()), folder),
+      () => reload(fakeDeps(home, new FakeRunner()), 'work'),
       SandboxError,
-      'devc-sbx up',
+      'no running sandbox for work; start one with "devc-sbx up --name work"',
     );
   });
 });
@@ -696,14 +709,14 @@ Deno.test('exec goes through devc-core dockerExecArgv with the saved connection'
       stdout: 's1\tm\tsandbox\trunning\tdefault\n',
     });
     const execDeps = fakeDeps(home, runner);
-    assertEquals(await exec(execDeps, folder, []), 0);
+    assertEquals(await exec(execDeps, 'work', []), 0);
     // A byte protocol (hc's --via) runs over exec: nothing of its own on stdout.
     assertEquals(execDeps.lines, []);
     const last = runner.calls.at(-1)!;
     // The saved remoteEnv (the placeholders) as -e pairs, then the rest.
     const policy = JSON.parse(
       await Deno.readTextFile(
-        statePaths(home, await sandboxId(folder)).policy,
+        statePaths(home, 'work').policy,
       ),
     );
     const envPairs = last.args.flatMap((a, i) =>
@@ -727,7 +740,7 @@ Deno.test('exec goes through devc-core dockerExecArgv with the saved connection'
         '-l',
       ],
     );
-    await exec(fakeDeps(home, runner), folder, ['git', 'status']);
+    await exec(fakeDeps(home, runner), 'work', ['git', 'status']);
     assertEquals(runner.calls.at(-1)!.args.slice(-3), ['s1', 'git', 'status']);
   });
 });
@@ -740,7 +753,7 @@ Deno.test('status reports containers, workspace, repos and policy', async () => 
       stdout: 'p1\tdevc-sbx-x-proxy\tproxy\trunning\tdefault\n',
     });
     const deps = fakeDeps(home, runner);
-    assertEquals(await status(deps, folder), 0);
+    assertEquals(await status(deps, 'work'), 0);
     const text = deps.lines.join('\n');
     assertStringIncludes(text, 'proxy: running (devc-sbx-x-proxy)');
     assertStringIncludes(text, 'sandbox: not created');
@@ -789,7 +802,7 @@ Deno.test('up: the user file reaches the merged config; the folder .devcontainer
     );
     const deps = fakeDeps(home, healthyRunner());
     assertEquals(await up(deps, folder), 0);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
     const text = await Deno.readTextFile(paths.devcontainerJson);
     assertEquals(text.includes('FOLDER-MARKER'), false);
     const merged = JSON.parse(text);
@@ -921,7 +934,7 @@ Deno.test('warnings: up, "already up" and status name risky settings every run',
     ]);
 
     const st = fakeDeps(home, runningRunner());
-    assertEquals(await status(st, folder), 0);
+    assertEquals(await status(st, 'work'), 0);
     assertStringIncludes(
       st.lines.join('\n'),
       `user devcontainer: ${home}/.config/devc-sbx/devc.jsonc`,
@@ -942,7 +955,7 @@ Deno.test('warnings: up, "already up" and status name risky settings every run',
     assertEquals(await up(quiet, folder), 0);
     assertEquals(quiet.errs.filter((e) => e.includes('WARNING')), []);
     const st2 = fakeDeps(home, runningRunner());
-    await status(st2, folder);
+    await status(st2, 'work');
     assertEquals(st2.errs.filter((e) => e.includes('WARNING')), []);
   });
 });
@@ -960,16 +973,16 @@ Deno.test('warnings: a mount inside a git repo (its working tree only) gives non
     assertEquals(await up(deps, folder), 0);
     assertEquals(deps.errs.filter((e) => e.includes('WARNING')), []);
     const st = fakeDeps(home, runningRunner());
-    assertEquals(await status(st, folder), 0);
+    assertEquals(await status(st, 'work'), 0);
     assertEquals(st.errs.filter((e) => e.includes('WARNING')), []);
   });
 });
 
 Deno.test('status: no user file is "none"', async () => {
   await withTemp(async (t) => {
-    const { home, folder } = await setup(t);
+    const { home } = await setup(t);
     const deps = fakeDeps(home, new FakeRunner());
-    assertEquals(await status(deps, folder), 0);
+    assertEquals(await status(deps, 'work'), 0);
     assertStringIncludes(deps.lines.join('\n'), 'user devcontainer: none');
   });
 });
@@ -979,7 +992,7 @@ Deno.test('reload says the user file takes build', async () => {
     const { home, folder } = await setup(t);
     await up(fakeDeps(home, healthyRunner()), folder);
     const deps = fakeDeps(home, runningRunner());
-    assertEquals(await reload(deps, folder), 0);
+    assertEquals(await reload(deps, 'work'), 0);
     assertStringIncludes(
       deps.lines.at(-1)!,
       'workspace or the user devcontainer take "devc-sbx build"',
@@ -1065,7 +1078,7 @@ Deno.test('up: the default workspace.target mounts the folder at /workspaces and
     });
     const deps = fakeDeps(home, healthyRunner(), dc);
     assertEquals(await up(deps, folder), 0);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
     assertEquals(merged.workspaceFolder, '/workspaces');
     assertEquals(
@@ -1103,7 +1116,7 @@ Deno.test('up: host mode says so', async () => {
     );
     const merged = JSON.parse(
       await Deno.readTextFile(
-        statePaths(home, await sandboxId(folder)).devcontainerJson,
+        statePaths(home, 'work').devcontainerJson,
       ),
     );
     assertEquals(merged.workspaceFolder, folder);
@@ -1184,7 +1197,7 @@ Deno.test('status: the workspace line, and a running sandbox with another layout
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     await up(fakeDeps(home, healthyRunner()), folder);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
     await Deno.writeTextFile(
       paths.connection,
       JSON.stringify({ remoteWorkspaceFolder: folder }),
@@ -1195,7 +1208,7 @@ Deno.test('status: the workspace line, and a running sandbox with another layout
           's1\tdevc-sbx-x-sandbox\tsandbox\trunning\tdefault\n',
       });
     let deps = fakeDeps(home, running());
-    assertEquals(await status(deps, folder), 0);
+    assertEquals(await status(deps, 'work'), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
       'workspace: bind, host (the folder is at its own path; agent-written files land in it)',
@@ -1207,7 +1220,7 @@ Deno.test('status: the workspace line, and a running sandbox with another layout
       wsConfig(),
     );
     deps = fakeDeps(home, running());
-    assertEquals(await status(deps, folder), 0);
+    assertEquals(await status(deps, 'work'), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
       `workspace: bind, the folder is /workspaces in the sandbox (agent-written files land in ${folder}) — the running sandbox has it at ${folder}; "devc-sbx build" to apply`,
@@ -1226,7 +1239,7 @@ Deno.test('status: the workspace line, and a running sandbox with another layout
       'wt',
     );
     deps = fakeDeps(home, running());
-    assertEquals(await status(deps, folder), 0);
+    assertEquals(await status(deps, 'work'), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
       'repos: cannot be sandboxed: ',
@@ -1237,16 +1250,9 @@ Deno.test('status: the workspace line, and a running sandbox with another layout
 
 // Volume mode and rm.
 
-/** wsConfig with `"workspace": { "mode": "volume" }` (target: the default unless given). */
+/** The config for a volume sandbox (target: the default unless given). */
 function volConfig(target?: string): string {
-  return JSON.stringify({
-    git: { email: 'cfg@example.com' },
-    workspace: {
-      mode: 'volume',
-      ...(target === undefined ? {} : { target }),
-    },
-    services: { github: { repos: { 'o/r': { push: [{ branch: '*' }] } } } },
-  });
+  return wsConfig(target);
 }
 
 /** What the unpushed-work script prints for two repos (one with work, one clean). */
@@ -1261,7 +1267,7 @@ const UNPUSHED_OUT = [
   'dirty\t0',
 ].join('\n') + '\n';
 
-Deno.test('volume mode up: the labelled workspace volume, never the folder', async () => {
+Deno.test('up without arguments: the volume sandbox default; nothing of the cwd walked or mounted', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t, volConfig());
     // A folder bind mode would refuse (a worktree whose main repo is outside it): volume mode
@@ -1281,10 +1287,16 @@ Deno.test('volume mode up: the labelled workspace volume, never the folder', asy
     const runner = healthyRunner();
     const dc = new FakeDevcontainer();
     const deps = fakeDeps(home, runner, dc);
-    assertEquals(await up(deps, folder), 0);
-    const id = await sandboxId(folder);
+    // Run from inside the folder: without PATH, the current folder plays no part.
+    deps.cwd = `${folder}/app`;
+    assertEquals(await up(deps, undefined), 0);
+    const id = 'default';
     const paths = statePaths(home, id);
     const vol = `devc-sbx-${id}-workspace`;
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(paths.record)),
+      { name: 'default', mode: 'volume' },
+    );
 
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
     assertEquals(
@@ -1296,19 +1308,50 @@ Deno.test('volume mode up: the labelled workspace volume, never the folder', asy
       assertEquals(m.includes(folder), false, m);
     }
     assertEquals(JSON.stringify(merged).includes('DEVC_SBX_CLONES'), false);
-    // The folder is the devcontainer CLI's --workspace-folder: the sandbox's identity only.
-    assertEquals(dc.calls[0].slice(1, 3), ['--workspace-folder', folder]);
-    assertEquals(dc.ups[0].slice(1, 3), ['--workspace-folder', folder]);
+    assertEquals(JSON.stringify(merged).includes(folder), false);
+    // The devcontainer CLI's local folder is the state's devcontainer/ dir.
+    assertEquals(dc.calls[0].slice(1, 3), [
+      '--workspace-folder',
+      paths.devcontainerDir,
+    ]);
+    assertEquals(dc.calls[0].slice(-4), [
+      '--id-label',
+      'devc-sbx.name=default',
+      '--id-label',
+      'devc-sbx.role=sandbox',
+    ]);
+    assertEquals(dc.ups[0].slice(1, 3), [
+      '--workspace-folder',
+      paths.devcontainerDir,
+    ]);
+    assertEquals(merged.name, 'devc-sbx default');
+    assert(merged.runArgs.includes('--hostname=default'));
+    assert(merged.runArgs.includes('--name=devc-sbx-default-sandbox'));
+    assert(merged.runArgs.includes('--network=devc-sbx-default-int'));
+    assert(merged.runArgs.includes('--label=devc-sbx.mode=volume'));
+    assertEquals(
+      (merged.runArgs as string[]).some((a) => a.includes('devc-sbx.folder')),
+      false,
+    );
+    const proxyRun = argsOf(runner.find('docker', 'run', '-d'));
+    assertEquals(proxyRun[3], 'devc-sbx-default-proxy');
+    assert(proxyRun.includes('devc-sbx.name=default'));
+    assert(proxyRun.includes('devc-sbx.mode=volume'));
+    assertEquals(proxyRun.some((a) => a.includes('devc-sbx.folder')), false);
+    // No git ran anywhere but devc-sbx's cache dir.
+    for (const c of runner.calls.filter((c) => c.cmd === 'git')) {
+      assertEquals(c.args.slice(0, 2), ['-C', `${home}/.cache/devc-sbx`]);
+    }
     assertEquals(
       runner.find('docker', 'volume', 'create').map((c) => c.args),
       [
         ['volume', 'create', 'devc-sbx-proxy-cache'],
-        ['volume', 'create', '--label', `devc-sbx.id=${id}`, vol],
+        ['volume', 'create', '--label', `devc-sbx.name=${id}`, vol],
         [
           'volume',
           'create',
           '--label',
-          `devc-sbx.id=${id}`,
+          `devc-sbx.name=${id}`,
           `devc-sbx-${id}-herdr-core`,
         ],
       ],
@@ -1325,7 +1368,7 @@ Deno.test('volume mode up: the labelled workspace volume, never the folder', asy
     );
     assertEquals(
       JSON.parse(await Deno.readTextFile(paths.workspace)),
-      { mode: 'volume', target: '/workspaces', volume: vol },
+      { target: '/workspaces', volume: vol },
     );
     const text = deps.lines.join('\n');
     assertStringIncludes(
@@ -1338,7 +1381,7 @@ Deno.test('volume mode up: the labelled workspace volume, never the folder', asy
 
 Deno.test('volume mode: a user mount on or under the target is refused', async () => {
   await withTemp(async (t) => {
-    const { home, folder } = await setup(t, volConfig('/srv/ws'));
+    const { home } = await setup(t, volConfig('/srv/ws'));
     await writeUser(
       home,
       JSON.stringify({
@@ -1347,7 +1390,7 @@ Deno.test('volume mode: a user mount on or under the target is refused', async (
     );
     const runner = healthyRunner();
     const err = await assertRejects(
-      () => up(fakeDeps(home, runner), folder),
+      () => up(fakeDeps(home, runner), undefined),
       SandboxError,
     );
     assertEquals(err.code, 2);
@@ -1358,13 +1401,13 @@ Deno.test('volume mode: a user mount on or under the target is refused', async (
 
 Deno.test('volume mode down keeps the volume', async () => {
   await withTemp(async (t) => {
-    const { home, folder } = await setup(t, volConfig());
-    await up(fakeDeps(home, healthyRunner()), folder);
+    const { home } = await setup(t, volConfig());
+    await up(fakeDeps(home, healthyRunner()), undefined);
     const runner = new FakeRunner().on(starts('docker', 'ps'), {
       stdout: 'p1\tdevc-sbx-x-proxy\tproxy\trunning\tdefault\n',
     });
     const deps = fakeDeps(home, runner);
-    assertEquals(await down(deps, folder), 0);
+    assertEquals(await down(deps, 'default'), 0);
     assertEquals(runner.find('docker', 'network', 'rm').length, 1);
     assertEquals(runner.find('docker', 'volume', 'rm'), []);
     assertStringIncludes(deps.lines.join('\n'), '(volumes kept)');
@@ -1373,15 +1416,15 @@ Deno.test('volume mode down keeps the volume', async () => {
 
 Deno.test('volume mode status: running, stopped, and the volume not created yet', async () => {
   await withTemp(async (t) => {
-    const { home, folder } = await setup(t, volConfig());
-    await up(fakeDeps(home, healthyRunner()), folder);
-    const vol = `devc-sbx-${await sandboxId(folder)}-workspace`;
+    const { home } = await setup(t, volConfig());
+    await up(fakeDeps(home, healthyRunner()), undefined);
+    const vol = `devc-sbx-${'default'}-workspace`;
 
     const running = runningRunner().on(starts('docker', 'exec'), {
       stdout: UNPUSHED_OUT,
     });
     let deps = fakeDeps(home, running);
-    assertEquals(await status(deps, folder), 0);
+    assertEquals(await status(deps, 'default'), 0);
     let text = deps.lines.join('\n');
     assertStringIncludes(
       text,
@@ -1398,7 +1441,7 @@ Deno.test('volume mode status: running, stopped, and the volume not created yet'
       stdout: 'p1\tdevc-sbx-x-proxy\tproxy\texited\tdefault\n',
     });
     deps = fakeDeps(home, stopped);
-    assertEquals(await status(deps, folder), 0);
+    assertEquals(await status(deps, 'default'), 0);
     text = deps.lines.join('\n');
     assertStringIncludes(text, '  start it (devc-sbx up) to see unpushed work');
     assertEquals(stopped.find('docker', 'exec'), []);
@@ -1407,7 +1450,7 @@ Deno.test('volume mode status: running, stopped, and the volume not created yet'
       code: 1,
     });
     deps = fakeDeps(home, absent);
-    assertEquals(await status(deps, folder), 0);
+    assertEquals(await status(deps, 'default'), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
       `workspace: volume ${vol} at /workspaces (nothing written to this machine) (not created yet)`,
@@ -1456,18 +1499,18 @@ function rmRunner(
 Deno.test('rm --yes: containers, network, labelled volumes and state go; unpushed work listed first', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t, volConfig());
-    await up(fakeDeps(home, healthyRunner()), folder);
-    const id = await sandboxId(folder);
+    await up(fakeDeps(home, healthyRunner()), undefined);
+    const id = 'default';
     const paths = statePaths(home, id);
     const runner = rmRunner(id);
     const deps = fakeDeps(home, runner);
-    assertEquals(await rm(deps, folder, { yes: true }), 0);
-    // Only volumes carrying this sandbox's id label are listed, and those are removed.
+    assertEquals(await rm(deps, 'default', { yes: true }), 0);
+    // Only volumes carrying this sandbox's name label are listed, and those are removed.
     assertEquals(argsOf(runner.find('docker', 'volume', 'ls')), [
       'volume',
       'ls',
       '--filter',
-      `label=devc-sbx.id=${id}`,
+      `label=devc-sbx.name=${id}`,
       '--format',
       '{{.Name}}',
     ]);
@@ -1492,8 +1535,9 @@ Deno.test('rm --yes: containers, network, labelled volumes and state go; unpushe
       text,
       `  volume devc-sbx-${id}-workspace\n    /workspaces/app: 2 unpushed commit(s) on main, feat (no upstream); 3 uncommitted file(s)`,
     );
-    assertStringIncludes(text, `  the folder ${folder} is not touched`);
-    assertStringIncludes(text, `devc-sbx: removed the sandbox for ${folder}`);
+    // A volume sandbox mounts no folder.
+    assertEquals(text.includes('is not touched'), false);
+    assertStringIncludes(text, 'devc-sbx: removed the sandbox default');
     assertEquals(
       runner.find('docker', 'volume', 'rm').flatMap((c) => c.args)
         .includes('devc-sbx-proxy-cache'),
@@ -1504,13 +1548,13 @@ Deno.test('rm --yes: containers, network, labelled volumes and state go; unpushe
 
 Deno.test('rm: a stopped sandbox cannot list unpushed work; declined removes nothing', async () => {
   await withTemp(async (t) => {
-    const { home, folder } = await setup(t, volConfig());
-    await up(fakeDeps(home, healthyRunner()), folder);
-    const id = await sandboxId(folder);
+    const { home } = await setup(t, volConfig());
+    await up(fakeDeps(home, healthyRunner()), undefined);
+    const id = 'default';
     const runner = rmRunner(id, false);
     const deps = { ...fakeDeps(home, runner), isTty: true };
     deps.answers.push('n');
-    assertEquals(await rm(deps, folder), 1);
+    assertEquals(await rm(deps, 'default'), 1);
     const text = deps.lines.join('\n');
     assertStringIncludes(
       text,
@@ -1529,32 +1573,38 @@ Deno.test('rm: a stopped sandbox cannot list unpushed work; declined removes not
     // "yes" at the prompt removes.
     const yes = { ...fakeDeps(home, rmRunner(id, false)), isTty: true };
     yes.answers.push('yes');
-    assertEquals(await rm(yes, folder), 0);
+    assertEquals(await rm(yes, 'default'), 0);
   });
 });
 
-Deno.test('rm: not a terminal and no --yes is exit 2; nothing to remove is 0', async () => {
+Deno.test('rm: not a terminal and no --yes is exit 2; an unknown name is exit 2', async () => {
   await withTemp(async (t) => {
-    const { home, folder } = await setup(t, volConfig());
-    await up(fakeDeps(home, healthyRunner()), folder);
-    const id = await sandboxId(folder);
+    const { home } = await setup(t, volConfig());
+    await up(fakeDeps(home, healthyRunner()), undefined);
+    const id = 'default';
     const runner = rmRunner(id);
     const err = await assertRejects(
-      () => rm(fakeDeps(home, runner), folder),
+      () => rm(fakeDeps(home, runner), undefined),
       SandboxError,
     );
     assertEquals(err.code, 2);
     assertEquals(err.message, 'rm needs --yes when not run from a terminal');
     assertEquals(runner.find('docker', 'volume', 'rm'), []);
 
-    const other = `${t}/other`;
-    await Deno.mkdir(other);
     const deps = fakeDeps(
       home,
       new FakeRunner().on(starts('docker', 'network', 'inspect'), { code: 1 }),
     );
-    assertEquals(await rm(deps, other, { yes: true }), 0);
-    assertEquals(deps.lines, [`devc-sbx: no sandbox for ${other}`]);
+    const unknown = await assertRejects(
+      () => rm(deps, 'nope', { yes: true }),
+      SandboxError,
+    );
+    assertEquals(unknown.code, 2);
+    assertEquals(
+      unknown.message,
+      'no sandbox named nope; "devc-sbx ls" lists them',
+    );
+    assertEquals(deps.lines, []);
   });
 });
 
@@ -1562,10 +1612,10 @@ Deno.test('rm in bind mode says the folder is not touched', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     await up(fakeDeps(home, healthyRunner()), folder);
-    const id = await sandboxId(folder);
+    const id = 'work';
     const runner = rmRunner(id, true, []);
     const deps = fakeDeps(home, runner);
-    assertEquals(await rm(deps, folder, { yes: true }), 0);
+    assertEquals(await rm(deps, 'work', { yes: true }), 0);
     assertEquals(deps.errs, []);
     assertStringIncludes(
       deps.lines.join('\n'),
@@ -1698,13 +1748,14 @@ Deno.test('up with a target: a repo whose config cannot be written is named; up 
 });
 
 Deno.test('up: "host" target and volume mode never enable relative worktrees', async () => {
-  for (const config of [CONFIG, volConfig()]) {
+  for (const [config, volume] of [[CONFIG, false], [volConfig(), true]]) {
     await withTemp(async (t) => {
-      const { home, folder } = await setup(t, config);
+      const { home, folder } = await setup(t, config as string);
       const before = await Deno.readTextFile(`${folder}/app/.git/config`);
       const runner = healthyRunner();
       const deps = fakeDeps(home, runner);
-      assertEquals(await up(deps, folder), 0);
+      deps.cwd = folder;
+      assertEquals(await up(deps, volume ? undefined : folder), 0);
       assertEquals(runner.find('git', '--version'), []);
       assertEquals(
         await Deno.readTextFile(`${folder}/app/.git/config`),
@@ -1739,7 +1790,7 @@ Deno.test('up with services.claude: the credential only in secrets/, a placehold
     const deps = fakeDeps(home, runner, dc);
     deps.envVars.CLAUDE_SBX_TOKEN = CLAUDE_TOKEN;
     assertEquals(await up(deps, folder), 0);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
 
     assertEquals(
       await Deno.readTextFile(paths.anthropicCredential),
@@ -1803,7 +1854,7 @@ Deno.test('up: an API key goes to ANTHROPIC_API_KEY; an unknown prefix is refuse
     const deps = fakeDeps(home, healthyRunner());
     deps.envVars.CLAUDE_SBX_TOKEN = 'sk-ant-api03-REALkey';
     assertEquals(await up(deps, folder), 0);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
     const policy = JSON.parse(await Deno.readTextFile(paths.policy));
     assertEquals(policy.anthropic.header, 'x-api-key');
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
@@ -1836,7 +1887,7 @@ Deno.test('up without services.claude: the note once at up, nothing at status or
     assertEquals(note, [
       '  claude: not configured (services.claude); each sandbox keeps its own Claude login (see "Claude without a login" in the README)',
     ]);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
     await assertRejects(() => Deno.stat(paths.anthropicCredential));
     const policy = JSON.parse(await Deno.readTextFile(paths.policy));
     assertEquals('anthropic' in policy, false);
@@ -1844,7 +1895,7 @@ Deno.test('up without services.claude: the note once at up, nothing at status or
     assertEquals(merged.remoteEnv.CLAUDE_CODE_OAUTH_TOKEN, undefined);
 
     const r = fakeDeps(home, runningRunner());
-    assertEquals(await reload(r, folder), 0);
+    assertEquals(await reload(r, 'work'), 0);
     assertEquals(r.lines.some((l) => l.includes('not configured')), false);
 
     // No agent that could use it: no note.
@@ -1864,13 +1915,13 @@ Deno.test('reload reads the Claude credential again, keeps its placeholder, refu
     const deps = fakeDeps(home, healthyRunner());
     deps.envVars.CLAUDE_SBX_TOKEN = CLAUDE_TOKEN;
     await up(deps, folder);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
     const first = JSON.parse(await Deno.readTextFile(paths.policy));
 
     const rr = runningRunner();
     const r = fakeDeps(home, rr);
     r.envVars.CLAUDE_SBX_TOKEN = 'sk-ant-oat01-ROTATED';
-    assertEquals(await reload(r, folder), 0);
+    assertEquals(await reload(r, 'work'), 0);
     const second = JSON.parse(await Deno.readTextFile(paths.policy));
     assertEquals(second.anthropic, first.anthropic);
     assertEquals(second.placeholder, first.placeholder);
@@ -1884,7 +1935,7 @@ Deno.test('reload reads the Claude credential again, keeps its placeholder, refu
     const kr = runningRunner();
     const k = fakeDeps(home, kr);
     k.envVars.CLAUDE_SBX_TOKEN = 'sk-ant-api03-NEW';
-    const err = await assertRejects(() => reload(k, folder), SandboxError);
+    const err = await assertRejects(() => reload(k, 'work'), SandboxError);
     assertEquals(err.code, 2);
     assertStringIncludes(
       err.message,
@@ -1902,7 +1953,7 @@ Deno.test('reload reads the Claude credential again, keeps its placeholder, refu
       JSON.stringify({ workspace: { target: 'host' } }),
     );
     await assertRejects(
-      () => reload(fakeDeps(home, runningRunner()), folder),
+      () => reload(fakeDeps(home, runningRunner()), 'work'),
       SandboxError,
       'now gives no Claude credential',
     );
@@ -1921,15 +1972,14 @@ async function shWords(text: string): Promise<string[]> {
 Deno.test('up: the labelled herdr-core state volume, its mount, the Dockerfile step and the hc lines', async () => {
   await withTemp(async (t) => {
     const { home } = await setup(t);
-    // A space and a quote: the printed line must paste into sh unchanged.
+    // A space and a quote in the folder: the sandbox's name is shell-safe whatever the folder.
     const folder = `${t}/My Repo's`;
     await makeRepo(`${folder}/app`);
-    const real = await Deno.realPath(folder);
     const runner = healthyRunner();
     const dc = new FakeDevcontainer();
     let volumeBeforeStart = false;
     const deps = fakeDeps(home, runner, dc);
-    const id = await sandboxId(real);
+    const id = 'my-repo-s';
     const vol = `devc-sbx-${id}-herdr-core`;
     const origRun = dc.run.bind(dc);
     dc.run = (args: string[]) => {
@@ -1945,7 +1995,7 @@ Deno.test('up: the labelled herdr-core state volume, its mount, the Dockerfile s
       runner.find('docker', 'volume', 'create').map((c) => c.args),
       [
         ['volume', 'create', 'devc-sbx-proxy-cache'],
-        ['volume', 'create', '--label', `devc-sbx.id=${id}`, vol],
+        ['volume', 'create', '--label', `devc-sbx.name=${id}`, vol],
       ],
     );
     assert(
@@ -1963,30 +2013,28 @@ Deno.test('up: the labelled herdr-core state volume, its mount, the Dockerfile s
       'exit 1; fi \\\n && if [ -d /home/vscode ]; then o=$(stat -c %u:%g /home/vscode); for d in /home/vscode/.local /home/vscode/.local/state /home/vscode/.local/state/herdr-core; do [ -d "$d" ] || { mkdir "$d" && chown "$o" "$d"; }; done; chmod 700 /home/vscode/.local/state/herdr-core; fi \\\n',
     );
 
-    const at = deps.lines.indexOf('Open a shell in it with "devc-sbx exec".');
+    const at = deps.lines.indexOf(
+      'Open a shell in it with "devc-sbx exec my-repo-s".',
+    );
     const [add, update] = deps.lines.slice(at - 2, at);
     assertEquals(
       update,
-      '  herdr: after a rebuild: hc machine update my-repo-s',
+      '  herdr: after a rebuild: hc machine update devc-sbx-my-repo-s',
     );
     const prefix =
-      '  herdr: add it to Herdr once: hc machine add --name my-repo-s --install --via ';
+      '  herdr: add it to Herdr once: hc machine add --name devc-sbx-my-repo-s --install --via ';
     assert(add.startsWith(prefix), add);
     const via = add.slice(prefix.length);
     assertEquals(
       via,
-      `'` +
-        `'\\''/opt/devc-sbx'\\'' exec '\\''${
-          real.replace("'s", "'\\''\\'\\'''\\''s")
-        }'\\'' -- sh -c` +
-        `'`,
+      `'` + `'\\''/opt/devc-sbx'\\'' exec my-repo-s -- sh -c` + `'`,
     );
     // sh reads the --via value as one word: the command hc runs, which sh splits as below.
     const [command] = await shWords(via);
     assertEquals(await shWords(command), [
       '/opt/devc-sbx',
       'exec',
-      real,
+      'my-repo-s',
       '--',
       'sh',
       '-c',
@@ -1995,10 +2043,9 @@ Deno.test('up: the labelled herdr-core state volume, its mount, the Dockerfile s
 });
 
 Deno.test('herdrStatus: hc missing, failing or unreadable prints both lines', async () => {
-  const folder = '/u/My Repo';
   const both = [
-    "  herdr: add it to Herdr once: hc machine add --name my-repo --install --via ''\\''/opt/devc-sbx'\\'' exec '\\''/u/My Repo'\\'' -- sh -c'",
-    '  herdr: after a rebuild: hc machine update my-repo',
+    "  herdr: add it to Herdr once: hc machine add --name devc-sbx-acme --install --via ''\\''/opt/devc-sbx'\\'' exec acme -- sh -c'",
+    '  herdr: after a rebuild: hc machine update devc-sbx-acme',
   ];
   const answers = [
     new Error('hc not found on PATH — install it'),
@@ -2008,20 +2055,19 @@ Deno.test('herdrStatus: hc missing, failing or unreadable prints both lines', as
   ];
   for (const a of answers) {
     const runner = new FakeRunner().on(starts('hc'), a);
-    assertEquals(await herdrStatus(runner, "'/opt/devc-sbx'", folder), both);
+    assertEquals(await herdrStatus(runner, "'/opt/devc-sbx'", 'acme'), both);
     assertEquals(runner.find('hc', 'machine', 'update'), []);
   }
 });
 
 Deno.test('herdrStatus: listed is updated; not listed prints only the add line', async () => {
   const self = "'/opt/devc-sbx'";
-  const folder = '/u/My Repo';
   const machine = (over: Record<string, unknown>) => ({
-    name: 'my-repo',
+    name: 'devc-sbx-acme',
     via: true,
     state: 'unreachable',
-    // A devc-sbx at another path still matches: only the folder part counts.
-    target: "'/elsewhere/deno' run '/x/main.ts' exec '/u/My Repo' -- sh -c",
+    // A devc-sbx at another path still matches: only the sandbox part counts.
+    target: "'/elsewhere/deno' run '/x/main.ts' exec acme -- sh -c",
     ...over,
   });
   const ls = (...ms: unknown[]) => ({
@@ -2030,8 +2076,8 @@ Deno.test('herdrStatus: listed is updated; not listed prints only the add line',
   const run = async (lsAnswer: object, updateAnswer: object = {}) => {
     const runner = new FakeRunner()
       .on(starts('hc', 'machine', 'ls', '--json'), lsAnswer)
-      .on(starts('hc', 'machine', 'update', 'my-repo'), updateAnswer);
-    const lines = await herdrStatus(runner, self, folder);
+      .on(starts('hc', 'machine', 'update', 'devc-sbx-acme'), updateAnswer);
+    const lines = await herdrStatus(runner, self, 'acme');
     return { lines, updates: runner.find('hc', 'machine', 'update').length };
   };
   const addOnly = [(await run(ls()).then((r) => r.lines))[0]];
@@ -2039,44 +2085,41 @@ Deno.test('herdrStatus: listed is updated; not listed prints only the add line',
 
   // Listed and updated.
   assertEquals(await run(ls(machine({}))), {
-    lines: ['  herdr: updated my-repo in Herdr'],
+    lines: ['  herdr: updated devc-sbx-acme in Herdr'],
     updates: 1,
   });
   // Listed, and the update fails: the reason, then the manual command.
   assertEquals(
     await run(ls(machine({})), {
       code: 1,
-      stderr: 'connecting\nmy-repo is unreachable\n',
+      stderr: 'connecting\ndevc-sbx-acme is unreachable\n',
     }),
     {
       lines: [
-        '  herdr: hc machine update my-repo failed: my-repo is unreachable',
-        '  herdr: after a rebuild: hc machine update my-repo',
+        '  herdr: hc machine update devc-sbx-acme failed: devc-sbx-acme is unreachable',
+        '  herdr: after a rebuild: hc machine update devc-sbx-acme',
       ],
       updates: 1,
     },
   );
-  // Not listed: none, another name, the same name for another folder or not a --via machine.
+  // Not listed: none, another name, the same name for another sandbox or not a --via machine.
   for (
     const a of [
       ls(),
       ls(machine({ name: 'other' })),
-      ls(
-        machine({ target: "'/opt/devc-sbx' exec '/u/Other/My Repo' -- sh -c" }),
-      ),
-      ls(machine({ via: false, target: 'my-repo' })),
+      ls(machine({ target: "'/opt/devc-sbx' exec acme-2 -- sh -c" })),
+      ls(machine({ via: false, target: 'devc-sbx-acme' })),
     ]
   ) {
     assertEquals(await run(a), { lines: addOnly, updates: 0 });
   }
 });
 
-Deno.test("the Herdr machine name follows herdr-core's clean_name", () => {
-  assertEquals(herdrMachineName('/x/My Repo'), 'my-repo');
-  assertEquals(herdrMachineName('/x/.dotted'), 'dotted');
-  assertEquals(herdrMachineName('/x/___'), 'sandbox');
-  assertEquals(herdrMachineName(`/x/${'a'.repeat(40)}`), 'a'.repeat(32));
-  assertEquals(herdrMachineName('/x/-_.Ok.v2'), 'ok.v2');
+Deno.test('the Herdr machine name is devc-sbx-<name>', () => {
+  assertEquals(herdrMachineName('acme'), 'devc-sbx-acme');
+  assertEquals(herdrMachineName('default'), 'devc-sbx-default');
+  // The longest name keeps the machine within herdr-core's 32 characters.
+  assertEquals(herdrMachineName('a'.repeat(23)).length, 32);
 });
 
 Deno.test('selfCommand: a compiled binary alone; deno with run, permissions and main.ts', () => {
@@ -2094,7 +2137,7 @@ Deno.test('up writes the sandbox env as login-shell exports: placeholders only',
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     assertEquals(await up(fakeDeps(home, healthyRunner()), folder), 0);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
     const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
     const text = await Deno.readTextFile(paths.loginEnv);
     for (
@@ -2155,7 +2198,7 @@ Deno.test('up with services.jira: the token only in secrets/, acli installed and
     const runner = healthyRunner();
     const deps = jiraDeps(home, runner);
     assertEquals(await up(deps, folder), 0);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
 
     assertEquals(
       await Deno.readTextFile(paths.jiraCredential),
@@ -2237,7 +2280,7 @@ Deno.test('up without services.jira: no acli, no login, no token file, no jira l
     const runner = healthyRunner();
     const deps = fakeDeps(home, runner);
     assertEquals(await up(deps, folder), 0);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
     await assertRejects(() => Deno.stat(paths.jiraCredential));
     const dockerfile = await Deno.readTextFile(
       `${paths.devcontainerDir}/Dockerfile`,
@@ -2298,7 +2341,7 @@ Deno.test('reload with services.jira: placeholder kept, token and rules re-read;
   await withTemp(async (t) => {
     const { home, folder } = await setup(t, jiraConfig());
     await up(jiraDeps(home, healthyRunner()), folder);
-    const paths = statePaths(home, await sandboxId(folder));
+    const paths = statePaths(home, 'work');
     const first = JSON.parse(await Deno.readTextFile(paths.policy));
     const writeConfig = (jira: Record<string, unknown> | null) =>
       Deno.writeTextFile(
@@ -2310,7 +2353,7 @@ Deno.test('reload with services.jira: placeholder kept, token and rules re-read;
     await writeConfig({ write: true });
     const rr = runningRunner();
     const r = jiraDeps(home, rr, 'ATATT3xROTATED');
-    assertEquals(await reload(r, folder), 0);
+    assertEquals(await reload(r, 'work'), 0);
     const second = JSON.parse(await Deno.readTextFile(paths.policy));
     assertEquals(second.jira, { ...first.jira, write: true });
     assertEquals(second.placeholder, first.placeholder);
@@ -2331,7 +2374,7 @@ Deno.test('reload with services.jira: placeholder kept, token and rules re-read;
     const sr = runningRunner();
     const s = jiraDeps(home, sr);
     s.fetches.answer = () => Response.json({ cloudId: otherId });
-    assertEquals(await reload(s, folder), 0);
+    assertEquals(await reload(s, 'work'), 0);
     const third = JSON.parse(await Deno.readTextFile(paths.policy));
     assertEquals(third.jira.site, 'other.atlassian.net');
     assertEquals(third.jira.cloudId, otherId);
@@ -2356,7 +2399,7 @@ Deno.test('reload with services.jira: placeholder kept, token and rules re-read;
     const er = runningRunner();
     const e = jiraDeps(home, er);
     e.fetches.answer = () => Response.json({ cloudId: otherId });
-    assertEquals(await reload(e, folder), 0);
+    assertEquals(await reload(e, 'work'), 0);
     assertEquals(logins(er).length, 1);
     assertEquals(logins(er)[0].args.at(-1), 'me@example.org');
 
@@ -2365,7 +2408,7 @@ Deno.test('reload with services.jira: placeholder kept, token and rules re-read;
     const fr = runningRunner();
     const f = jiraDeps(home, fr);
     f.fetches.answer = () => new TypeError('dns error');
-    const ferr = await assertRejects(() => reload(f, folder), SandboxError);
+    const ferr = await assertRejects(() => reload(f, 'work'), SandboxError);
     assertEquals(ferr.code, 1);
     assertEquals(await Deno.readTextFile(paths.policy), before);
     assertEquals(fr.find('docker', 'kill').length, 0);
@@ -2374,7 +2417,7 @@ Deno.test('reload with services.jira: placeholder kept, token and rules re-read;
     await writeConfig(null);
     const xr = runningRunner();
     const xerr = await assertRejects(
-      () => reload(jiraDeps(home, xr), folder),
+      () => reload(jiraDeps(home, xr), 'work'),
       SandboxError,
     );
     assertEquals(xerr.code, 2);
@@ -2396,7 +2439,7 @@ Deno.test('reload refuses adding services.jira to a sandbox started without it',
     );
     const rr = runningRunner();
     const err = await assertRejects(
-      () => reload(jiraDeps(home, rr), folder),
+      () => reload(jiraDeps(home, rr), 'work'),
       SandboxError,
     );
     assertEquals(err.code, 2);
@@ -2413,10 +2456,357 @@ Deno.test('status prints the jira line from the policy', async () => {
     const { home, folder } = await setup(t, jiraConfig());
     await up(jiraDeps(home, healthyRunner()), folder);
     const deps = fakeDeps(home, runningRunner());
-    assertEquals(await status(deps, folder), 0);
+    assertEquals(await status(deps, 'work'), 0);
     assertStringIncludes(
       deps.lines.join('\n'),
       '  jira: API token held by the proxy, used on api.atlassian.com for yourcompany.atlassian.net; read-only',
     );
+  });
+});
+
+// Names: which sandbox up, build and the [NAME] commands are about.
+
+Deno.test('up PATH: a bind sandbox named after the folder; its record written once', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const dc = new FakeDevcontainer();
+    assertEquals(await up(fakeDeps(home, healthyRunner(), dc), folder), 0);
+    const paths = statePaths(home, 'work');
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(paths.record)),
+      { name: 'work', mode: 'bind', folder },
+    );
+    assertEquals(dc.ups[0].slice(1, 3), ['--workspace-folder', folder]);
+    const merged = JSON.parse(await Deno.readTextFile(paths.devcontainerJson));
+    assert(merged.runArgs.includes('--hostname=work'));
+    assert(merged.runArgs.includes('--label=devc-sbx.mode=bind'));
+    assert(merged.runArgs.includes(`--label=devc-sbx.folder=${folder}`));
+    // A second up (and a build) never rewrites it.
+    const marked = JSON.stringify({
+      name: 'work',
+      mode: 'bind',
+      folder,
+      mark: 1,
+    });
+    await Deno.writeTextFile(paths.record, marked);
+    assertEquals(await up(fakeDeps(home, healthyRunner()), folder), 0);
+    assertEquals(
+      await build(fakeDeps(home, healthyRunner()), undefined, {
+        name: 'work',
+      }),
+      0,
+    );
+    assertEquals(await Deno.readTextFile(paths.record), marked);
+  });
+});
+
+Deno.test('up . --name acme-2 beside acme; up --name scratch is a volume sandbox', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    assertEquals(
+      await up(fakeDeps(home, healthyRunner()), folder, { name: 'acme' }),
+      0,
+    );
+    const deps = fakeDeps(home, healthyRunner());
+    deps.cwd = folder;
+    assertEquals(await up(deps, '.', { name: 'acme-2' }), 0);
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(statePaths(home, 'acme-2').record)),
+      { name: 'acme-2', mode: 'bind', folder },
+    );
+    // A volume sandbox needs a target path (CONFIG's is "host").
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      wsConfig(),
+    );
+    const scratch = new FakeDevcontainer();
+    assertEquals(
+      await up(fakeDeps(home, healthyRunner(), scratch), undefined, {
+        name: 'scratch',
+      }),
+      0,
+    );
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(statePaths(home, 'scratch').record)),
+      { name: 'scratch', mode: 'volume' },
+    );
+    assertEquals(scratch.ups[0].slice(1, 3), [
+      '--workspace-folder',
+      statePaths(home, 'scratch').devcontainerDir,
+    ]);
+    // Two sandboxes on the current folder: a NAME is needed.
+    const inFolder = fakeDeps(home, runningRunner());
+    inFolder.cwd = `${folder}/app`;
+    const err = await assertRejects(
+      () => status(inFolder, undefined),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertEquals(
+      err.message,
+      'the current folder is in the sandboxes acme and acme-2; name one (devc-sbx ls lists them)',
+    );
+  });
+});
+
+Deno.test('up refusals are exit 2 before Docker', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const other = `${t}/other`;
+    await makeRepo(`${other}/x`);
+    await writeSandboxRecord(home, { name: 'work', mode: 'bind', folder });
+    await writeSandboxRecord(home, { name: 'default', mode: 'volume' });
+    const gone = `${t}/gone`;
+    await writeSandboxRecord(home, {
+      name: 'gone',
+      mode: 'bind',
+      folder: gone,
+    });
+    const cases: Array<[() => Promise<number>, string]> = [
+      [
+        () => up(fakeDeps(home, runner), other, { name: 'work' }),
+        `sandbox "work" mounts ${folder}; use --name for another sandbox`,
+      ],
+      [
+        () => up(fakeDeps(home, runner), folder, { name: 'default' }),
+        'sandbox "default" is a volume sandbox; "devc-sbx rm default" first, or pick another name',
+      ],
+      [
+        () => up(fakeDeps(home, runner), undefined, { name: 'my box' }),
+        '--name: "my box" may hold only a-z, 0-9, "." and "-"',
+      ],
+      [
+        () => build(fakeDeps(home, runner), folder, { name: 'Acme' }),
+        '--name: "Acme" may hold only a-z, 0-9, "." and "-"',
+      ],
+      [
+        () => up(fakeDeps(home, runner), undefined, { name: 'gone' }),
+        `sandbox "gone" mounts ${gone}, which no longer exists; "devc-sbx rm gone" removes the sandbox`,
+      ],
+      [
+        () => up(fakeDeps(home, runner), `${t}/___`),
+        `no such folder: ${t}/___`,
+      ],
+    ];
+    const runner = healthyRunner();
+    for (const [fn, message] of cases) {
+      const err = await assertRejects(fn, SandboxError);
+      assertEquals(err.code, 2);
+      assertEquals(err.message, message);
+    }
+    await Deno.mkdir(`${t}/___`);
+    const unnamed = await assertRejects(
+      () => up(fakeDeps(home, runner), `${t}/___`),
+      SandboxError,
+    );
+    assertEquals(
+      unnamed.message,
+      'cannot name a sandbox after the folder "___"; pass --name NAME',
+    );
+    // "host" is for a folder only.
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      wsConfig('host'),
+    );
+    const host = await assertRejects(
+      () => up(fakeDeps(home, runner), undefined),
+      SandboxError,
+    );
+    assertEquals(host.code, 2);
+    assertEquals(
+      host.message,
+      'config: workspace.target: "host" is for a sandbox on a folder (devc-sbx up PATH); a volume sandbox needs a path such as /workspaces',
+    );
+    assertEquals(runner.calls, []);
+  });
+});
+
+Deno.test('up --name on a bind record restarts it on its folder, from anywhere', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    assertEquals(
+      await up(fakeDeps(home, healthyRunner()), folder, { name: 'acme' }),
+      0,
+    );
+    const dc = new FakeDevcontainer();
+    const deps = fakeDeps(home, healthyRunner(), dc);
+    assertEquals(await up(deps, undefined, { name: 'acme' }), 0);
+    assertEquals(dc.ups[0].slice(1, 3), ['--workspace-folder', folder]);
+    // PATH equal to the record's folder: the same.
+    const same = new FakeDevcontainer();
+    assertEquals(
+      await up(fakeDeps(home, healthyRunner(), same), `${folder}/.`, {
+        name: 'acme',
+      }),
+      0,
+    );
+    assertEquals(same.ups[0].slice(1, 3), ['--workspace-folder', folder]);
+  });
+});
+
+Deno.test('labelled resources without a record: up is exit 1, build goes on as a new sandbox', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const runner = runningRunner();
+    const err = await assertRejects(
+      () => up(fakeDeps(home, runner), folder),
+      SandboxError,
+    );
+    assertEquals(err.code, 1);
+    assertEquals(
+      err.message,
+      `the sandbox's state is missing or damaged; run "devc-sbx build"`,
+    );
+    assertEquals(runner.find('gh'), []);
+    await assertRejects(() => Deno.stat(statePaths(home, 'work').record));
+    // A damaged record: the same.
+    await writeSandboxRecord(home, { name: 'default', mode: 'volume' });
+    await Deno.writeTextFile(statePaths(home, 'default').record, 'nope');
+    const damaged = await assertRejects(
+      () => up(fakeDeps(home, healthyRunner()), undefined),
+      SandboxError,
+    );
+    assertEquals(damaged.code, 1);
+
+    assertEquals(await build(fakeDeps(home, runningRunner()), folder), 0);
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(statePaths(home, 'work').record)),
+      { name: 'work', mode: 'bind', folder },
+    );
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      wsConfig(),
+    );
+    assertEquals(await build(fakeDeps(home, healthyRunner()), undefined), 0);
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(statePaths(home, 'default').record)),
+      { name: 'default', mode: 'volume' },
+    );
+  });
+});
+
+Deno.test('a volume sandbox: a devc.jsonc mount of ${localWorkspaceFolder} is refused', async () => {
+  await withTemp(async (t) => {
+    const { home } = await setup(t, wsConfig());
+    await writeUser(
+      home,
+      JSON.stringify({
+        mounts: [
+          'type=bind,source=${localWorkspaceFolder},target=/mnt/state',
+        ],
+      }),
+    );
+    const runner = healthyRunner();
+    const err = await assertRejects(
+      () => up(fakeDeps(home, runner), undefined),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertStringIncludes(err.message, `${home}/.cache/devc-sbx`);
+    assertEquals(runner.calls, []);
+  });
+});
+
+Deno.test('down, status, rm, exec and reload resolve the name; an unknown one is exit 2', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    assertEquals(await up(fakeDeps(home, healthyRunner()), folder), 0);
+    // From inside the folder, no NAME: the bind sandbox holding it.
+    const inside = fakeDeps(home, runningRunner());
+    inside.cwd = `${folder}/app`;
+    assertEquals(await status(inside, undefined), 0);
+    assertEquals(inside.lines[0], 'sandbox: work');
+    assertEquals(
+      argsOf(
+        (inside.runner as FakeRunner).find('docker', 'ps'),
+      ).includes('label=devc-sbx.name=work'),
+      true,
+    );
+    const ex = fakeDeps(home, runningRunner());
+    ex.cwd = folder;
+    assertEquals(await exec(ex, undefined, ['true']), 0);
+    // Elsewhere, no NAME: default, which does not exist.
+    const absent = () =>
+      new FakeRunner().on(starts('docker', 'network', 'inspect'), { code: 1 });
+    const unknown: Array<[string, (r: FakeRunner) => Promise<number>]> = [
+      ['default', (r) => down(fakeDeps(home, r), undefined)],
+      ['nope', (r) => down(fakeDeps(home, r), 'nope')],
+      ['nope', (r) => status(fakeDeps(home, r), 'nope')],
+      ['nope', (r) => rm(fakeDeps(home, r), 'nope', { yes: true })],
+      ['nope', (r) => exec(fakeDeps(home, r), 'nope', [])],
+      ['nope', (r) => reload(fakeDeps(home, r), 'nope')],
+      // Not a valid name: unknown too, before Docker.
+      ['Not A Name', (r) => status(fakeDeps(home, r), 'Not A Name')],
+    ];
+    for (const [name, fn] of unknown) {
+      const r = absent();
+      const err = await assertRejects(() => fn(r), SandboxError);
+      assertEquals(err.code, 2);
+      assertEquals(
+        err.message,
+        `no sandbox named ${name}; "devc-sbx ls" lists them`,
+      );
+      assertEquals(r.find('docker', 'rm'), []);
+      assertEquals(r.find('docker', 'exec'), []);
+    }
+    // Labelled resources without a record still make a known sandbox: rm removes them.
+    await Deno.remove(statePaths(home, 'work').record);
+    const leftover = new FakeRunner().on(starts('docker', 'ps'), {
+      stdout: 'p1\tdevc-sbx-work-proxy\tproxy\texited\tdefault\n',
+    });
+    const deps = fakeDeps(home, leftover);
+    assertEquals(await rm(deps, 'work', { yes: true }), 0);
+    assertEquals(argsOf(leftover.find('docker', 'rm')), ['rm', '-f', 'p1']);
+    await assertRejects(() => Deno.stat(statePaths(home, 'work').dir));
+  });
+});
+
+Deno.test('ls: one row per sandbox, sorted; the empty case', async () => {
+  await withTemp(async (home) => {
+    const empty = fakeDeps(home, new FakeRunner());
+    assertEquals(await ls(empty), 0);
+    assertEquals(
+      empty.lines.join('\n') + '\n',
+      [
+        'No sandboxes.',
+        '',
+        '  devc-sbx up           start one',
+        '',
+      ].join('\n'),
+    );
+
+    await writeSandboxRecord(home, { name: 'scratch', mode: 'volume' });
+    await writeSandboxRecord(home, {
+      name: 'acme',
+      mode: 'bind',
+      folder: '/Users/ana/code/acme',
+    });
+    await writeSandboxRecord(home, { name: 'default', mode: 'volume' });
+    const ps = (name: string, state: string) =>
+      `p1\tdevc-sbx-${name}-proxy\tproxy\t${state}\tdefault\n` +
+      `s1\tdevc-sbx-${name}-sandbox\tsandbox\t${state}\tdefault\n`;
+    const runner = new FakeRunner().on(starts('docker', 'ps'), (c) => {
+      const name = c.args[3].slice('label=devc-sbx.name='.length);
+      return { stdout: ps(name, name === 'scratch' ? 'exited' : 'running') };
+    });
+    const deps = fakeDeps(home, runner);
+    assertEquals(await ls(deps), 0);
+    assertEquals(
+      deps.lines.join('\n') + '\n',
+      [
+        'NAME      MODE    STATE     WORKSPACE',
+        'acme      bind    running   /Users/ana/code/acme',
+        'default   volume  running   devc-sbx-default-workspace',
+        'scratch   volume  stopped   devc-sbx-scratch-workspace',
+        '',
+      ].join('\n'),
+    );
+    // Docker not running: exit 3, as other commands.
+    const down = new FakeRunner().on(starts('docker', 'version'), { code: 1 });
+    const err = await assertRejects(
+      () => ls(fakeDeps(home, down)),
+      SandboxError,
+    );
+    assertEquals(err.code, 3);
   });
 });

@@ -210,6 +210,8 @@ export function fakeDeps(
     runner,
     devcontainer,
     home,
+    // Outside every bind sandbox's folder: `[NAME]` resolves to `default` unless a test sets it.
+    cwd: home,
     out: (l) => lines.push(l),
     err: (l) => errs.push(l),
     platform: 'darwin',

@@ -23,12 +23,7 @@ import {
   rm,
   up,
 } from '../commands.ts';
-import {
-  PROXY_IMAGE,
-  PROXY_PORT,
-  resourceNames,
-  sandboxId,
-} from '../resources.ts';
+import { PROXY_IMAGE, PROXY_PORT, resourceNames } from '../resources.ts';
 import { statePaths } from '../paths.ts';
 import { git, makeRepo, withTemp } from './helpers.ts';
 import { devcontainerArgv } from '../../../devc/devcontainer_selfexec.ts';
@@ -104,6 +99,8 @@ Deno.test({
         'wt',
       );
 
+      // A unique name: Docker's resources are this machine's, beside the user's own sandboxes.
+      const sbx = `e2e-${crypto.randomUUID().slice(0, 8)}`;
       const lines: string[] = [];
       const deps: Deps = {
         ...defaultDeps(),
@@ -113,7 +110,7 @@ Deno.test({
         err: (l) => lines.push(l),
       };
       const sh = (script: string, cwd = app) =>
-        execCaptured(deps, folder, [
+        execCaptured(deps, sbx, [
           'sh',
           '-c',
           `cd "$1" && ${script}`,
@@ -128,7 +125,11 @@ Deno.test({
       const rand = crypto.randomUUID().slice(0, 8);
 
       let downCode = -1;
-      assertEquals(await up(deps, folder), 0, lines.join('\n'));
+      assertEquals(
+        await up(deps, folder, { name: sbx }),
+        0,
+        lines.join('\n'),
+      );
       try {
         // Frozen git metadata.
         for (
@@ -183,7 +184,7 @@ Deno.test({
 
         // No real token anywhere docker inspect can see.
         const inspect = await new Deno.Command('docker', {
-          args: ['inspect', `devc-sbx-${await sandboxId(folder)}-sandbox`],
+          args: ['inspect', `devc-sbx-${sbx}-sandbox`],
           stdout: 'piped',
         }).output();
         assertEquals(
@@ -195,7 +196,7 @@ Deno.test({
 
         // The proxy is not reachable on the default bridge network it joins for internet
         // access: nothing answers on its bridge address (busybox nc in the proxy image).
-        const id = await sandboxId(folder);
+        const id = sbx;
         const bridgeIp = new TextDecoder().decode(
           (await new Deno.Command('docker', {
             args: [
@@ -232,9 +233,9 @@ Deno.test({
         // A repo made inside a writable repo.
         assertEquals((await sh('git init -q inner')).code, 0);
       } finally {
-        downCode = await down(deps, folder);
+        downCode = await down(deps, sbx);
         // The herdr-core state volume every sandbox gets: down keeps it.
-        await rm(deps, folder, { yes: true });
+        await rm(deps, sbx, { yes: true });
       }
       assertEquals(downCode, 0, lines.join('\n'));
       // Bind mode: what the agent made is on this machine (the accepted trade-off).
@@ -298,6 +299,8 @@ Deno.test({
       );
       const W = '/workspaces';
 
+      // A unique name: Docker's resources are this machine's, beside the user's own sandboxes.
+      const sbx = `e2e-${crypto.randomUUID().slice(0, 8)}`;
       const lines: string[] = [];
       const deps: Deps = {
         ...defaultDeps(),
@@ -307,7 +310,7 @@ Deno.test({
         err: (l) => lines.push(l),
       };
       const sh = (script: string, cwd = `${W}/app`) =>
-        execCaptured(deps, folder, [
+        execCaptured(deps, sbx, [
           'sh',
           '-c',
           `cd "$1" && ${script}`,
@@ -317,10 +320,14 @@ Deno.test({
       const rand = crypto.randomUUID().slice(0, 8);
 
       let downCode = -1;
-      assertEquals(await up(deps, folder), 0, lines.join('\n'));
+      assertEquals(
+        await up(deps, folder, { name: sbx }),
+        0,
+        lines.join('\n'),
+      );
       try {
         assertStringIncludes(lines.join('\n'), `the folder is ${W}`);
-        const pwd = await execCaptured(deps, folder, ['pwd']);
+        const pwd = await execCaptured(deps, sbx, ['pwd']);
         assertEquals(pwd.stdout.trim(), W);
         // The host path does not exist in the sandbox.
         assert((await sh(`test -e ${folder}`)).code !== 0);
@@ -362,9 +369,9 @@ Deno.test({
         const del = await sh(`git push -q origin :devc-sbx-e2e-${rand}`, wt);
         assertEquals(del.code, 0, del.stderr);
       } finally {
-        downCode = await down(deps, folder);
+        downCode = await down(deps, sbx);
         // The herdr-core state volume every sandbox gets: down keeps it.
-        await rm(deps, folder, { yes: true });
+        await rm(deps, sbx, { yes: true });
       }
       assertEquals(downCode, 0, lines.join('\n'));
       // The host's own git still reads the worktree after the sandbox (relative links).
@@ -378,7 +385,7 @@ Deno.test({
 
 Deno.test({
   name:
-    'e2e: volume mode: nothing of the folder mounted, clone + push inside, down keeps the work, rm removes it',
+    'e2e: a volume sandbox (up --name): nothing of the current folder mounted, clone + push inside, down keeps the work, rm removes it',
   ignore: !enabled,
   sanitizeResources: false,
   sanitizeOps: false,
@@ -391,7 +398,6 @@ Deno.test({
         `${home}/.config/devc-sbx/config.jsonc`,
         JSON.stringify({
           agents: [],
-          workspace: { mode: 'volume' },
           services: {
             github: {
               repos: {
@@ -403,11 +409,13 @@ Deno.test({
           },
         }),
       );
-      // An empty folder: it only names the sandbox.
+      // An empty folder, the current one: a volume sandbox mounts nothing of it.
       const folder = `${t}/vol-sbx`;
       await Deno.mkdir(folder);
       const W = '/workspaces';
-      const id = await sandboxId(folder);
+      // A unique name: Docker's resources are this machine's, beside the user's own sandboxes.
+      const sbx = `e2e-${crypto.randomUUID().slice(0, 8)}`;
+      const id = sbx;
       const volume = `devc-sbx-${id}-workspace`;
 
       const lines: string[] = [];
@@ -415,11 +423,12 @@ Deno.test({
         ...defaultDeps(),
         devcontainer: mainRunner,
         home,
+        cwd: folder,
         out: (l) => lines.push(l),
         err: (l) => lines.push(l),
       };
       const sh = (script: string, cwd = W) =>
-        execCaptured(deps, folder, [
+        execCaptured(deps, sbx, [
           'sh',
           '-c',
           `cd "$1" && ${script}`,
@@ -436,7 +445,11 @@ Deno.test({
       const name = repo.split('/')[1];
 
       let removed = false;
-      assertEquals(await up(deps, folder), 0, lines.join('\n'));
+      assertEquals(
+        await up(deps, undefined, { name: sbx }),
+        0,
+        lines.join('\n'),
+      );
       try {
         assertStringIncludes(lines.join('\n'), `volume ${volume} at ${W}`);
         // Step 1 of the plan, on a real engine: the volume is the workspace mount and the host
@@ -492,18 +505,22 @@ Deno.test({
 
         // down keeps the volume; up again finds the work.
         lines.length = 0;
-        assertEquals(await down(deps, folder), 0, lines.join('\n'));
+        assertEquals(await down(deps, sbx), 0, lines.join('\n'));
         assert(await volumeExists(), 'down removed the workspace volume');
-        assertEquals(await up(deps, folder), 0, lines.join('\n'));
+        assertEquals(
+          await up(deps, undefined, { name: sbx }),
+          0,
+          lines.join('\n'),
+        );
         const kept = await sh('cat e2e.txt', `${W}/${name}`);
         assertEquals(kept.stdout.trim(), 'e2e', kept.stderr);
 
         // rm removes the containers, the volume and the state.
-        assertEquals(await rm(deps, folder, { yes: true }), 0);
+        assertEquals(await rm(deps, sbx, { yes: true }), 0);
         removed = true;
         assertEquals(await volumeExists(), false);
       } finally {
-        if (!removed) await rm(deps, folder, { yes: true });
+        if (!removed) await rm(deps, sbx, { yes: true });
       }
     });
   },
@@ -538,6 +555,8 @@ Deno.test({
       );
       const folder = `${t}/work`;
       await Deno.mkdir(folder);
+      // A unique name: Docker's resources are this machine's, beside the user's own sandboxes.
+      const sbx = `e2e-${crypto.randomUUID().slice(0, 8)}`;
       const lines: string[] = [];
       const deps: Deps = {
         ...defaultDeps(),
@@ -547,8 +566,12 @@ Deno.test({
         err: (l) => lines.push(l),
       };
       const sh = (script: string) =>
-        execCaptured(deps, folder, ['sh', '-c', script]);
-      assertEquals(await up(deps, folder), 0, lines.join('\n'));
+        execCaptured(deps, sbx, ['sh', '-c', script]);
+      assertEquals(
+        await up(deps, folder, { name: sbx }),
+        0,
+        lines.join('\n'),
+      );
       try {
         const env = await sh('env');
         assertEquals(env.stdout.includes(token), false, 'the token is in env');
@@ -574,8 +597,8 @@ Deno.test({
         const mangled = await status(`-H "x-api-key: ${ph}"`);
         assertEquals(mangled.stdout, '403');
       } finally {
-        assertEquals(await down(deps, folder), 0, lines.join('\n'));
-        await rm(deps, folder, { yes: true });
+        assertEquals(await down(deps, sbx), 0, lines.join('\n'));
+        await rm(deps, sbx, { yes: true });
       }
     });
   },
@@ -616,6 +639,8 @@ Deno.test({
       );
       const folder = `${t}/work`;
       await Deno.mkdir(folder);
+      // A unique name: Docker's resources are this machine's, beside the user's own sandboxes.
+      const sbx = `e2e-${crypto.randomUUID().slice(0, 8)}`;
       const lines: string[] = [];
       const deps: Deps = {
         ...defaultDeps(),
@@ -625,10 +650,14 @@ Deno.test({
         err: (l) => lines.push(l),
       };
       const sh = (script: string, ...args: string[]) =>
-        execCaptured(deps, folder, ['sh', '-c', script, 'sh', ...args]);
-      assertEquals(await up(deps, folder), 0, lines.join('\n'));
+        execCaptured(deps, sbx, ['sh', '-c', script, 'sh', ...args]);
+      assertEquals(
+        await up(deps, folder, { name: sbx }),
+        0,
+        lines.join('\n'),
+      );
       try {
-        const id = await sandboxId(folder);
+        const id = sbx;
         const policy = JSON.parse(
           await Deno.readTextFile(statePaths(home, id).policy),
         );
@@ -671,8 +700,8 @@ Deno.test({
         const stored = await sh('cat ~/.config/acli/jira_config.yaml');
         assertStringIncludes(stored.stdout, ph);
       } finally {
-        assertEquals(await down(deps, folder), 0, lines.join('\n'));
-        await rm(deps, folder, { yes: true });
+        assertEquals(await down(deps, sbx), 0, lines.join('\n'));
+        await rm(deps, sbx, { yes: true });
       }
     });
   },

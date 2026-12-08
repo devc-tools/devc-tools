@@ -5,7 +5,8 @@
 
 import { type ConfigObject, mergeConfigs } from '@devc-tools/core/merge.ts';
 import { shellQuote } from '@devc-tools/core/mount_check.ts';
-import { AGENTS, type SandboxConfig, type WorkspaceMode } from './config.ts';
+import { AGENTS, type SandboxConfig } from './config.ts';
+import type { SandboxMode } from './names.ts';
 import type { FolderPlan } from './folder.ts';
 import {
   HERDR_STATE_TARGET,
@@ -33,13 +34,16 @@ export const CLAUDE_NOTE_PATH = '/etc/claude-code/CLAUDE.md';
 export const LOGIN_ENV_TARGET = '/etc/profile.d/devc-sbx-env.sh';
 
 /**
- * The workspace mount for either mode: bind mode's folder mount and freezes (from its
- * `FolderPlan`), or volume mode's volume at the target and no other mount.
+ * The workspace mount for either mode: a bind sandbox's folder mount and freezes (from its
+ * `FolderPlan`), or a volume sandbox's volume at the target and no other mount.
  */
 export interface WorkspaceSpec {
-  mode: WorkspaceMode;
-  /** The host folder: the sandbox's identity; mounted only in bind mode. */
-  folder: string;
+  mode: SandboxMode;
+  /**
+   * The devcontainer CLI's local folder (`--workspace-folder`, `${localWorkspaceFolder}`): a bind
+   * sandbox's folder, or a volume sandbox's state `devcontainer/` dir (nothing of it mounted).
+   */
+  localFolder: string;
   /** devcontainer.json's `workspaceMount`. */
   workspaceMount: string;
   /** devcontainer.json's `workspaceFolder`: the workspace's path in the sandbox. */
@@ -52,22 +56,22 @@ export interface WorkspaceSpec {
 export function bindWorkspace(plan: FolderPlan): WorkspaceSpec {
   return {
     mode: 'bind',
-    folder: plan.folder,
+    localFolder: plan.folder,
     workspaceMount: plan.workspaceMount,
     workspaceFolder: plan.workspaceFolder,
     mounts: plan.mounts,
   };
 }
 
-/** Volume mode's workspace: `volume` at `target`; nothing of `folder` is mounted. */
+/** A volume sandbox's workspace: `volume` at `target`; nothing of `localFolder` is mounted. */
 export function volumeWorkspace(
-  folder: string,
+  localFolder: string,
   volume: string,
   target: string,
 ): WorkspaceSpec {
   return {
     mode: 'volume',
-    folder,
+    localFolder,
     workspaceMount: `type=volume,source=${volume},target=${target}`,
     workspaceFolder: target,
     mounts: [],
@@ -80,6 +84,8 @@ export interface SandboxSpec {
   placeholder: string;
   network: string;
   containerName: string;
+  /** The sandbox's name: its hostname, and the devcontainer's `name` is `devc-sbx <name>`. */
+  hostname: string;
   labels: Record<string, string>;
   caCertPath: string;
   gitconfigPath: string;
@@ -191,9 +197,8 @@ export function featuresFor(config: SandboxConfig): Record<string, unknown> {
  */
 export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
   const { config, workspace } = spec;
-  const folder = workspace.folder;
   const defaults: ConfigObject = {
-    name: `devc-sbx ${folder.slice(folder.lastIndexOf('/') + 1)}`,
+    name: `devc-sbx ${spec.hostname}`,
     build: { dockerfile: 'Dockerfile', context: '.' },
     features: featuresFor(config),
   };
@@ -220,6 +225,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
     runArgs: [
       `--network=${spec.network}`,
       `--name=${spec.containerName}`,
+      `--hostname=${spec.hostname}`,
       ...Object.entries(spec.labels).map(([k, v]) => `--label=${k}=${v}`),
     ],
   };
@@ -323,7 +329,7 @@ export function gitconfigText(
 }
 
 /** The note the agents read: `target` is the workspace's path in the sandbox. */
-export function agentNoteText(mode: WorkspaceMode, target: string): string {
+export function agentNoteText(mode: SandboxMode, target: string): string {
   const workspace = mode === 'bind'
     ? `- The workspace is ${target}. Clone other repos, add worktrees and create new repos
   anywhere in it, e.g. \`git clone https://github.com/<owner>/<repo> ${target}/<repo>\`. Files

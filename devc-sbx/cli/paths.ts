@@ -91,6 +91,8 @@ export async function userDevcontainerPathForProfile(
 /** Where one sandbox's host state lives. */
 export interface StatePaths {
   dir: string;
+  /** The sandbox's identity, written once at creation: `{ name, mode, folder? }` (0644). */
+  record: string;
   /** The resolved policy the proxy reads (0644). */
   policy: string;
   /** The directory only the proxy mounts (0700). */
@@ -111,7 +113,7 @@ export interface StatePaths {
   agentNote: string;
   /** The risky settings found at the last `up`, for its warning in `status` and "already up". */
   warnings: string;
-  /** The workspace the last `up` mounted: `{ mode, target, volume? }`. */
+  /** The workspace the last `up` mounted: `{ target, volume? }`. */
   workspace: string;
   /** How to reach the sandbox: user, workspace folder, remote env. */
   connection: string;
@@ -120,11 +122,13 @@ export interface StatePaths {
   devcontainerJson: string;
 }
 
-export function statePaths(home: string, id: string): StatePaths {
-  const dir = `${cacheRoot(home)}/${id}`;
+/** Where the sandbox `name`'s host state lives: `~/.cache/devc-sbx/<name>/`. */
+export function statePaths(home: string, name: string): StatePaths {
+  const dir = `${cacheRoot(home)}/${name}`;
   const devcontainerDir = `${dir}/devcontainer`;
   return {
     dir,
+    record: `${dir}/sandbox.json`,
     policy: `${dir}/policy.json`,
     secretsDir: `${dir}/secrets`,
     token: `${dir}/secrets/github-token`,

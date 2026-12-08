@@ -1,63 +1,55 @@
 import { assertEquals, assertMatch } from '@std/assert';
 import {
   containerLabels,
+  herdrVolumeName,
   labelArgs,
   resourceNames,
-  sandboxId,
   workspaceVolumeName,
 } from '../resources.ts';
 import { statePaths } from '../paths.ts';
 
-Deno.test('the id is the first 12 hex of sha256 of the real path', async () => {
-  // sha256("/home/me/code/app")
-  const id = await sandboxId('/home/me/code/app');
-  assertMatch(id, /^[0-9a-f]{12}$/);
-  const digest = new Uint8Array(
-    await crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode('/home/me/code/app'),
-    ),
-  );
-  assertEquals(
-    id,
-    Array.from(digest).map((b) => b.toString(16).padStart(2, '0')).join('')
-      .slice(0, 12),
-  );
-  assertEquals(await sandboxId('/home/me/code/app'), id);
-  assertEquals(id === await sandboxId('/home/me/code/App'), false);
-});
-
-Deno.test('names never start with devc- alone', () => {
-  const n = resourceNames('abc123abc123');
+Deno.test('names are keyed by the sandbox name and never start with devc- alone', () => {
+  const n = resourceNames('acme');
   assertEquals(n, {
-    network: 'devc-sbx-abc123abc123-int',
-    proxy: 'devc-sbx-abc123abc123-proxy',
-    sandbox: 'devc-sbx-abc123abc123-sandbox',
+    network: 'devc-sbx-acme-int',
+    proxy: 'devc-sbx-acme-proxy',
+    sandbox: 'devc-sbx-acme-sandbox',
   });
   for (const v of Object.values(n)) assertMatch(v, /^devc-sbx-/);
 });
 
-Deno.test('the workspace volume is one per sandbox', () => {
-  assertEquals(workspaceVolumeName('abc'), 'devc-sbx-abc-workspace');
+Deno.test('the workspace and herdr-core volumes are one per sandbox', () => {
+  assertEquals(workspaceVolumeName('default'), 'devc-sbx-default-workspace');
+  assertEquals(herdrVolumeName('acme'), 'devc-sbx-acme-herdr-core');
 });
 
-Deno.test('labels carry id, role, folder and profile', () => {
-  const labels = containerLabels('abc', 'proxy', '/f', 'default');
-  assertEquals(labels, {
-    'devc-sbx.id': 'abc',
+Deno.test('labels carry name, role, mode, profile, and the folder for bind only', () => {
+  assertEquals(containerLabels('acme', 'proxy', 'bind', '/f', 'default'), {
+    'devc-sbx.name': 'acme',
     'devc-sbx.role': 'proxy',
+    'devc-sbx.mode': 'bind',
     'devc-sbx.folder': '/f',
     'devc-sbx.profile': 'default',
   });
+  assertEquals(
+    containerLabels('default', 'sandbox', 'volume', null, 'default'),
+    {
+      'devc-sbx.name': 'default',
+      'devc-sbx.role': 'sandbox',
+      'devc-sbx.mode': 'volume',
+      'devc-sbx.profile': 'default',
+    },
+  );
   assertEquals(labelArgs({ a: 'b' }), ['--label', 'a=b']);
 });
 
-Deno.test('host state lives under ~/.cache/devc-sbx/<id>', () => {
-  const p = statePaths('/h', 'abc');
-  assertEquals(p.policy, '/h/.cache/devc-sbx/abc/policy.json');
-  assertEquals(p.token, '/h/.cache/devc-sbx/abc/secrets/github-token');
+Deno.test('host state lives under ~/.cache/devc-sbx/<name>', () => {
+  const p = statePaths('/h', 'acme');
+  assertEquals(p.record, '/h/.cache/devc-sbx/acme/sandbox.json');
+  assertEquals(p.policy, '/h/.cache/devc-sbx/acme/policy.json');
+  assertEquals(p.token, '/h/.cache/devc-sbx/acme/secrets/github-token');
   assertEquals(
     p.devcontainerJson,
-    '/h/.cache/devc-sbx/abc/devcontainer/devcontainer.json',
+    '/h/.cache/devc-sbx/acme/devcontainer/devcontainer.json',
   );
 });

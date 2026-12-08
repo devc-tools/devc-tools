@@ -5,6 +5,7 @@ import { parse, type ParseError, printParseErrorCode } from 'jsonc-parser';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import { configPathForProfile, DEFAULT_PROFILE } from './paths.ts';
 import { usageError } from './errors.ts';
+import { DEFAULT_MAX_REPOS } from './folder.ts';
 import { type CredentialSource, parseCredentialSource } from './credential.ts';
 
 export interface BranchRule {
@@ -70,12 +71,6 @@ export const AGENTS: Record<string, string> = {
 };
 
 export const DEFAULT_IMAGE = 'mcr.microsoft.com/devcontainers/base:ubuntu';
-
-/**
- * `workspace.mode`: `bind` (the folder is mounted; agent-written files land in it) or `volume` (a
- * Docker volume per sandbox at the target; nothing of the folder is mounted).
- */
-export type WorkspaceMode = 'bind' | 'volume';
 
 /** `workspace.target`'s value for the folder at its own path in the sandbox. */
 export const HOST_TARGET = 'host';
@@ -146,13 +141,13 @@ export interface SandboxConfig {
   git: { name?: string; email?: string };
   image: string;
   /**
-   * Where the folder is in the sandbox. `target` is an absolute container path (the folder there,
-   * everything in it at `<target>/<path relative to the folder>`; default `/workspaces`) or
-   * {@link HOST_TARGET} (the folder and everything in it at their own host paths; bind mode only).
-   * `mode`: `bind` mounts the folder; `volume` mounts the sandbox's own Docker volume at `target`
-   * and nothing of the folder.
+   * Where the workspace is in the sandbox. `target` is an absolute container path (a bind
+   * sandbox's folder there, everything in it at `<target>/<path relative to the folder>`; a
+   * volume sandbox's volume there; default `/workspaces`) or {@link HOST_TARGET} (a bind
+   * sandbox's folder and everything in it at their own host paths; refused at `up` for a volume
+   * sandbox). `maxRepos`: how many repos and worktrees `up PATH` freezes in a folder at most.
    */
-  workspace: { mode: WorkspaceMode; target: string };
+  workspace: { target: string; maxRepos: number };
   /** The services the proxy holds credentials for. */
   services: {
     github: GitHubService;
@@ -552,19 +547,17 @@ export function validateConfig(raw: unknown): SandboxConfig {
   if (/\s/.test(image)) fail('image', 'must not contain whitespace');
 
   const workspaceRaw = obj(raw.workspace, 'workspace');
-  onlyKeys(workspaceRaw, ['mode', 'target'], 'workspace');
-  const wsMode = workspaceRaw.mode === undefined ? 'bind' : workspaceRaw.mode;
-  if (wsMode !== 'bind' && wsMode !== 'volume') {
-    fail('workspace.mode', 'must be "bind" or "volume"');
-  }
+  onlyKeys(workspaceRaw, ['target', 'maxRepos'], 'workspace');
   const target = workspaceRaw.target === undefined
     ? DEFAULT_TARGET
     : mountTarget(workspaceRaw.target, 'workspace.target');
-  if (wsMode === 'volume' && target === HOST_TARGET) {
-    fail(
-      'workspace.target',
-      `"${HOST_TARGET}" is for bind mode only; a volume workspace is mounted at a path (default ${DEFAULT_TARGET})`,
-    );
+  const maxRepos = workspaceRaw.maxRepos === undefined
+    ? DEFAULT_MAX_REPOS
+    : workspaceRaw.maxRepos;
+  if (
+    typeof maxRepos !== 'number' || !Number.isInteger(maxRepos) || maxRepos < 1
+  ) {
+    fail('workspace.maxRepos', 'must be a whole number, 1 or more');
   }
 
   const servicesRaw = obj(raw.services, 'services');
@@ -612,7 +605,7 @@ export function validateConfig(raw: unknown): SandboxConfig {
     egress: { allow, deny },
     git,
     image,
-    workspace: { mode: wsMode, target },
+    workspace: { target, maxRepos },
     services: {
       github,
       ...(claude === undefined ? {} : { claude }),
@@ -687,16 +680,17 @@ export const STARTER_CONFIG =
   // The base image the sandbox is built from.
   // "image": "${DEFAULT_IMAGE}",
   "workspace": {
-    // "bind": the folder you run "devc-sbx up" in is mounted; agents work in it and what they
-    // write lands in it on this machine. "volume": a Docker volume of its own instead, filled
-    // by cloning in the sandbox; nothing of the folder is mounted and work leaves only by push.
-    "mode": "bind",
-    // Where the folder you run "devc-sbx up" in is in the sandbox. A path: the folder is mounted
-    // there and everything in it at <target>/<its path in the folder>; "/workspaces" matches
-    // devc, so agent sessions keyed by the path match devc's. Worktree links must then be
-    // relative ("git worktree repair --relative-paths"). "host": the folder at its own path
-    // (bind mode only). In volume mode, where the volume is mounted.
+    // Where the workspace is in the sandbox. "devc-sbx up" (no PATH, the default) mounts a
+    // Docker volume of the sandbox's own there, filled by cloning in the sandbox; nothing of
+    // this machine is mounted and work leaves only by push. "devc-sbx up PATH" mounts that
+    // folder there instead, and everything in it at <target>/<its path in the folder>; what
+    // agents write lands in it on this machine. "/workspaces" matches devc, so agent sessions
+    // keyed by the path match devc's; worktree links must then be relative ("git worktree
+    // repair --relative-paths"). "host": the folder at its own path (a folder only, not a
+    // volume).
     "target": "${DEFAULT_TARGET}"
+    // The most repos and worktrees "devc-sbx up PATH" freezes in a folder.
+    // "maxRepos": ${DEFAULT_MAX_REPOS}
   },
 
   // ---- Services --------------------------------------------------------------------------

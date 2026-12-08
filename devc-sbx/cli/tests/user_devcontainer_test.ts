@@ -460,7 +460,7 @@ Deno.test('refused: owned keys, --name and devc-sbx labels', async () => {
       'devc-sbx.* labels',
     );
     await refused(
-      { runArgs: ['-l', 'devc-sbx.id=x'] },
+      { runArgs: ['-l', 'devc-sbx.name=x'] },
       ctx,
       'devc-sbx.* labels',
     );

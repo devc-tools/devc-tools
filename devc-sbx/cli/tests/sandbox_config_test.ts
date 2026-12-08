@@ -29,6 +29,7 @@ async function spec(f: string, raw: unknown = {}): Promise<SandboxSpec> {
     placeholder: PLACEHOLDER,
     network: 'devc-sbx-abc-int',
     containerName: 'devc-sbx-abc-sandbox',
+    hostname: 'abc',
     labels: { 'devc-sbx.folder': f, 'devc-sbx.profile': 'default' },
     caCertPath: '/h/.cache/devc-sbx/abc/ca.crt',
     gitconfigPath: '/h/.cache/devc-sbx/abc/gitconfig',
@@ -68,9 +69,11 @@ Deno.test('the merged config: env, mounts, network; no secrets in the sandbox', 
     assertEquals(c.runArgs, [
       '--network=devc-sbx-abc-int',
       '--name=devc-sbx-abc-sandbox',
+      '--hostname=abc',
       `--label=devc-sbx.folder=${f}`,
       '--label=devc-sbx.profile=default',
     ]);
+    assertEquals(c.name, 'devc-sbx abc');
     const mounts = c.mounts as string[];
     assertEquals(
       mounts.includes(`type=bind,source=${f}/a,target=${f}/a`),
@@ -166,8 +169,12 @@ Deno.test('volume mode: the workspace volume at the target, no folder mounts', a
   await withTemp(async (f) => {
     await makeRepo(`${f}/a`);
     const c = buildDevcontainerConfig({
-      ...(await spec(f, { workspace: { mode: 'volume' } })),
-      workspace: volumeWorkspace(f, 'devc-sbx-abc-workspace', '/workspaces'),
+      ...(await spec(f)),
+      workspace: volumeWorkspace(
+        '/h/.cache/devc-sbx/abc/devcontainer',
+        'devc-sbx-abc-workspace',
+        '/workspaces',
+      ),
     });
     assertEquals(
       c.workspaceMount,

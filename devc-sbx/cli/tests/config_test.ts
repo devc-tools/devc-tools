@@ -33,7 +33,7 @@ Deno.test('an empty config takes every default', () => {
     egress: { allow: ['*'], deny: [] },
     git: {},
     image: DEFAULT_IMAGE,
-    workspace: { mode: 'bind', target: '/workspaces' },
+    workspace: { target: '/workspaces', maxRepos: 500 },
     services: {
       github: {
         credential: { command: ['gh', 'auth', 'token'] },
@@ -96,7 +96,7 @@ Deno.test('a full config is kept as written', () => {
       "egress": { "allow": ["Registry.npmjs.org", "*.pypi.org"] },
       "git": { "name": "A B", "email": "a@b.c" },
       "image": "ubuntu:24.04",
-      "workspace": { "mode": "bind", "target": "host" },
+      "workspace": { "target": "host", "maxRepos": 20 },
       "services": {
         "github": {
           "credential": { "env": "GH_SBX_TOKEN" },
@@ -124,7 +124,7 @@ Deno.test('a full config is kept as written', () => {
   assertEquals(c.agents, ['claude', 'pi']);
   assertEquals(c.git, { name: 'A B', email: 'a@b.c' });
   assertEquals(c.image, 'ubuntu:24.04');
-  assertEquals(c.workspace, { mode: 'bind', target: 'host' });
+  assertEquals(c.workspace, { target: 'host', maxRepos: 20 });
 });
 
 Deno.test('each config error names its key', () => {
@@ -327,20 +327,20 @@ Deno.test('unsafe is refused with the removal message', () => {
 
 Deno.test('workspace.target: /workspaces by default; "host" or a plain absolute path off the reserved roots', () => {
   assertEquals(validateConfig({ workspace: {} }).workspace, {
-    mode: 'bind',
     target: '/workspaces',
+    maxRepos: 500,
   });
   assertEquals(
-    validateConfig({ workspace: { target: 'host' } }).workspace,
-    { mode: 'bind', target: 'host' },
+    validateConfig({ workspace: { target: 'host' } }).workspace.target,
+    'host',
   );
   assertEquals(
-    validateConfig({ workspace: { target: '/workspaces' } }).workspace,
-    { mode: 'bind', target: '/workspaces' },
+    validateConfig({ workspace: { target: '/workspaces' } }).workspace.target,
+    '/workspaces',
   );
   assertEquals(
-    validateConfig({ workspace: { target: '/srv/code/' } }).workspace,
-    { mode: 'bind', target: '/srv/code' },
+    validateConfig({ workspace: { target: '/srv/code/' } }).workspace.target,
+    '/srv/code',
   );
   refuses({ workspace: { name: 'x' } }, 'workspace.name');
   refuses({ workspace: 'host' }, 'workspace');
@@ -396,48 +396,39 @@ Deno.test('workspace.target: /workspaces by default; "host" or a plain absolute 
   assertEquals(reservedRootOf('/srv/etc'), null);
 });
 
-Deno.test('workspace.mode: bind by default, or volume; "host" is for bind mode only', () => {
-  assertEquals(validateConfig({}).workspace.mode, 'bind');
-  assertEquals(
-    validateConfig({ workspace: { mode: 'bind' } }).workspace,
-    { mode: 'bind', target: '/workspaces' },
-  );
-  assertEquals(
-    validateConfig({ workspace: { mode: 'volume' } }).workspace,
-    { mode: 'volume', target: '/workspaces' },
-  );
-  assertEquals(
-    validateConfig({ workspace: { mode: 'volume', target: '/srv/ws' } })
-      .workspace,
-    { mode: 'volume', target: '/srv/ws' },
-  );
-  assertEquals(
-    validateConfig({ workspace: { mode: 'bind', target: 'host' } }).workspace,
-    { mode: 'bind', target: 'host' },
-  );
-  for (const bad of ['Bind', 'clone', '', 3, null]) {
+Deno.test('workspace.mode is an unknown key; maxRepos is a whole number, 1 or more', () => {
+  for (const mode of ['bind', 'volume']) {
     const err = assertThrows(
-      () => validateConfig({ workspace: { mode: bad } }),
+      () => validateConfig({ workspace: { mode } }),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertEquals(err.message, 'config: workspace.mode: unknown key');
+  }
+  assertEquals(validateConfig({}).workspace.maxRepos, 500);
+  assertEquals(
+    validateConfig({ workspace: { maxRepos: 1 } }).workspace.maxRepos,
+    1,
+  );
+  assertEquals(
+    validateConfig({ workspace: { maxRepos: 2000 } }).workspace.maxRepos,
+    2000,
+  );
+  for (const bad of [0, -1, 1.5, '10', null, true]) {
+    const err = assertThrows(
+      () => validateConfig({ workspace: { maxRepos: bad } }),
       SandboxError,
     );
     assertEquals(err.code, 2);
     assertEquals(
       err.message,
-      'config: workspace.mode: must be "bind" or "volume"',
+      'config: workspace.maxRepos: must be a whole number, 1 or more',
     );
   }
-  const host = assertThrows(
-    () => validateConfig({ workspace: { mode: 'volume', target: 'host' } }),
-    SandboxError,
-  );
-  assertEquals(host.code, 2);
+  // "host" validates: it is refused at up, for a volume sandbox only.
   assertEquals(
-    host.message,
-    'config: workspace.target: "host" is for bind mode only; a volume workspace is mounted at a path (default /workspaces)',
-  );
-  refuses(
-    { workspace: { mode: 'volume', target: '/etc/x' } },
-    'workspace.target',
+    validateConfig({ workspace: { target: 'host' } }).workspace.target,
+    'host',
   );
 });
 

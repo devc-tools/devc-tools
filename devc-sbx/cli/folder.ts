@@ -15,6 +15,7 @@ import { relativeUnderPosix } from '@devc-tools/core/posix.ts';
 import { usageError } from './errors.ts';
 import { cacheRoot, configDir } from './paths.ts';
 
+/** `workspace.maxRepos`'s default. */
 export const DEFAULT_MAX_REPOS = 500;
 
 /** One `.git` (or bare repo) the walk found. */
@@ -411,7 +412,7 @@ export async function planFolder(
   const max = opts.maxRepos ?? DEFAULT_MAX_REPOS;
   if (found.length > max) {
     throw usageError(
-      `${folder} holds ${found.length} repos and worktrees, more than ${max}; pick a smaller folder or pass --max-repos ${found.length}`,
+      `${folder} holds ${found.length} git repos (more than ${max}); mount a smaller folder or raise workspace.maxRepos in config.jsonc`,
     );
   }
   const checkouts: Checkout[] = [];

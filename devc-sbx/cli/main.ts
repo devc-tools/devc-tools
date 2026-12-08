@@ -8,6 +8,7 @@ import {
   down,
   exec,
   init,
+  ls,
   reload,
   rm,
   status,
@@ -24,38 +25,49 @@ export const USAGE =
   `devc-sbx — a sandbox for agents whose GitHub access goes through a proxy
 
 Usage:
-  devc-sbx init                             write a starter ~/.config/devc-sbx/config.jsonc
-  devc-sbx up [folder] [--max-repos N]      start the sandbox for folder (default: here)
-  devc-sbx build [folder] [--max-repos N]   rebuild it: up, replacing it if it is running
-  devc-sbx down [folder]                    stop and remove it (volumes kept)
-  devc-sbx rm [folder] [--yes]              remove it with its volumes and state (asks first)
-  devc-sbx status [folder]                  containers, workspace, repos, policy
-  devc-sbx reload [folder]                  re-read repo rules and the GitHub token
-  devc-sbx exec [folder] [-- cmd…]          a shell (or cmd) in the sandbox
+  devc-sbx init                         write a starter ~/.config/devc-sbx/config.jsonc
+  devc-sbx up [PATH] [--name NAME]      start a sandbox (PATH: mount that folder; none: a
+                                        volume of its own, the sandbox "default")
+  devc-sbx build [PATH] [--name NAME]   rebuild it: up, replacing it if it is running
+  devc-sbx down [NAME]                  stop and remove it (volumes kept)
+  devc-sbx rm [NAME] [--yes]            remove it with its volumes and state (asks first)
+  devc-sbx status [NAME]                containers, workspace, repos, policy
+  devc-sbx ls                           list sandboxes
+  devc-sbx reload [NAME]                re-read repo rules and the GitHub token
+  devc-sbx exec [NAME] [-- cmd…]        a shell (or cmd) in the sandbox
   devc-sbx version
+
+NAME defaults to the sandbox for the current folder, else "default".
 
 Exit codes: 0 ok, 1 failure, 2 bad arguments/config/folder, 3 Docker or gh missing or
 logged out.`;
 
 interface Parsed {
   command: string;
-  folder?: string;
+  /** `up`/`build`'s PATH. */
+  path?: string;
+  /** `--name` for `up`/`build`; the NAME argument for the other commands. */
+  name?: string;
   flags: Set<string>;
-  maxRepos?: number;
   cmd: string[];
 }
 
 const FLAGS: Record<string, string[]> = {
   init: [],
-  up: ['--max-repos'],
-  build: ['--max-repos'],
+  up: ['--name'],
+  build: ['--name'],
   down: [],
   rm: ['--yes'],
   status: [],
+  ls: [],
   reload: [],
   exec: [],
   version: [],
 };
+
+/** Commands whose one argument is a PATH, and those whose one argument is a NAME. */
+const TAKES_PATH = ['up', 'build'];
+const TAKES_NAME = ['down', 'rm', 'status', 'reload', 'exec'];
 
 /** Parses argv. Throws (exit 2) on anything it does not know, `-p`/`--profile` included. */
 export function parseArgs(argv: string[]): Parsed {
@@ -65,7 +77,7 @@ export function parseArgs(argv: string[]): Parsed {
     throw usageError(`unknown command "${command}"\n\n${USAGE}`);
   }
   const parsed: Parsed = { command, flags: new Set(), cmd: [] };
-  const takesFolder = !['init', 'version'].includes(command);
+  let positional = false;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === '--' && command === 'exec') {
@@ -73,27 +85,25 @@ export function parseArgs(argv: string[]): Parsed {
       break;
     }
     if (a.startsWith('-')) {
-      const [name, inline] = a.split(/=(.*)/s, 2);
-      if (!FLAGS[command].includes(name)) {
+      const [flag, inline] = a.split(/=(.*)/s, 2);
+      if (!FLAGS[command].includes(flag)) {
         throw usageError(`unknown option "${a}" for ${command}`);
       }
-      if (name === '--max-repos') {
+      if (flag === '--name') {
         const v = inline ?? rest[++i];
-        const n = Number(v);
-        if (!Number.isInteger(n) || n < 1) {
-          throw usageError('--max-repos needs a positive whole number');
-        }
-        parsed.maxRepos = n;
+        if (v === undefined) throw usageError('--name needs a value');
+        parsed.name = v;
       } else {
-        if (inline !== undefined) throw usageError(`${name} takes no value`);
-        parsed.flags.add(name);
+        if (inline !== undefined) throw usageError(`${flag} takes no value`);
+        parsed.flags.add(flag);
       }
       continue;
     }
-    if (!takesFolder || parsed.folder !== undefined) {
-      throw usageError(`unexpected argument "${a}"`);
-    }
-    parsed.folder = a;
+    if (positional) throw usageError(`unexpected argument "${a}"`);
+    if (TAKES_PATH.includes(command)) parsed.path = a;
+    else if (TAKES_NAME.includes(command)) parsed.name = a;
+    else throw usageError(`unexpected argument "${a}"`);
+    positional = true;
   }
   return parsed;
 }
@@ -113,19 +123,21 @@ export async function run(argv: string[], deps?: Deps): Promise<number> {
     case 'init':
       return await init(d);
     case 'up':
-      return await up(d, p.folder, { maxRepos: p.maxRepos });
+      return await up(d, p.path, { name: p.name });
     case 'build':
-      return await build(d, p.folder, { maxRepos: p.maxRepos });
+      return await build(d, p.path, { name: p.name });
     case 'down':
-      return await down(d, p.folder);
+      return await down(d, p.name);
     case 'rm':
-      return await rm(d, p.folder, { yes: p.flags.has('--yes') });
+      return await rm(d, p.name, { yes: p.flags.has('--yes') });
     case 'status':
-      return await status(d, p.folder);
+      return await status(d, p.name);
+    case 'ls':
+      return await ls(d);
     case 'reload':
-      return await reload(d, p.folder);
+      return await reload(d, p.name);
     case 'exec':
-      return await exec(d, p.folder, p.cmd);
+      return await exec(d, p.name, p.cmd);
   }
   throw usageError(`unknown command "${p.command}"`);
 }

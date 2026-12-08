@@ -102,7 +102,10 @@ export function riskWarning(risks: readonly Risk[]): string | null {
 /** What the guards compare against: the host's devc-sbx dirs and the sandbox layer's targets. */
 export interface GuardContext {
   home: string;
-  /** The sandboxed folder: `${localWorkspaceFolder}`. */
+  /**
+   * `${localWorkspaceFolder}`: a bind sandbox's folder, or a volume sandbox's state
+   * `devcontainer/` dir (under `~/.cache/devc-sbx/`, so a user mount of it is refused).
+   */
   folder: string;
   /**
    * The folder's path in the sandbox: `${containerWorkspaceFolder}`. The folder itself without

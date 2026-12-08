@@ -1,9 +1,15 @@
-// Names and labels of a sandbox's Docker resources. Every name starts `devc-sbx-`, never
-// `devc-` alone, and every container carries `devc-sbx.id`: devc's own commands, which find
-// their containers by `devcontainer.local_folder`, never see these.
+// Names and labels of a sandbox's Docker resources, keyed by the sandbox's name. Every name starts
+// `devc-sbx-`, never `devc-` alone, and every container carries `devc-sbx.name`: devc's own
+// commands, which find their containers by `devcontainer.local_folder`, never see these.
 
-export const LABEL_ID = 'devc-sbx.id';
+import type { SandboxMode } from './names.ts';
+
+/** The sandbox's name, on its containers, network and volumes. */
+export const LABEL_NAME = 'devc-sbx.name';
 export const LABEL_ROLE = 'devc-sbx.role';
+/** `bind` or `volume`. */
+export const LABEL_MODE = 'devc-sbx.mode';
+/** A bind sandbox's folder (bind sandboxes only). */
 export const LABEL_FOLDER = 'devc-sbx.folder';
 export const LABEL_PROFILE = 'devc-sbx.profile';
 
@@ -20,40 +26,28 @@ export const PROXY_SECRETS_DIR = '/run/devc-sbx';
 /** Where the sandbox sees the proxy's CA certificate. */
 export const SANDBOX_CA_PATH = '/etc/devc-sbx/ca.crt';
 
-/** First 12 hex of sha256 of the folder's real path. */
-export async function sandboxId(realPath: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(realPath),
-  );
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-    .slice(0, 12);
-}
-
 export interface ResourceNames {
   network: string;
   proxy: string;
   sandbox: string;
 }
 
-export function resourceNames(id: string): ResourceNames {
+export function resourceNames(name: string): ResourceNames {
   return {
-    network: `devc-sbx-${id}-int`,
-    proxy: `devc-sbx-${id}-proxy`,
-    sandbox: `devc-sbx-${id}-sandbox`,
+    network: `devc-sbx-${name}-int`,
+    proxy: `devc-sbx-${name}-proxy`,
+    sandbox: `devc-sbx-${name}-sandbox`,
   };
 }
 
-/** Volume mode's workspace volume: one per sandbox, labelled {@link LABEL_ID}. */
-export function workspaceVolumeName(id: string): string {
-  return `devc-sbx-${id}-workspace`;
+/** A volume sandbox's workspace volume, labelled {@link LABEL_NAME}. */
+export function workspaceVolumeName(name: string): string {
+  return `devc-sbx-${name}-workspace`;
 }
 
-/** `herdr: true`'s herdr-core state volume: one per sandbox, labelled {@link LABEL_ID}. */
-export function herdrVolumeName(id: string): string {
-  return `devc-sbx-${id}-herdr-core`;
+/** The sandbox's herdr-core state volume, labelled {@link LABEL_NAME}. */
+export function herdrVolumeName(name: string): string {
+  return `devc-sbx-${name}-herdr-core`;
 }
 
 /** Where the herdr-core state volume is mounted: the remote user's core state directory. */
@@ -61,17 +55,19 @@ export const HERDR_STATE_TARGET = '/home/vscode/.local/state/herdr-core';
 
 export type Role = 'proxy' | 'sandbox';
 
-/** The labels every container of a sandbox carries. */
+/** The labels every container of a sandbox carries; {@link LABEL_FOLDER} for bind only. */
 export function containerLabels(
-  id: string,
+  name: string,
   role: Role,
-  folder: string,
+  mode: SandboxMode,
+  folder: string | null,
   profile: string,
 ): Record<string, string> {
   return {
-    [LABEL_ID]: id,
+    [LABEL_NAME]: name,
     [LABEL_ROLE]: role,
-    [LABEL_FOLDER]: folder,
+    [LABEL_MODE]: mode,
+    ...(mode === 'bind' && folder !== null ? { [LABEL_FOLDER]: folder } : {}),
     [LABEL_PROFILE]: profile,
   };
 }

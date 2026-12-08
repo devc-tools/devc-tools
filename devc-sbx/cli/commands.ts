@@ -1,7 +1,7 @@
-// The commands: up, down, rm, status, reload, exec, init. Every host effect goes through
+// The commands: up, down, rm, status, ls, reload, exec, init. Every host effect goes through
 // `Deps`, so tests drive them with a fake runner and a temp home.
 
-import { basename, fromFileUrl } from '@std/path';
+import { basename, fromFileUrl, resolve } from '@std/path';
 import {
   buildUpArgs,
   type ContainerInfo,
@@ -17,13 +17,26 @@ import { resolveRemoteEnv } from '@devc-tools/core/default_config.ts';
 import { mountSpecProblems, shellQuote } from '@devc-tools/core/mount_check.ts';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import {
+  DEFAULT_TARGET,
   HOST_TARGET,
   initConfig,
   loadConfig,
   type SandboxConfig,
-  type WorkspaceMode,
   writeNewFile,
 } from './config.ts';
+import {
+  checkName,
+  damagedStateError,
+  DEFAULT_NAME,
+  isValidName,
+  listSandboxes,
+  nameFromFolder,
+  readSandboxRecord,
+  resolveName,
+  type SandboxRecord,
+  writeSandboxRecord,
+} from './names.ts';
+import { hintLines } from './output.ts';
 import { LABEL_SOURCE, proxySourceHash } from './proxy_image.ts';
 import { EXIT, SandboxError, usageError } from './errors.ts';
 import {
@@ -58,7 +71,7 @@ import {
 import {
   containerLabels,
   herdrVolumeName,
-  LABEL_ID,
+  LABEL_NAME,
   LABEL_ROLE,
   labelArgs,
   PROXY_ALIAS,
@@ -69,7 +82,6 @@ import {
   PROXY_SECRETS_DIR,
   PROXY_STATE_DIR,
   resourceNames,
-  sandboxId,
   workspaceVolumeName,
 } from './resources.ts';
 import {
@@ -131,6 +143,8 @@ export interface Deps {
   runner: Runner;
   devcontainer: DevcontainerRunner;
   home: string;
+  /** The current folder: what `[NAME]` resolves from when no NAME is given. */
+  cwd: string;
   out(line: string): void;
   err(line: string): void;
   /** `Deno.build.os`. */
@@ -165,42 +179,37 @@ export function selfCommand(execPath: string, mainModule: string): string {
 }
 
 /**
- * The sandbox's Herdr machine name: herdr-core's own `clean_name` rule on the folder's basename
- * (lowercased; characters outside `[a-z0-9._-]` become `-`; leading ones not `[a-z0-9]` dropped;
- * at most 32 characters; `sandbox` when nothing is left).
+ * The sandbox's Herdr machine name: `devc-sbx-<name>`. The name rules (names.ts) keep it within
+ * herdr-core's own (`[a-z0-9._-]`, at most 32 characters).
  */
-export function herdrMachineName(folder: string): string {
-  const name = basename(folder)
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, '-')
-    .replace(/^[^a-z0-9]+/, '')
-    .slice(0, 32);
-  return name === '' ? 'sandbox' : name;
+export function herdrMachineName(name: string): string {
+  return `devc-sbx-${name}`;
 }
 
 /** `up`'s two `herdr:` lines: the `hc` commands that add the sandbox to Herdr and update it. */
-export function herdrLines(self: string, folder: string): string[] {
-  const name = herdrMachineName(folder);
-  const via = shellQuote(`${self} exec ${shellQuote(folder)} -- sh -c`);
+export function herdrLines(self: string, name: string): string[] {
+  const machine = herdrMachineName(name);
+  // Names are shell-safe by construction: no quoting of `name` needed.
+  const via = shellQuote(`${self} exec ${name} -- sh -c`);
   return [
-    `  herdr: add it to Herdr once: hc machine add --name ${name} --install --via ${via}`,
-    `  herdr: after a rebuild: hc machine update ${name}`,
+    `  herdr: add it to Herdr once: hc machine add --name ${machine} --install --via ${via}`,
+    `  herdr: after a rebuild: hc machine update ${machine}`,
   ];
 }
 
 /**
  * `up`'s `herdr:` lines, after asking the host's `hc` about this sandbox. Listed (a `--via`
- * machine named {@link herdrMachineName} whose command execs this folder): `up` runs
+ * machine named {@link herdrMachineName} whose command execs this sandbox): `up` runs
  * `hc machine update` itself, since a rebuilt sandbox has no herdr-core in it. Not listed: only the
  * `add` line. `hc` missing, or its answer unreadable: both lines, as `up` cannot tell. Never fails.
  */
 export async function herdrStatus(
   runner: Runner,
   self: string,
-  folder: string,
+  sandbox: string,
 ): Promise<string[]> {
-  const [add, update] = herdrLines(self, folder);
-  const name = herdrMachineName(folder);
+  const [add, update] = herdrLines(self, sandbox);
+  const name = herdrMachineName(sandbox);
   let machines: unknown;
   try {
     const ls = await runner.run('hc', ['machine', 'ls', '--json']);
@@ -211,8 +220,8 @@ export async function herdrStatus(
   }
   if (!Array.isArray(machines)) return [add, update];
   // hc's `target` for a --via machine is the --via command as given (`hc machine ls --json`,
-  // hc 0.1.23). Match its folder part only, so a moved devc-sbx binary still matches.
-  const tail = ` exec ${shellQuote(folder)} -- sh -c`;
+  // hc 0.1.23). Match its sandbox part only, so a moved devc-sbx binary still matches.
+  const tail = ` exec ${sandbox} -- sh -c`;
   const listed = machines.some((m) =>
     m !== null && typeof m === 'object' && m.name === name && m.via === true &&
     typeof m.target === 'string' && m.target.endsWith(tail)
@@ -237,6 +246,7 @@ export function defaultDeps(): Deps {
     runner: realRunner,
     devcontainer: selfExecDevcontainerRunner,
     home,
+    cwd: Deno.cwd(),
     out: (l) => console.log(l),
     err: (l) => console.error(l),
     platform: Deno.build.os,
@@ -251,12 +261,14 @@ export function defaultDeps(): Deps {
   };
 }
 
-/** The folder's real path (cwd by default); it must be a directory. */
-export async function resolveFolder(arg: string | undefined): Promise<string> {
-  const path = arg ?? Deno.cwd();
+/** The real path of `up`'s PATH (relative to `cwd`); it must be a directory. */
+export async function resolveFolder(
+  path: string,
+  cwd: string = Deno.cwd(),
+): Promise<string> {
   let real: string;
   try {
-    real = await Deno.realPath(path);
+    real = await Deno.realPath(resolve(cwd, path));
   } catch {
     throw usageError(`no such folder: ${path}`);
   }
@@ -365,10 +377,9 @@ async function savedRisks(paths: StatePaths): Promise<Risk[] | null> {
 
 /** What the last `up` mounted as the workspace (`StatePaths.workspace`). */
 export interface WorkspaceState {
-  mode: WorkspaceMode;
   /** The workspace's path in the sandbox. */
   target: string;
-  /** Volume mode's workspace volume. */
+  /** A volume sandbox's workspace volume. */
   volume?: string;
 }
 
@@ -377,9 +388,7 @@ async function readWorkspaceState(
 ): Promise<WorkspaceState | null> {
   try {
     const raw = JSON.parse(await Deno.readTextFile(paths.workspace));
-    return raw?.mode === 'bind' || raw?.mode === 'volume'
-      ? raw as WorkspaceState
-      : null;
+    return typeof raw?.target === 'string' ? raw as WorkspaceState : null;
   } catch {
     return null;
   }
@@ -403,7 +412,8 @@ async function userDevcontainer(
 }
 
 export interface UpOptions {
-  maxRepos?: number;
+  /** `--name`: the sandbox's name (default: the folder's with PATH, `default` without). */
+  name?: string;
   /** `build`: replace a running sandbox instead of stopping at "already up". */
   rebuild?: boolean;
 }
@@ -413,38 +423,120 @@ async function planWithConfig(
   deps: Deps,
   folder: string,
   config: SandboxConfig,
-  maxRepos?: number,
 ): Promise<FolderPlan> {
   return await planFolder(folder, {
     home: deps.home,
-    maxRepos,
+    maxRepos: config.workspace.maxRepos,
     target: config.workspace.target === HOST_TARGET
       ? undefined
       : config.workspace.target,
   });
 }
 
+/** `"devc-sbx up"` for the default sandbox, else with `--name`: what starts sandbox `name`. */
+function upCommand(name: string): string {
+  return name === DEFAULT_NAME ? 'devc-sbx up' : `devc-sbx up --name ${name}`;
+}
+
+/** Exit 2: no sandbox has this name. */
+function unknownSandbox(name: string): SandboxError {
+  return usageError(`no sandbox named ${name}; "devc-sbx ls" lists them`);
+}
+
+/**
+ * Which sandbox `up [PATH] [--name NAME]` is about, before Docker is touched: its record (the
+ * existing one, or the one a new sandbox gets) and whether it is new. Refuses a PATH that does
+ * not match the record and a bind folder that is gone. `build` treats a damaged record as none.
+ */
+async function upTarget(
+  deps: Deps,
+  pathArg: string | undefined,
+  opts: UpOptions,
+): Promise<{ record: SandboxRecord; isNew: boolean }> {
+  const real = pathArg === undefined
+    ? null
+    : await resolveFolder(pathArg, deps.cwd);
+  const name = opts.name !== undefined
+    ? checkName(opts.name)
+    : real !== null
+    ? nameFromFolder(real)
+    : DEFAULT_NAME;
+  let existing: SandboxRecord | null;
+  try {
+    existing = await readSandboxRecord(deps.home, name);
+  } catch (err) {
+    if (!opts.rebuild || !(err instanceof SandboxError)) throw err;
+    existing = null;
+  }
+  if (existing === null) {
+    return {
+      isNew: true,
+      record: real === null
+        ? { name, mode: 'volume' }
+        : { name, mode: 'bind', folder: real },
+    };
+  }
+  if (existing.mode === 'volume') {
+    if (real !== null) {
+      throw usageError(
+        `sandbox "${name}" is a volume sandbox; "devc-sbx rm ${name}" first, or pick another name`,
+      );
+    }
+    return { isNew: false, record: existing };
+  }
+  const folder = existing.folder!;
+  if (real !== null && real !== folder) {
+    throw usageError(
+      `sandbox "${name}" mounts ${folder}; use --name for another sandbox`,
+    );
+  }
+  let isDir = false;
+  try {
+    isDir = (await Deno.stat(folder)).isDirectory;
+  } catch { /* gone */ }
+  if (!isDir) {
+    throw usageError(
+      `sandbox "${name}" mounts ${folder}, which no longer exists; "devc-sbx rm ${name}" removes the sandbox`,
+    );
+  }
+  return { isNew: false, record: existing };
+}
+
+/**
+ * `up [PATH] [--name NAME]`: starts the sandbox. Without PATH a volume sandbox (`default` unless
+ * named), with PATH a bind sandbox on that folder (named after it unless named); an existing
+ * sandbox restarts as it was created.
+ */
 export async function up(
   deps: Deps,
-  folderArg: string | undefined,
+  pathArg: string | undefined,
   opts: UpOptions = {},
 ): Promise<number> {
-  const folder = await resolveFolder(folderArg);
-  assertFolderAllowed(folder, deps.home);
+  const { record, isNew } = await upTarget(deps, pathArg, opts);
+  const name = record.name;
+  const volumeMode = record.mode === 'volume';
+  const folder = record.folder ?? null;
+  if (folder !== null) assertFolderAllowed(folder, deps.home);
   const profile = DEFAULT_PROFILE;
   const { config } = await loadConfig(deps.home, profile);
+  if (volumeMode && config.workspace.target === HOST_TARGET) {
+    throw usageError(
+      `config: workspace.target: "${HOST_TARGET}" is for a sandbox on a folder (devc-sbx up PATH); a volume sandbox needs a path such as ${DEFAULT_TARGET}`,
+    );
+  }
   const userFile = await userDevcontainer(deps.home, profile);
 
-  const id = await sandboxId(folder);
-  const volumeMode = config.workspace.mode === 'volume';
-  // Volume mode never walks, mounts or reads the folder: it only names the sandbox.
-  const plan = volumeMode
+  const paths = statePaths(deps.home, name);
+  // A volume sandbox never walks, mounts or reads any folder of this machine; the devcontainer
+  // CLI's local folder is its state's devcontainer/ dir.
+  const plan = folder === null
     ? null
-    : await planWithConfig(deps, folder, config, opts.maxRepos);
+    : await planWithConfig(deps, folder, config);
+  const localFolder = folder ?? paths.devcontainerDir;
   const workspace: WorkspaceSpec = plan === null
     ? volumeWorkspace(
-      folder,
-      workspaceVolumeName(id),
+      localFolder,
+      workspaceVolumeName(name),
       config.workspace.target,
     )
     : bindWorkspace(plan);
@@ -452,7 +544,7 @@ export async function up(
   // The user file's guards and missing bind sources, before Docker is touched.
   const guardCtx = {
     home: deps.home,
-    folder,
+    folder: localFolder,
     containerFolder: workspace.workspaceFolder,
     ...ownedTargetsFor(plan, volumeMode ? config.workspace.target : null),
   };
@@ -470,24 +562,44 @@ export async function up(
   const docker = new Docker(deps.runner);
   await docker.assertRunning();
 
-  const names = resourceNames(id);
-  const paths = statePaths(deps.home, id);
-  const proxyLabels = containerLabels(id, 'proxy', folder, profile);
-  const sandboxLabels = containerLabels(id, 'sandbox', folder, profile);
+  const names = resourceNames(name);
+  const proxyLabels = containerLabels(
+    name,
+    'proxy',
+    record.mode,
+    folder,
+    profile,
+  );
+  const sandboxLabels = containerLabels(
+    name,
+    'sandbox',
+    record.mode,
+    folder,
+    profile,
+  );
   if (/[,"]/.test(paths.dir)) {
     throw usageError(
       `${paths.dir} holds a comma or quote and cannot be mounted`,
     );
   }
 
-  const existing = await docker.containers(id);
+  const existing = await docker.containers(name);
+  if (isNew && !opts.rebuild) {
+    // Labelled resources without a record: not a sandbox `up` can restart as it was.
+    if (
+      existing.length > 0 || (await docker.volumes(name)).length > 0 ||
+      await docker.networkExists(names.network)
+    ) {
+      throw damagedStateError();
+    }
+  }
   const proxyRow = byRole(existing, 'proxy');
   const sandboxRow = byRole(existing, 'sandbox');
   if (
     !opts.rebuild && proxyRow?.state === 'running' &&
     sandboxRow?.state === 'running'
   ) {
-    deps.out(`devc-sbx: ${folder} is already up (${names.sandbox}).`);
+    deps.out(`devc-sbx: ${name} is already up (${names.sandbox}).`);
     deps.out(
       'Run "devc-sbx build" to pick up folder or config changes,',
     );
@@ -499,6 +611,8 @@ export async function up(
   const token = await githubCredential(config.services.github.credential, deps);
   const claude = await claudeCredential(config, deps);
   const jira = await jiraCredential(config, deps);
+  // The sandbox exists from here on: before the first Docker resource is created.
+  if (isNew) await writeSandboxRecord(deps.home, record);
   await docker.removeContainers(existing.map((r) => r.id));
 
   // The sandbox's devcontainer config, checked by the devcontainer CLI's own merged view (which
@@ -526,20 +640,23 @@ export async function up(
     placeholder,
     network: names.network,
     containerName: names.sandbox,
-    labels: {
-      'devc-sbx.folder': sandboxLabels['devc-sbx.folder'],
-      'devc-sbx.profile': profile,
-    },
+    hostname: name,
+    // The name and role labels are the devcontainer CLI's --id-label ones.
+    labels: Object.fromEntries(
+      Object.entries(sandboxLabels).filter(([k]) =>
+        k !== LABEL_NAME && k !== LABEL_ROLE
+      ),
+    ),
     caCertPath: paths.caCert,
     gitconfigPath: paths.gitconfig,
     agentNotePath: paths.agentNote,
     loginEnvPath: paths.loginEnv,
     userLayer: userFile.layer,
     claudePlaceholder,
-    herdrVolume: herdrVolumeName(id),
+    herdrVolume: herdrVolumeName(name),
   };
   const merged = buildDevcontainerConfig(sandboxSpec);
-  const problems = mountSpecProblems(merged, folder);
+  const problems = mountSpecProblems(merged, localFolder);
   if (problems.length > 0) {
     throw new SandboxError(
       [
@@ -556,13 +673,13 @@ export async function up(
   const read = await deps.devcontainer.run([
     'read-configuration',
     '--workspace-folder',
-    folder,
+    localFolder,
     '--config',
     paths.devcontainerJson,
     '--include-merged-configuration',
     '--include-features-configuration',
     '--id-label',
-    `${LABEL_ID}=${id}`,
+    `${LABEL_NAME}=${name}`,
     '--id-label',
     `${LABEL_ROLE}=sandbox`,
   ]);
@@ -607,7 +724,7 @@ export async function up(
   }
 
   await docker.ensureInternalNetwork(names.network, {
-    [LABEL_ID]: id,
+    [LABEL_NAME]: name,
   });
   // The proxy listens only on its address in these subnets, so it is not reachable from other
   // containers on the default bridge network it joins for internet access.
@@ -615,10 +732,12 @@ export async function up(
   await docker.ensureVolume(PROXY_CACHE_VOLUME, {});
   if (volumeMode) {
     // Kept by `down`; `devc-sbx rm` removes it (by this label).
-    await docker.ensureVolume(workspaceVolumeName(id), { [LABEL_ID]: id });
+    await docker.ensureVolume(workspaceVolumeName(name), {
+      [LABEL_NAME]: name,
+    });
   }
   // herdr-core's state and the Herdr app's layout; kept by `down`, removed by `rm` (by label).
-  await docker.ensureVolume(herdrVolumeName(id), { [LABEL_ID]: id });
+  await docker.ensureVolume(herdrVolumeName(name), { [LABEL_NAME]: name });
 
   const user = await proxyUser(deps, docker);
   const userArgs = user === null ? [] : ['--user', user];
@@ -732,13 +851,12 @@ export async function up(
   );
   await writeInPlace(
     paths.agentNote,
-    agentNoteText(config.workspace.mode, workspace.workspaceFolder),
+    agentNoteText(record.mode, workspace.workspaceFolder),
     0o644,
   );
   const state: WorkspaceState = {
-    mode: config.workspace.mode,
     target: workspace.workspaceFolder,
-    ...(volumeMode ? { volume: workspaceVolumeName(id) } : {}),
+    ...(volumeMode ? { volume: workspaceVolumeName(name) } : {}),
   };
   await writeInPlace(
     paths.workspace,
@@ -749,14 +867,14 @@ export async function up(
   printWarnings(deps, risks);
   deps.out('Starting the sandbox container…');
   const args = buildUpArgs({
-    localFolder: folder,
+    localFolder,
     worktree: false,
     rebuild: true,
     noCache: false,
     mergedConfigPath: paths.devcontainerJson,
     mode: 'zero-config',
     idLabels: [
-      `${LABEL_ID}=${id}`,
+      `${LABEL_NAME}=${name}`,
       `${LABEL_ROLE}=sandbox`,
     ],
   });
@@ -776,7 +894,11 @@ export async function up(
     remoteWorkspaceFolder: String(
       outcome.remoteWorkspaceFolder ?? workspace.workspaceFolder,
     ),
-    remoteEnv: resolveRemoteEnv(merged, workspace.workspaceFolder, folder),
+    remoteEnv: resolveRemoteEnv(
+      merged,
+      workspace.workspaceFolder,
+      localFolder,
+    ),
   };
   await writeInPlace(
     paths.connection,
@@ -792,7 +914,7 @@ export async function up(
     );
   }
 
-  deps.out(`devc-sbx is up for ${folder}`);
+  deps.out(`devc-sbx is up for ${name}`);
   if (plan !== null) {
     deps.out(
       `  repos: ${
@@ -804,7 +926,7 @@ export async function up(
   } else {
     deps.out(
       `  workspace: ${
-        volumeLine(workspaceVolumeName(id), workspace.workspaceFolder)
+        volumeLine(workspaceVolumeName(name), workspace.workspaceFolder)
       }`,
     );
   }
@@ -812,10 +934,14 @@ export async function up(
   if (claude === null && config.agents.some((a) => CLAUDE_AGENTS.includes(a))) {
     deps.out(CLAUDE_NOT_CONFIGURED_NOTE);
   }
-  for (const l of await herdrStatus(deps.runner, deps.self, folder)) {
+  for (const l of await herdrStatus(deps.runner, deps.self, name)) {
     deps.out(l);
   }
-  deps.out('Open a shell in it with "devc-sbx exec".');
+  deps.out(
+    `Open a shell in it with "devc-sbx exec${
+      name === DEFAULT_NAME ? '' : ` ${name}`
+    }".`,
+  );
   return EXIT.ok;
 }
 
@@ -843,47 +969,121 @@ async function jiraLogin(
  */
 export async function build(
   deps: Deps,
-  folderArg: string | undefined,
+  pathArg: string | undefined,
   opts: UpOptions = {},
 ): Promise<number> {
-  return await up(deps, folderArg, { ...opts, rebuild: true });
+  return await up(deps, pathArg, { ...opts, rebuild: true });
+}
+
+/**
+ * The sandbox `[NAME]` names: `arg`, else the bind sandbox holding the current folder, else
+ * `default`. A name that is not a valid one is an unknown sandbox (exit 2), before Docker.
+ */
+async function sandboxName(
+  deps: Deps,
+  arg: string | undefined,
+): Promise<string> {
+  const name = await resolveName(deps.home, deps.cwd, arg);
+  if (!isValidName(name)) throw unknownSandbox(name);
+  return name;
+}
+
+/**
+ * The record of sandbox `name`, or null for one whose record is missing or damaged but whose
+ * labelled containers, volumes or network exist. Neither: exit 2 (no such sandbox).
+ */
+async function knownSandbox(
+  deps: Deps,
+  docker: Docker,
+  name: string,
+): Promise<SandboxRecord | null> {
+  try {
+    const record = await readSandboxRecord(deps.home, name);
+    if (record !== null) return record;
+  } catch (err) {
+    if (err instanceof SandboxError) return null; // damaged: it exists
+    throw err;
+  }
+  if (
+    (await docker.containers(name)).length > 0 ||
+    (await docker.volumes(name)).length > 0 ||
+    await docker.networkExists(resourceNames(name).network)
+  ) {
+    return null;
+  }
+  throw unknownSandbox(name);
 }
 
 /** Stops and removes the containers and the network. */
 export async function down(
   deps: Deps,
-  folderArg: string | undefined,
+  nameArg: string | undefined,
 ): Promise<number> {
-  const folder = await resolveFolder(folderArg);
-  const id = await sandboxId(folder);
-  const names = resourceNames(id);
+  const name = await sandboxName(deps, nameArg);
+  const names = resourceNames(name);
   const docker = new Docker(deps.runner);
   await docker.assertRunning();
-  const rows = await docker.containers(id);
+  await knownSandbox(deps, docker, name);
+  const rows = await docker.containers(name);
   await docker.removeContainers(rows.map((r) => r.id));
   const removedNetwork = await docker.removeNetwork(names.network);
   deps.out(
     rows.length === 0 && !removedNetwork
-      ? `devc-sbx: nothing was running for ${folder}`
-      : `devc-sbx: stopped and removed the sandbox for ${folder} (volumes kept)`,
+      ? `devc-sbx: nothing was running for ${name}`
+      : `devc-sbx: stopped and removed the sandbox ${name} (volumes kept)`,
   );
+  return EXIT.ok;
+}
+
+/** Lists every sandbox with a record: name, mode, state and workspace. */
+export async function ls(deps: Deps): Promise<number> {
+  const docker = new Docker(deps.runner);
+  await docker.assertRunning();
+  const records = await listSandboxes(deps.home);
+  if (records.length === 0) {
+    deps.out('No sandboxes.');
+    for (const l of hintLines([['devc-sbx up', 'start one']])) deps.out(l);
+    return EXIT.ok;
+  }
+  const rows: string[][] = [['NAME', 'MODE', 'STATE', 'WORKSPACE']];
+  for (const r of records) {
+    const containers = await docker.containers(r.name);
+    const running = ['proxy', 'sandbox'].every((role) =>
+      byRole(containers, role)?.state === 'running'
+    );
+    rows.push([
+      r.name,
+      r.mode,
+      running ? 'running' : 'stopped',
+      r.folder ?? workspaceVolumeName(r.name),
+    ]);
+  }
+  const widths = [10, 8, 10].map((min, i) =>
+    Math.max(min, ...rows.map((row) => row[i].length + 2))
+  );
+  for (const row of rows) {
+    deps.out(
+      row.map((cell, i) => i < widths.length ? cell.padEnd(widths[i]) : cell)
+        .join(''),
+    );
+  }
   return EXIT.ok;
 }
 
 export async function status(
   deps: Deps,
-  folderArg: string | undefined,
+  nameArg: string | undefined,
 ): Promise<number> {
-  const folder = await resolveFolder(folderArg);
-  const id = await sandboxId(folder);
-  const names = resourceNames(id);
-  const paths = statePaths(deps.home, id);
-  deps.out(`folder: ${folder}`);
-  deps.out(`sandbox id: ${id}`);
+  const name = await sandboxName(deps, nameArg);
+  const names = resourceNames(name);
+  const paths = statePaths(deps.home, name);
 
   const docker = new Docker(deps.runner);
   await docker.assertRunning();
-  const rows = await docker.containers(id);
+  const record = await knownSandbox(deps, docker, name);
+  deps.out(`sandbox: ${name}`);
+  if (record?.folder !== undefined) deps.out(`folder: ${record.folder}`);
+  const rows = await docker.containers(name);
   for (const role of ['proxy', 'sandbox']) {
     const r = byRole(rows, role);
     deps.out(
@@ -908,32 +1108,32 @@ export async function status(
   }
 
   const saved = await readWorkspaceState(paths);
-  const mode: WorkspaceMode = saved?.mode ?? config?.workspace.mode ?? 'bind';
   const sandboxRunning = byRole(rows, 'sandbox')?.state === 'running';
-  if (config !== null && config.workspace.mode !== mode) {
-    deps.out(
-      `workspace mode: the sandbox is ${mode}, the config says ${config.workspace.mode}; "devc-sbx build" to apply`,
-    );
-  }
 
   let plan: FolderPlan | null = null;
   let volumeTarget: string | null = null;
-  if (mode === 'volume') {
-    const volume = saved?.volume ?? workspaceVolumeName(id);
-    volumeTarget = saved?.target ?? config?.workspace.target ?? '/workspaces';
+  if (record === null) {
+    deps.out(`workspace: ${damagedStateError().message}`);
+  } else if (record.mode === 'volume') {
+    const volume = saved?.volume ?? workspaceVolumeName(name);
+    volumeTarget = saved?.target ??
+      (config === null || config.workspace.target === HOST_TARGET
+        ? DEFAULT_TARGET
+        : config.workspace.target);
     deps.out(
       `workspace: ${volumeLine(volume, volumeTarget)}${
         (await docker.volumeExists(volume)) ? '' : ' (not created yet)'
       }`,
     );
     if (sandboxRunning) {
-      for (const l of await unpushedWork(deps, folder, volumeTarget)) {
+      for (const l of await unpushedWork(deps, name, volumeTarget)) {
         deps.out(`  ${l}`);
       }
     } else {
-      deps.out('  start it (devc-sbx up) to see unpushed work');
+      deps.out(`  start it (${upCommand(name)}) to see unpushed work`);
     }
   } else {
+    const folder = record.folder!;
     try {
       plan = config === null
         ? await planFolder(folder, { home: deps.home })
@@ -977,10 +1177,11 @@ export async function status(
     const user = await userDevcontainer(deps.home, DEFAULT_PROFILE);
     deps.out(`user devcontainer: ${user.path ?? 'none'}`);
     if (user.path !== null && config !== null) {
+      const localFolder = record?.folder ?? paths.devcontainerDir;
       userRisks = (await guardUserLayer(user.layer, user.path, {
         home: deps.home,
-        folder,
-        containerFolder: volumeTarget ?? plan?.workspaceFolder ?? folder,
+        folder: localFolder,
+        containerFolder: volumeTarget ?? plan?.workspaceFolder ?? localFolder,
         ...ownedTargetsFor(plan, volumeTarget),
       })).risks;
     }
@@ -1003,17 +1204,17 @@ export async function status(
 /** Re-resolves the policy and credential for the running proxy, then SIGHUPs it. */
 export async function reload(
   deps: Deps,
-  folderArg: string | undefined,
+  nameArg: string | undefined,
 ): Promise<number> {
-  const folder = await resolveFolder(folderArg);
-  const id = await sandboxId(folder);
-  const paths = statePaths(deps.home, id);
+  const name = await sandboxName(deps, nameArg);
+  const paths = statePaths(deps.home, name);
   const docker = new Docker(deps.runner);
   await docker.assertRunning();
-  const proxy = byRole(await docker.containers(id), 'proxy');
+  await knownSandbox(deps, docker, name);
+  const proxy = byRole(await docker.containers(name), 'proxy');
   if (proxy === undefined || proxy.state !== 'running') {
     throw new SandboxError(
-      `no running sandbox for ${folder}; start one with "devc-sbx up"`,
+      `no running sandbox for ${name}; start one with "${upCommand(name)}"`,
     );
   }
   // By the label, not by assuming the default: profiles drop in here.
@@ -1090,7 +1291,7 @@ export async function reload(
   ) {
     // acli's stored login names the site and email: log in again, through the reloaded proxy.
     await jiraLogin(
-      (cmd) => execCaptured(deps, folder, cmd),
+      (cmd) => execCaptured(deps, name, cmd),
       nowJira.placeholder,
       config.services.jira!,
     );
@@ -1172,12 +1373,12 @@ export function unpushedLines(stdout: string): string[] {
 /** The running sandbox's unpushed work under `target`, as {@link unpushedLines}. */
 async function unpushedWork(
   deps: Deps,
-  folder: string,
+  name: string,
   target: string,
 ): Promise<string[]> {
   let result: { code: number; stdout: string };
   try {
-    result = await execCaptured(deps, folder, [
+    result = await execCaptured(deps, name, [
       'sh',
       '-c',
       UNPUSHED_SCRIPT,
@@ -1201,38 +1402,35 @@ async function unpushedWork(
 }
 
 /**
- * Removes the sandbox for the folder: its containers and network, the volumes labelled with its
- * id, and its state dir; after listing them (and, in volume mode, the unpushed work) and asking.
- * Never the folder, the proxy's shared cache or an unlabelled volume.
+ * Removes the sandbox `name`: its containers and network, the volumes labelled with its name,
+ * and its state dir (the record with it); after listing them (and, for a volume sandbox, the
+ * unpushed work) and asking. Never a bind sandbox's folder, the proxy's shared cache or an
+ * unlabelled volume.
  */
 export async function rm(
   deps: Deps,
-  folderArg: string | undefined,
+  nameArg: string | undefined,
   opts: { yes?: boolean } = {},
 ): Promise<number> {
-  const folder = await resolveFolder(folderArg);
-  const id = await sandboxId(folder);
-  const names = resourceNames(id);
-  const paths = statePaths(deps.home, id);
+  const name = await sandboxName(deps, nameArg);
+  const names = resourceNames(name);
+  const paths = statePaths(deps.home, name);
   const docker = new Docker(deps.runner);
   await docker.assertRunning();
-  const rows = await docker.containers(id);
+  const record = await knownSandbox(deps, docker, name);
+  const rows = await docker.containers(name);
   const network = await docker.networkExists(names.network);
-  const volumes = await docker.volumes(id);
+  const volumes = await docker.volumes(name);
   let stateDir = true;
   try {
     await Deno.lstat(paths.dir);
   } catch {
     stateDir = false;
   }
-  if (rows.length === 0 && !network && volumes.length === 0 && !stateDir) {
-    deps.out(`devc-sbx: no sandbox for ${folder}`);
-    return EXIT.ok;
-  }
 
-  const workspaceVolume = workspaceVolumeName(id);
+  const workspaceVolume = workspaceVolumeName(name);
   const sandbox = byRole(rows, 'sandbox');
-  deps.out(`devc-sbx rm removes the sandbox for ${folder}:`);
+  deps.out(`devc-sbx rm removes the sandbox ${name}:`);
   for (const r of rows) deps.out(`  container ${r.name} (${r.state})`);
   if (network) deps.out(`  network ${names.network}`);
   for (const v of volumes) {
@@ -1241,12 +1439,14 @@ export async function rm(
     if (sandbox?.state === 'running') {
       const target = (await readWorkspaceState(paths))?.target ??
         '/workspaces';
-      for (const l of await unpushedWork(deps, folder, target)) {
+      for (const l of await unpushedWork(deps, name, target)) {
         deps.out(`    ${l}`);
       }
     } else {
       deps.out(
-        '    the sandbox is not running, so unpushed work cannot be listed; run devc-sbx up to see it first',
+        `    the sandbox is not running, so unpushed work cannot be listed; run ${
+          upCommand(name)
+        } to see it first`,
       );
     }
   }
@@ -1255,7 +1455,9 @@ export async function rm(
       `  state ${paths.dir} (policy, credential, generated config)`,
     );
   }
-  deps.out(`  the folder ${folder} is not touched`);
+  if (record?.folder !== undefined) {
+    deps.out(`  the folder ${record.folder} is not touched`);
+  }
 
   if (!opts.yes) {
     if (!deps.isTty) {
@@ -1273,23 +1475,23 @@ export async function rm(
   await docker.removeNetwork(names.network);
   await docker.removeVolumes(volumes);
   if (stateDir) await Deno.remove(paths.dir, { recursive: true });
-  deps.out(`devc-sbx: removed the sandbox for ${folder}`);
+  deps.out(`devc-sbx: removed the sandbox ${name}`);
   return EXIT.ok;
 }
 
-/** How to reach the running sandbox container, for devc-core's exec argv builder. */
+/** How to reach the running sandbox `name`, for devc-core's exec argv builder. */
 export async function sandboxConnection(
   deps: Deps,
-  folder: string,
+  name: string,
 ): Promise<ContainerInfo> {
-  const id = await sandboxId(folder);
-  const paths = statePaths(deps.home, id);
+  const paths = statePaths(deps.home, name);
   const docker = new Docker(deps.runner);
   await docker.assertRunning();
-  const sandbox = byRole(await docker.containers(id), 'sandbox');
+  await knownSandbox(deps, docker, name);
+  const sandbox = byRole(await docker.containers(name), 'sandbox');
   if (sandbox === undefined || sandbox.state !== 'running') {
     throw new SandboxError(
-      `no running sandbox for ${folder}; start one with "devc-sbx up"`,
+      `no running sandbox for ${name}; start one with "${upCommand(name)}"`,
     );
   }
   let saved: Partial<ContainerInfo> = {};
@@ -1299,7 +1501,7 @@ export async function sandboxConnection(
   return {
     containerId: sandbox.id,
     remoteUser: saved.remoteUser ?? 'root',
-    remoteWorkspaceFolder: saved.remoteWorkspaceFolder ?? folder,
+    remoteWorkspaceFolder: saved.remoteWorkspaceFolder ?? DEFAULT_TARGET,
     remoteEnv: saved.remoteEnv ?? {},
   };
 }
@@ -1307,10 +1509,10 @@ export async function sandboxConnection(
 /** A shell (or `cmd`) in the sandbox, through devc-core's `docker exec` argv builder. */
 export async function exec(
   deps: Deps,
-  folderArg: string | undefined,
+  nameArg: string | undefined,
   cmd: string[],
 ): Promise<number> {
-  const info = await sandboxConnection(deps, await resolveFolder(folderArg));
+  const info = await sandboxConnection(deps, await sandboxName(deps, nameArg));
   const argv = dockerExecArgv(info, {
     interactive: true,
     tty: deps.isTty,
@@ -1322,10 +1524,10 @@ export async function exec(
 /** `cmd` in the sandbox with its output captured (no terminal). */
 export async function execCaptured(
   deps: Deps,
-  folder: string,
+  name: string,
   cmd: string[],
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  const info = await sandboxConnection(deps, folder);
+  const info = await sandboxConnection(deps, name);
   return await deps.runner.run('docker', dockerExecArgv(info, { cmd }));
 }
 

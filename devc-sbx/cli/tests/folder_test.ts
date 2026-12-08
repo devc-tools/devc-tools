@@ -251,14 +251,18 @@ Deno.test('/, $HOME and devc-sbx own dirs are refused', async () => {
   });
 });
 
-Deno.test('more repos than --max-repos is refused, and the limit can be raised', async () => {
+Deno.test('more repos than workspace.maxRepos is refused, and the limit can be raised', async () => {
   await withTemp(async (f) => {
     for (const n of ['a', 'b', 'c']) await makeRepo(`${f}/${n}`);
     const err = await assertRejects(
       () => planFolder(f, { home: HOME, maxRepos: 2 }),
       SandboxError,
     );
-    assertStringIncludes(err.message, '--max-repos 3');
+    assertEquals(err.code, 2);
+    assertEquals(
+      err.message,
+      `${f} holds 3 git repos (more than 2); mount a smaller folder or raise workspace.maxRepos in config.jsonc`,
+    );
     assertEquals(
       (await planFolder(f, { home: HOME, maxRepos: 3 })).checkouts.length,
       3,

@@ -9,7 +9,12 @@ import {
   readCredential,
 } from './credential.ts';
 import { DEFAULT_GITHUB_CREDENTIAL } from './config.ts';
-import { LABEL_ID, LABEL_PROFILE, LABEL_ROLE, labelArgs } from './resources.ts';
+import {
+  LABEL_NAME,
+  LABEL_PROFILE,
+  LABEL_ROLE,
+  labelArgs,
+} from './resources.ts';
 
 export interface ContainerRow {
   id: string;
@@ -198,14 +203,14 @@ export class Docker {
       .code === 0;
   }
 
-  /** The volumes labelled with sandbox `id` (never an unlabelled one), sorted. */
-  async volumes(id: string): Promise<string[]> {
+  /** The volumes labelled with sandbox `name` (never an unlabelled one), sorted. */
+  async volumes(name: string): Promise<string[]> {
     const out = await this.must(
       [
         'volume',
         'ls',
         '--filter',
-        `label=${LABEL_ID}=${id}`,
+        `label=${LABEL_NAME}=${name}`,
         '--format',
         '{{.Name}}',
       ],
@@ -219,22 +224,22 @@ export class Docker {
     await this.must(['volume', 'rm', ...names], 'removing the sandbox volumes');
   }
 
-  /** Every container (running or not) labeled with sandbox `id`. */
-  async containers(id: string): Promise<ContainerRow[]> {
+  /** Every container (running or not) labeled with sandbox `name`. */
+  async containers(name: string): Promise<ContainerRow[]> {
     const out = await this.must(
       [
         'ps',
         '-a',
         '--filter',
-        `label=${LABEL_ID}=${id}`,
+        `label=${LABEL_NAME}=${name}`,
         '--format',
         `{{.ID}}\t{{.Names}}\t{{.Label "${LABEL_ROLE}"}}\t{{.State}}\t{{.Label "${LABEL_PROFILE}"}}`,
       ],
       'listing the sandbox containers',
     );
     return out.split('\n').filter(Boolean).map((line) => {
-      const [cid, name, role, state, profile] = line.split('\t');
-      return { id: cid, name, role, state, profile };
+      const [cid, cname, role, state, profile] = line.split('\t');
+      return { id: cid, name: cname, role, state, profile };
     });
   }
 
