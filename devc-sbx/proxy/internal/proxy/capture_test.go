@@ -38,7 +38,7 @@ func TestAPICaptureOffByDefault(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 403 || !strings.Contains(string(body), "the GitHub API is refused") {
+	if resp.StatusCode != 403 || !strings.Contains(string(body), "is not allowed for o/r (groups: none)") {
 		t.Errorf("capture off: %d %s", resp.StatusCode, body)
 	}
 	if n := len(captureLines(t, h.logs.String())); n != 0 {

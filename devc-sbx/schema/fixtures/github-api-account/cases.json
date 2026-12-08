@@ -1,0 +1,88 @@
+{
+  "world": {},
+  "cases": [
+    {
+      "name": "GET /user with user.read",
+      "method": "GET",
+      "path": "/user",
+      "want": "allow"
+    },
+    {
+      "name": "GET / with user.read",
+      "method": "GET",
+      "path": "/",
+      "want": "allow"
+    },
+    {
+      "name": "rate limit with user.read",
+      "method": "GET",
+      "path": "/rate_limit",
+      "want": "allow"
+    },
+    {
+      "name": "notifications are in no group",
+      "method": "GET",
+      "path": "/notifications",
+      "want": "refuse",
+      "reason_prefix": "GET /notifications is not allowed (account-level groups: user.read, search.read)"
+    },
+    {
+      "name": "received events are in no group",
+      "method": "GET",
+      "path": "/users/me/received_events",
+      "want": "refuse",
+      "reason_prefix": "GET /users/me/received_events is not allowed"
+    },
+    {
+      "name": "viewer identity with user.read",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query UserCurrent{viewer{login}}",
+      "want": "allow"
+    },
+    {
+      "name": "viewer.repositories with user.read",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{viewer{repositories(first:5){nodes{name}}}}",
+      "want": "refuse",
+      "reason_prefix": "viewer.repositories"
+    },
+    {
+      "name": "a repo with no group, account groups listed",
+      "method": "GET",
+      "path": "/repos/o/r",
+      "want": "refuse",
+      "reason_prefix": "GET /repos/o/r is not allowed for o/r (groups: none)"
+    },
+    {
+      "name": "repository read with account groups only",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"r\"){name}}",
+      "want": "refuse",
+      "reason_prefix": "reading o/r needs repo.read"
+    },
+    {
+      "name": "unscoped REST search with search.read",
+      "method": "GET",
+      "path": "/search/issues?q=is%3Apr+author%3Ame",
+      "want": "allow"
+    },
+    {
+      "name": "unscoped GraphQL search with search.read",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{search(query:\"assignee:@me\",type:ISSUE,first:5){issueCount nodes{...on Issue{title repository{nameWithOwner}}}}}",
+      "want": "allow"
+    },
+    {
+      "name": "search.read does not open a result's repository",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{search(query:\"x\",type:REPOSITORY,first:5){nodes{...on Repository{issues(first:1){nodes{body}}}}}}",
+      "want": "refuse",
+      "reason_prefix": "search.nodes.issues"
+    }
+  ]
+}

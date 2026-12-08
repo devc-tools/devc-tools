@@ -1,0 +1,1137 @@
+{
+  "world": {
+    "nodes": {
+      "PR_kwDOFixtureR1": {
+        "type": "PullRequest",
+        "repo": "o/r",
+        "kind": "PullRequest"
+      },
+      "PR_kwDOFixtureR2": {
+        "type": "PullRequest",
+        "repo": "o/r",
+        "kind": "PullRequest"
+      },
+      "PR_kwDOFixtureR3": {
+        "type": "PullRequest",
+        "repo": "o/r",
+        "kind": "PullRequest"
+      },
+      "PR_kwDOFixtureR4": {
+        "type": "PullRequest",
+        "repo": "o/r",
+        "kind": "PullRequest"
+      },
+      "PR_kwDOFixtureM1": {
+        "type": "PullRequest",
+        "repo": "o/main",
+        "kind": "PullRequest"
+      },
+      "PR_kwDOFixtureM2": {
+        "type": "PullRequest",
+        "repo": "o/main",
+        "kind": "PullRequest"
+      },
+      "I_kwDOFixtureR7": {
+        "type": "Issue",
+        "repo": "o/r",
+        "kind": "Issue"
+      },
+      "PR_kwDOFixtureRO8": {
+        "type": "PullRequest",
+        "repo": "o/readonly",
+        "kind": "PullRequest"
+      },
+      "PR_kwDOFixtureX9": {
+        "type": "PullRequest",
+        "repo": "o/unlisted",
+        "kind": "PullRequest"
+      },
+      "U_kgDOFixture1": {
+        "type": "User",
+        "repo": "",
+        "kind": "User"
+      },
+      "PVT_kwDOFixture1": {
+        "type": "ProjectV2",
+        "repo": "",
+        "kind": "ProjectV2"
+      },
+      "LA_kwDOFixtureR": {
+        "type": "Label",
+        "repo": "o/r",
+        "kind": "Label"
+      },
+      "LA_kwDOFixtureRO": {
+        "type": "Label",
+        "repo": "o/readonly",
+        "kind": "Label"
+      },
+      "IC_kwDOFixtureRI": {
+        "type": "IssueComment",
+        "repo": "o/r",
+        "kind": "Issue"
+      },
+      "R_kgDOFixtureR": {
+        "type": "Repository",
+        "repo": "o/r",
+        "kind": "Repository"
+      }
+    },
+    "pulls": {
+      "PR_kwDOFixtureR1": {
+        "number": 1,
+        "repo": "o/r",
+        "state": "OPEN",
+        "base": "dev",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "PR_kwDOFixtureR2": {
+        "number": 2,
+        "repo": "o/r",
+        "state": "OPEN",
+        "base": "main",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "PR_kwDOFixtureR3": {
+        "number": 3,
+        "repo": "o/r",
+        "state": "OPEN",
+        "base": "dev",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "PR_kwDOFixtureR4": {
+        "number": 4,
+        "repo": "o/r",
+        "state": "OPEN",
+        "base": "release",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "PR_kwDOFixtureM1": {
+        "number": 5,
+        "repo": "o/main",
+        "state": "OPEN",
+        "base": "main",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "PR_kwDOFixtureM2": {
+        "number": 6,
+        "repo": "o/main",
+        "state": "OPEN",
+        "base": "main",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "default_branches": {
+      "o/r": "main",
+      "o/main": "main"
+    },
+    "tags": {
+      "o/r": [
+        "v1.0"
+      ]
+    },
+    "releases": {
+      "o/r 10": {
+        "tag": "v1.0",
+        "target": "main"
+      },
+      "o/r 11": {
+        "tag": "v2.0",
+        "target": "main"
+      },
+      "o/r 12": {
+        "tag": "nightly",
+        "target": "main"
+      }
+    },
+    "merge_workflows": {
+      "PR_kwDOFixtureR3": [
+        ".github/workflows/ci.yml"
+      ],
+      "PR_kwDOFixtureM2": [
+        ".github/actions/a/action.yml",
+        ".github/workflows/b.yml"
+      ]
+    },
+    "target_workflows": {
+      "o/r wf-branch": [
+        ".github/workflows/x.yml"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "a listed repo's read",
+      "method": "GET",
+      "path": "/repos/o/r/pulls/1",
+      "want": "allow"
+    },
+    {
+      "name": "repo names ignore case",
+      "method": "GET",
+      "path": "/repos/O/R/pulls/1",
+      "want": "allow"
+    },
+    {
+      "name": "an unlisted repo gets no API access, whatever egress",
+      "method": "GET",
+      "path": "/repos/o/unlisted/pulls/1",
+      "want": "refuse",
+      "reason_prefix": "o/unlisted is not in the sandbox's repo list"
+    },
+    {
+      "name": "a listed repo with no group gets no API access",
+      "method": "GET",
+      "path": "/repos/o/fetch/pulls",
+      "want": "refuse",
+      "reason_prefix": "GET /repos/o/fetch/pulls is not allowed for o/fetch (groups: none)"
+    },
+    {
+      "name": "a write no group of the repo allows",
+      "method": "POST",
+      "path": "/repos/o/readonly/issues",
+      "want": "refuse",
+      "reason_prefix": "POST /repos/o/readonly/issues is not allowed for o/readonly"
+    },
+    {
+      "name": "account-level read without user.read",
+      "method": "GET",
+      "path": "/user",
+      "want": "refuse",
+      "reason_prefix": "GET /user is not allowed (account-level groups: none)"
+    },
+    {
+      "name": "a dot-dot path",
+      "method": "GET",
+      "path": "/repos/o/r/../unlisted/pulls",
+      "want": "refuse",
+      "reason_prefix": "a path with a .. segment"
+    },
+    {
+      "name": "an encoded slash outside a ref name",
+      "method": "GET",
+      "path": "/repos/o/r/pulls%2F1",
+      "want": "refuse",
+      "reason_prefix": "a path with an encoded slash"
+    },
+    {
+      "name": "a method override",
+      "method": "GET",
+      "path": "/repos/o/r/pulls/1",
+      "header": {
+        "X-HTTP-Method-Override": "DELETE"
+      },
+      "want": "refuse",
+      "reason_prefix": "a method override"
+    },
+    {
+      "name": "a _method query",
+      "method": "GET",
+      "path": "/repos/o/r/pulls/1?_method=DELETE",
+      "want": "refuse",
+      "reason_prefix": "a method override"
+    },
+    {
+      "name": "GraphQL by GET",
+      "method": "GET",
+      "path": "/graphql?query=%7Bviewer%7Blogin%7D%7D",
+      "want": "refuse",
+      "reason_prefix": "GraphQL is POST /graphql only"
+    },
+    {
+      "name": "branch delete with a delete rule (pr.merge)",
+      "method": "DELETE",
+      "path": "/repos/o/r/git/refs/heads/feature/x",
+      "want": "allow"
+    },
+    {
+      "name": "branch delete, slash encoded as gh sends it",
+      "method": "DELETE",
+      "path": "/repos/o/r/git/refs/heads/feature%2Fx",
+      "want": "allow"
+    },
+    {
+      "name": "branch delete, rule without delete",
+      "method": "DELETE",
+      "path": "/repos/o/r/git/refs/heads/keep/x",
+      "want": "refuse",
+      "reason_prefix": "the rule for keep/x does not allow delete"
+    },
+    {
+      "name": "branch delete, no rule",
+      "method": "DELETE",
+      "path": "/repos/o/r/git/refs/heads/other",
+      "want": "refuse",
+      "reason_prefix": "deleting branch other needs a push rule for it with \"delete\": true in o/r"
+    },
+    {
+      "name": "branch delete of the default branch",
+      "method": "DELETE",
+      "path": "/repos/o/r/git/refs/heads/main",
+      "want": "refuse",
+      "reason_prefix": "deleting main, the default branch of o/r, is refused"
+    },
+    {
+      "name": "branch delete, encoded dot-dot",
+      "method": "DELETE",
+      "path": "/repos/o/r/git/refs/heads/feature%2F..%2Fmain",
+      "want": "refuse",
+      "reason_prefix": "a path with an encoded slash"
+    },
+    {
+      "name": "tag delete with a delete rule (release.delete)",
+      "method": "DELETE",
+      "path": "/repos/o/r/git/refs/tags/v1.0",
+      "want": "allow"
+    },
+    {
+      "name": "tag delete, rule without delete",
+      "method": "DELETE",
+      "path": "/repos/o/r/git/refs/tags/keep-1",
+      "want": "refuse",
+      "reason_prefix": "the rule for tag keep-1 does not allow delete"
+    },
+    {
+      "name": "tag delete, no rule",
+      "method": "DELETE",
+      "path": "/repos/o/r/git/refs/tags/other",
+      "want": "refuse",
+      "reason_prefix": "deleting tag other needs a tag rule for it with \"delete\": true in o/r"
+    },
+    {
+      "name": "branch delete in a repo without pr.merge or pr.close",
+      "method": "DELETE",
+      "path": "/repos/o/readonly/git/refs/heads/x",
+      "want": "refuse",
+      "reason_prefix": "DELETE /repos/o/readonly/git/refs/heads/x is not allowed for o/readonly"
+    },
+    {
+      "name": "contents writes are in no group",
+      "method": "PUT",
+      "path": "/repos/o/r/contents/a.txt",
+      "body": {
+        "message": "m",
+        "content": "YQ=="
+      },
+      "want": "refuse",
+      "reason_prefix": "PUT /repos/o/r/contents/a.txt is not allowed for o/r"
+    },
+    {
+      "name": "git data writes are in no group",
+      "method": "POST",
+      "path": "/repos/o/r/git/refs",
+      "body": {
+        "ref": "refs/heads/x",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "want": "refuse",
+      "reason_prefix": "POST /repos/o/r/git/refs is not allowed for o/r"
+    },
+    {
+      "name": "the merges API is in no group",
+      "method": "POST",
+      "path": "/repos/o/r/merges",
+      "body": {
+        "base": "dev",
+        "head": "x"
+      },
+      "want": "refuse",
+      "reason_prefix": "POST /repos/o/r/merges is not allowed for o/r"
+    },
+    {
+      "name": "the REST merge is in no group",
+      "method": "PUT",
+      "path": "/repos/o/r/pulls/1/merge",
+      "want": "refuse",
+      "reason_prefix": "PUT /repos/o/r/pulls/1/merge is not allowed for o/r"
+    },
+    {
+      "name": "a release on an existing tag",
+      "method": "POST",
+      "path": "/repos/o/r/releases",
+      "body": {
+        "tag_name": "v1.0"
+      },
+      "want": "allow"
+    },
+    {
+      "name": "a release creating a tag a rule matches",
+      "method": "POST",
+      "path": "/repos/o/r/releases",
+      "body": {
+        "tag_name": "v2.0",
+        "target_commitish": "main"
+      },
+      "want": "allow"
+    },
+    {
+      "name": "a release creating a tag no rule matches",
+      "method": "POST",
+      "path": "/repos/o/r/releases",
+      "body": {
+        "tag_name": "nightly"
+      },
+      "want": "refuse",
+      "reason_prefix": "the release would create tag nightly: no tag rule for nightly in o/r"
+    },
+    {
+      "name": "a release tag on a target bringing workflow files",
+      "method": "POST",
+      "path": "/repos/o/r/releases",
+      "body": {
+        "tag_name": "v3.0",
+        "target_commitish": "wf-branch"
+      },
+      "want": "refuse",
+      "reason_prefix": "tag v3.0 would bring .github/workflows/x.yml (workflow files are not allowed in o/r)"
+    },
+    {
+      "name": "a release create naming no tag",
+      "method": "POST",
+      "path": "/repos/o/r/releases",
+      "body": {
+        "name": "x"
+      },
+      "want": "refuse",
+      "reason_prefix": "a release create names no tag_name"
+    },
+    {
+      "name": "a release body with a key twice",
+      "method": "POST",
+      "path": "/repos/o/r/releases",
+      "raw_body": "{\"tag_name\":\"v1.0\",\"tag_name\":\"nightly\"}",
+      "want": "refuse",
+      "reason_prefix": "a release body has the key \"tag_name\" twice"
+    },
+    {
+      "name": "publishing a draft whose tag a rule matches",
+      "method": "PATCH",
+      "path": "/repos/o/r/releases/11",
+      "body": {
+        "draft": false
+      },
+      "want": "allow"
+    },
+    {
+      "name": "publishing a draft whose tag no rule matches",
+      "method": "PATCH",
+      "path": "/repos/o/r/releases/12",
+      "body": {
+        "draft": false
+      },
+      "want": "refuse",
+      "reason_prefix": "the release would create tag nightly"
+    },
+    {
+      "name": "an edit moving a release to a new tag",
+      "method": "PATCH",
+      "path": "/repos/o/r/releases/10",
+      "body": {
+        "tag_name": "nightly"
+      },
+      "want": "refuse",
+      "reason_prefix": "the release would create tag nightly"
+    },
+    {
+      "name": "an edit of a release on an existing tag",
+      "method": "PATCH",
+      "path": "/repos/o/r/releases/10",
+      "body": {
+        "body": "notes"
+      },
+      "want": "allow"
+    },
+    {
+      "name": "an Actions write no group allows",
+      "method": "POST",
+      "path": "/repos/o/r/actions/runs/1/rerun",
+      "want": "refuse",
+      "reason_prefix": "POST /repos/o/r/actions/runs/1/rerun is not allowed for o/r"
+    },
+    {
+      "name": "search scoped to a listed repo with repo.read",
+      "method": "GET",
+      "path": "/search/issues?q=repo%3Ao%2Fr+is%3Apr",
+      "want": "allow"
+    },
+    {
+      "name": "search not scoped",
+      "method": "GET",
+      "path": "/search/issues?q=is%3Apr+author%3Ame",
+      "want": "refuse",
+      "reason_prefix": "a search not scoped by repo: to listed repos needs the account-level search.read"
+    },
+    {
+      "name": "search naming an unlisted repo",
+      "method": "GET",
+      "path": "/search/issues?q=repo%3Ao%2Funlisted",
+      "want": "refuse",
+      "reason_prefix": "the search names o/unlisted, which is not in the sandbox's repo list"
+    },
+    {
+      "name": "search naming a repo without repo.read",
+      "method": "GET",
+      "path": "/search/issues?q=repo%3Ao%2Ffetch",
+      "want": "refuse",
+      "reason_prefix": "searching o/fetch needs repo.read"
+    },
+    {
+      "name": "user search is not scoped by repo:",
+      "method": "GET",
+      "path": "/search/users?q=repo%3Ao%2Fr",
+      "want": "refuse",
+      "reason_prefix": "a search not scoped"
+    },
+    {
+      "name": "search with two q",
+      "method": "GET",
+      "path": "/search/issues?q=repo%3Ao%2Fr&q=is%3Apr",
+      "want": "refuse",
+      "reason_prefix": "a search with two q parameters is refused"
+    },
+    {
+      "name": "search with OR",
+      "method": "GET",
+      "path": "/search/issues?q=repo%3Ao%2Fr+OR+is%3Aopen",
+      "want": "refuse",
+      "reason_prefix": "a search not scoped"
+    },
+    {
+      "name": "an account path on uploads",
+      "method": "GET",
+      "path": "/user",
+      "host": "uploads.github.com",
+      "want": "refuse",
+      "reason_prefix": "GET /user is not allowed"
+    },
+    {
+      "name": "repository: a listed repo with repo.read",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query($o:String!,$n:String!){repository(owner:$o,name:$n){name pullRequest(number:1){title body author{login} comments(first:5){nodes{body author{login}}}}}}",
+      "variables": {
+        "o": "o",
+        "n": "r"
+      },
+      "want": "allow"
+    },
+    {
+      "name": "repository: literal arguments",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"r\"){issues(first:5){nodes{title}}}}",
+      "want": "allow"
+    },
+    {
+      "name": "repository: an unlisted repo",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"unlisted\"){name}}",
+      "want": "refuse",
+      "reason_prefix": "o/unlisted is not in the sandbox's repo list"
+    },
+    {
+      "name": "repository: a repo without repo.read",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"fetch\"){name}}",
+      "want": "refuse",
+      "reason_prefix": "reading o/fetch needs repo.read"
+    },
+    {
+      "name": "two operations",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query A{repository(owner:\"o\",name:\"r\"){name}} query B{repository(owner:\"o\",name:\"unlisted\"){name}}",
+      "want": "refuse",
+      "reason_prefix": "a GraphQL document must hold one operation (it has 2)"
+    },
+    {
+      "name": "a document that does not parse",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(",
+      "want": "refuse",
+      "reason_prefix": "the GraphQL document does not parse"
+    },
+    {
+      "name": "an operationName naming no operation",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query A{repository(owner:\"o\",name:\"r\"){name}}",
+      "want": "refuse",
+      "reason_prefix": "the GraphQL operationName names no operation",
+      "raw_body": "{\"query\": \"query A{repository(owner:\\\"o\\\",name:\\\"r\\\"){name}}\", \"operationName\": \"B\"}"
+    },
+    {
+      "name": "a subscription",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "subscription{x}",
+      "want": "refuse",
+      "reason_prefix": "GraphQL subscriptions are refused"
+    },
+    {
+      "name": "viewer identity with a repo group listed",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{viewer{login id name}}",
+      "want": "allow"
+    },
+    {
+      "name": "viewer.repositories",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{viewer{login repositories(first:5){nodes{name}}}}",
+      "want": "refuse",
+      "reason_prefix": "viewer.repositories: only the viewer's identity is read"
+    },
+    {
+      "name": "viewer email",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{viewer{email}}",
+      "want": "refuse",
+      "reason_prefix": "viewer.email: only the viewer's identity is read"
+    },
+    {
+      "name": "from the repo's owner to its other repos",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"r\"){owner{...on User{repositories(first:10){nodes{name}}}}}}",
+      "want": "refuse",
+      "reason_prefix": "repository.owner.repositories: the field may lead outside the repo"
+    },
+    {
+      "name": "from a fork parent to its issues",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"r\"){parent{issues(first:1){nodes{body}}}}}",
+      "want": "refuse",
+      "reason_prefix": "repository.parent.issues: the field may lead outside the repo"
+    },
+    {
+      "name": "a cross-reference's source",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"r\"){issue(number:7){timelineItems(first:10){nodes{...on CrossReferencedEvent{source{...on Issue{body}}}}}}}}",
+      "want": "refuse",
+      "reason_prefix": "repository.issue.timelineItems.nodes.source: the field may lead outside the repo"
+    },
+    {
+      "name": "a parent issue's identity",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"r\"){issue(number:7){parent{id number title url state repository{nameWithOwner}}}}}",
+      "want": "allow"
+    },
+    {
+      "name": "a parent issue's body",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"r\"){issue(number:7){parent{body}}}}",
+      "want": "refuse",
+      "reason_prefix": "repository.issue.parent.body: only identity fields"
+    },
+    {
+      "name": "an author's pull requests elsewhere",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"r\"){pullRequests(first:5){nodes{author{...on User{pullRequests(first:5){nodes{body}}}}}}}}",
+      "want": "refuse",
+      "reason_prefix": "repository.pullRequests.nodes.author.pullRequests: the field may lead outside the repo"
+    },
+    {
+      "name": "a commit's pull requests in other repos",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"r\"){object(expression:\"HEAD\"){...on Commit{associatedPullRequests(first:5){nodes{title body}}}}}}",
+      "want": "refuse",
+      "reason_prefix": "repository.object.associatedPullRequests.nodes.body: only identity fields"
+    },
+    {
+      "name": "a fragment spread on an account type",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"r\"){pullRequest(number:1){author{...A}}}} fragment A on User{repositories(first:1){totalCount}}",
+      "want": "refuse",
+      "reason_prefix": "repository.pullRequest.author.repositories"
+    },
+    {
+      "name": "a fragment cycle",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"o\",name:\"r\"){...A}} fragment A on Repository{name ...B} fragment B on Repository{...A}",
+      "want": "refuse",
+      "reason_prefix": "a GraphQL fragment spreads itself"
+    },
+    {
+      "name": "node: a listed repo with repo.read",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query($id:ID!){node(id:$id){...on PullRequest{title body}}}",
+      "variables": {
+        "id": "PR_kwDOFixtureRO8"
+      },
+      "want": "allow"
+    },
+    {
+      "name": "node: the repo itself",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query($id:ID!){node(id:$id){...on Repository{issues(first:1){nodes{title body}}}}}",
+      "variables": {
+        "id": "R_kgDOFixtureR"
+      },
+      "want": "allow"
+    },
+    {
+      "name": "node: an unlisted repo's object",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query($id:ID!){node(id:$id){id}}",
+      "variables": {
+        "id": "PR_kwDOFixtureX9"
+      },
+      "want": "refuse",
+      "reason_prefix": "o/unlisted is not in the sandbox's repo list"
+    },
+    {
+      "name": "node: a user",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query($id:ID!){node(id:$id){id}}",
+      "variables": {
+        "id": "U_kgDOFixture1"
+      },
+      "want": "refuse",
+      "reason_prefix": "node: U_kgDOFixture1 is a User, which belongs to no repo"
+    },
+    {
+      "name": "node: an id that does not resolve",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{node(id:\"NOPE_x\"){id}}",
+      "want": "refuse",
+      "reason_prefix": "node id NOPE_x does not resolve"
+    },
+    {
+      "name": "nodes: one of them unlisted",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query($ids:[ID!]!){nodes(ids:$ids){id}}",
+      "variables": {
+        "ids": [
+          "PR_kwDOFixtureR1",
+          "PR_kwDOFixtureX9"
+        ]
+      },
+      "want": "refuse",
+      "reason_prefix": "o/unlisted is not in the sandbox's repo list"
+    },
+    {
+      "name": "a query field in no group",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{organization(login:\"o\"){repositories(first:5){nodes{name}}}}",
+      "want": "refuse",
+      "reason_prefix": "the GraphQL query field organization is not allowed"
+    },
+    {
+      "name": "relay",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{relay{viewer{login}}}",
+      "want": "refuse",
+      "reason_prefix": "the GraphQL query field relay is not allowed"
+    },
+    {
+      "name": "search scoped by repo:",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{search(query:\"repo:o/r is:pr\",type:ISSUE,first:5){issueCount nodes{...on PullRequest{title body comments(first:1){nodes{body}}}}}}",
+      "want": "allow"
+    },
+    {
+      "name": "search not scoped",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{search(query:\"is:pr\",type:ISSUE,first:5){issueCount}}",
+      "want": "refuse",
+      "reason_prefix": "a search not scoped by repo: to listed repos needs the account-level search.read"
+    },
+    {
+      "name": "a user search is not scoped by repo:",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{search(query:\"repo:o/r\",type:USER,first:5){issueCount}}",
+      "want": "refuse",
+      "reason_prefix": "a search not scoped"
+    },
+    {
+      "name": "from a search result to a repository's issues",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{search(query:\"repo:o/r\",type:REPOSITORY,first:5){nodes{...on Repository{issues(first:1){nodes{body}}}}}}",
+      "want": "refuse",
+      "reason_prefix": "search.nodes.issues: the field may lead outside the repo"
+    },
+    {
+      "name": "introspection always passes",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{__type(name:\"Issue\"){fields{name}} rateLimit{remaining}}",
+      "want": "allow"
+    },
+    {
+      "name": "addComment on a pull request with pr.comment",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: AddCommentInput!){addComment(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "subjectId": "PR_kwDOFixtureR1",
+          "body": "hi"
+        }
+      },
+      "want": "allow"
+    },
+    {
+      "name": "addComment on an issue with pr.comment only",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: AddCommentInput!){addComment(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "subjectId": "I_kwDOFixtureR7",
+          "body": "hi"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "addComment on an issue in o/r needs issue.close or issue.comment (groups: repo.read, pr.comment"
+    },
+    {
+      "name": "addComment in a repo without the group",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: AddCommentInput!){addComment(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "subjectId": "PR_kwDOFixtureRO8",
+          "body": "hi"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "addComment on a pull request in o/readonly needs pr.close or pr.comment (groups: repo.read)"
+    },
+    {
+      "name": "addComment in an unlisted repo",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: AddCommentInput!){addComment(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "subjectId": "PR_kwDOFixtureX9",
+          "body": "hi"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "o/unlisted is not in the sandbox's repo list"
+    },
+    {
+      "name": "an issue's comment counts as the issue",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: UpdateIssueCommentInput!){updateIssueComment(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "id": "IC_kwDOFixtureRI",
+          "body": "x"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "updateIssueComment on an issue in o/r needs issue.comment"
+    },
+    {
+      "name": "labels of the same repo",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: AddLabelsToLabelableInput!){addLabelsToLabelable(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "labelableId": "I_kwDOFixtureR7",
+          "labelIds": [
+            "LA_kwDOFixtureR"
+          ]
+        }
+      },
+      "want": "allow"
+    },
+    {
+      "name": "a label of another repo",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: AddLabelsToLabelableInput!){addLabelsToLabelable(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "labelableId": "I_kwDOFixtureR7",
+          "labelIds": [
+            "LA_kwDOFixtureRO"
+          ]
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "addLabelsToLabelable names objects of o/r and o/readonly"
+    },
+    {
+      "name": "a project id belongs to no repo",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: UpdateIssueInput!){updateIssue(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "id": "I_kwDOFixtureR7",
+          "projectIds": [
+            "PVT_kwDOFixture1"
+          ]
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "updateIssue: PVT_kwDOFixture1 is a ProjectV2, which belongs to no repo"
+    },
+    {
+      "name": "user ids are exempt",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: UpdateIssueInput!){updateIssue(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "id": "I_kwDOFixtureR7",
+          "assigneeIds": [
+            "U_kgDOFixture1"
+          ]
+        }
+      },
+      "want": "allow"
+    },
+    {
+      "name": "a ref-changing mutation",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: CreateRefInput!){createRef(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "repositoryId": "R_kgDOFixtureR",
+          "name": "refs/heads/x",
+          "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "the mutation createRef changes a ref; that is done by push, not the API"
+    },
+    {
+      "name": "a mutation no listed group has",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: DeleteIssueInput!){deleteIssue(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "issueId": "I_kwDOFixtureR7"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "deleteIssue on an issue in o/r needs issue.delete"
+    },
+    {
+      "name": "a mutation in no group",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: AddStarInput!){addStar(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "starrableId": "R_kgDOFixtureR"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "the mutation addStar is in no group"
+    },
+    {
+      "name": "a mutation naming no object",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation{addComment(input:{body:\"x\"}){clientMutationId}}",
+      "want": "refuse",
+      "reason_prefix": "the mutation addComment names no object"
+    },
+    {
+      "name": "two mutation fields, one not allowed",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($a:ID!,$b:ID!){a:addComment(input:{subjectId:$a,body:\"x\"}){clientMutationId} b:addComment(input:{subjectId:$b,body:\"x\"}){clientMutationId}}",
+      "variables": {
+        "a": "PR_kwDOFixtureR1",
+        "b": "I_kwDOFixtureR7"
+      },
+      "want": "refuse",
+      "reason_prefix": "addComment on an issue in o/r"
+    },
+    {
+      "name": "a merge into a branch a push rule matches",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: MergePullRequestInput!){mergePullRequest(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixtureR1",
+          "mergeMethod": "SQUASH"
+        }
+      },
+      "want": "allow"
+    },
+    {
+      "name": "a merge into the default branch without a default rule",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: MergePullRequestInput!){mergePullRequest(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixtureR2"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "merging #2 pushes to main, the default branch of o/r; a push rule needs \"default\": true"
+    },
+    {
+      "name": "a merge bringing a workflow file, workflows false",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: MergePullRequestInput!){mergePullRequest(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixtureR3"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "merging #3 into dev changes .github/workflows/ci.yml (workflow files are not allowed in o/r)"
+    },
+    {
+      "name": "a merge into a branch no rule matches",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: MergePullRequestInput!){mergePullRequest(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixtureR4"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "merging #4 pushes to release: no push rule for release in o/r"
+    },
+    {
+      "name": "a merge into the default branch with a default rule",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: MergePullRequestInput!){mergePullRequest(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixtureM1"
+        }
+      },
+      "want": "allow"
+    },
+    {
+      "name": "a merge into the default branch bringing workflow files",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: MergePullRequestInput!){mergePullRequest(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixtureM2"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "merging #6 into main changes .github/actions/a/action.yml and 1 more"
+    },
+    {
+      "name": "auto-merge is checked as the merge",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: EnablePullRequestAutoMergeInput!){enablePullRequestAutoMerge(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixtureR2"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "merging #2 pushes to main"
+    },
+    {
+      "name": "a merge expecting another head",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: MergePullRequestInput!){mergePullRequest(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixtureR1",
+          "expectedHeadOid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "the head of #1 moved; fetch and retry"
+    },
+    {
+      "name": "a payload leading to the author's repos",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: AddCommentInput!){addComment(input:$input){commentEdge{node{author{...on User{repositories(first:5){nodes{name}}}}}}}}",
+      "variables": {
+        "input": {
+          "subjectId": "PR_kwDOFixtureR1",
+          "body": "x"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "addComment.commentEdge.node.author.repositories"
+    },
+    {
+      "name": "a payload reading the subject",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: AddCommentInput!){addComment(input:$input){subject{...on PullRequest{title body}} commentEdge{node{url body}}}}",
+      "variables": {
+        "input": {
+          "subjectId": "PR_kwDOFixtureR1",
+          "body": "x"
+        }
+      },
+      "want": "allow"
+    },
+    {
+      "name": "a GraphQL body with a key twice",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{viewer{login}}",
+      "want": "refuse",
+      "reason_prefix": "the GraphQL body has the key \"query\" twice",
+      "raw_body": "{\"query\":\"query{viewer{login}}\",\"query\":\"query{organization(login:\\\"o\\\"){name}}\"}"
+    },
+    {
+      "name": "a GraphQL body with an unknown key",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{viewer{login}}",
+      "want": "refuse",
+      "reason_prefix": "the GraphQL body has the key \"extensions\"",
+      "raw_body": "{\"query\":\"query{viewer{login}}\",\"extensions\":{}}"
+    },
+    {
+      "name": "a GraphQL body that is a list",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{viewer{login}}",
+      "want": "refuse",
+      "reason_prefix": "the GraphQL body is not a JSON object",
+      "raw_body": "[{\"query\":\"query{viewer{login}}\"}]"
+    }
+  ]
+}

@@ -79,6 +79,8 @@ type fakeGitHub struct {
 	anthropic []string
 	// graphql: the bodies of POST api.github.com/graphql.
 	graphql []string
+	// api, when set, answers an api.github.com request first (false: not handled).
+	api func(w http.ResponseWriter, r *http.Request, body string) bool
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -116,9 +118,21 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		f.graphql = append(f.graphql, string(b))
+		api := f.api
 		f.mu.Unlock()
+		if api != nil && api(w, r, string(b)) {
+			return
+		}
 		io.WriteString(w, `{"data":{}}`)
 		return
+	}
+	if host == hostAPI || host == hostUploads {
+		f.mu.Lock()
+		api := f.api
+		f.mu.Unlock()
+		if api != nil && api(w, r, "") {
+			return
+		}
 	}
 	if host == hostAPI {
 		repo, ok := strings.CutPrefix(r.URL.Path, "/repos/")
@@ -592,14 +606,15 @@ func TestHTTPThroughProxy(t *testing.T) {
 		return code, body
 	}
 
-	// api.github.com and uploads.github.com refuse in GitHub's JSON error shape, which gh prints.
+	// api.github.com and uploads.github.com refuse what no group allows, in GitHub's JSON error
+	// shape, which gh prints.
 	for _, u := range []string{"https://api.github.com/repos/o/r", "https://uploads.github.com/repos/o/r/releases/1/assets"} {
 		code, ctype, body := getFull(u, "token "+testPH, "")
 		var msg struct {
 			Message string `json:"message"`
 		}
 		if err := json.Unmarshal([]byte(body), &msg); code != 403 || !strings.HasPrefix(ctype, "application/json") ||
-			err != nil || msg.Message != "devc-sbx: "+strings.Split(u, "/")[2]+" is not open to the sandbox (the GitHub API is refused)" {
+			err != nil || !strings.HasPrefix(msg.Message, "devc-sbx: GET "+strings.TrimPrefix(u, "https://"+strings.Split(u, "/")[2])+" is not allowed for o/r (groups: none)") {
 			t.Errorf("%s: %d %q %q", u, code, ctype, body)
 		}
 	}

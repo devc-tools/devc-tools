@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "placeholder": "DEVCSBX_Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7F",
+  "github": {
+    "allow": [
+      "user.read",
+      "search.read"
+    ],
+    "repos": {
+      "o/r": {}
+    }
+  }
+}

@@ -14,7 +14,10 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/devc-tools/devc-tools/devc-sbx/proxy/catalog"
 )
 
 // Unlisted values.
@@ -49,6 +52,9 @@ type Policy struct {
 
 // GitHub is the "github" object.
 type GitHub struct {
+	// Allow are the account-level API groups (catalog/github.json): for requests that name no
+	// repo.
+	Allow    []string         `json:"allow"`
 	Repos    map[string]*Repo `json:"repos"`
 	Unlisted string           `json:"unlisted"`
 }
@@ -60,6 +66,8 @@ type Repo struct {
 	Tags []TagRule `json:"tags"`
 	// Workflows allows pushes that bring new versions of files under WorkflowPaths.
 	Workflows bool `json:"workflows"`
+	// Allow are the repo's API groups (catalog/github.json); none: no API access.
+	Allow []string `json:"allow"`
 
 	// Name is the key as written in the file ("owner/repo").
 	Name string `json:"-"`
@@ -218,6 +226,16 @@ func (p *Policy) validate() error {
 	default:
 		return fmt.Errorf("github.unlisted %q: want %q or %q", p.GitHub.Unlisted, UnlistedRefuse, UnlistedAnonymous)
 	}
+	gh := catalog.Get(catalog.GitHubCatalog)
+	if gh == nil {
+		return errors.New("the proxy has no github catalog")
+	}
+	if p.GitHub.Allow == nil {
+		p.GitHub.Allow = []string{}
+	}
+	if err := checkGroups(p.GitHub.Allow, gh.AccountGroupNames(), "github.allow", "account"); err != nil {
+		return err
+	}
 	p.repos = map[string]*Repo{}
 	for name, r := range p.GitHub.Repos {
 		if r == nil {
@@ -254,12 +272,33 @@ func (p *Policy) validate() error {
 				return fmt.Errorf("github.repos[%q].tags[%d].tag: %w", name, i, err)
 			}
 		}
+		if r.Allow == nil {
+			r.Allow = []string{}
+		}
+		if err := checkGroups(r.Allow, gh.RepoGroupNames(), fmt.Sprintf("github.repos[%q].allow", name), "repo"); err != nil {
+			return err
+		}
 		p.repos[key] = r
 	}
 	if err := p.validateEgress(); err != nil {
 		return err
 	}
 	return p.validateCredentials()
+}
+
+// checkGroups checks a list of GitHub group names: each one of known, listed once.
+func checkGroups(groups, known []string, at, kind string) error {
+	seen := map[string]bool{}
+	for _, g := range groups {
+		if !slices.Contains(known, g) {
+			return fmt.Errorf("%s: %q is not a GitHub %s group (%s)", at, g, kind, strings.Join(known, ", "))
+		}
+		if seen[g] {
+			return fmt.Errorf("%s: %q is listed twice", at, g)
+		}
+		seen[g] = true
+	}
+	return nil
 }
 
 // checkPattern rejects an empty pattern and characters git refuses in a ref name.

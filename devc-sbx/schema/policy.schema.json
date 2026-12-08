@@ -27,6 +27,15 @@
         "repos"
       ],
       "properties": {
+        "allow": {
+          "description": "Account-level GitHub API groups (proxy/catalog/github.json, those with \"account\": true): requests that name no repo. None: no such request passes.",
+          "type": "array",
+          "default": [],
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/githubGroup"
+          }
+        },
         "repos": {
           "description": "Listed repos, keyed owner/repo (compared case-insensitively; a name listed twice in different case is an error).",
           "type": "object",
@@ -142,6 +151,15 @@
           "description": "Allows pushes that bring a new version of anything under .github/workflows or .github/actions. Off: such a push is refused unless the ref already carries that version on GitHub or it matches the default branch.",
           "type": "boolean",
           "default": false
+        },
+        "allow": {
+          "description": "The repo's GitHub API groups (proxy/catalog/github.json, those without \"account\"). None: no API request for the repo passes.",
+          "type": "array",
+          "default": [],
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/githubGroup"
+          }
         }
       }
     },
@@ -346,6 +364,11 @@
           }
         }
       }
+    },
+    "githubGroup": {
+      "description": "A GitHub group name, noun.verb; the proxy and the CLI check it against the catalog.",
+      "type": "string",
+      "pattern": "^[a-z]+\\.[a-z]+$"
     }
   }
 }

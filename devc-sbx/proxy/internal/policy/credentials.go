@@ -271,6 +271,9 @@ func (p *Policy) validateCredentials() error {
 		}
 		c.allowed = nil
 		c.public = nil
+		if c.Catalog == catalog.GitHubCatalog {
+			return fmt.Errorf("%s.catalog: GitHub's groups are github.allow and each repo's allow, not a credentials entry", at)
+		}
 		if c.Catalog != "" {
 			cat := catalog.Get(c.Catalog)
 			if cat == nil {

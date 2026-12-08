@@ -1,0 +1,146 @@
+{
+  "params": {
+    "owner": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$",
+    "repo": "^[A-Za-z0-9._-]+$"
+  },
+  "groups": {
+    "user.read": {
+      "account": true,
+      "rest": [{ "methods": ["GET", "HEAD"], "paths": ["/", "/user", "/rate_limit"] }],
+      "graphql": { "query": ["viewer"] }
+    },
+    "search.read": {
+      "account": true,
+      "rest": [{ "methods": ["GET", "HEAD"], "paths": ["/search/{name}"] }],
+      "graphql": { "query": ["search"] }
+    },
+    "repo.read": {
+      "rest": [{ "methods": ["GET", "HEAD"], "paths": ["/repos/{owner}/{repo}/{path}"] }],
+      "graphql": { "query": ["repository", "node", "nodes", "search"] }
+    },
+    "pr.create": {
+      "graphql": { "mutation": { "createPullRequest": [] } }
+    },
+    "pr.edit": {
+      "graphql": {
+        "mutation": {
+          "updatePullRequest": ["PullRequest"],
+          "addLabelsToLabelable": ["PullRequest"],
+          "removeLabelsFromLabelable": ["PullRequest"],
+          "markPullRequestReadyForReview": ["PullRequest"],
+          "convertPullRequestToDraft": ["PullRequest"]
+        }
+      }
+    },
+    "pr.comment": {
+      "graphql": {
+        "mutation": {
+          "addComment": ["PullRequest"],
+          "updateIssueComment": ["PullRequest"],
+          "addPullRequestReviewThreadReply": ["PullRequest"]
+        }
+      }
+    },
+    "pr.review": {
+      "graphql": {
+        "mutation": {
+          "addPullRequestReview": ["PullRequest"],
+          "addPullRequestReviewThread": ["PullRequest"],
+          "updatePullRequestReviewComment": ["PullRequest"],
+          "submitPullRequestReview": ["PullRequest"],
+          "deletePullRequestReview": ["PullRequest"],
+          "resolveReviewThread": ["PullRequest"],
+          "unresolveReviewThread": ["PullRequest"],
+          "markFileAsViewed": ["PullRequest"],
+          "unmarkFileAsViewed": ["PullRequest"]
+        }
+      }
+    },
+    "pr.merge": {
+      "rest": [{ "methods": ["DELETE"], "paths": ["/repos/{owner}/{repo}/git/refs/heads/{path}"] }],
+      "graphql": {
+        "mutation": {
+          "mergePullRequest": ["PullRequest"],
+          "enablePullRequestAutoMerge": ["PullRequest"],
+          "disablePullRequestAutoMerge": ["PullRequest"]
+        }
+      }
+    },
+    "pr.close": {
+      "rest": [{ "methods": ["DELETE"], "paths": ["/repos/{owner}/{repo}/git/refs/heads/{path}"] }],
+      "graphql": {
+        "mutation": {
+          "closePullRequest": ["PullRequest"],
+          "reopenPullRequest": ["PullRequest"],
+          "addComment": ["PullRequest"]
+        }
+      }
+    },
+    "issue.create": {
+      "graphql": { "mutation": { "createIssue": [] } }
+    },
+    "issue.edit": {
+      "graphql": {
+        "mutation": {
+          "updateIssue": ["Issue"],
+          "addLabelsToLabelable": ["Issue"],
+          "removeLabelsFromLabelable": ["Issue"],
+          "replaceActorsForAssignable": ["Issue"]
+        }
+      }
+    },
+    "issue.comment": {
+      "graphql": { "mutation": { "addComment": ["Issue"], "updateIssueComment": ["Issue"] } }
+    },
+    "issue.close": {
+      "graphql": {
+        "mutation": { "closeIssue": ["Issue"], "reopenIssue": ["Issue"], "addComment": ["Issue"] }
+      }
+    },
+    "issue.delete": {
+      "graphql": { "mutation": { "deleteIssue": ["Issue"] } }
+    },
+    "actions.rerun": {
+      "rest": [
+        {
+          "methods": ["POST"],
+          "paths": [
+            "/repos/{owner}/{repo}/actions/runs/{n}/rerun",
+            "/repos/{owner}/{repo}/actions/runs/{n}/rerun-failed-jobs",
+            "/repos/{owner}/{repo}/actions/jobs/{n}/rerun"
+          ]
+        }
+      ]
+    },
+    "actions.cancel": {
+      "rest": [{ "methods": ["POST"], "paths": ["/repos/{owner}/{repo}/actions/runs/{n}/cancel"] }]
+    },
+    "actions.dispatch": {
+      "rest": [{ "methods": ["POST"], "paths": ["/repos/{owner}/{repo}/actions/workflows/{name}/dispatches"] }]
+    },
+    "actions.delete": {
+      "rest": [{ "methods": ["DELETE"], "paths": ["/repos/{owner}/{repo}/actions/runs/{n}"] }]
+    },
+    "release.create": {
+      "rest": [
+        { "methods": ["POST"], "paths": ["/repos/{owner}/{repo}/releases", "/repos/{owner}/{repo}/releases/{n}/assets"] },
+        { "methods": ["PATCH"], "paths": ["/repos/{owner}/{repo}/releases/{n}"] }
+      ]
+    },
+    "release.edit": {
+      "rest": [{ "methods": ["PATCH"], "paths": ["/repos/{owner}/{repo}/releases/{n}"] }]
+    },
+    "release.delete": {
+      "rest": [
+        {
+          "methods": ["DELETE"],
+          "paths": [
+            "/repos/{owner}/{repo}/releases/{n}",
+            "/repos/{owner}/{repo}/releases/assets/{n}",
+            "/repos/{owner}/{repo}/git/refs/tags/{path}"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -110,6 +110,13 @@ func TestFixtures(t *testing.T) {
 			t.Run(filepath.Base(dir), func(t *testing.T) { runEgressFixture(t, dir) })
 			continue
 		}
+		if strings.HasPrefix(filepath.Base(dir), "github-api") {
+			// The API decision's fixtures: run by internal/ghapi; here the policy loads.
+			if _, err := Load(filepath.Join(dir, "policy.json")); err != nil {
+				t.Errorf("%s: %v", filepath.Base(dir), err)
+			}
+			continue
+		}
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			p, err := Load(filepath.Join(dir, "policy.json"))
 			if err != nil {

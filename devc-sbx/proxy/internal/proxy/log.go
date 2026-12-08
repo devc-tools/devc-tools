@@ -22,6 +22,8 @@ type entry struct {
 	IP string `json:"ip,omitempty"`
 	// Workflows are the guarded paths that refused a push (paths only, never contents).
 	Workflows []string `json:"workflows,omitempty"`
+	// GraphQL is a GraphQL request's operation type and top-level fields ("mutation addComment").
+	GraphQL string `json:"graphql,omitempty"`
 }
 
 // logTime is a log line's "t": to the second, or to the nanosecond while the GitHub API capture

@@ -1,0 +1,41 @@
+{
+  "world": {},
+  "cases": [
+    {
+      "name": "viewer with no group anywhere",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{viewer{login}}",
+      "want": "refuse",
+      "reason_prefix": "viewer needs the account-level user.read"
+    },
+    {
+      "name": "GET /user with no group",
+      "method": "GET",
+      "path": "/user",
+      "want": "refuse",
+      "reason_prefix": "GET /user is not allowed (account-level groups: none)"
+    },
+    {
+      "name": "a listed repo with no group",
+      "method": "GET",
+      "path": "/repos/o/r/pulls",
+      "want": "refuse",
+      "reason_prefix": "GET /repos/o/r/pulls is not allowed for o/r (groups: none)"
+    },
+    {
+      "name": "search with no group",
+      "method": "GET",
+      "path": "/search/issues?q=repo%3Ao%2Fr",
+      "want": "refuse",
+      "reason_prefix": "searching o/r needs repo.read"
+    },
+    {
+      "name": "introspection and rate limit always pass",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{__schema{queryType{name}} rateLimit{remaining}}",
+      "want": "allow"
+    }
+  ]
+}

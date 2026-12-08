@@ -58,10 +58,7 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if host != hostGitHub {
-		// api.github.com and uploads.github.com open in a later plan (devc-sbx-gh-api).
-		stripPlaceholder(r.Header, st.policy.Placeholder)
-		s.logLine(entry{Host: host, Op: opAPI, Verdict: policy.Refuse, Reason: "the GitHub API is not open to the sandbox"})
-		refuseAPI(w, host+" is not open to the sandbox (the GitHub API is refused)")
+		s.serveAPI(w, r, st, host)
 		return
 	}
 

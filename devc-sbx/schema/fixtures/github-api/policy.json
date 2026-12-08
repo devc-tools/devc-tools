@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "placeholder": "DEVCSBX_Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7Fx7F",
+  "github": {
+    "repos": {
+      "o/r": {
+        "push": [
+          {
+            "branch": "feature/*",
+            "delete": true
+          },
+          {
+            "branch": "keep/*"
+          },
+          {
+            "branch": "dev"
+          }
+        ],
+        "tags": [
+          {
+            "tag": "v*",
+            "delete": true
+          },
+          {
+            "tag": "keep-*"
+          }
+        ],
+        "workflows": false,
+        "allow": [
+          "repo.read",
+          "pr.comment",
+          "pr.merge",
+          "pr.close",
+          "release.create",
+          "release.delete",
+          "issue.edit"
+        ]
+      },
+      "o/main": {
+        "push": [
+          {
+            "branch": "main",
+            "default": true
+          },
+          {
+            "branch": "*"
+          }
+        ],
+        "allow": [
+          "repo.read",
+          "pr.merge"
+        ]
+      },
+      "o/readonly": {
+        "allow": [
+          "repo.read"
+        ]
+      },
+      "o/fetch": {}
+    }
+  }
+}

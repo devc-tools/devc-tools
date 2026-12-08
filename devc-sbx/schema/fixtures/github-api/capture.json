@@ -1,0 +1,1337 @@
+{
+  "world": {
+    "nodes": {
+      "PR_kwDOFixture0000001": {
+        "type": "PullRequest",
+        "repo": "o/r",
+        "kind": "PullRequest"
+      },
+      "PR_kwDOFixture0000002": {
+        "type": "PullRequest",
+        "repo": "o/r",
+        "kind": "PullRequest"
+      },
+      "I_kwDOFixture0000003": {
+        "type": "Issue",
+        "repo": "o/r",
+        "kind": "Issue"
+      },
+      "IC_kwDOFixture0000011": {
+        "type": "IssueComment",
+        "repo": "o/r",
+        "kind": "PullRequest"
+      },
+      "IC_kwDOFixture0000012": {
+        "type": "IssueComment",
+        "repo": "o/r",
+        "kind": "Issue"
+      },
+      "PRR_kwDOFixture0000021": {
+        "type": "PullRequestReview",
+        "repo": "o/r",
+        "kind": "PullRequest"
+      },
+      "PRR_kwDOFixture0000022": {
+        "type": "PullRequestReview",
+        "repo": "o/r",
+        "kind": "PullRequest"
+      },
+      "PRRT_kwDOFixture0000031": {
+        "type": "PullRequestReviewThread",
+        "repo": "o/r",
+        "kind": "PullRequest"
+      },
+      "PRRC_kwDOFixture0000041": {
+        "type": "PullRequestReviewComment",
+        "repo": "o/r",
+        "kind": "PullRequest"
+      },
+      "LA_kwDOFixture0000051": {
+        "type": "Label",
+        "repo": "o/r",
+        "kind": "Label"
+      },
+      "R_kgDOFixture": {
+        "type": "Repository",
+        "repo": "o/r",
+        "kind": "Repository"
+      }
+    },
+    "pulls": {
+      "PR_kwDOFixture0000001": {
+        "number": 1,
+        "repo": "o/r",
+        "state": "OPEN",
+        "base": "main",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "default_branches": {
+      "o/r": "main"
+    },
+    "releases": {
+      "o/r 77": {
+        "tag": "v1.2",
+        "target": "main"
+      }
+    }
+  },
+  "requests": [
+    {
+      "name": "auth-status: viewer",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query UserCurrent{viewer{login}}",
+      "groups": [
+        "user.read",
+        "repo:*"
+      ]
+    },
+    {
+      "name": "auth-status: GET /",
+      "method": "GET",
+      "path": "/",
+      "groups": [
+        "user.read"
+      ]
+    },
+    {
+      "name": "api-user",
+      "method": "GET",
+      "path": "/user",
+      "groups": [
+        "user.read"
+      ]
+    },
+    {
+      "name": "status: notifications (no group)",
+      "method": "GET",
+      "path": "/notifications?all=true&participating=false&per_page=100",
+      "groups": []
+    },
+    {
+      "name": "status: received events (no group)",
+      "method": "GET",
+      "path": "/users/someone/received_events?per_page=100",
+      "groups": []
+    },
+    {
+      "name": "status: received events by id (no group)",
+      "method": "GET",
+      "path": "/user/1234/received_events?page=1&per_page=100",
+      "groups": []
+    },
+    {
+      "name": "status: unscoped search",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query AssignedSearch($searchAssigns: String!, $searchReviews: String!, $limit: Int = 25) {\n  assignments: search(first: $limit, type: ISSUE, query: $searchAssigns) { edges { node { ...on Issue { __typename, updatedAt, title, number, repository { nameWithOwner } } ...on PullRequest { updatedAt, __typename, title, number, repository { nameWithOwner } } } } }\n  reviewRequested: search(first: $limit, type: ISSUE, query: $searchReviews) { edges { node { ...on PullRequest { updatedAt, __typename, title, number, repository { nameWithOwner } } } } }\n}",
+      "groups": [
+        "search.read"
+      ],
+      "variables": {
+        "searchAssigns": "assignee:@me state:open archived:false",
+        "searchReviews": "review-requested:@me state:open archived:false"
+      }
+    },
+    {
+      "name": "repo-list: viewer.repositories (no group)",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query RepositoryList($perPage: Int!, $endCursor: String) {\n  viewer {\n    login\n    repositories(first: $perPage, after: $endCursor, orderBy: { field: PUSHED_AT, direction: DESC }) {\n      nodes { name, nameWithOwner, description, isPrivate, isFork, pushedAt }\n      totalCount\n      pageInfo { hasNextPage, endCursor }\n    }\n  }\n}",
+      "groups": [],
+      "variables": {
+        "perPage": 5
+      }
+    },
+    {
+      "name": "repo-view",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query RepositoryInfo($owner: String!, $name: String!) {\n  repository(owner: $owner, name: $name) {name,owner{id,login},description}\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "name": "r"
+      }
+    },
+    {
+      "name": "repo-view: readme",
+      "method": "GET",
+      "path": "/repos/o/r/readme",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "repo-view-json / default-branch",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query RepositoryInfo($owner: String!, $name: String!) {\n  repository(owner: $owner, name: $name) {\n    id\n    name\n    owner { login }\n    hasIssuesEnabled\n    description\n    hasWikiEnabled\n    viewerPermission\n    defaultBranchRef { name }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "name": "r"
+      }
+    },
+    {
+      "name": "label-list",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query LabelList($owner: String!, $repo: String!, $limit: Int!, $endCursor: String, $query: String, $orderBy: LabelOrder) {\n  repository(owner: $owner, name: $repo) {\n    labels(first: $limit, after: $endCursor, query: $query, orderBy: $orderBy) {\n      totalCount, nodes { name, color, description, createdAt }\n      pageInfo { hasNextPage, endCursor }\n    }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "repo": "r",
+        "limit": 30,
+        "query": "",
+        "orderBy": {
+          "field": "CREATED_AT",
+          "direction": "ASC"
+        }
+      }
+    },
+    {
+      "name": "search-prs: SearchType",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query SearchType_enumValues {\n  __type(name: \"SearchType\") { enumValues(includeDeprecated: true) { name } }\n}",
+      "groups": [
+        "always"
+      ]
+    },
+    {
+      "name": "search-prs: scoped REST search",
+      "method": "GET",
+      "path": "/search/issues?advanced_search=true&page=1&per_page=5&q=repo%3Ao%2Fr+type%3Apr",
+      "groups": [
+        "repo.read",
+        "search.read"
+      ]
+    },
+    {
+      "name": "setup: base-sha",
+      "method": "GET",
+      "path": "/repos/o/r/git/ref/heads/main",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "setup: create-branch (git data: no group)",
+      "method": "POST",
+      "path": "/repos/o/r/git/refs",
+      "groups": [],
+      "body": {
+        "ref": "refs/heads/x",
+        "sha": "1111111111111111111111111111111111111111"
+      }
+    },
+    {
+      "name": "setup: put-file (contents: no group)",
+      "method": "PUT",
+      "path": "/repos/o/r/contents/dir/a.txt",
+      "groups": [],
+      "body": {
+        "message": "m",
+        "content": "YQ==",
+        "branch": "x"
+      }
+    },
+    {
+      "name": "setup: label-create (no group)",
+      "method": "POST",
+      "path": "/repos/o/r/labels",
+      "groups": [],
+      "body": {
+        "name": "l"
+      }
+    },
+    {
+      "name": "pr-create: repo",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query RepositoryInfo($owner: String!, $name: String!) {\n  repository(owner: $owner, name: $name) {\n    id\n    name\n    owner { login }\n    hasIssuesEnabled\n    description\n    hasWikiEnabled\n    viewerPermission\n    defaultBranchRef { name }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "name": "r"
+      }
+    },
+    {
+      "name": "pr-create: existing PRs",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query PullRequestForBranch($owner: String!, $repo: String!, $headRefName: String!, $states: [PullRequestState!]) {\n  repository(owner: $owner, name: $repo) {\n    pullRequests(headRefName: $headRefName, states: $states, first: 30, orderBy: { field: CREATED_AT, direction: DESC }) {\n      nodes { id, number, state, title, url, isCrossRepository, headRefName, headRepositoryOwner { login }, baseRefName }\n    }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "repo": "r",
+        "headRefName": "feature",
+        "states": [
+          "OPEN"
+        ]
+      }
+    },
+    {
+      "name": "pr-create",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation PullRequestCreate($input: CreatePullRequestInput!) {\n  createPullRequest(input: $input) { pullRequest { id, url } }\n}",
+      "groups": [
+        "pr.create"
+      ],
+      "variables": {
+        "input": {
+          "repositoryId": "R_kgDOFixture",
+          "baseRefName": "main",
+          "headRefName": "feature",
+          "title": "t",
+          "body": "b",
+          "draft": false,
+          "maintainerCanModify": true
+        }
+      }
+    },
+    {
+      "name": "pr-list",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query PullRequestList($owner: String!, $repo: String!, $limit: Int!, $endCursor: String, $baseBranch: String, $headBranch: String, $state: [PullRequestState!] = OPEN) {\n  repository(owner: $owner, name: $repo) {\n    pullRequests(states: $state, baseRefName: $baseBranch, headRefName: $headBranch, first: $limit, after: $endCursor, orderBy: {field: CREATED_AT, direction: DESC}) {\n      totalCount\n      nodes { number,title,state,url,headRefName,headRepositoryOwner{id,login,...on User{name}},isCrossRepository,isDraft,createdAt }\n      pageInfo { hasNextPage, endCursor }\n    }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "repo": "r",
+        "limit": 30,
+        "state": [
+          "OPEN"
+        ]
+      }
+    },
+    {
+      "name": "pr-list-search: SearchType",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query SearchType_enumValues {\n  __type(name: \"SearchType\") { enumValues(includeDeprecated: true) { name } }\n}",
+      "groups": [
+        "always"
+      ]
+    },
+    {
+      "name": "pr-list-search",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query PullRequestSearch($q: String!, $limit: Int!, $endCursor: String) {\n  search(query: $q, type: ISSUE, first: $limit, after: $endCursor) {\n    issueCount\n    nodes { ...on PullRequest { number,title,state,url,headRefName,headRepositoryOwner{id,login,...on User{name}},isCrossRepository,isDraft,createdAt } }\n    pageInfo { hasNextPage, endCursor }\n  }\n}",
+      "groups": [
+        "repo.read",
+        "search.read"
+      ],
+      "variables": {
+        "q": "devc-sbx capture repo:o/r sort:created-desc state:open type:pr",
+        "limit": 30
+      }
+    },
+    {
+      "name": "pr-view",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query PullRequestByNumber($owner: String!, $repo: String!, $pr_number: Int!) {\n  repository(owner: $owner, name: $repo) {\n    pullRequest(number: $pr_number) {url,number,title,state,body,author{login,...on User{id,name}},autoMergeRequest{authorEmail,commitBody,commitHeadline,mergeMethod,enabledAt,enabledBy{login,...on User{id,name}}},isDraft,maintainerCanModify,mergeable,additions,deletions,commits{totalCount},baseRefName,headRefName,headRepositoryOwner{id,login,...on User{name}},headRepository{id,name,nameWithOwner},isCrossRepository,reviewRequests(first: 100){nodes{requestedReviewer{__typename,...on User{login,name},...on Bot{login},...on Team{organization{login} name,slug}}}},reviews(first: 100){nodes{id,author{login},authorAssociation,submittedAt,body,state,commit{oid},reactionGroups{content,users{totalCount}}}pageInfo{hasNextPage,endCursor}totalCount},assignees(first:100){nodes{id,login,name,databaseId},totalCount},labels(first:100){nodes{id,name,description,color},totalCount},projectCards(first:100){nodes{project{name}column{name}},totalCount},projectItems(first:100){nodes{id, project{id,title}, status:fieldValueByName(name: \"Status\") { ... on ProjectV2ItemFieldSingleSelectValue{optionId,name}}},totalCount},milestone{number,title,description,dueOn},comments(first: 100){nodes{id,author{login,...on User{id,name}},authorAssociation,body,createdAt,includesCreatedEdit,isMinimized,minimizedReason,reactionGroups{content,users{totalCount}},url,viewerDidAuthor},pageInfo{hasNextPage,endCursor},totalCount},reactionGroups{content,users{totalCount}},createdAt,statusCheckRollup: commits(last: 1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on StatusContext{context,state,targetUrl,createdAt,description},...on CheckRun{name,checkSuite{workflowRun{workflow{name}}},status,conclusion,startedAt,completedAt,detailsUrl}},pageInfo{hasNextPage,endCursor}}}}}}}\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "repo": "r",
+        "pr_number": 1
+      }
+    },
+    {
+      "name": "pr-view: project items",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query PullRequestProjectItems($endCursor: String, $name: String!, $number: Int!, $owner: String!) {\n  repository(name: $name, owner: $owner) {\n    pullRequest(number: $number) {\n      projectItems(first: 100, after: $endCursor) {\n        nodes { id, project { id, title }, status: fieldValueByName(name: \"Status\") { ... on ProjectV2ItemFieldSingleSelectValue { optionId, name } } }\n        pageInfo { hasNextPage, endCursor }\n      }\n    }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "endCursor": null,
+        "name": "r",
+        "number": 1,
+        "owner": "o"
+      }
+    },
+    {
+      "name": "pr-diff",
+      "method": "GET",
+      "path": "/repos/o/r/pulls/1",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "pr-checks: fields",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query PullRequest_fields {\n  PullRequest: __type(name: \"PullRequest\") { fields(includeDeprecated: true) { name } }\n  StatusCheckRollupContextConnection: __type(name: \"StatusCheckRollupContextConnection\") { fields(includeDeprecated: true) { name } }\n}",
+      "groups": [
+        "always"
+      ]
+    },
+    {
+      "name": "pr-checks",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query PullRequestStatusChecks($id: ID!, $endCursor: String) {\n  node(id: $id) {\n    ...on PullRequest {\n      statusCheckRollup: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100, after: $endCursor) { nodes { __typename ...on StatusContext { context, state, targetUrl, createdAt, description, isRequired(pullRequestId: $id) } ...on CheckRun { name, checkSuite { workflowRun { event, workflow { name } } }, status, conclusion, startedAt, completedAt, detailsUrl, isRequired(pullRequestId: $id) } }, pageInfo { hasNextPage, endCursor } } } } } }\n    }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "id": "PR_kwDOFixture0000001"
+      }
+    },
+    {
+      "name": "pr-status",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "fragment pr on PullRequest { number, title, state, url, isDraft, headRefName, headRepositoryOwner { login }, isCrossRepository, statusCheckRollup: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ...on StatusContext { state } ...on CheckRun { conclusion, status } } } } } } } }\nfragment prWithReviews on PullRequest { ...pr, reviewDecision, latestReviews(first: 100) { nodes { author { login }, state } } }\nquery PullRequestStatus($owner: String!, $repo: String!, $headRefName: String!, $viewerQuery: String!, $reviewerQuery: String!, $per_page: Int = 10) {\n  repository(owner: $owner, name: $repo) {\n    defaultBranchRef { name }\n    pullRequests(headRefName: $headRefName, first: $per_page, orderBy: { field: CREATED_AT, direction: DESC }) { totalCount, edges { node { ...prWithReviews } } }\n  }\n  viewerCreated: search(query: $viewerQuery, type: ISSUE, first: $per_page) { totalCount: issueCount, edges { node { ...prWithReviews } } }\n  reviewRequested: search(query: $reviewerQuery, type: ISSUE, first: $per_page) { totalCount: issueCount, edges { node { ...pr } } }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "repo": "r",
+        "headRefName": "feature",
+        "viewerQuery": "repo:o/r state:open is:pr author:me",
+        "reviewerQuery": "repo:o/r state:open review-requested:me"
+      }
+    },
+    {
+      "name": "pr-edit: lookup",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query PullRequestByNumber($owner: String!, $repo: String!, $pr_number: Int!) {\n  repository(owner: $owner, name: $repo) {\n    pullRequest(number: $pr_number) {id,url,title,body,baseRefName,labels(first:100){nodes{id,name,description,color},totalCount}}\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "repo": "r",
+        "pr_number": 1
+      }
+    },
+    {
+      "name": "pr-edit: labels",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query RepositoryLabelList($owner: String!, $name: String!, $endCursor: String) {\n  repository(owner: $owner, name: $name) {\n    labels(first: 100, after: $endCursor) { nodes { id, name }, pageInfo { hasNextPage, endCursor } }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "name": "r"
+      }
+    },
+    {
+      "name": "pr-edit",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation PullRequestUpdate($input: UpdatePullRequestInput!) {\n  updatePullRequest(input: $input) { pullRequest { id } }\n}",
+      "groups": [
+        "pr.edit"
+      ],
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixture0000001",
+          "title": "t",
+          "body": "b"
+        }
+      }
+    },
+    {
+      "name": "pr-edit-add-label",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation LabelAdd($input: AddLabelsToLabelableInput!) {\n  addLabelsToLabelable(input: $input) { __typename }\n}",
+      "groups": [
+        "pr.edit"
+      ],
+      "variables": {
+        "input": {
+          "labelableId": "PR_kwDOFixture0000001",
+          "labelIds": [
+            "LA_kwDOFixture0000051"
+          ]
+        }
+      }
+    },
+    {
+      "name": "pr-edit-remove-label",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation LabelRemove($input: RemoveLabelsFromLabelableInput!) {\n  removeLabelsFromLabelable(input: $input) { __typename }\n}",
+      "groups": [
+        "pr.edit"
+      ],
+      "variables": {
+        "input": {
+          "labelableId": "PR_kwDOFixture0000001",
+          "labelIds": [
+            "LA_kwDOFixture0000051"
+          ]
+        }
+      }
+    },
+    {
+      "name": "pr-ready",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation PullRequestReadyForReview($input: MarkPullRequestReadyForReviewInput!) {\n  markPullRequestReadyForReview(input: $input) { __typename }\n}",
+      "groups": [
+        "pr.edit"
+      ],
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixture0000002"
+        }
+      }
+    },
+    {
+      "name": "pr-ready-undo",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation ConvertPullRequestToDraft($input: ConvertPullRequestToDraftInput!) {\n  convertPullRequestToDraft(input: $input) { __typename }\n}",
+      "groups": [
+        "pr.edit"
+      ],
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixture0000002"
+        }
+      }
+    },
+    {
+      "name": "pr-comment",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation CommentCreate($input: AddCommentInput!) {\n  addComment(input: $input) { commentEdge { node { url } } }\n}",
+      "groups": [
+        "pr.comment",
+        "pr.close"
+      ],
+      "variables": {
+        "input": {
+          "subjectId": "PR_kwDOFixture0000001",
+          "body": "c"
+        }
+      }
+    },
+    {
+      "name": "pr-comment-edit-last",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation CommentUpdate($input: UpdateIssueCommentInput!) {\n  updateIssueComment(input: $input) { issueComment { url } }\n}",
+      "groups": [
+        "pr.comment"
+      ],
+      "variables": {
+        "input": {
+          "id": "IC_kwDOFixture0000011",
+          "body": "c"
+        }
+      }
+    },
+    {
+      "name": "pr-review-comment",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation PullRequestReviewAdd($input: AddPullRequestReviewInput!) {\n  addPullRequestReview(input: $input) { clientMutationId }\n}",
+      "groups": [
+        "pr.review"
+      ],
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixture0000001",
+          "event": "COMMENT",
+          "body": "r"
+        }
+      }
+    },
+    {
+      "name": "gql-add-review",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($id:ID!,$commit:GitObjectID!){addPullRequestReview(input:{pullRequestId:$id,commitOID:$commit}){pullRequestReview{id}}}",
+      "groups": [
+        "pr.review"
+      ],
+      "variables": {
+        "id": "PR_kwDOFixture0000001",
+        "commit": "6666666666666666666666666666666666666666"
+      }
+    },
+    {
+      "name": "gql-add-thread",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($review:ID!,$path:String!,$line:Int!,$side:DiffSide!,$body:String!){addPullRequestReviewThread(input:{pullRequestReviewId:$review,path:$path,line:$line,side:$side,body:$body}){thread{id comments(first:1){nodes{id}}}}}",
+      "groups": [
+        "pr.review"
+      ],
+      "variables": {
+        "review": "PRR_kwDOFixture0000021",
+        "path": "a.txt",
+        "line": 2,
+        "side": "RIGHT",
+        "body": "t"
+      }
+    },
+    {
+      "name": "gql-update-comment",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($id:ID!,$body:String!){updatePullRequestReviewComment(input:{pullRequestReviewCommentId:$id,body:$body}){pullRequestReviewComment{id}}}",
+      "groups": [
+        "pr.review"
+      ],
+      "variables": {
+        "id": "PRRC_kwDOFixture0000041",
+        "body": "e"
+      }
+    },
+    {
+      "name": "gql-submit-review",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($id:ID!,$body:String!){submitPullRequestReview(input:{pullRequestReviewId:$id,event:COMMENT,body:$body}){pullRequestReview{id}}}",
+      "groups": [
+        "pr.review"
+      ],
+      "variables": {
+        "id": "PRR_kwDOFixture0000021",
+        "body": "s"
+      }
+    },
+    {
+      "name": "gql-review-threads",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:20){nodes{id isResolved comments(first:5){nodes{id author{login}}}}}}}}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "name": "r",
+        "number": 1
+      }
+    },
+    {
+      "name": "gql-thread-node",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query($id:ID!){node(id:$id){__typename ... on PullRequestReviewThread{isResolved pullRequest{number repository{nameWithOwner}}}}}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "id": "PRRT_kwDOFixture0000031"
+      }
+    },
+    {
+      "name": "gql-thread-reply",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($thread:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$thread,body:$body}){comment{id}}}",
+      "groups": [
+        "pr.comment"
+      ],
+      "variables": {
+        "thread": "PRRT_kwDOFixture0000031",
+        "body": "r"
+      }
+    },
+    {
+      "name": "gql-resolve-thread",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}",
+      "groups": [
+        "pr.review"
+      ],
+      "variables": {
+        "id": "PRRT_kwDOFixture0000031"
+      }
+    },
+    {
+      "name": "gql-unresolve-thread",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){thread{isResolved}}}",
+      "groups": [
+        "pr.review"
+      ],
+      "variables": {
+        "id": "PRRT_kwDOFixture0000031"
+      }
+    },
+    {
+      "name": "gql-delete-review",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($id:ID!){deletePullRequestReview(input:{pullRequestReviewId:$id}){pullRequestReview{id}}}",
+      "groups": [
+        "pr.review"
+      ],
+      "variables": {
+        "id": "PRR_kwDOFixture0000022"
+      }
+    },
+    {
+      "name": "gql-mark-viewed",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($id:ID!,$path:String!){markFileAsViewed(input:{pullRequestId:$id,path:$path}){pullRequest{id}}}",
+      "groups": [
+        "pr.review"
+      ],
+      "variables": {
+        "id": "PR_kwDOFixture0000001",
+        "path": "a.txt"
+      }
+    },
+    {
+      "name": "gql-unmark-viewed",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($id:ID!,$path:String!){unmarkFileAsViewed(input:{pullRequestId:$id,path:$path}){pullRequest{id}}}",
+      "groups": [
+        "pr.review"
+      ],
+      "variables": {
+        "id": "PR_kwDOFixture0000001",
+        "path": "a.txt"
+      }
+    },
+    {
+      "name": "pr-close: comment",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation CommentCreate($input: AddCommentInput!) {\n  addComment(input: $input) { commentEdge { node { url } } }\n}",
+      "groups": [
+        "pr.comment",
+        "pr.close"
+      ],
+      "variables": {
+        "input": {
+          "subjectId": "PR_kwDOFixture0000002",
+          "body": "closing"
+        }
+      }
+    },
+    {
+      "name": "pr-close",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation PullRequestClose($input: ClosePullRequestInput!) {\n  closePullRequest(input: $input) { __typename }\n}",
+      "groups": [
+        "pr.close"
+      ],
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixture0000002"
+        }
+      }
+    },
+    {
+      "name": "pr-reopen",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation PullRequestReopen($input: ReopenPullRequestInput!) {\n  reopenPullRequest(input: $input) { __typename }\n}",
+      "groups": [
+        "pr.close"
+      ],
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixture0000002"
+        }
+      }
+    },
+    {
+      "name": "pr-close-delete-branch / pr-merge --delete-branch",
+      "method": "DELETE",
+      "path": "/repos/o/r/git/refs/heads/feature%2Fa",
+      "groups": [
+        "pr.merge",
+        "pr.close"
+      ]
+    },
+    {
+      "name": "pr-merge",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation PullRequestMerge($input: MergePullRequestInput!) {\n  mergePullRequest(input: $input) { clientMutationId }\n}",
+      "groups": [
+        "pr.merge"
+      ],
+      "variables": {
+        "input": {
+          "pullRequestId": "PR_kwDOFixture0000001",
+          "mergeMethod": "SQUASH"
+        }
+      }
+    },
+    {
+      "name": "issue-create: repo",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query IssueRepositoryInfo($owner: String!, $name: String!) {\n  repository(owner: $owner, name: $name) { id, hasIssuesEnabled, viewerPermission }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "name": "r"
+      }
+    },
+    {
+      "name": "issue-create",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation IssueCreate($input: CreateIssueInput!) {\n  createIssue(input: $input) { issue { id, url } }\n}",
+      "groups": [
+        "issue.create"
+      ],
+      "variables": {
+        "input": {
+          "repositoryId": "R_kgDOFixture",
+          "title": "t",
+          "body": "b"
+        }
+      }
+    },
+    {
+      "name": "issue-list",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query IssueList($owner: String!, $repo: String!, $limit: Int, $endCursor: String, $states: [IssueState!] = OPEN) {\n  repository(owner: $owner, name: $repo) {\n    hasIssuesEnabled\n    issues(first: $limit, after: $endCursor, orderBy: {field: CREATED_AT, direction: DESC}, states: $states) {\n      totalCount\n      nodes { number,title,url,state,updatedAt,labels(first:100){nodes{id,name,description,color},totalCount} }\n      pageInfo { hasNextPage, endCursor }\n    }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "repo": "r",
+        "limit": 30,
+        "states": [
+          "OPEN"
+        ]
+      }
+    },
+    {
+      "name": "issue-status: viewer",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query UserCurrent{viewer{login}}",
+      "groups": [
+        "user.read",
+        "repo:*"
+      ]
+    },
+    {
+      "name": "issue-status",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "fragment issue on Issue { number, title, url, state, updatedAt, labels(first:100){nodes{id,name,description,color},totalCount} }\nquery IssueStatus($owner: String!, $repo: String!, $viewer: String!, $per_page: Int = 10) {\n  repository(owner: $owner, name: $repo) {\n    hasIssuesEnabled\n    assigned: issues(filterBy: {assignee: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount, nodes { ...issue } }\n    mentioned: issues(filterBy: {mentioned: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount, nodes { ...issue } }\n    authored: issues(filterBy: {createdBy: $viewer, states: OPEN}, first: $per_page, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount, nodes { ...issue } }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "repo": "r",
+        "viewer": "me"
+      }
+    },
+    {
+      "name": "issue-view",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query IssueByNumber($owner: String!, $repo: String!, $number: Int!) {\n  repository(owner: $owner, name: $repo) {\n    hasIssuesEnabled\n    issue(number: $number) {number,url,state,createdAt,title,body,author{login,...on User{id,name}},milestone{number,title,description,dueOn},assignees(first:100){nodes{id,login,name,databaseId},totalCount},labels(first:100){nodes{id,name,description,color},totalCount},reactionGroups{content,users{totalCount}},comments(last: 1){nodes{author{login,...on User{id,name}},authorAssociation,body,createdAt,includesCreatedEdit,isMinimized,minimizedReason,reactionGroups{content,users{totalCount}}},totalCount},stateReason,issueType{id,name,description,color},parent{id,number,title,url,state,repository{nameWithOwner}},subIssues(first:100){nodes{id,number,title,url,state,repository{nameWithOwner}},totalCount},subIssuesSummary{total,completed,percentCompleted}}\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "repo": "r",
+        "number": 3
+      }
+    },
+    {
+      "name": "issue-view: project items",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query IssueProjectItems($endCursor: String, $name: String!, $number: Int!, $owner: String!) {\n  repository(name: $name, owner: $owner) {\n    issue(number: $number) {\n      projectItems(first: 100, after: $endCursor) {\n        nodes { id, project { id, title }, status: fieldValueByName(name: \"Status\") { ... on ProjectV2ItemFieldSingleSelectValue { optionId, name } } }\n        pageInfo { hasNextPage, endCursor }\n      }\n    }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "endCursor": null,
+        "name": "r",
+        "number": 1,
+        "owner": "o"
+      }
+    },
+    {
+      "name": "issue-edit",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation IssueUpdate($input: UpdateIssueInput!) {\n  updateIssue(input: $input) { __typename }\n}",
+      "groups": [
+        "issue.edit"
+      ],
+      "variables": {
+        "input": {
+          "id": "I_kwDOFixture0000003",
+          "title": "t",
+          "body": "b"
+        }
+      }
+    },
+    {
+      "name": "issue-edit-add-label",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation LabelAdd($input: AddLabelsToLabelableInput!) {\n  addLabelsToLabelable(input: $input) { __typename }\n}",
+      "groups": [
+        "issue.edit"
+      ],
+      "variables": {
+        "input": {
+          "labelableId": "I_kwDOFixture0000003",
+          "labelIds": [
+            "LA_kwDOFixture0000051"
+          ]
+        }
+      }
+    },
+    {
+      "name": "issue-edit-assign",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation ReplaceActorsForAssignable($input: ReplaceActorsForAssignableInput!) {\n  replaceActorsForAssignable(input: $input) { __typename }\n}",
+      "groups": [
+        "issue.edit"
+      ],
+      "variables": {
+        "input": {
+          "assignableId": "I_kwDOFixture0000003",
+          "actorLogins": [
+            "me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "issue-edit-assign: update",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation IssueUpdate($input: UpdateIssueInput!) {\n  updateIssue(input: $input) { __typename }\n}",
+      "groups": [
+        "issue.edit"
+      ],
+      "variables": {
+        "input": {
+          "id": "I_kwDOFixture0000003"
+        }
+      }
+    },
+    {
+      "name": "issue-comment",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation CommentCreate($input: AddCommentInput!) {\n  addComment(input: $input) { commentEdge { node { url } } }\n}",
+      "groups": [
+        "issue.comment",
+        "issue.close"
+      ],
+      "variables": {
+        "input": {
+          "subjectId": "I_kwDOFixture0000003",
+          "body": "c"
+        }
+      }
+    },
+    {
+      "name": "issue-comment-edit-last",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation CommentUpdate($input: UpdateIssueCommentInput!) {\n  updateIssueComment(input: $input) { issueComment { url } }\n}",
+      "groups": [
+        "issue.comment"
+      ],
+      "variables": {
+        "input": {
+          "id": "IC_kwDOFixture0000012",
+          "body": "c"
+        }
+      }
+    },
+    {
+      "name": "issue-close",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation IssueClose($input: CloseIssueInput!) {\n  closeIssue(input: $input) { issue { id } }\n}",
+      "groups": [
+        "issue.close"
+      ],
+      "variables": {
+        "input": {
+          "issueId": "I_kwDOFixture0000003"
+        }
+      }
+    },
+    {
+      "name": "issue-reopen",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation IssueReopen($input: ReopenIssueInput!) {\n  reopenIssue(input: $input) { issue { id } }\n}",
+      "groups": [
+        "issue.close"
+      ],
+      "variables": {
+        "input": {
+          "issueId": "I_kwDOFixture0000003"
+        }
+      }
+    },
+    {
+      "name": "issue-close-not-planned",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation IssueClose($input: CloseIssueInput!) {\n  closeIssue(input: $input) { issue { id } }\n}",
+      "groups": [
+        "issue.close"
+      ],
+      "variables": {
+        "input": {
+          "issueId": "I_kwDOFixture0000003",
+          "stateReason": "NOT_PLANNED"
+        }
+      }
+    },
+    {
+      "name": "issue-delete",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation IssueDelete($input: DeleteIssueInput!) {\n  deleteIssue(input: $input) { clientMutationId }\n}",
+      "groups": [
+        "issue.delete"
+      ],
+      "variables": {
+        "input": {
+          "issueId": "I_kwDOFixture0000003"
+        }
+      }
+    },
+    {
+      "name": "workflow-list",
+      "method": "GET",
+      "path": "/repos/o/r/actions/workflows?page=1&per_page=50",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "run-list",
+      "method": "GET",
+      "path": "/repos/o/r/actions/runs?exclude_pull_requests=true&per_page=5",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "setup: put-workflow (contents: no group)",
+      "method": "PUT",
+      "path": "/repos/o/r/contents/.github/workflows/w.yml",
+      "groups": [],
+      "body": {
+        "message": "m",
+        "content": "YQ==",
+        "branch": "main"
+      }
+    },
+    {
+      "name": "workflow-view",
+      "method": "GET",
+      "path": "/repos/o/r/actions/workflows/w.yml",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "workflow-view: runs",
+      "method": "GET",
+      "path": "/repos/o/r/actions/workflows/123/runs?exclude_pull_requests=true&per_page=5",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "workflow-run",
+      "method": "POST",
+      "path": "/repos/o/r/actions/workflows/123/dispatches",
+      "groups": [
+        "actions.dispatch"
+      ]
+    },
+    {
+      "name": "run-view",
+      "method": "GET",
+      "path": "/repos/o/r/actions/runs/456?exclude_pull_requests=true",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "run-view: workflow",
+      "method": "GET",
+      "path": "/repos/o/r/actions/workflows/123",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "run-view: jobs",
+      "method": "GET",
+      "path": "/repos/o/r/actions/runs/456/jobs?per_page=100",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "run-view: PR for the run",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query PullRequestForRun($owner: String!, $repo: String!, $headRefName: String!) {\n  repository(owner: $owner, name: $repo) {\n    pullRequests(headRefName: $headRefName, first: 1, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { number, headRepositoryOwner { login }, headRepository { name } } }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "repo": "r",
+        "headRefName": "main"
+      }
+    },
+    {
+      "name": "run-view: artifacts",
+      "method": "GET",
+      "path": "/repos/o/r/actions/runs/456/artifacts?per_page=100",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "run-view: annotations",
+      "method": "GET",
+      "path": "/repos/o/r/check-runs/789/annotations",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "run-view-log",
+      "method": "GET",
+      "path": "/repos/o/r/actions/runs/456/logs",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "run-cancel",
+      "method": "POST",
+      "path": "/repos/o/r/actions/runs/456/cancel",
+      "groups": [
+        "actions.cancel"
+      ]
+    },
+    {
+      "name": "run-rerun",
+      "method": "POST",
+      "path": "/repos/o/r/actions/runs/456/rerun",
+      "groups": [
+        "actions.rerun"
+      ]
+    },
+    {
+      "name": "run-delete",
+      "method": "DELETE",
+      "path": "/repos/o/r/actions/runs/456",
+      "groups": [
+        "actions.delete"
+      ]
+    },
+    {
+      "name": "setup: delete-workflow (contents: no group)",
+      "method": "DELETE",
+      "path": "/repos/o/r/contents/.github/workflows/w.yml",
+      "groups": [],
+      "body": {
+        "message": "m",
+        "sha": "0000000000000000000000000000000000000000",
+        "branch": "main"
+      }
+    },
+    {
+      "name": "release-list: fields",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query Release_fields {\n  Release: __type(name: \"Release\") { fields(includeDeprecated: true) { name } }\n}",
+      "groups": [
+        "always"
+      ]
+    },
+    {
+      "name": "release-list",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query RepositoryReleaseList($owner: String!, $name: String!, $perPage: Int!, $endCursor: String, $direction: OrderDirection!) {\n  repository(owner: $owner, name: $name) {\n    releases(first: $perPage, orderBy: {field: CREATED_AT, direction: $direction}, after: $endCursor) {\n      nodes { name, tagName, isDraft, isLatest, isPrerelease, createdAt, publishedAt }\n      pageInfo { hasNextPage, endCursor }\n    }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "name": "r",
+        "perPage": 30,
+        "direction": "DESC"
+      }
+    },
+    {
+      "name": "release-create: tag lookup",
+      "method": "HEAD",
+      "path": "/repos/o/r/releases/tags/v1.2",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "release-create",
+      "method": "POST",
+      "path": "/repos/o/r/releases",
+      "groups": [
+        "release.create"
+      ],
+      "body": {
+        "tag_name": "v1.2",
+        "target_commitish": "main",
+        "name": "n",
+        "body": "b",
+        "draft": true,
+        "prerelease": false
+      }
+    },
+    {
+      "name": "release-create: asset upload",
+      "method": "POST",
+      "path": "/repos/o/r/releases/77/assets?label=&name=asset-a.txt",
+      "groups": [
+        "release.create"
+      ],
+      "host": "uploads.github.com"
+    },
+    {
+      "name": "release-create: publish",
+      "method": "PATCH",
+      "path": "/repos/o/r/releases/77",
+      "groups": [
+        "release.create",
+        "release.edit"
+      ],
+      "body": {
+        "draft": false
+      }
+    },
+    {
+      "name": "release-view",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query RepositoryReleaseByTag($owner: String!, $name: String!, $tagName: String!) {\n  repository(owner: $owner, name: $name) {\n    release(tagName: $tagName) { databaseId, id, isDraft, isLatest, isPrerelease, immutable, name, tagName, url }\n  }\n}",
+      "groups": [
+        "repo.read"
+      ],
+      "variables": {
+        "owner": "o",
+        "name": "r",
+        "tagName": "v1.2"
+      }
+    },
+    {
+      "name": "release-view: by tag",
+      "method": "GET",
+      "path": "/repos/o/r/releases/tags/v1.2",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "release-download: asset",
+      "method": "GET",
+      "path": "/repos/o/r/releases/assets/88",
+      "groups": [
+        "repo.read"
+      ]
+    },
+    {
+      "name": "release-edit",
+      "method": "PATCH",
+      "path": "/repos/o/r/releases/77",
+      "groups": [
+        "release.create",
+        "release.edit"
+      ],
+      "body": {
+        "body": "edited"
+      }
+    },
+    {
+      "name": "release-delete-asset",
+      "method": "DELETE",
+      "path": "/repos/o/r/releases/assets/88",
+      "groups": [
+        "release.delete"
+      ]
+    },
+    {
+      "name": "release-delete",
+      "method": "DELETE",
+      "path": "/repos/o/r/releases/77",
+      "groups": [
+        "release.delete"
+      ]
+    },
+    {
+      "name": "release-delete --cleanup-tag",
+      "method": "DELETE",
+      "path": "/repos/o/r/git/refs/tags/v1.2",
+      "groups": [
+        "release.delete"
+      ]
+    },
+    {
+      "name": "setup: label-delete (no group)",
+      "method": "DELETE",
+      "path": "/repos/o/r/labels/l",
+      "groups": []
+    }
+  ]
+}

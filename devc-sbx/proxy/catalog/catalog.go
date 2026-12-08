@@ -1,8 +1,14 @@
 // Package catalog holds the built-in services' group catalogs: one JSON file per catalog
-// (jira.json, …), embedded in the proxy and read by the CLI too (to refuse an unknown group
-// name). A catalog names its params (each with the pattern a value must match), its groups (a
-// name, noun.verb, and its method and path rules, with {param} segments) and its public rules
+// (jira.json, github.json), embedded in the proxy and read by the CLI too (to refuse an unknown
+// group name). A catalog names its params (each with the pattern a value must match), its groups
+// (a name, noun.verb, and its method and path rules, with {param} segments) and its public rules
 // (passing on the entry's hosts whatever the groups, never with the credential).
+//
+// GitHub's catalog (and only it) writes a group as an object: { "account"?: true, "rest"?:
+// [rules], "graphql"?: { "query"?: [fields], "mutation"?: { field: [node types] } } }. An
+// account group is for requests naming no repo (services.github.allow); the others are per repo,
+// and their REST paths start /repos/{owner}/{repo}. In any catalog's paths, {n} and {name} stand
+// for one segment and a final {path} for the rest (the matcher's * and /**).
 //
 // Not a JSON Schema file: Load checks every catalog, and a test loads them all.
 package catalog
@@ -11,6 +17,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -29,19 +36,67 @@ type Catalog struct {
 	Name   string
 	Params map[string]*regexp.Regexp
 	Public []pathmatch.Rule
+	// Groups are each group's method and path rules ({n}, {name} and {path} mapped to the
+	// matcher's patterns); a GitHub group with GraphQL only has none.
 	Groups map[string][]pathmatch.Rule
+	// Account: the GitHub groups for requests that name no repo (services.github.allow).
+	Account map[string]bool
+	// GraphQL: each GitHub group's GraphQL fields.
+	GraphQL map[string]*GraphQL
+}
+
+// GraphQL is a GitHub group's GraphQL part: the query fields it allows (their meaning is the
+// proxy's, see QueryFields) and the mutations, each with the node types its subject must
+// resolve to (none: the subject is the repository itself, as in createIssue).
+type GraphQL struct {
+	Query    []string            `json:"query"`
+	Mutation map[string][]string `json:"mutation"`
+}
+
+// githubGroup is a GitHub group's object form.
+type githubGroup struct {
+	Account bool             `json:"account"`
+	REST    []pathmatch.Rule `json:"rest"`
+	GraphQL *GraphQL         `json:"graphql"`
 }
 
 type raw struct {
-	Params map[string]string           `json:"params"`
-	Public []pathmatch.Rule            `json:"public"`
-	Groups map[string][]pathmatch.Rule `json:"groups"`
+	Params map[string]string          `json:"params"`
+	Public []pathmatch.Rule           `json:"public"`
+	Groups map[string]json.RawMessage `json:"groups"`
 }
+
+// GitHubCatalog is the one catalog whose groups may be objects (REST and GraphQL).
+const GitHubCatalog = "github"
+
+// QueryFields are the GraphQL query fields a GitHub group may list: account groups viewer and
+// search, repo groups repository, node, nodes and search (search scoped by repo: qualifiers).
+var QueryFields = map[string]bool{"viewer": true, "search": true, "repository": true, "node": true, "nodes": true}
+
+// accountQueryFields are the query fields an account group may list.
+var accountQueryFields = map[string]bool{"viewer": true, "search": true}
+
+// RefMutations are the GraphQL mutations that change a git ref. Only the two whose ref change
+// the proxy checks (as a push to the PR's base) may be in a group; the others never are.
+var RefMutations = map[string]bool{
+	"mergePullRequest": true, "enablePullRequestAutoMerge": true,
+	"createRef": true, "updateRef": true, "updateRefs": true, "deleteRef": true,
+	"createCommitOnBranch": true, "mergeBranch": true, "updatePullRequestBranch": true,
+	"revertPullRequest": true, "enqueuePullRequest": true, "createLinkedBranch": true,
+	"cloneTemplateRepository": true,
+}
+
+// CheckedRefMutations are the ref-changing mutations the proxy checks against the push rules.
+var CheckedRefMutations = map[string]bool{"mergePullRequest": true, "enablePullRequestAutoMerge": true}
+
+// builtinSegments map a catalog path's readable segments to the matcher's patterns.
+var builtinSegments = map[string]string{"{n}": "*", "{name}": "*", "{path}": "**"}
 
 var (
 	nameRe  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	paramRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
 	groupRe = regexp.MustCompile(`^[a-z]+\.[a-z]+$`)
+	identRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 var (
@@ -88,7 +143,8 @@ func Names() []string {
 }
 
 // Parse checks one catalog file: no unknown keys; param names and patterns that compile; group
-// names noun.verb; every rule well formed, its {param} segments naming a declared param.
+// names noun.verb; every rule well formed, its {param} segments naming a declared param. Only
+// the github catalog may write a group as an object (see the package doc).
 func Parse(name string, b []byte) (*Catalog, error) {
 	if !nameRe.MatchString(name) {
 		return nil, fmt.Errorf("catalog %q: not a catalog name", name)
@@ -102,11 +158,17 @@ func Parse(name string, b []byte) (*Catalog, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, fmt.Errorf("catalog %s: trailing data", name)
 	}
-	c := &Catalog{Name: name, Params: map[string]*regexp.Regexp{}, Public: r.Public, Groups: r.Groups}
+	c := &Catalog{
+		Name: name, Params: map[string]*regexp.Regexp{}, Groups: map[string][]pathmatch.Rule{},
+		Account: map[string]bool{}, GraphQL: map[string]*GraphQL{},
+	}
 	names := map[string]bool{}
 	for p, pat := range r.Params {
 		if !paramRe.MatchString(p) {
 			return nil, fmt.Errorf("catalog %s: param %q: not a param name", name, p)
+		}
+		if _, builtin := builtinSegments["{"+p+"}"]; builtin {
+			return nil, fmt.Errorf("catalog %s: param %q: {%s} is a built-in segment", name, p, p)
 		}
 		if !strings.HasPrefix(pat, "^") || !strings.HasSuffix(pat, "$") {
 			return nil, fmt.Errorf("catalog %s: param %q: the pattern must be anchored (^…$)", name, p)
@@ -118,28 +180,146 @@ func Parse(name string, b []byte) (*Catalog, error) {
 		c.Params[p] = re
 		names[p] = true
 	}
-	for i, rule := range r.Public {
-		if err := pathmatch.CheckRule(rule, names); err != nil {
-			return nil, fmt.Errorf("catalog %s: public[%d]: %w", name, i, err)
-		}
+	var err error
+	if c.Public, err = mapRules(r.Public, names); err != nil {
+		return nil, fmt.Errorf("catalog %s: public: %w", name, err)
 	}
 	if len(r.Groups) == 0 {
 		return nil, fmt.Errorf("catalog %s: no groups", name)
 	}
-	for g, rules := range r.Groups {
+	for g, rawGroup := range r.Groups {
 		if !groupRe.MatchString(g) {
 			return nil, fmt.Errorf("catalog %s: group %q is not noun.verb (lower-case letters)", name, g)
 		}
-		if len(rules) == 0 {
-			return nil, fmt.Errorf("catalog %s: group %s has no rules", name, g)
-		}
-		for i, rule := range rules {
-			if err := pathmatch.CheckRule(rule, names); err != nil {
-				return nil, fmt.Errorf("catalog %s: groups[%q][%d]: %w", name, g, i, err)
-			}
+		if err := c.parseGroup(g, rawGroup, names); err != nil {
+			return nil, fmt.Errorf("catalog %s: group %s: %w", name, g, err)
 		}
 	}
 	return c, nil
+}
+
+// parseGroup reads one group: a rule list, or (github only) the object form.
+func (c *Catalog) parseGroup(g string, b json.RawMessage, names map[string]bool) error {
+	if t := bytes.TrimSpace(b); len(t) > 0 && t[0] == '[' {
+		var rules []pathmatch.Rule
+		if err := strictDecode(b, &rules); err != nil {
+			return err
+		}
+		if len(rules) == 0 {
+			return errors.New("no rules")
+		}
+		mapped, err := mapRules(rules, names)
+		if err != nil {
+			return err
+		}
+		if c.Name == GitHubCatalog {
+			if err := c.checkGitHubRules(mapped, false); err != nil {
+				return err
+			}
+		}
+		c.Groups[g] = mapped
+		return nil
+	}
+	if c.Name != GitHubCatalog {
+		return errors.New("is not a rule list (only the github catalog has object groups)")
+	}
+	var o githubGroup
+	if err := strictDecode(b, &o); err != nil {
+		return err
+	}
+	mapped, err := mapRules(o.REST, names)
+	if err != nil {
+		return err
+	}
+	if len(mapped) == 0 && o.GraphQL == nil {
+		return errors.New("has neither rest nor graphql")
+	}
+	if err := c.checkGitHubRules(mapped, o.Account); err != nil {
+		return err
+	}
+	if o.GraphQL != nil {
+		q := o.GraphQL
+		if len(q.Query) == 0 && len(q.Mutation) == 0 {
+			return errors.New("graphql is empty")
+		}
+		for _, f := range q.Query {
+			switch {
+			case !QueryFields[f]:
+				return fmt.Errorf("graphql query field %q is not one the proxy judges (viewer, search, repository, node, nodes)", f)
+			case o.Account != accountQueryFields[f] && f != "search":
+				return fmt.Errorf("graphql query field %q is not for an %s group", f, map[bool]string{true: "account", false: "repo"}[o.Account])
+			}
+		}
+		if o.Account && len(q.Mutation) > 0 {
+			return errors.New("an account group has no mutations (a mutation names a repo's object)")
+		}
+		for m, kinds := range q.Mutation {
+			if !identRe.MatchString(m) {
+				return fmt.Errorf("graphql mutation %q is not a field name", m)
+			}
+			if RefMutations[m] && !CheckedRefMutations[m] {
+				return fmt.Errorf("graphql mutation %s changes a ref the proxy does not check; it is in no group", m)
+			}
+			for _, k := range kinds {
+				if !identRe.MatchString(k) {
+					return fmt.Errorf("graphql mutation %s: %q is not a type name", m, k)
+				}
+			}
+		}
+		c.GraphQL[g] = q
+	}
+	c.Account[g] = o.Account
+	c.Groups[g] = mapped
+	return nil
+}
+
+// checkGitHubRules: an account group's paths name no repo; a repo group's start
+// /repos/{owner}/{repo}, so a group never reaches past the repo it is listed for.
+func (c *Catalog) checkGitHubRules(rules []pathmatch.Rule, account bool) error {
+	for _, r := range rules {
+		for _, p := range r.Paths {
+			repoPath := strings.HasPrefix(p+"/", "/repos/{owner}/{repo}/")
+			switch {
+			case account && (strings.Contains(p, "{owner}") || strings.Contains(p, "{repo}") || strings.HasPrefix(p, "/repos/")):
+				return fmt.Errorf("account group path %q names a repo", p)
+			case !account && !repoPath:
+				return fmt.Errorf("repo group path %q does not start /repos/{owner}/{repo}", p)
+			}
+		}
+	}
+	return nil
+}
+
+// mapRules checks rules and maps {n}, {name} and {path} to the matcher's patterns.
+func mapRules(rules []pathmatch.Rule, names map[string]bool) ([]pathmatch.Rule, error) {
+	out := make([]pathmatch.Rule, 0, len(rules))
+	for i, rule := range rules {
+		paths := make([]string, len(rule.Paths))
+		for j, p := range rule.Paths {
+			segs := strings.Split(p, "/")
+			for k, s := range segs {
+				if m, ok := builtinSegments[s]; ok {
+					if s == "{path}" && k != len(segs)-1 {
+						return nil, fmt.Errorf("[%d]: path %q: {path} is only allowed as the last segment", i, p)
+					}
+					segs[k] = m
+				}
+			}
+			paths[j] = strings.Join(segs, "/")
+		}
+		mapped := pathmatch.Rule{Methods: rule.Methods, Paths: paths}
+		if err := pathmatch.CheckRule(mapped, names); err != nil {
+			return nil, fmt.Errorf("[%d]: %w", i, err)
+		}
+		out = append(out, mapped)
+	}
+	return out, nil
+}
+
+func strictDecode(b []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
 }
 
 // GroupNames are the catalog's group names, sorted.
@@ -149,6 +329,28 @@ func (c *Catalog) GroupNames() []string {
 		out = append(out, g)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// AccountGroupNames are the account groups' names (GitHub), sorted.
+func (c *Catalog) AccountGroupNames() []string {
+	var out []string
+	for _, g := range c.GroupNames() {
+		if c.Account[g] {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// RepoGroupNames are the per-repo groups' names (GitHub: those not account groups), sorted.
+func (c *Catalog) RepoGroupNames() []string {
+	var out []string
+	for _, g := range c.GroupNames() {
+		if !c.Account[g] {
+			out = append(out, g)
+		}
+	}
 	return out
 }
 

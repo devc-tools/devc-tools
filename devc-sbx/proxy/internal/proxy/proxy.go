@@ -103,6 +103,8 @@ type Server struct {
 	credDial func(ctx context.Context, network, addr string) (net.Conn, error)
 	clones   *clones
 	defaults *defaultBranches
+	// nodes caches resolved GraphQL node ids (api.go).
+	nodes *nodeCache
 
 	mu      sync.Mutex
 	inner   map[*http.Server]struct{}
@@ -221,6 +223,7 @@ func New(o Options) (*Server, error) {
 		env:    o.GitEnv,
 		locks:  map[string]*sync.Mutex{},
 	}
+	s.nodes = &nodeCache{m: map[string]nodeEntry{}}
 	s.defaults = &defaultBranches{client: &http.Client{Transport: s.upstream, Timeout: 15 * time.Second}, cache: map[string]defaultEntry{}}
 	if err := os.MkdirAll(s.clones.tmp, 0o700); err != nil {
 		return nil, err

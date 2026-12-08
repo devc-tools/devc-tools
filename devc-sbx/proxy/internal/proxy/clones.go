@@ -386,3 +386,114 @@ func (p *peekReader) Read(b []byte) (int, error) {
 	}
 	return p.r.Read(b)
 }
+
+// commitTree returns the tree of rev's commit in the session, "" when rev names none.
+func (s *checkSession) commitTree(rev string) string {
+	out, err := s.git(nil, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}^{tree}")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// mergeGuarded lists the guarded files a merge of pull request number (head head) into base
+// would bring: files the pull request changes (merge-base → head) whose head version differs
+// from base's, and either differs from the default branch's or was changed on base too (a
+// merge of both; refused rather than computed). The head is fetched into the session's
+// quarantine (refs/pull/<n>/head; no ref and no FETCH_HEAD written in the clone).
+func (c *clones) mergeGuarded(ctx context.Context, repo, token string, number int, head, base, def string) ([]string, error) {
+	s, err := c.open(ctx, repo, token, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer s.close()
+	if _, err := s.git(nil, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", fmt.Sprintf("refs/pull/%d/head", number)); err != nil {
+		return nil, fmt.Errorf("fetching the pull request: %w", err)
+	}
+	headTree := s.commitTree(head)
+	if headTree == "" {
+		return nil, errors.New("the pull request's head moved; retry")
+	}
+	baseTree := s.commitTree("refs/heads/" + base)
+	if baseTree == "" {
+		return nil, fmt.Errorf("no branch %s on GitHub", base)
+	}
+	mbTree := emptyTree
+	if out, err := s.git(nil, "merge-base", "--end-of-options", "refs/heads/"+base, head); err == nil {
+		if t := s.commitTree(strings.TrimSpace(out)); t != "" {
+			mbTree = t
+		}
+	}
+	defTree := s.commitTree("refs/heads/" + def)
+	if defTree == "" {
+		defTree = emptyTree
+	}
+	inPR, err := s.changed(mbTree, headTree)
+	if err != nil || len(inPR) == 0 {
+		return nil, err
+	}
+	vsBase, err := s.changed(baseTree, headTree)
+	if err != nil {
+		return nil, err
+	}
+	vsDefault, err := s.changed(defTree, headTree)
+	if err != nil {
+		return nil, err
+	}
+	onBase, err := s.changed(mbTree, baseTree)
+	if err != nil {
+		return nil, err
+	}
+	set := func(l []string) map[string]bool {
+		m := map[string]bool{}
+		for _, p := range l {
+			m[p] = true
+		}
+		return m
+	}
+	b, d, o := set(vsBase), set(vsDefault), set(onBase)
+	var out []string
+	for _, p := range inPR {
+		if b[p] && (d[p] || o[p]) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// targetGuarded lists the guarded files that differ between the default branch def and target
+// (a branch on GitHub or a commit id; "" is def).
+func (c *clones) targetGuarded(ctx context.Context, repo, token, target, def string) ([]string, error) {
+	s, err := c.open(ctx, repo, token, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer s.close()
+	if target == "" {
+		target = def
+	}
+	t := s.commitTree("refs/heads/" + target)
+	if t == "" && isOID(target) {
+		t = s.commitTree(target)
+	}
+	if t == "" {
+		return nil, fmt.Errorf("%s is no branch or commit of %s on GitHub", target, repo)
+	}
+	d := s.commitTree("refs/heads/" + def)
+	if d == "" {
+		d = emptyTree
+	}
+	return s.changed(d, t)
+}
+
+func isOID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
