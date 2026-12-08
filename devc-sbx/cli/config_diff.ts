@@ -162,6 +162,7 @@ export function liveChanges(applied: Applied, config: SandboxConfig): string[] {
   if (!same(gw.credential.source, gn.credential.source)) {
     out.push('services.github.credential.source');
   }
+  if (!same(gw.allow ?? [], gn.allow)) out.push('services.github.allow');
   const repos = [
     ...new Set([...Object.keys(gw.repos), ...Object.keys(gn.repos)]),
   ].sort();
@@ -173,7 +174,7 @@ export function liveChanges(applied: Applied, config: SandboxConfig): string[] {
       out.push(key);
       continue;
     }
-    for (const f of ['push', 'tags', 'workflows'] as const) {
+    for (const f of ['push', 'tags', 'workflows', 'allow'] as const) {
       if (!same(a[f], b[f])) out.push(`${key}.${f}`);
     }
   }

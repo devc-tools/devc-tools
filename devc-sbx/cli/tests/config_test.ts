@@ -38,6 +38,7 @@ Deno.test('an empty config takes every default', () => {
     services: {
       github: {
         credential: { source: { command: ['gh', 'auth', 'token'] } },
+        allow: [],
         repos: {},
       },
       custom: {},
@@ -797,4 +798,44 @@ Deno.test('a custom service: the refusals name the key', () => {
     err.message,
     '"*.sentry.io" covers us.sentry.io, which carries the sentry credential (services.sentry); remove it, or remove "sentry" from services',
   );
+});
+
+Deno.test('GitHub API groups: account-level in services.github.allow, the rest in a repo', () => {
+  const c = validateConfig({
+    services: {
+      github: {
+        allow: ['user.read', 'search.read'],
+        repos: { 'o/r': { allow: ['repo.read', 'pr.merge'] }, 'o/s': {} },
+      },
+    },
+  });
+  assertEquals(c.services.github.allow, ['user.read', 'search.read']);
+  assertEquals(c.services.github.repos['o/r'].allow, ['repo.read', 'pr.merge']);
+  assertEquals(c.services.github.repos['o/s'].allow, undefined);
+  const k = 'services.github';
+  refuses(
+    { services: { github: { allow: ['repo.read'] } } },
+    `${k}.allow[0]: repo.read is a repo group: name it in a repo's "allow"`,
+  );
+  refuses(
+    { services: { github: { repos: { 'o/r': { allow: ['user.read'] } } } } },
+    `${k}.repos."o/r".allow[0]: user.read is an account-level group: name it in services.github.allow`,
+  );
+  refuses(
+    { services: { github: { repos: { 'o/r': { allow: ['pr.fly'] } } } } },
+    'unknown group pr.fly (groups: actions.cancel, actions.delete',
+  );
+  refuses(
+    { services: { github: { allow: ['user.write'] } } },
+    'unknown group user.write (groups: search.read, user.read)',
+  );
+  refuses(
+    {
+      services: {
+        github: { repos: { 'o/r': { allow: ['repo.read', 'repo.read'] } } },
+      },
+    },
+    `${k}.repos."o/r".allow: lists a group twice`,
+  );
+  refuses({ services: { github: { allow: 'user.read' } } }, `${k}.allow`);
 });

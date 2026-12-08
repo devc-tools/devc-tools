@@ -63,6 +63,7 @@ Deno.test('resolution fills every default and validates', () => {
   const config = validateConfig({
     services: {
       github: {
+        allow: ['user.read'],
         repos: {
           'o/r': {
             push: [{ branch: '*', force: true }, {
@@ -71,6 +72,7 @@ Deno.test('resolution fills every default and validates', () => {
             }],
             tags: [{ tag: 'v*' }],
             workflows: true,
+            allow: ['repo.read', 'pr.merge'],
           },
           'o/ro': {},
         },
@@ -84,6 +86,7 @@ Deno.test('resolution fills every default and validates', () => {
     version: 1,
     placeholder,
     github: {
+      allow: ['user.read'],
       repos: {
         'o/r': {
           read: true,
@@ -93,8 +96,15 @@ Deno.test('resolution fills every default and validates', () => {
           ],
           tags: [{ tag: 'v*', force: false, delete: false }],
           workflows: true,
+          allow: ['repo.read', 'pr.merge'],
         },
-        'o/ro': { read: true, push: [], tags: [], workflows: false },
+        'o/ro': {
+          read: true,
+          push: [],
+          tags: [],
+          workflows: false,
+          allow: [],
+        },
       },
       unlisted: 'refuse',
     },

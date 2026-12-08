@@ -4,6 +4,7 @@
 // files, read here only to refuse an unknown group), and the policy's `credentials` entries
 // they compile to.
 
+import githubCatalog from '../proxy/catalog/github.json' with { type: 'json' };
 import jiraCatalog from '../proxy/catalog/jira.json' with { type: 'json' };
 import { type CredentialSource, parseCredentialSource } from './credential.ts';
 import { usageError } from './errors.ts';
@@ -69,6 +70,74 @@ export const CATALOGS: Record<string, Catalog> = { jira: jiraCatalog };
 /** A catalog's group names, sorted. */
 export function groupNames(catalog: string): string[] {
   return Object.keys(CATALOGS[catalog]?.groups ?? {}).sort();
+}
+
+/**
+ * One group of the GitHub catalog (`proxy/catalog/github.json`): account-level (named in
+ * `services.github.allow`) or a repo's (named in a repo's `allow`), its REST rules and GraphQL
+ * fields.
+ */
+export interface GitHubGroup {
+  account?: boolean;
+  rest?: PathRule[];
+  graphql?: {
+    query?: string[];
+    /** Mutation → the node types its subject may be ([]: the repository). */
+    mutation?: Record<string, string[]>;
+  };
+}
+
+/** The GitHub catalog: the very file the proxy embeds. */
+export const GITHUB_CATALOG: {
+  params?: Record<string, string>;
+  groups: Record<string, GitHubGroup>;
+} = githubCatalog;
+
+/** Where a GitHub group is named: `services.github.allow` or a repo's `allow`. */
+export type GitHubLevel = 'account' | 'repo';
+
+/** The GitHub groups of one level, sorted. */
+export function githubGroupNames(level: GitHubLevel): string[] {
+  return Object.entries(GITHUB_CATALOG.groups)
+    .filter(([, g]) => (g.account === true) === (level === 'account'))
+    .map(([n]) => n)
+    .sort();
+}
+
+/**
+ * A GitHub `allow`: group names of `level`. An unknown group is refused listing the level's
+ * groups; one of the other level says where it goes.
+ */
+export function parseGitHubGroups(
+  v: unknown,
+  key: string,
+  level: GitHubLevel,
+): string[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) fail(key, 'must be a list of group names');
+  const out = v.map((g, i) => {
+    const why = githubGroupProblem(g, level);
+    if (why !== null) fail(`${key}[${i}]`, why);
+    return g as string;
+  });
+  if (new Set(out).size !== out.length) fail(key, 'lists a group twice');
+  return out;
+}
+
+/** Why `g` is not a GitHub group of `level`, or null. */
+export function githubGroupProblem(
+  g: unknown,
+  level: GitHubLevel,
+): string | null {
+  const known = githubGroupNames(level);
+  if (typeof g === 'string' && known.includes(g)) return null;
+  const name = typeof g === 'string' ? g : JSON.stringify(g);
+  if (typeof g === 'string' && g in GITHUB_CATALOG.groups) {
+    return level === 'account'
+      ? `${name} is a repo group: name it in a repo's "allow"`
+      : `${name} is an account-level group: name it in services.github.allow`;
+  }
+  return `unknown group ${name} (groups: ${known.join(', ')})`;
 }
 
 /** One entry of the policy's `credentials`. */

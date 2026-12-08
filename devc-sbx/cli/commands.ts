@@ -1272,11 +1272,20 @@ function bindSummary(plan: FolderPlan, home: string): string {
   } · ${counts === 'no repos' ? counts : `${counts} frozen`}`;
 }
 
-/** `github (2 repos), claude, jira (issue.read), sentry (2 rules)`; `(no access)` for none. */
+/**
+ * `github (2 repos, 5 groups), claude, jira (issue.read), sentry (2 rules)`; `(no access)` for
+ * none. github's groups count its account-level API groups and each repo's; none: left out.
+ */
 export function servicesSummary(config: SandboxConfig): string {
-  const repos = Object.keys(config.services.github.repos).length;
+  const gh = config.services.github;
+  const repos = Object.keys(gh.repos).length;
+  // API groups named: account-level ones plus each repo's.
+  const groups = gh.allow.length +
+    Object.values(gh.repos).reduce((n, r) => n + (r.allow?.length ?? 0), 0);
   const parts = [
-    `github (${repos === 0 ? 'no repos' : plural(repos, 'repo')})`,
+    `github (${repos === 0 ? 'no repos' : plural(repos, 'repo')}${
+      groups === 0 ? '' : `, ${plural(groups, 'group')}`
+    })`,
   ];
   if (config.services.claude !== undefined) parts.push('claude');
   const jira = config.services.jira;
@@ -1451,7 +1460,10 @@ export function policyChanges(old: Policy, now: Policy): string[] {
     const b = is[repo];
     if (a === undefined) out.push(`${repo} added (${repoText(b)})`);
     else if (b === undefined) out.push(`${repo} removed`);
-    else if (!sameJson(a.tags, b.tags) || a.workflows !== b.workflows) {
+    else if (
+      !sameJson(a.tags, b.tags) || a.workflows !== b.workflows ||
+      !sameJson(a.allow ?? [], b.allow)
+    ) {
       out.push(`${repo}: ${repoText(b)}`);
     } else if (!sameJson(a.push, b.push)) {
       out.push(

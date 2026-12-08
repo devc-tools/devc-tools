@@ -12,6 +12,7 @@ import {
   authText,
   CATALOGS,
   forbiddenAuthHeader,
+  githubGroupProblem,
   type PolicyCredential,
   ruleProblem,
   ruleText,
@@ -38,6 +39,8 @@ export interface PolicyRepo {
   push: PolicyBranchRule[];
   tags: PolicyTagRule[];
   workflows: boolean;
+  /** The repo's GitHub API groups; none: no API access. */
+  allow: string[];
 }
 
 export interface Policy {
@@ -45,6 +48,8 @@ export interface Policy {
   version: 1;
   placeholder: string;
   github: {
+    /** Account-level GitHub API groups (`user.read`, `search.read`). */
+    allow: string[];
     repos: Record<string, PolicyRepo>;
     unlisted: 'refuse' | 'anonymous';
   };
@@ -105,6 +110,7 @@ export function resolvePolicy(
         delete: r.delete ?? false,
       })),
       workflows: entry.workflows ?? false,
+      allow: [...(entry.allow ?? [])],
     };
   }
   const open = config.egress.allow.includes(EGRESS_ANY);
@@ -116,7 +122,11 @@ export function resolvePolicy(
     placeholder,
     // Repos not listed follow egress: open lets public ones through without the credential (as
     // their archives on codeload.github.com already are); an allowlist refuses them.
-    github: { repos, unlisted: open ? 'anonymous' : 'refuse' },
+    github: {
+      allow: [...config.services.github.allow],
+      repos,
+      unlisted: open ? 'anonymous' : 'refuse',
+    },
     egress: {
       mode: open ? 'open' : 'allowlist',
       private: 'deny',
@@ -141,6 +151,7 @@ export function policyProblems(policy: unknown): string[] {
     policy,
   );
   problems.push(...credentialProblems(policy));
+  problems.push(...githubGroupProblems(policy));
   const repos = (policy as { github?: { repos?: unknown } })?.github?.repos;
   if (typeof repos === 'object' && repos !== null) {
     const seen = new Map<string, string>();
@@ -155,6 +166,35 @@ export function policyProblems(policy: unknown): string[] {
     }
   }
   return problems;
+}
+
+/**
+ * The GitHub groups the schema cannot check: each a group of the catalog, account-level ones in
+ * `github.allow`, repo ones in a repo's `allow`.
+ */
+function githubGroupProblems(policy: unknown): string[] {
+  const gh = (policy as { github?: { allow?: unknown; repos?: unknown } })
+    ?.github;
+  const out: string[] = [];
+  const check = (allow: unknown, at: string, level: 'account' | 'repo') => {
+    if (!Array.isArray(allow)) return;
+    allow.forEach((g, i) => {
+      if (typeof g !== 'string') return;
+      const why = githubGroupProblem(g, level);
+      if (why !== null) out.push(`${at}[${i}]: ${why}`);
+    });
+  };
+  check(gh?.allow, '$.github.allow', 'account');
+  if (typeof gh?.repos === 'object' && gh.repos !== null) {
+    for (const [name, r] of Object.entries(gh.repos)) {
+      check(
+        (r as { allow?: unknown })?.allow,
+        `$.github.repos.${JSON.stringify(name)}.allow`,
+        'repo',
+      );
+    }
+  }
+  return out;
 }
 
 /**
@@ -272,17 +312,24 @@ export function policyText(policy: Policy): string {
   return JSON.stringify(policy, null, 2) + '\n';
 }
 
-/** A listed repo's rules as `status` shows them: `fetch only`, or `fetch; push …; tags …`. */
+/**
+ * A listed repo's rules as `status` shows them: `fetch only`, or `fetch; push …; tags …`, then
+ * `api <groups>` when it has GitHub API groups.
+ */
 export function repoText(r: PolicyRepo): string {
-  if (r.push.length === 0 && r.tags.length === 0) return 'fetch only';
+  const allow = r.allow ?? [];
   const parts = ['fetch'];
-  if (r.push.length > 0) {
-    parts.push(`push ${r.push.map((p) => p.branch).join(', ')}`);
+  if (r.push.length === 0 && r.tags.length === 0) parts[0] = 'fetch only';
+  else {
+    if (r.push.length > 0) {
+      parts.push(`push ${r.push.map((p) => p.branch).join(', ')}`);
+    }
+    if (r.tags.length > 0) {
+      parts.push(`tags ${r.tags.map((t) => t.tag).join(', ')}`);
+    }
+    if (r.workflows) parts.push('workflow changes allowed');
   }
-  if (r.tags.length > 0) {
-    parts.push(`tags ${r.tags.map((t) => t.tag).join(', ')}`);
-  }
-  if (r.workflows) parts.push('workflow changes allowed');
+  if (allow.length > 0) parts.push(`api ${allow.join(', ')}`);
   return parts.join('; ');
 }
 
@@ -293,6 +340,9 @@ export function repoText(r: PolicyRepo): string {
 export function policyEntries(policy: Policy): Array<[string, string]> {
   const entries: Array<[string, string]> = [];
   const names = Object.keys(policy.github.repos).sort();
+  if ((policy.github.allow ?? []).length > 0) {
+    entries.push(['GitHub API, no repo', policy.github.allow.join(', ')]);
+  }
   if (names.length === 0) entries.push(['GitHub repos', 'none listed']);
   for (const name of names) {
     entries.push([name, repoText(policy.github.repos[name])]);

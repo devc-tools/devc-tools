@@ -3745,6 +3745,71 @@ Deno.test('policyChanges: added, removed, tags, exceptions and the deny list', a
     ),
     ['a/x now pushes nothing'],
   );
+  assertEquals(
+    policyChanges(
+      p({ services: { github: { repos: { 'a/x': {} } } } }),
+      p({
+        services: {
+          github: {
+            allow: ['user.read'],
+            repos: { 'a/x': { allow: ['repo.read', 'pr.comment'] } },
+          },
+        },
+      }),
+    ),
+    [
+      'a/x: fetch only; api repo.read, pr.comment',
+      'GitHub API, no repo: user.read',
+    ],
+  );
+});
+
+Deno.test('servicesSummary: github counts its API groups, left out when none', async () => {
+  const { servicesSummary } = await import('../commands.ts');
+  const { validateConfig } = await import('../config.ts');
+  assertEquals(
+    servicesSummary(validateConfig({
+      services: { github: { repos: { 'a/x': {}, 'a/y': {} } } },
+    })),
+    'github (2 repos)',
+  );
+  assertEquals(
+    servicesSummary(validateConfig({
+      services: {
+        github: {
+          allow: ['user.read'],
+          repos: { 'a/x': { allow: ['repo.read', 'pr.comment'] }, 'a/y': {} },
+        },
+      },
+    })),
+    'github (2 repos, 3 groups)',
+  );
+});
+
+Deno.test('liveChanges: GitHub API groups apply live', async () => {
+  const { liveChanges } = await import('../config_diff.ts');
+  const { validateConfig } = await import('../config.ts');
+  const was = validateConfig({
+    services: { github: { repos: { 'a/x': {} } } },
+  });
+  const now = validateConfig({
+    services: {
+      github: {
+        allow: ['user.read'],
+        repos: { 'a/x': { allow: ['repo.read'] } },
+      },
+    },
+  });
+  assertEquals(
+    liveChanges({
+      config: was,
+      devc: null,
+      checkouts: [],
+      frozen: { repos: 0, worktrees: 0 },
+      claudeKind: null,
+    }, now),
+    ['services.github.allow', 'services.github.repos."a/x".allow'],
+  );
 });
 
 Deno.test('build: Up when nothing was running, Rebuilt when it replaced containers', async () => {

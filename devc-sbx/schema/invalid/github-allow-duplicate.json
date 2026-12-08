@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "placeholder": "DEVCSBX_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": { "repos": { "o/r": { "allow": ["repo.read", "repo.read"] } } }
+}

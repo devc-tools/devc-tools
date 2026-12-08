@@ -13,6 +13,7 @@ import {
   BUILTIN_SERVICES,
   type BuiltinCredential,
   type CustomService,
+  parseGitHubGroups,
   parseGroups,
   parseRules,
   parseServiceCredential,
@@ -38,6 +39,8 @@ export interface RepoEntry {
   tags?: TagRule[];
   /** Allow pushes that bring new versions of `.github/workflows` or `.github/actions` files. */
   workflows?: boolean;
+  /** The repo's GitHub API groups (`repo.read`, `pr.comment`, …); none: no API access. */
+  allow?: string[];
 }
 
 /** In `egress.allow`, any public host (an open sandbox); a list without it is an allowlist. */
@@ -136,6 +139,8 @@ export const HERDR_MODES: readonly HerdrMode[] = ['prompt', 'auto', 'off'];
 export interface GitHubService {
   /** Where `up` reads the GitHub token (source default {@link DEFAULT_GITHUB_CREDENTIAL}). */
   credential: BuiltinCredential;
+  /** Account-level GitHub API groups (`user.read`, `search.read`). */
+  allow: string[];
   repos: Record<string, RepoEntry>;
 }
 
@@ -294,8 +299,11 @@ function pattern(v: unknown, key: string): string {
 
 function readRepo(v: unknown, key: string): RepoEntry {
   const o = obj(v, key);
-  onlyKeys(o, ['push', 'tags', 'workflows'], key);
+  onlyKeys(o, ['push', 'tags', 'workflows', 'allow'], key);
   const entry: RepoEntry = {};
+  if (o.allow !== undefined) {
+    entry.allow = parseGitHubGroups(o.allow, `${key}.allow`, 'repo');
+  }
   const workflows = bool(o.workflows, `${key}.workflows`);
   if (workflows !== undefined) entry.workflows = workflows;
   if (o.push !== undefined) {
@@ -378,7 +386,7 @@ function identity(v: unknown, key: string): string | undefined {
  */
 function readGitHub(v: unknown, where: string): GitHubService {
   const github = obj(v, where);
-  onlyKeys(github, ['credential', 'repos'], where);
+  onlyKeys(github, ['credential', 'allow', 'repos'], where);
   const credential = github.credential === undefined
     ? { source: DEFAULT_GITHUB_CREDENTIAL }
     : isObj(github.credential) && github.credential.source === undefined &&
@@ -403,7 +411,8 @@ function readGitHub(v: unknown, where: string): GitHubService {
     seen.set(lower, name);
     repos[name] = readRepo(entry, key);
   }
-  return { credential, repos };
+  const allow = parseGitHubGroups(github.allow, `${where}.allow`, 'account');
+  return { credential, allow, repos };
 }
 
 /** The Claude service block: its credential, required (there is no default). */
@@ -796,9 +805,14 @@ export const STARTER_CONFIG =
     "github": {
       // Where "up" reads your GitHub token.
       // "credential": { "source": { "command": ["gh", "auth", "token"] } },
+      // GitHub API (gh, api.github.com) groups that name no repo: "user.read" (who you are:
+      // gh auth status, gh api user) and "search.read" (a search not scoped by repo: to listed
+      // repos, such as gh status). Without them, nothing account-level passes.
+      // "allow": ["user.read"],
       // The GitHub repos the sandbox may use. A listed repo can be fetched with your token.
       // A repo not listed here follows "egress": with "*", public ones can be cloned without
-      // your token; with an allowlist, it is refused. Pushes to it are always refused.
+      // your token; with an allowlist, it is refused. Pushes to it are always refused, and it
+      // gets no API access.
       "repos": {
         // "your-name/your-repo": {
         //   // Push rules. No rules: fetch only, no pushes.
@@ -815,7 +829,15 @@ export const STARTER_CONFIG =
         //   // .github/actions is refused (GitHub runs it with the repo's secrets) unless the
         //   // branch already has that version on GitHub or it matches the default branch's.
         //   // true allows such pushes.
-        //   "workflows": false
+        //   "workflows": false,
+        //   // What gh (the GitHub API) may do in this repo; without "allow", nothing.
+        //   // "repo.read" reads anything (gh pr view, gh run list, …); writes add their group:
+        //   // pr.create, pr.edit, pr.comment, pr.review, pr.merge, pr.close, issue.create,
+        //   // issue.edit, issue.comment, issue.close, issue.delete, actions.rerun,
+        //   // actions.cancel, actions.dispatch, actions.delete, release.create, release.edit,
+        //   // release.delete. A write that changes a ref (a merge, --delete-branch, a release's
+        //   // new tag) also needs the push or tag rule a push would.
+        //   "allow": ["repo.read", "pr.create", "pr.comment"]
         // }
       }
     }
