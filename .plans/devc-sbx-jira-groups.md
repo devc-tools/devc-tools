@@ -1,7 +1,6 @@
 # devc-sbx-jira-groups — Jira `allow` groups beyond `issue.read`
 
-**Not ready: step 0 (a capture pass on a machine with Jira access) first; the user confirms the
-groups.** Last of three, after [devc-sbx-services](archived/devc-sbx-services.md) (the catalog, the
+**Ready to implement: step 0 has run and the groups are confirmed (2026-12-08).** Last of three, after [devc-sbx-services](archived/devc-sbx-services.md) (the catalog, the
 matcher, `allow` replacing `write`) and [devc-sbx-gh-api](archived/devc-sbx-gh-api.md). Built on a machine
 that can reach a real Jira Cloud site with a classic API token.
 
@@ -13,8 +12,8 @@ docs: no proxy or CLI code changes unless step 0 finds a request the catalog for
 
 ## Checklist
 
-- [ ] Step 0: capture pass (below); write the catalog of requests per group into this plan
-- [ ] User confirms the group list (adds, drops or renames) from step 0's table
+- [x] Step 0: capture pass (below); write the catalog of requests per group into this plan
+- [x] User confirms the group list (adds, drops or renames) from step 0's table
 - [ ] `catalog/jira.json`: every confirmed group; `public` re-checked
 - [ ] Tests: per group, the captured requests pass with the group and fail without it; no group's
       rules match another group's captured requests unless step 0 found them shared
@@ -25,27 +24,96 @@ docs: no proxy or CLI code changes unless step 0 finds a request the catalog for
 
 ## Step 0: capture pass
 
+**Script: `devc-sbx/capture/jira/capture.sh --writes`** (on a host with Docker; `--help`). Its
+`writes` phase drives every group below in `--project` on throwaway work items labelled
+`devcsbx-capture-<time>`, and `summary.md` § "Requests per group" lists each group's requests
+(command names `GROUP:WHAT`). If Docker Desktop's file sharing shows the token file stale
+("mkdir …: file exists", or the run stops with "the token file is not in the container"), pass
+`--token-file` a fresh copy at a new path or restart Docker Desktop.
+
+**acli 1.3.42-stable's commands (from its help, 2026-12-08):** `workitem comment create|update|
+delete|list|visibility`; `workitem link create|delete|list|type` (`create` and `delete` also take
+`--from-json`/`--from-csv`); `workitem attachment list|delete` (**no add**: `attachment.add` is
+REST only); **no worklog commands** (the three `worklog.*` groups are REST only); `create-bulk`
+(`--from-json`/`--from-csv`); `--jql`/`--filter` on `edit`, `assign`, `transition`, `delete`,
+`archive`, `clone` and `comment create`; `comment create --edit-last` (edits the last comment).
+Not in the table, to decide from the capture: `workitem clone`, `archive`/`unarchive`, `watcher
+remove` (the script runs them; their command names start with `other.`).
+
+### Step 0 findings (acli 1.3.42-stable, 2026-12-08)
+
+Run on a personal free Jira Cloud site (one team-managed Kanban project), not a company site.
+Paths below drop the prefixes: `/cli/…` is `/cli/{cloudId}/api/v1/jira`, `/ex/…` is
+`/ex/jira/{cloudId}/rest/api/3`. All on `api.atlassian.com`.
+
+| Group               | Requests (acli command, or REST where acli has none)                                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `issue.create`      | `POST /cli/…/issue` (`create`, sub-task: `parentIssueId` in the body); `POST /cli/…/issue/bulk-create` (`create-bulk`); `POST /cli/…/issue/clone` (`clone`) |
+| `issue.edit`        | `PUT /cli/…/issue` (`edit`: summary, description, labels add/remove); `PUT /cli/…/issue/assign` (`assign`, also `--remove-assignee`)                        |
+| `issue.transition`  | `POST /cli/…/issue/transition`                                                                                                                              |
+| `issue.delete`      | `DELETE /cli/…/issue` (keys in the `issueIdsOrKeys` query)                                                                                                  |
+| `issue.archive`     | `PUT /cli/…/issue/archive`, `PUT /cli/…/issue/unarchive`                                                                                                    |
+| `comment.add`       | `POST /cli/…/issue/comment` (`comment create`)                                                                                                              |
+| `comment.edit`      | `PUT /cli/…/issue/*/comment/*` (`comment update`); `PUT /cli/…/issue/comment` (`comment create --edit-last`)                                                |
+| `comment.delete`    | `DELETE /cli/…/issue/*/comment/*`                                                                                                                           |
+| `worklog.add`       | REST `POST /ex/…/issue/*/worklog`                                                                                                                           |
+| `worklog.edit`      | REST `PUT /ex/…/issue/*/worklog/*`                                                                                                                          |
+| `worklog.delete`    | REST `DELETE /ex/…/issue/*/worklog/*`                                                                                                                       |
+| `attachment.add`    | REST `POST /ex/…/issue/*/attachments` (multipart, `X-Atlassian-Token: no-check`)                                                                            |
+| `attachment.delete` | `DELETE /cli/…/issue/attachment/delete/*`                                                                                                                   |
+| `watcher.delete`    | `DELETE /cli/…/issue/*/watcher` (`watcher remove`; `accountId` in the query)                                                                                |
+| `link.add`          | `POST /cli/…/issue/link` (`link create --out --in --type`; the type by name, e.g. `Blocks`)                                                                 |
+| `link.delete`       | `DELETE /cli/…/issue/link/delete/*` (`link delete --id`)                                                                                                    |
+
+- **Shared paths, told apart by method:** `/cli/…/issue` is create (POST), edit (PUT), delete
+  (DELETE); `/cli/…/issue/comment` is add (POST) and `--edit-last` (PUT). The catalog's rules carry
+  methods, so no format change is needed.
+- **Bulk is not a separate endpoint.** acli's endpoints take a list of keys (`issues`,
+  `issueIdsOrKeys`); `--jql` searches, then makes one call with every key, to the same path as a
+  single key. Only `create-bulk` has its own path. So a group allows multi-issue changes; a path
+  rule cannot keep bulk out.
+- **Reads first:** single-key writes make none. `--jql` writes first call `POST /ex/…/jql/parse`
+  and `POST /cli/…/issue/search/jql` (both in `issue.read`), so they need `issue.read` alongside.
+- **`link create --from-csv`** sends the same `POST /cli/…/issue/link` but failed with keys in
+  the CSV ("Issue does not exist"), so the CSV form wants something else (ids?); same path either
+  way. acli's help says `--type` takes outward descriptions; it wants the type's name.
+- **Comment edit/delete** carry the issue key and comment id only: they cannot be limited to the
+  user's own comments by path; Jira's permissions decide.
+- Reads met on the way, all GETs under `/cli/…` (already `issue.read`): `issue/*/comment`,
+  `groups/picker`, `project/*/role`, `issue/link-types`, `issue/*/link/list`,
+  `issue/attachment/list/*`, `issue/*/watcher`.
+- Off the Jira paths, with no user token: analytics (`POST as.atlassian.com/api/v1/batch`, acli's
+  own Basic key) on every command, Sentry on errors, `/_edge/tenant_info` on the site at login.
+
+### Decided with the user (2026-12-08)
+
+- Groups: the table's 14, plus **`issue.archive`** (archive and unarchive) and
+  **`watcher.delete`** (acli has no command to add a watcher).
+- **`create-bulk` and `clone` are in `issue.create`.**
+- **`comment create --edit-last` is in `comment.edit`** (it rewrites a comment).
+- Bulk: accepted that each group allows multi-issue changes (paths cannot prevent it).
+
 As devc-sbx-jira's (acli in a container, every Atlassian host MITM'd and logged: method, host,
 path, whether the token was sent; bodies only for POSTs on the Jira paths), on a test project of a
 real site, with the newest acli. For each candidate group, run every acli command that does it and
 the documented REST call (curl, `/ex/jira/<cloudId>/rest/api/3/…`) where acli has none:
 
-| Group               | acli (expected; confirm the names with `acli jira workitem --help`) | REST                                     |
-| ------------------- | ------------------------------------------------------------------- | ---------------------------------------- |
-| `issue.create`      | `workitem create`, `workitem create-bulk`?, sub-task create         | `POST …/issue`                           |
-| `issue.edit`        | `workitem edit`, `workitem assign`, labels                          | `PUT …/issue/{id}`                       |
-| `issue.transition`  | `workitem transition`                                               | `POST …/issue/{id}/transitions`          |
-| `issue.delete`      | `workitem delete`                                                   | `DELETE …/issue/{id}`                    |
-| `comment.add`       | `workitem comment create`                                           | `POST …/issue/{id}/comment`              |
-| `comment.edit`      | `workitem comment update`?                                          | `PUT …/issue/{id}/comment/{cid}`         |
-| `comment.delete`    | `workitem comment delete`?                                          | `DELETE …/issue/{id}/comment/{cid}`      |
-| `worklog.add`       | (none known)                                                        | `POST …/issue/{id}/worklog`              |
-| `worklog.edit`      | (none known)                                                        | `PUT …/issue/{id}/worklog/{wid}`         |
-| `worklog.delete`    | (none known)                                                        | `DELETE …/issue/{id}/worklog/{wid}`      |
-| `link.add`          | `workitem link create`?                                             | `POST …/issueLink`                       |
-| `link.delete`       | `workitem link delete`?                                             | `DELETE …/issueLink/{lid}`               |
-| `attachment.add`    | `workitem attachment …`?                                            | `POST …/issue/{id}/attachments`          |
-| `attachment.delete` | `workitem attachment delete`?                                       | `DELETE …/attachment/{aid}`              |
+| Group               | acli (expected; confirm the names with `acli jira workitem --help`) | REST                                |
+| ------------------- | ------------------------------------------------------------------- | ----------------------------------- |
+| `issue.create`      | `workitem create`, `workitem create-bulk`?, sub-task create         | `POST …/issue`                      |
+| `issue.edit`        | `workitem edit`, `workitem assign`, labels                          | `PUT …/issue/{id}`                  |
+| `issue.transition`  | `workitem transition`                                               | `POST …/issue/{id}/transitions`     |
+| `issue.delete`      | `workitem delete`                                                   | `DELETE …/issue/{id}`               |
+| `comment.add`       | `workitem comment create`                                           | `POST …/issue/{id}/comment`         |
+| `comment.edit`      | `workitem comment update`?                                          | `PUT …/issue/{id}/comment/{cid}`    |
+| `comment.delete`    | `workitem comment delete`?                                          | `DELETE …/issue/{id}/comment/{cid}` |
+| `worklog.add`       | (none known)                                                        | `POST …/issue/{id}/worklog`         |
+| `worklog.edit`      | (none known)                                                        | `PUT …/issue/{id}/worklog/{wid}`    |
+| `worklog.delete`    | (none known)                                                        | `DELETE …/issue/{id}/worklog/{wid}` |
+| `link.add`          | `workitem link create`?                                             | `POST …/issueLink`                  |
+| `link.delete`       | `workitem link delete`?                                             | `DELETE …/issueLink/{lid}`          |
+| `attachment.add`    | `workitem attachment …`?                                            | `POST …/issue/{id}/attachments`     |
+| `attachment.delete` | `workitem attachment delete`?                                       | `DELETE …/attachment/{aid}`         |
 
 Also record:
 

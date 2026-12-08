@@ -21,9 +21,14 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
   with the same refusals. This replaces the "git repo, no freezes" warning. A Feature's mount that
   reaches a repo is refused.
 
-- [devc-sbx-jira-groups](devc-sbx-jira-groups.md) — **not ready (capture pass on a machine with
-  Jira access); last.** Jira groups beyond `issue.read` (comment, worklog, create, edit,
-  transition, link, attachment, deletes opt-in) as `catalog/jira.json` data.
+- [devc-sbx-jira-groups](devc-sbx-jira-groups.md) — **ready (capture pass run, groups confirmed
+  2026-12-08); last.** Jira groups beyond `issue.read` (comment, worklog, create, edit,
+  transition, archive, link, attachment, watcher, deletes opt-in) as `catalog/jira.json` data.
+
+- [devc-sbx-service-cmd](devc-sbx-service-cmd.md) — **ready, after devc-sbx-jira-groups.**
+  `devc-sbx service [NAME]`: a service's settings from the config and every group its `allow` can
+  hold (the allowed ones marked); no NAME lists the services. Catalogs gain one-line group
+  `descriptions`.
 
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
@@ -3220,5 +3225,7 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc-sbx login env — the sandbox environment for herdr-core terminals via /etc/profile.d                            | [devc-sbx-login-env](archived/devc-sbx-login-env.md)                               | complete    |
 | devc-sbx Herdr auto-update — `up` runs `hc machine update` for an added sandbox                                     | [devc-sbx-herdr-auto-update](archived/devc-sbx-herdr-auto-update.md)               | complete    |
 | devc-sbx Jira — `services.jira`: acli with a placeholder token swapped on `api.atlassian.com`; read-only by default | [devc-sbx-jira](archived/devc-sbx-jira.md)                                         | complete    |
-| devc-sbx services — `credential.source`/`target`, custom services, catalog groups, one credentials handler        | [devc-sbx-services](archived/devc-sbx-services.md)                                 | complete    |
-| devc-sbx GitHub API — `gh` through the proxy under account-level and per-repo `allow` groups                      | [devc-sbx-gh-api](archived/devc-sbx-gh-api.md)                                     | complete    |
+| devc-sbx services — `credential.source`/`target`, custom services, catalog groups, one credentials handler          | [devc-sbx-services](archived/devc-sbx-services.md)                                 | complete    |
+| devc-sbx GitHub API — `gh` through the proxy under account-level and per-repo `allow` groups                        | [devc-sbx-gh-api](archived/devc-sbx-gh-api.md)                                     | complete    |
+| devc-sbx Jira groups — the rest of Jira's `allow` groups as `catalog/jira.json` data                                | [devc-sbx-jira-groups](devc-sbx-jira-groups.md)                                    |             |
+| devc-sbx `service` command — a service's settings and the groups it may be allowed                                  | [devc-sbx-service-cmd](devc-sbx-service-cmd.md)                                    |             |

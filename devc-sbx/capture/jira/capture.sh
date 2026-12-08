@@ -12,11 +12,17 @@
 # mode 0600. It is mounted read-only where only the proxy (root) can read it, never printed, and
 # a last scan checks the output for it.
 #
-# Read-only by default. --writes also creates one Task in --project (or the first project
-# listed), comments, edits, assigns, transitions to "In Progress" and deletes it.
+# Read-only by default. --writes also drives every candidate `allow` group of
+# .plans/devc-sbx-jira-groups.md in --project (or the first project listed): it creates five
+# throwaway work items (two Tasks, a sub-task, two through create-bulk), all labelled
+# devcsbx-capture-<time>, then edits, assigns, transitions, comments (add, edit, delete), logs
+# work (REST), links, attaches (REST) and deletes an attachment, removes you as a watcher, clones,
+# archives and unarchives, and deletes them all, one by key and the rest by JQL on that label.
+# Everyone watching the project sees these. Anything left over is named at the end.
 #
 # Output (default ./jira-capture-<time>/):
-#   summary.md       answers to the plan's questions; shareable (no Jira content, ids, email)
+#   summary.md       answers to the plan's questions, requests per group with --writes;
+#                    shareable (no Jira content, ids, email)
 #   transcript.txt   every acli command and its output: holds your Jira data, review first
 #   requests.jsonl   one line per request: hosts and paths, never credentials
 #   commands.jsonl, files.txt, help/ (acli's help for every jira subcommand), mitmdump.log

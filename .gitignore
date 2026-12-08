@@ -21,3 +21,5 @@ devc-sbx/proxy/devc-sbx-proxy
 devc-sbx/proxy/dist/
 # devc-sbx-gh-api capture pass output (devc-sbx/capture/github/capture.sh): repo data
 gh-capture-*/
+# devc-sbx-jira capture pass output (devc-sbx/capture/jira/capture.sh): Jira data, your email
+jira-capture-*/

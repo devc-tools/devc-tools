@@ -121,7 +121,7 @@ p("```")
 
 # ---- Q5: non-GET requests per phase ----
 p("\n## Requests by phase (Q5: the reads that are not GETs)\n")
-for phase in ("reads", "writes", "allowlist"):
+for phase in ("reads", "allowlist"):
     rs = [r for r in reqs if r.get("phase") == phase]
     if not rs:
         continue
@@ -143,6 +143,44 @@ read_posts = sorted({f"{r['method']} {template(r['path'])}" for r in reqs
 p("**Non-GET requests made by read commands** (the read-only allowlist candidates):\n")
 for x in read_posts or ["none"]:
     p(f"- `{x}`")
+
+# ---- groups (devc-sbx-jira-groups step 0): the writes phase, command names GROUP:WHAT ----
+writes = [r for r in reqs if r.get("phase") == "writes" and ":" in (r.get("command") or "")]
+if writes:
+    p("\n## Requests per group (devc-sbx-jira-groups step 0)\n")
+    p("Command names are `GROUP:WHAT`; `lookup` calls only find ids and belong to no group. "
+      "Analytics (`as.atlassian.com`) and Sentry are left out.\n")
+    exits = {}
+    for c in cmds:
+        if c["phase"] == "writes":
+            exits.setdefault(c["command"], []).append(c["exit"])
+    groups = collections.OrderedDict()
+    for r in writes:
+        g, _, what = r["command"].partition(":")
+        if g == "lookup" or r["host"] in ("as.atlassian.com",) or "sentry" in (r["host"] or ""):
+            continue
+        groups.setdefault(g, []).append((what, r))
+    for g, items in groups.items():
+        p(f"### {g}\n")
+        p("| command (exits) | method | host | path | query keys | body keys | status |")
+        p("| --- | --- | --- | --- | --- | --- | --- |")
+        seen = set()
+        for what, r in items:
+            key = (what, r["method"], host(r["host"]), template(r["path"]), r["status"])
+            if key in seen:
+                continue
+            seen.add(key)
+            bk = r.get("body_json_keys")
+            ex = ",".join(str(e) for e in exits.get(r["command"], []))
+            p(f"| {what} ({ex}) | {r['method']} | {host(r['host'])} | `{template(r['path'])}` | "
+              f"{','.join(r.get('query_keys') or [])} | "
+              f"{','.join(bk) if isinstance(bk, list) else (bk or '')} | {r['status']} |")
+        p("")
+    quiet = [c for c in cmds if c["phase"] == "writes" and ":" in c["command"]
+             and not c["command"].startswith("lookup:")
+             and not any(r.get("command") == c["command"] for r in writes)]
+    if quiet:
+        p("Commands that made no request: " + ", ".join(f"`{c['command']}` (exit {c['exit']})" for c in quiet))
 
 # ---- Q6: refusals ----
 p("\n## How acli shows a proxy refusal (Q6)\n")
