@@ -335,6 +335,8 @@ devc-sbx: gh is not logged in. Run "gh auth login" and try again.               
 $ devc-sbx up
 devc-sbx: the sandbox did not start: <reason>. The proxy is still running; "devc-sbx down" removes it.   # exit 1
 $ devc-sbx up
+devc-sbx: services.jira: acli login failed: ✗ Error: authentication failed                     # exit 1; the sandbox stays up, the next up logs in again
+$ devc-sbx up
 devc-sbx: the sandbox's state is missing or damaged; run "devc-sbx build"                       # exit 1
 ```
 

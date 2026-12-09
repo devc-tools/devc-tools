@@ -27,6 +27,7 @@ import { proxySourceHash } from '../proxy_image.ts';
 import { SandboxError } from '../errors.ts';
 import { policyProblems } from '../policy.ts';
 import { statePaths } from '../paths.ts';
+import { readApplied } from '../config_diff.ts';
 import { writeSandboxRecord } from '../names.ts';
 import { parseConfig } from '../config.ts';
 import { parseUserDevcontainer } from '../user_devcontainer.ts';
@@ -2845,6 +2846,59 @@ Deno.test('up on a running sandbox with services.jira: placeholder kept, token a
     ]);
     assertEquals(await Deno.readTextFile(paths.policy), kept);
     assertEquals(xr.find('docker', 'kill').length, 0);
+  });
+});
+
+Deno.test('up after a start whose acli login failed: the record is kept, the next up logs in again', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, jiraConfig());
+    const paths = statePaths(home, 'work');
+    const failing = (r: FakeRunner) =>
+      new FakeRunner([
+        {
+          match: (c) => c.args.some((a) => a.includes('acli jira auth login')),
+          answer: { code: 1, stderr: '✗ Error: authentication failed\n' },
+        },
+        ...r.rules,
+      ]);
+
+    // The first start: containers up, the login fails, exit 1.
+    const fr = failing(healthyRunner());
+    const err = await assertRejects(
+      () => up(jiraDeps(home, fr), folder),
+      SandboxError,
+    );
+    assertEquals(
+      err.message,
+      'services.jira: acli login failed: ✗ Error: authentication failed',
+    );
+    assertEquals(logins(fr).length, 1);
+    const pending = await readApplied(paths.applied);
+    assert(pending !== null);
+    assertEquals(pending.jiraLoginPending, true);
+
+    // Up again on the running sandbox while it still fails: exit 1, still pending.
+    const sr = failing(runningRunner());
+    await assertRejects(() => up(jiraDeps(home, sr), folder), SandboxError);
+    assertEquals(logins(sr).length, 1);
+    assertEquals((await readApplied(paths.applied))?.jiraLoginPending, true);
+
+    // Fixed: already up, logged in, no longer pending.
+    const or = runningRunner();
+    const ok = jiraDeps(home, or);
+    assertEquals(await up(ok, folder), 0);
+    assertEquals(ok.lines[0], 'Already up: work');
+    assertEquals(logins(or).length, 1);
+    assertEquals(or.find('docker', 'run', '-d'), []);
+    assertEquals(
+      (await readApplied(paths.applied))?.jiraLoginPending,
+      undefined,
+    );
+
+    // Nothing pending: no login.
+    const nr = runningRunner();
+    assertEquals(await up(jiraDeps(home, nr), folder), 0);
+    assertEquals(logins(nr), []);
   });
 });
 

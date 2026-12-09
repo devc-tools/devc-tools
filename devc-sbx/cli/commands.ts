@@ -1213,7 +1213,20 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     0o644,
   );
   const jira = entries.find((e) => e.service === 'jira');
-  if (jira !== undefined && (jira.groups ?? []).length > 0) {
+  const loginDue = jira !== undefined && (jira.groups ?? []).length > 0;
+  const started = appliedAtStart(
+    config,
+    ctx.devc,
+    plan,
+    secrets.claude?.kind ?? null,
+  );
+  // Written before the login: the containers are up whatever it does, and a failed login leaves
+  // a record the next `up` converges against (it logs in again) rather than damaged state.
+  await writeApplied(
+    paths.applied,
+    loginDue ? { ...started, jiraLoginPending: true } : started,
+  );
+  if (loginDue) {
     // The proxy has the policy and the token: acli checks the placeholder online at login
     // (GET …/myself, which issue.read allows). With no group, every request would be refused:
     // no login until one is listed.
@@ -1222,11 +1235,8 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
       jira.placeholder,
       config.services.jira!,
     );
+    await writeApplied(paths.applied, started);
   }
-  await writeApplied(
-    paths.applied,
-    appliedAtStart(config, ctx.devc, plan, secrets.claude?.kind ?? null),
-  );
 
   const fromCwd = await cwdName(deps);
   const replaced = ctx.rebuild && ctx.existing.length > 0;
@@ -1405,19 +1415,23 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
   if (written) await docker.signal(ctx.proxy.id, 'HUP');
   const was = applied.config.services.jira;
   const now = config.services.jira;
+  let loggedIn = false;
   if (
     !build.has('jira') && was !== undefined && now !== undefined &&
     now.allow.length > 0 &&
-    (was.site !== now.site || was.email !== now.email || was.allow.length === 0)
+    (applied.jiraLoginPending === true || was.site !== now.site ||
+      was.email !== now.email || was.allow.length === 0)
   ) {
-    // acli's stored login names the site and email (and none was made without a group): log
-    // in again, through the updated proxy.
+    // acli's stored login names the site and email (and none was made without a group, nor
+    // by a start whose login failed): log in again, through the updated proxy. A failure
+    // leaves applied.json as it was, so the next `up` tries again.
     const entry = policy.credentials.find((c) => c.service === 'jira')!;
     await jiraLogin(
       (cmd) => execCaptured(deps, name, cmd),
       entry.placeholder,
       now,
     );
+    loggedIn = true;
   }
 
   deps.out(`${HEADING.alreadyUp} ${name}`);
@@ -1446,7 +1460,9 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
     ]);
   }
   for (const l of hintLines(hints)) deps.out(l);
-  await writeApplied(paths.applied, appliedAfterLive(applied, config));
+  const after = appliedAfterLive(applied, config);
+  if (loggedIn) delete after.jiraLoginPending;
+  await writeApplied(paths.applied, after);
   return EXIT.ok;
 }
 

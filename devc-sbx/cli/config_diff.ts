@@ -19,6 +19,11 @@ export interface Applied {
   frozen: { repos: number; worktrees: number };
   /** The Claude credential's kind the sandbox's env was made for. */
   claudeKind: ClaudeKind | null;
+  /**
+   * True while the acli login `services.jira` needs has not succeeded (it failed after the
+   * containers started): the next `up` on the running sandbox logs in again.
+   */
+  jiraLoginPending?: boolean;
 }
 
 /** A user devcontainer file by its path and content. */
