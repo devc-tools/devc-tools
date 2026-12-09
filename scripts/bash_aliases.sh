@@ -85,7 +85,7 @@ devc-bridge2() { _devc_tools_run devc-bridge2 "${DEVC_BRIDGE_MAIN:-}" "$@"; }
 
 devc2() { _devc_tools_run devc2 "${DEVC_MAIN:-}" "$@"; }
 
-devc-sbx2() { _devc_tools_run devc-sbx2 "${DEVC_SBX_MAIN:-}" "$@"; }
+sbx2() { _devc_tools_run devc-sbx2 "${DEVC_SBX_MAIN:-}" "$@"; }
 
 # macOS only: opens devc-desktop's built app for this Mac's CPU, as `npm run build:mac` in
 # devc-desktop/ packs it (dist/mac-arm64/ for Apple silicon, dist/mac/ for Intel).
