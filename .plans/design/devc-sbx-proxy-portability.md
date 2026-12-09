@@ -84,6 +84,15 @@ could filter a socket_vmnet/vzNAT bridge, but slirp would still be there.
 
 Notes:
 
+- **A is a Lima source change, not a config setting.** Per the docs read 2026-12-09, no
+  existing setting confines a guest: `user-v2` takes only `mode`, `gateway` and `netmask`;
+  `networkOpts.hostLoopback: false` is the only restriction and covers host loopback alone;
+  gvisor-tap-vsock has no outbound filter flag. A means either a patched Lima (a fork, or a PR
+  adding something like `networkOpts.allowOutbound: ["host:port"]` for `user-v2` plus refusing
+  DNS, in Lima's host agent where gvisor-tap-vsock dials out) or a feature request and a wait.
+  **Not verified against source:** only the docs were read, not Lima's `usernet` code nor its
+  latest releases (v2.3, 2026-11), so an undocumented option is possible. Reading that code
+  confirms it and sizes the patch.
 - **A** fits the request best: stock Lima workflow, one patch. Lima's `user-v2` already builds
   the guest's network from gvisor-tap-vsock in Go, so the change is "outbound dials only to
   these host:port pairs; DNS answers nothing (or refused)". The proxy's own guards (egress
@@ -111,6 +120,10 @@ container sandbox has a DNS leak to fix before a VM is held to the same bar. Bel
 
 ## Open decisions (for the user)
 
+Not ready to decide (user, 2026-12-09); nothing here is settled.
+
+0. **Before deciding A:** read Lima's `usernet` / gvisor-tap-vsock setup to confirm no existing
+   option confines the guest and to size the patch (see the note under Options).
 1. **Lima or not.** Stay with Lima (option A, needs a Lima change) or own the VM layer
    (option B)? Recommendation: **A**, sized first by reading Lima's `usernet`/gvisor-tap-vsock
    setup; fall back to B only if A is not feasible.
