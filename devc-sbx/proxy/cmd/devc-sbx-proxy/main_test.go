@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
@@ -167,5 +169,36 @@ func TestSubnetListenAddrs(t *testing.T) {
 	got, err = subnetListenAddrs("127.0.0.1:0", lo, net.InterfaceAddrs, 0)
 	if err != nil || len(got) == 0 || !strings.HasPrefix(got[0], "127.") {
 		t.Errorf("loopback: %v, %v", got, err)
+	}
+}
+
+// rules prints the ruleset as JSON (exit 0); an invalid policy is exit 2.
+func TestRulesCommand(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := rules([]string{"--policy", "../../internal/ruleset/testdata/policy.json"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	var rs struct {
+		Services []struct{ Name string } `json:"services"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &rs); err != nil || len(rs.Services) != 4 {
+		t.Errorf("output %v %s", err, out.String())
+	}
+	bad := filepath.Join(t.TempDir(), "p.json")
+	_ = os.WriteFile(bad, []byte(`{"version":1}`), 0o600)
+	errOut.Reset()
+	if code := rules([]string{"--policy", bad}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "policy:") {
+		t.Errorf("invalid policy: exit %d, %q", code, errOut.String())
+	}
+	if code := rules(nil, &out, &errOut); code != 2 {
+		t.Errorf("no --policy: exit %d", code)
+	}
+	doc, _ := os.ReadFile("../../internal/ruleset/testdata/policy.json")
+	out.Reset()
+	if code := rules([]string{"--policy-json", string(doc)}, &out, &errOut); code != 0 || !strings.Contains(out.String(), `"sentry"`) {
+		t.Errorf("--policy-json: exit %d", code)
+	}
+	if code := rules([]string{"--policy", "x", "--policy-json", "{}"}, &out, &errOut); code != 2 {
+		t.Errorf("both: exit %d", code)
 	}
 }

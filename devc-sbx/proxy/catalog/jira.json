@@ -145,5 +145,8 @@
     "watcher.delete": "remove watchers from issues (watcher remove)",
     "link.add": "link issues to each other (link create)",
     "link.delete": "remove links between issues (link delete)"
+  },
+  "notes": {
+    "issue.read": "every Jira read your token can, all projects"
   }
 }

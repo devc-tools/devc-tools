@@ -282,7 +282,17 @@ func (p *Policy) validateCredentials() error {
 			if c.Params == nil {
 				c.Params = map[string]string{}
 			}
-			if err := cat.CheckParams(c.Params); err != nil {
+			missing := false
+			for name := range cat.Params {
+				if _, ok := c.Params[name]; !ok {
+					missing = true
+				}
+			}
+			if missing && p.opts.AllowMissingParams {
+				if err := cat.CheckParamValues(c.Params); err != nil {
+					return fmt.Errorf("%s.params: %w", at, err)
+				}
+			} else if err := cat.CheckParams(c.Params); err != nil {
 				return fmt.Errorf("%s.params: %w", at, err)
 			}
 			seen := map[string]bool{}
@@ -292,14 +302,22 @@ func (p *Policy) validateCredentials() error {
 				}
 				seen[g] = true
 			}
-			rules, err := cat.Expand(c.Groups, c.Params)
-			if err != nil {
-				return fmt.Errorf("%s.groups: %w", at, err)
+			if missing {
+				for _, g := range c.Groups {
+					if cat.Groups[g] == nil {
+						return fmt.Errorf("%s.groups: catalog %s has no group %q (groups: %s)", at, cat.Name, g, strings.Join(cat.GroupNames(), ", "))
+					}
+				}
+			} else {
+				rules, err := cat.Expand(c.Groups, c.Params)
+				if err != nil {
+					return fmt.Errorf("%s.groups: %w", at, err)
+				}
+				if c.public, err = cat.PublicRules(c.Params); err != nil {
+					return fmt.Errorf("%s: %w", at, err)
+				}
+				c.allowed = rules
 			}
-			if c.public, err = cat.PublicRules(c.Params); err != nil {
-				return fmt.Errorf("%s: %w", at, err)
-			}
-			c.allowed = rules
 		} else if c.Groups != nil || c.Params != nil {
 			return fmt.Errorf("%s: groups and params need a catalog", at)
 		}

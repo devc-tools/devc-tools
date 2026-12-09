@@ -32,10 +32,19 @@ unless an installed one is current. `~/.config/devc-sbx/config.jsonc` is "the co
 - [ ] A `file` source with mode 0644: refused with the `chmod 600` command
 - [ ] Inside the sandbox, `env`, `/run/devc-sbx/services/*` and `docker inspect` of the sandbox
       show only placeholders (`DEVCSBX_…`), never a real token
-- [ ] `devc-sbx service` and `devc-sbx service jira` (also `github`) against the config
-      ([devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md), README § Seeing a service's
-      options): every service listed as configured; each group's line reads well, the allowed
-      ones marked `✓`; credential sources shown as written; no prompt, no keychain or `gh` run
+- [ ] `devc-sbx policy` on a running sandbox ([devc-sbx-policy-cmd](archived/devc-sbx-policy-cmd.md),
+      README § Seeing the policy): the rules come from the running proxy (`docker exec`); every
+      configured service with its applied groups; credential sources shown as written; no
+      prompt, no keychain or `gh` run
+- [ ] `devc-sbx policy jira` and `policy github`: every group, the applied ones marked `✓`; the
+      rules read well against acli's and gh's requests; `⚠` notes on `issue.read`, `repo.read`
+- [ ] `devc-sbx policy` on a stopped sandbox: `not running` in the heading, the image's rules on
+      the policy last applied
+- [ ] `devc-sbx policy --config` with Jira configured but never brought up: `{cloudId}` kept,
+      the cloud id "not known until devc-sbx up"; `policy jira --config` with no
+      `services.jira`: not configured, with how to add it
+- [ ] `devc-sbx policy` against a sandbox whose proxy was started before this change: the note
+      on stderr, the current image's rules
 
 ## Claude (`services.claude`)
 

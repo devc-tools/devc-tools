@@ -9,9 +9,9 @@ import {
   exec,
   init,
   ls,
+  POLICY_USAGE_LINE,
+  policyCmd,
   rm,
-  service,
-  SERVICE_USAGE_LINE,
   status,
   up,
   VERSION,
@@ -40,7 +40,9 @@ Commands:
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
   status  [NAME]                      show a sandbox, its workspace and its policy
   ls                                  list sandboxes
-  service [NAME]                      show a service's settings and what it may be allowed
+  policy  [SERVICE] [--name NAME] [--config] [--json]
+                                      show the rules the proxy enforces (SERVICE: every
+                                      group it has, the applied ones marked)
   exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
   version                             print the version (also --version)
 
@@ -62,7 +64,7 @@ const USAGE_LINE: Record<string, string> = {
   rm: 'Usage: devc-sbx rm [NAME] [--yes]',
   status: 'Usage: devc-sbx status [NAME]',
   ls: 'Usage: devc-sbx ls',
-  service: SERVICE_USAGE_LINE,
+  policy: POLICY_USAGE_LINE,
   exec: 'Usage: devc-sbx exec [NAME] [-- cmd…]',
   version: 'Usage: devc-sbx version',
 };
@@ -114,14 +116,22 @@ does not match yet.`,
   ls: `${USAGE_LINE.ls}
 
 Lists every sandbox on this machine: name, mode, state and workspace.`,
-  service: `${USAGE_LINE.service}
+  policy: `${USAGE_LINE.policy}
 
-Shows a service's settings in config.jsonc and every group its "allow" can hold, each
-with what it lets the agent do, the allowed ones marked ✓. NAME is github, claude, jira or
-one of your own services; without NAME, one line per service.
+Shows the rules the sandbox's proxy enforces, in each API's own terms: per service, the
+groups applied with their methods and paths, GraphQL fields and git rules; then egress.
+With SERVICE (github, claude, jira, egress or one of your own services), every group
+that service has, each with what it lets the agent do and its rules, the applied ones
+marked ✓. The proxy prints the rules: a running sandbox's, else its image's from the
+policy last applied.
 
-Reads only config.jsonc (the defaults when there is none): needs no sandbox or Docker,
-and reads no credential. Changes apply at "devc-sbx up".`,
+Options:
+  --name NAME   the sandbox (default: the one for the current folder, else "default")
+  --config      the rules config.jsonc would give at "devc-sbx up", without a sandbox;
+                reads no credential
+  --json        the rules as JSON: every group of every service, "applied" flagged
+
+Needs Docker running.`,
   exec: `${USAGE_LINE.exec}
 
 Opens a login shell in a sandbox. With "-- cmd…", runs cmd and exits with its exit code.`,
@@ -140,8 +150,10 @@ interface Parsed {
   command: string;
   /** `up`/`build`'s PATH. */
   path?: string;
-  /** `--name` for `up`/`build`; the NAME argument for the other commands. */
+  /** `--name` for `up`/`build`/`policy`; the NAME argument for the other commands. */
   name?: string;
+  /** `policy`'s SERVICE. */
+  service?: string;
   flags: Set<string>;
   cmd: string[];
   /** `--help`/`-h` anywhere among the command's arguments: show its help, do nothing else. */
@@ -156,14 +168,16 @@ const FLAGS: Record<string, string[]> = {
   rm: ['--yes'],
   status: [],
   ls: [],
-  service: [],
+  policy: ['--name', '--config', '--json'],
   exec: [],
   version: [],
 };
 
 /** Commands whose one argument is a PATH, and those whose one argument is a NAME. */
 const TAKES_PATH = ['up', 'build'];
-const TAKES_NAME = ['down', 'rm', 'status', 'service', 'exec'];
+const TAKES_NAME = ['down', 'rm', 'status', 'exec'];
+/** Commands whose one argument is a SERVICE (the sandbox is then --name). */
+const TAKES_SERVICE = ['policy'];
 
 /** Exit 2: `devc-sbx: <message>`, the command's usage line, and where its help is. */
 function commandUsageError(command: string, message: string): SandboxError {
@@ -226,7 +240,8 @@ export function parseArgs(argv: string[]): Parsed {
     }
     if (
       positional ||
-      !(TAKES_PATH.includes(command) || TAKES_NAME.includes(command))
+      !(TAKES_PATH.includes(command) || TAKES_NAME.includes(command) ||
+        TAKES_SERVICE.includes(command))
     ) {
       throw commandUsageError(
         command,
@@ -234,6 +249,7 @@ export function parseArgs(argv: string[]): Parsed {
       );
     }
     if (TAKES_PATH.includes(command)) parsed.path = a;
+    else if (TAKES_SERVICE.includes(command)) parsed.service = a;
     else parsed.name = a;
     positional = true;
   }
@@ -294,8 +310,12 @@ export async function run(
       return await status(d, p.name);
     case 'ls':
       return await ls(d);
-    case 'service':
-      return await service(d, p.name);
+    case 'policy':
+      return await policyCmd(d, p.service, {
+        name: p.name,
+        config: p.flags.has('--config'),
+        json: p.flags.has('--json'),
+      });
     case 'exec':
       return await exec(d, p.name, p.cmd);
   }

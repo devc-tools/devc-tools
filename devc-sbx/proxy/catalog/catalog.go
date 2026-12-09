@@ -2,8 +2,9 @@
 // (jira.json, github.json), embedded in the proxy and read by the CLI too (to refuse an unknown
 // group name). A catalog names its params (each with the pattern a value must match), its groups
 // (a name, noun.verb, and its method and path rules, with {param} segments) and its public rules
-// (passing on the entry's hosts whatever the groups, never with the credential), and a one-line
-// description of every group (shown by devc-sbx service; never read by matching).
+// (passing on the entry's hosts whatever the groups, never with the credential), a one-line
+// description of every group and an optional scope note for broad ones (both shown by devc-sbx
+// policy; never read by matching).
 //
 // GitHub's catalog (and only it) writes a group as an object: { "account"?: true, "rest"?:
 // [rules], "graphql"?: { "query"?: [fields], "mutation"?: { field: [node types] } } }. An
@@ -46,6 +47,12 @@ type Catalog struct {
 	Account map[string]bool
 	// GraphQL: each GitHub group's GraphQL fields.
 	GraphQL map[string]*GraphQL
+	// Order is the group names in the file's order (devc-sbx-proxy rules lists them so).
+	Order []string
+	// Descriptions and Notes are each group's lines for people (devc-sbx policy); matching never
+	// reads them. A note, optional, says what a broad group reaches that its name does not.
+	Descriptions map[string]string
+	Notes        map[string]string
 }
 
 // GraphQL is a GitHub group's GraphQL part: the query fields it allows (their meaning is the
@@ -67,9 +74,33 @@ type raw struct {
 	Params map[string]string          `json:"params"`
 	Public []pathmatch.Rule           `json:"public"`
 	Groups map[string]json.RawMessage `json:"groups"`
-	// Descriptions are each group's one line for people (devc-sbx service); matching never
-	// reads them, Parse only checks them.
+	// Descriptions are each group's one line for people (devc-sbx policy); matching never
+	// reads them.
 	Descriptions map[string]string `json:"descriptions"`
+	// Notes, optional, are scope warnings for broad groups (devc-sbx policy's ⚠ lines).
+	Notes map[string]string `json:"notes"`
+}
+
+// keyOrder records an object's keys in the document's order.
+type keyOrder []string
+
+func (k *keyOrder) UnmarshalJSON(b []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if _, err := dec.Token(); err != nil {
+		return err
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		*k = append(*k, t.(string))
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GitHubCatalog is the one catalog whose groups may be objects (REST and GraphQL).
@@ -167,6 +198,17 @@ func Parse(name string, b []byte) (*Catalog, error) {
 	c := &Catalog{
 		Name: name, Params: map[string]*regexp.Regexp{}, Groups: map[string][]pathmatch.Rule{},
 		Account: map[string]bool{}, GraphQL: map[string]*GraphQL{},
+		Descriptions: r.Descriptions, Notes: r.Notes,
+	}
+	var order struct {
+		Groups keyOrder `json:"groups"`
+	}
+	if err := json.Unmarshal(b, &order); err != nil {
+		return nil, fmt.Errorf("catalog %s: %w", name, err)
+	}
+	c.Order = order.Groups
+	if c.Notes == nil {
+		c.Notes = map[string]string{}
 	}
 	names := map[string]bool{}
 	for p, pat := range r.Params {
@@ -204,7 +246,33 @@ func Parse(name string, b []byte) (*Catalog, error) {
 	if err := checkDescriptions(r.Groups, r.Descriptions); err != nil {
 		return nil, fmt.Errorf("catalog %s: %w", name, err)
 	}
+	if err := checkNotes(r.Groups, r.Notes); err != nil {
+		return nil, fmt.Errorf("catalog %s: %w", name, err)
+	}
 	return c, nil
+}
+
+// maxNote is the longest a group's note may be, in characters.
+const maxNote = 50
+
+// checkNotes: every note names a group and is one line of at most maxNote characters, starting
+// with a lower-case letter, with no final period. A group needs no note.
+func checkNotes(groups map[string]json.RawMessage, notes map[string]string) error {
+	for g, n := range notes {
+		switch {
+		case groups[g] == nil:
+			return fmt.Errorf("note %q names no group", g)
+		case n == "" || strings.ContainsAny(n, "\r\n"):
+			return fmt.Errorf("note of %s: must be one non-empty line", g)
+		case utf8.RuneCountInString(n) > maxNote:
+			return fmt.Errorf("note of %s: longer than %d characters", g, maxNote)
+		case !unicode.IsLower([]rune(n)[0]):
+			return fmt.Errorf("note of %s: must start with a lower-case letter", g)
+		case strings.HasSuffix(n, "."):
+			return fmt.Errorf("note of %s: no final period", g)
+		}
+	}
+	return nil
 }
 
 // maxDescription is the longest a group's description may be, in characters.
@@ -399,6 +467,12 @@ func (c *Catalog) CheckParams(values map[string]string) error {
 			return fmt.Errorf("missing param %q (catalog %s)", p, c.Name)
 		}
 	}
+	return c.CheckParamValues(values)
+}
+
+// CheckParamValues checks the params given, each a param of the catalog with a value matching
+// its pattern and holding none of / * { }; a param left out is not an error.
+func (c *Catalog) CheckParamValues(values map[string]string) error {
 	for p, v := range values {
 		re, ok := c.Params[p]
 		if !ok {

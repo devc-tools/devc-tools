@@ -62,8 +62,10 @@ export interface Catalog {
   params?: Record<string, string>;
   public?: PathRule[];
   groups: Record<string, PathRule[]>;
-  /** Each group's one line for people (`devc-sbx service`); the proxy only checks them. */
+  /** Each group's one line for people (`devc-sbx policy`); the proxy only checks them. */
   descriptions: Record<string, string>;
+  /** Scope notes for broad groups (`devc-sbx policy`'s ⚠ lines); optional. */
+  notes?: Record<string, string>;
 }
 
 /** The proxy's catalogs, by name: the very files it embeds. */
@@ -121,9 +123,9 @@ export function groupDescription(
   return c.descriptions[group] ?? '';
 }
 
-/** The unknown-group error's last line: where each group's meaning is. */
+/** The unknown-group error's last line: where each group's meaning and rules are. */
 export function groupsPointer(catalog: CatalogService): string {
-  return `Run "devc-sbx service ${catalog}" for each group's meaning.`;
+  return `Run "devc-sbx policy ${catalog}" for each group's meaning and rules.`;
 }
 
 /** Where a GitHub group is named: `services.github.allow` or a repo's `allow`. */

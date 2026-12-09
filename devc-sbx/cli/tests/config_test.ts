@@ -889,7 +889,7 @@ Deno.test('an unknown group ends with where the groups are explained', () => {
     assertStringIncludes(lines[0], 'unknown group');
     assertEquals(
       lines[1],
-      `Run "devc-sbx service ${service}" for each group's meaning.`,
+      `Run "devc-sbx policy ${service}" for each group's meaning and rules.`,
     );
   }
   // A group of the other GitHub level says where it goes, with no pointer.

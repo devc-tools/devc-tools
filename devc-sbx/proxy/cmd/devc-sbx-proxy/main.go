@@ -4,12 +4,14 @@
 //	devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]] [--credential-file <file>]
 //	  [--service-credentials-dir <dir>] [--capture-github-api]
 //	devc-sbx-proxy ca-cert --state-dir <dir>
+//	devc-sbx-proxy rules (--policy <file> | --policy-json <document>) [--allow-missing-params]
 //	devc-sbx-proxy version
 package main
 
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -26,6 +28,7 @@ import (
 	"github.com/devc-tools/devc-tools/devc-sbx/proxy/internal/ca"
 	"github.com/devc-tools/devc-tools/devc-sbx/proxy/internal/policy"
 	"github.com/devc-tools/devc-tools/devc-sbx/proxy/internal/proxy"
+	"github.com/devc-tools/devc-tools/devc-sbx/proxy/internal/ruleset"
 )
 
 // version is set at build time with -ldflags "-X main.version=…".
@@ -53,6 +56,8 @@ func run(args []string) int {
 			return 0
 		case "ca-cert":
 			return caCert(args[1:])
+		case "rules":
+			return rules(args[1:], os.Stdout, os.Stderr)
 		}
 	}
 	return serve(args)
@@ -71,6 +76,42 @@ func caCert(args []string) int {
 		return 1
 	}
 	os.Stdout.Write(c.CertPEM) //nolint:errcheck // stdout gone
+	return 0
+}
+
+// rules prints the ruleset a policy gives (ruleset.Build) as JSON: what devc-sbx policy shows.
+// The policy is a file (a running proxy's own) or the document itself (--policy-json: the CLI
+// runs the image with no mount). It loads the policy as serve does (an invalid one: exit 2, the
+// same message), listens on nothing, reads no credential and calls nothing.
+func rules(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("rules", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	policyPath := fs.String("policy", "", "resolved policy file (policy.json)")
+	policyJSON := fs.String("policy-json", "", "the resolved policy document itself")
+	allowMissing := fs.Bool("allow-missing-params", false, "a catalog-backed entry may leave out params")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || (*policyPath == "") == (*policyJSON == "") {
+		fmt.Fprintln(stderr, "usage: devc-sbx-proxy rules (--policy <file> | --policy-json <document>) [--allow-missing-params]")
+		return 2
+	}
+	b := []byte(*policyJSON)
+	if *policyPath != "" {
+		var err error
+		if b, err = os.ReadFile(*policyPath); err != nil {
+			fmt.Fprintln(stderr, "devc-sbx-proxy:", err)
+			return 2
+		}
+	}
+	p, err := policy.ParseWith(b, policy.Options{AllowMissingParams: *allowMissing})
+	if err != nil {
+		fmt.Fprintln(stderr, "devc-sbx-proxy:", err)
+		return 2
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(ruleset.Build(p)); err != nil {
+		fmt.Fprintln(stderr, "devc-sbx-proxy:", err)
+		return 1
+	}
 	return 0
 }
 

@@ -47,7 +47,9 @@ Commands:
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
   status  [NAME]                      show a sandbox, its workspace and its policy
   ls                                  list sandboxes
-  service [NAME]                      show a service's settings and what it may be allowed
+  policy  [SERVICE] [--name NAME] [--config] [--json]
+                                      show the rules the proxy enforces (SERVICE: every
+                                      group it has, the applied ones marked)
   exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
   version                             print the version (also --version)
 
@@ -134,15 +136,23 @@ Usage: devc-sbx ls
 
 Lists every sandbox on this machine: name, mode, state and workspace.
 
-$ devc-sbx service --help
-Usage: devc-sbx service [NAME]
+$ devc-sbx policy --help
+Usage: devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]
 
-Shows a service's settings in config.jsonc and every group its "allow" can hold, each
-with what it lets the agent do, the allowed ones marked ✓. NAME is github, claude, jira or
-one of your own services; without NAME, one line per service.
+Shows the rules the sandbox's proxy enforces, in each API's own terms: per service, the
+groups applied with their methods and paths, GraphQL fields and git rules; then egress.
+With SERVICE (github, claude, jira, egress or one of your own services), every group
+that service has, each with what it lets the agent do and its rules, the applied ones
+marked ✓. The proxy prints the rules: a running sandbox's, else its image's from the
+policy last applied.
 
-Reads only config.jsonc (the defaults when there is none): needs no sandbox or Docker,
-and reads no credential. Changes apply at "devc-sbx up".
+Options:
+  --name NAME   the sandbox (default: the one for the current folder, else "default")
+  --config      the rules config.jsonc would give at "devc-sbx up", without a sandbox;
+                reads no credential
+  --json        the rules as JSON: every group of every service, "applied" flagged
+
+Needs Docker running.
 
 $ devc-sbx exec --help
 Usage: devc-sbx exec [NAME] [-- cmd…]
@@ -422,34 +432,63 @@ No sandboxes.
   devc-sbx up           start one
 ```
 
-## service
+## policy
 
 ```
-$ devc-sbx service
-github  configured · 2 repos · 4 groups
-claude  configured
-jira    configured · issue.read, comment.add
-sentry  your own service · 1 rule
+$ devc-sbx policy
+sandbox: acme · applied Dec 8 14:02
 
-Run "devc-sbx service NAME" for one service's settings and what it may be allowed.
+github · api.github.com, uploads.github.com · token: command gh auth token
+  repo.read  acme/api
+      ⚠ every GET under the repo, incl. Actions logs
+      GET,HEAD  /repos/{repo}/**
+      QUERY     repository  node  nodes
+      QUERY     search  (repo: qualifiers within listed repos)
+  also: always, viewer, node ids, in-repo reads, nested reads, search scope, ref writes (devc-sbx policy github)
 
-$ devc-sbx service claude
-claude (configured)
-  credential  file ~/.config/devc-sbx/claude-token
+github · github.com (git) · token: command gh auth token
+  acme/api     fetch · push main (default) · workflows refused
+  web pages    the listed repos, without the token
+  other repos  refused
 
-No groups: the whole Anthropic API with your token.
+claude · api.anthropic.com · token: file ~/.config/devc-sbx/claude-token
+  (all)
+      *  every request
 
-Changes apply at "devc-sbx up"; "devc-sbx status" shows a running sandbox's policy.
+egress   any host, without a token
+private  refused (this machine and the local network)
 
-$ devc-sbx service linear
-devc-sbx: unknown service "linear" (services: github, claude, jira, sentry)      # stderr
-Usage: devc-sbx service [NAME]                                       # stderr
-Run "devc-sbx service --help" for details.                           # stderr
-                                                                     # exit 2
+Run "devc-sbx policy SERVICE" for every group a service has, the applied ones marked.
+
+$ devc-sbx policy jira --config
+config.jsonc (not applied yet)
+
+jira · not configured
+
+    (public)  (no token)
+      GET  /acli/api/v1/version
+    issue.read  view and search issues, comments, boards, filters, dashboards
+      ⚠ every Jira read your token can, all projects
+      GET,HEAD,OPTIONS  /ex/jira/{cloudId}/**
+      …
+
+Writes on many issues at once (--jql) also need issue.read.
+
+Add "services.jira" to config.jsonc (site, email, credential, allow); see the README's "Jira".
+
+$ devc-sbx policy linear
+devc-sbx: no service "linear" in this policy (services: github, claude, jira, egress)   # stderr
+Usage: devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]                    # stderr
+Run "devc-sbx policy --help" for details.                                             # stderr
+                                                                                      # exit 2
 ```
 
-`service jira`, `service github` and a custom service's view: the README's "Seeing a service's
-options" and [archived/devc-sbx-service-cmd.md](../archived/devc-sbx-service-cmd.md).
+The rules come from the proxy (`devc-sbx-proxy rules`, proxy/internal/ruleset): a running
+sandbox's proxy through `docker exec` on its own policy file; otherwise the proxy image, run with
+the policy document as an argument (`--policy-json`; nothing mounted). A running proxy from
+before `rules` existed: the current image's rules, with a note on stderr. The shape and text:
+[devc-sbx-policy-cmd.md](../archived/devc-sbx-policy-cmd.md). It replaced `devc-sbx service`
+([archived/devc-sbx-service-cmd.md](../archived/devc-sbx-service-cmd.md)).
 
 ## status
 

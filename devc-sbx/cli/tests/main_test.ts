@@ -52,12 +52,20 @@ Deno.test('commands, PATH, NAME and flags', () => {
     flags: new Set<string>(),
     cmd: [],
   });
-  assertEquals(parseArgs(['service']), {
-    command: 'service',
+  assertEquals(parseArgs(['policy']), {
+    command: 'policy',
     flags: new Set<string>(),
     cmd: [],
   });
-  assertEquals(parseArgs(['service', 'jira']).name, 'jira');
+  // SERVICE is the positional argument; the sandbox is --name.
+  assertEquals(parseArgs(['policy', 'jira', '--name', 'work', '--json']), {
+    command: 'policy',
+    service: 'jira',
+    name: 'work',
+    flags: new Set(['--json']),
+    cmd: [],
+  });
+  assertEquals(parseArgs(['policy', '--config']).flags, new Set(['--config']));
 });
 
 Deno.test('bad arguments are exit 2; -p/--profile is not taken', () => {
@@ -85,9 +93,12 @@ Deno.test('bad arguments are exit 2; -p/--profile is not taken', () => {
       ['version', 'x'],
       ['rm', '--accept'],
       ['rm', '--yes=1'],
-      ['service', 'jira', 'github'],
-      ['service', '--yes'],
-      ['service', '--name', 'jira'],
+      ['policy', 'jira', 'github'],
+      ['policy', '--yes'],
+      ['policy', '--name'],
+      ['policy', '--json=1'],
+      ['service'],
+      ['service', 'jira'],
     ]
   ) {
     const err = assertThrows(() => parseArgs(argv), SandboxError);
@@ -127,7 +138,9 @@ Commands:
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
   status  [NAME]                      show a sandbox, its workspace and its policy
   ls                                  list sandboxes
-  service [NAME]                      show a service's settings and what it may be allowed
+  policy  [SERVICE] [--name NAME] [--config] [--json]
+                                      show the rules the proxy enforces (SERVICE: every
+                                      group it has, the applied ones marked)
   exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
   version                             print the version (also --version)
 
@@ -157,15 +170,12 @@ Deno.test("help: each command's block with <cmd> --help, -h and help <cmd>; --he
     'Usage: devc-sbx exec [NAME] [-- cmd…]\n\nOpens a login shell in a sandbox. With "-- cmd…", runs cmd and exits with its exit code.',
   );
   assertEquals(
-    COMMAND_HELP.service,
-    `Usage: devc-sbx service [NAME]
-
-Shows a service's settings in config.jsonc and every group its "allow" can hold, each
-with what it lets the agent do, the allowed ones marked ✓. NAME is github, claude, jira or
-one of your own services; without NAME, one line per service.
-
-Reads only config.jsonc (the defaults when there is none): needs no sandbox or Docker,
-and reads no credential. Changes apply at "devc-sbx up".`,
+    COMMAND_HELP.policy.split('\n').slice(0, 3),
+    [
+      'Usage: devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]',
+      '',
+      "Shows the rules the sandbox's proxy enforces, in each API's own terms: per service, the",
+    ],
   );
   assertEquals(
     COMMAND_HELP.version,
@@ -180,7 +190,7 @@ and reads no credential. Changes apply at "devc-sbx up".`,
       'rm',
       'status',
       'ls',
-      'service',
+      'policy',
       'exec',
       'version',
     ]

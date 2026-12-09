@@ -247,6 +247,22 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 
 ### Completed
 
+- [devc-sbx-policy-cmd](archived/devc-sbx-policy-cmd.md) (2026-12-09): `devc-sbx policy
+  [SERVICE] [--name NAME] [--config] [--json]` shows the rules the proxy enforces, in each API's
+  own terms, printed by the proxy itself (`devc-sbx-proxy rules`, proxy/internal/ruleset): a
+  running proxy's through `docker exec`, else the image's on the policy last applied (or, with
+  `--config`, the policy config.jsonc would give; no credential read, Jira's `{cloudId}` kept).
+  No SERVICE: every configured service's applied groups with their methods and paths, GraphQL
+  fields and git rules, then egress; with one, every group it has, the applied ones marked `✓`,
+  a built-in not configured with how to add it. `--json` adds each group's config key and each
+  service's credential source. Catalogs gain optional `notes` (the `⚠` lines; `issue.read`,
+  `repo.read`, `search.read`); the GraphQL walker's field lists are exported so the printed
+  checks are its own. Replaces `devc-sbx service`; `status` unchanged. README § Seeing the
+  policy, the config contract, services and CLI surface designs updated; host cases in
+  devc-sbx-host-tests. Verified: `gofmt -l`, `go vet`, `go test ./...` in `devc-sbx/proxy`;
+  `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` in `devc-sbx/cli`. Not
+  run: anything against Docker.
+
 - [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md) (2026-12-08): `devc-sbx service
   [NAME]` shows, from the config alone (the defaults with none; no Docker, no credential read),
   one service's settings and every group its `allow` can hold, one line each with what it allows,
@@ -3253,3 +3269,4 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc-sbx GitHub API — `gh` through the proxy under account-level and per-repo `allow` groups                        | [devc-sbx-gh-api](archived/devc-sbx-gh-api.md)                                     | complete    |
 | devc-sbx Jira groups — the rest of Jira's `allow` groups as `catalog/jira.json` data                                | [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md)                           | complete    |
 | devc-sbx `service` command — a service's settings and the groups it may be allowed                                  | [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md)                           | complete    |
+| devc-sbx `policy` command — the rules the proxy enforces, every group with its rules (replaces `service`)            | [devc-sbx-policy-cmd](archived/devc-sbx-policy-cmd.md)                             | complete    |

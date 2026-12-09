@@ -385,3 +385,15 @@ func (v EgressVerdict) Host() string { return v.host }
 
 // Port is the request's port the verdict was made for.
 func (v EgressVerdict) Port() int { return v.port }
+
+// Exceptions are the egress.allow entries that are also private-address exceptions (an exact
+// host with a port), as written.
+func (e *Egress) Exceptions() []string {
+	out := []string{}
+	for _, h := range e.allow {
+		if h.exception() {
+			out = append(out, h.raw)
+		}
+	}
+	return out
+}

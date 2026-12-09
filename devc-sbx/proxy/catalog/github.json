@@ -217,5 +217,9 @@
     "release.create": "create releases and upload assets (a new tag needs a tag rule)",
     "release.edit": "edit releases",
     "release.delete": "delete releases and their assets"
+  },
+  "notes": {
+    "search.read": "private repos your token can see too",
+    "repo.read": "every GET under the repo, incl. Actions logs"
   }
 }

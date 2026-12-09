@@ -1,0 +1,1465 @@
+{
+  "services": [
+    {
+      "name": "github",
+      "configured": true,
+      "hosts": [
+        "api.github.com",
+        "uploads.github.com",
+        "github.com"
+      ],
+      "unlisted": "refuse",
+      "account": {
+        "groups": [
+          {
+            "name": "user.read",
+            "applied": true,
+            "description": "your profile and rate limit (gh auth status, gh api user)",
+            "rules": [
+              {
+                "kind": "rest",
+                "methods": [
+                  "GET",
+                  "HEAD"
+                ],
+                "path": "/"
+              },
+              {
+                "kind": "rest",
+                "methods": [
+                  "GET",
+                  "HEAD"
+                ],
+                "path": "/user"
+              },
+              {
+                "kind": "rest",
+                "methods": [
+                  "GET",
+                  "HEAD"
+                ],
+                "path": "/rate_limit"
+              },
+              {
+                "kind": "graphql",
+                "operation": "query",
+                "fields": [
+                  "viewer"
+                ],
+                "condition": "identity fields only"
+              }
+            ]
+          },
+          {
+            "name": "search.read",
+            "applied": false,
+            "description": "search beyond the listed repos: all your token can see",
+            "note": "private repos your token can see too",
+            "rules": [
+              {
+                "kind": "rest",
+                "methods": [
+                  "GET",
+                  "HEAD"
+                ],
+                "path": "/search/*",
+                "wildcard": true
+              },
+              {
+                "kind": "graphql",
+                "operation": "query",
+                "fields": [
+                  "search"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "repos": [
+        {
+          "repo": "acme/api",
+          "git": {
+            "fetch": true,
+            "push": [
+              {
+                "branch": "main",
+                "default": true,
+                "force": false,
+                "delete": false
+              },
+              {
+                "branch": "feature/*",
+                "default": false,
+                "force": true,
+                "delete": false
+              }
+            ],
+            "tags": [
+              {
+                "tag": "v*",
+                "force": false,
+                "delete": false
+              }
+            ],
+            "workflows": false,
+            "web": true
+          },
+          "groups": [
+            {
+              "name": "repo.read",
+              "applied": true,
+              "description": "read the repo: code, issues, PRs, runs, releases (every gh read)",
+              "note": "every GET under the repo, incl. Actions logs",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET",
+                    "HEAD"
+                  ],
+                  "path": "/repos/acme/api/**",
+                  "wildcard": true
+                },
+                {
+                  "kind": "graphql",
+                  "operation": "query",
+                  "fields": [
+                    "repository",
+                    "node",
+                    "nodes"
+                  ]
+                },
+                {
+                  "kind": "graphql",
+                  "operation": "query",
+                  "fields": [
+                    "search"
+                  ],
+                  "condition": "repo: qualifiers within listed repos"
+                }
+              ]
+            },
+            {
+              "name": "pr.create",
+              "applied": true,
+              "description": "open pull requests",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "createPullRequest"
+                  ],
+                  "subject": []
+                }
+              ]
+            },
+            {
+              "name": "pr.edit",
+              "applied": false,
+              "description": "edit pull requests (title, body, base, labels), mark them ready",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addLabelsToLabelable",
+                    "convertPullRequestToDraft",
+                    "markPullRequestReadyForReview",
+                    "removeLabelsFromLabelable",
+                    "updatePullRequest"
+                  ],
+                  "subject": [
+                    "PullRequest"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "pr.comment",
+              "applied": true,
+              "description": "comment on pull requests, reply to review threads",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addComment",
+                    "addPullRequestReviewThreadReply",
+                    "updateIssueComment"
+                  ],
+                  "subject": [
+                    "PullRequest"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "pr.review",
+              "applied": false,
+              "description": "review pull requests, resolve review threads",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addPullRequestReview",
+                    "addPullRequestReviewThread",
+                    "deletePullRequestReview",
+                    "markFileAsViewed",
+                    "resolveReviewThread",
+                    "submitPullRequestReview",
+                    "unmarkFileAsViewed",
+                    "unresolveReviewThread",
+                    "updatePullRequestReviewComment"
+                  ],
+                  "subject": [
+                    "PullRequest"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "pr.merge",
+              "applied": false,
+              "description": "merge pull requests, also --auto (needs a push rule for the base)",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/api/git/refs/heads/**",
+                  "wildcard": true
+                },
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "disablePullRequestAutoMerge",
+                    "enablePullRequestAutoMerge",
+                    "mergePullRequest"
+                  ],
+                  "subject": [
+                    "PullRequest"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "pr.close",
+              "applied": false,
+              "description": "close and reopen pull requests",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/api/git/refs/heads/**",
+                  "wildcard": true
+                },
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addComment",
+                    "closePullRequest",
+                    "reopenPullRequest"
+                  ],
+                  "subject": [
+                    "PullRequest"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "issue.create",
+              "applied": false,
+              "description": "open issues",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "createIssue"
+                  ],
+                  "subject": []
+                }
+              ]
+            },
+            {
+              "name": "issue.edit",
+              "applied": false,
+              "description": "edit issues (title, body, labels, assignees)",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addLabelsToLabelable",
+                    "removeLabelsFromLabelable",
+                    "replaceActorsForAssignable",
+                    "updateIssue"
+                  ],
+                  "subject": [
+                    "Issue"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "issue.comment",
+              "applied": false,
+              "description": "comment on issues",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addComment",
+                    "updateIssueComment"
+                  ],
+                  "subject": [
+                    "Issue"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "issue.close",
+              "applied": false,
+              "description": "close and reopen issues",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addComment",
+                    "closeIssue",
+                    "reopenIssue"
+                  ],
+                  "subject": [
+                    "Issue"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "issue.delete",
+              "applied": false,
+              "description": "delete issues",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "deleteIssue"
+                  ],
+                  "subject": [
+                    "Issue"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "actions.rerun",
+              "applied": false,
+              "description": "re-run workflow runs (also only the failed jobs, or one job)",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/api/actions/runs/*/rerun",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/api/actions/runs/*/rerun-failed-jobs",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/api/actions/jobs/*/rerun",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "actions.cancel",
+              "applied": false,
+              "description": "cancel workflow runs",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/api/actions/runs/*/cancel",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "actions.dispatch",
+              "applied": false,
+              "description": "start a workflow (gh workflow run)",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/api/actions/workflows/*/dispatches",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "actions.delete",
+              "applied": false,
+              "description": "delete workflow runs",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/api/actions/runs/*",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "release.create",
+              "applied": false,
+              "description": "create releases and upload assets (a new tag needs a tag rule)",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/api/releases"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/api/releases/*/assets",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PATCH"
+                  ],
+                  "path": "/repos/acme/api/releases/*",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "release.edit",
+              "applied": false,
+              "description": "edit releases",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PATCH"
+                  ],
+                  "path": "/repos/acme/api/releases/*",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "release.delete",
+              "applied": false,
+              "description": "delete releases and their assets",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/api/releases/*",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/api/releases/assets/*",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/api/git/refs/tags/**",
+                  "wildcard": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "repo": "acme/web",
+          "git": {
+            "fetch": true,
+            "push": [],
+            "tags": [],
+            "workflows": false,
+            "web": true
+          },
+          "groups": [
+            {
+              "name": "repo.read",
+              "applied": true,
+              "description": "read the repo: code, issues, PRs, runs, releases (every gh read)",
+              "note": "every GET under the repo, incl. Actions logs",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET",
+                    "HEAD"
+                  ],
+                  "path": "/repos/acme/web/**",
+                  "wildcard": true
+                },
+                {
+                  "kind": "graphql",
+                  "operation": "query",
+                  "fields": [
+                    "repository",
+                    "node",
+                    "nodes"
+                  ]
+                },
+                {
+                  "kind": "graphql",
+                  "operation": "query",
+                  "fields": [
+                    "search"
+                  ],
+                  "condition": "repo: qualifiers within listed repos"
+                }
+              ]
+            },
+            {
+              "name": "pr.create",
+              "applied": false,
+              "description": "open pull requests",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "createPullRequest"
+                  ],
+                  "subject": []
+                }
+              ]
+            },
+            {
+              "name": "pr.edit",
+              "applied": false,
+              "description": "edit pull requests (title, body, base, labels), mark them ready",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addLabelsToLabelable",
+                    "convertPullRequestToDraft",
+                    "markPullRequestReadyForReview",
+                    "removeLabelsFromLabelable",
+                    "updatePullRequest"
+                  ],
+                  "subject": [
+                    "PullRequest"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "pr.comment",
+              "applied": false,
+              "description": "comment on pull requests, reply to review threads",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addComment",
+                    "addPullRequestReviewThreadReply",
+                    "updateIssueComment"
+                  ],
+                  "subject": [
+                    "PullRequest"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "pr.review",
+              "applied": false,
+              "description": "review pull requests, resolve review threads",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addPullRequestReview",
+                    "addPullRequestReviewThread",
+                    "deletePullRequestReview",
+                    "markFileAsViewed",
+                    "resolveReviewThread",
+                    "submitPullRequestReview",
+                    "unmarkFileAsViewed",
+                    "unresolveReviewThread",
+                    "updatePullRequestReviewComment"
+                  ],
+                  "subject": [
+                    "PullRequest"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "pr.merge",
+              "applied": false,
+              "description": "merge pull requests, also --auto (needs a push rule for the base)",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/web/git/refs/heads/**",
+                  "wildcard": true
+                },
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "disablePullRequestAutoMerge",
+                    "enablePullRequestAutoMerge",
+                    "mergePullRequest"
+                  ],
+                  "subject": [
+                    "PullRequest"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "pr.close",
+              "applied": false,
+              "description": "close and reopen pull requests",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/web/git/refs/heads/**",
+                  "wildcard": true
+                },
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addComment",
+                    "closePullRequest",
+                    "reopenPullRequest"
+                  ],
+                  "subject": [
+                    "PullRequest"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "issue.create",
+              "applied": false,
+              "description": "open issues",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "createIssue"
+                  ],
+                  "subject": []
+                }
+              ]
+            },
+            {
+              "name": "issue.edit",
+              "applied": false,
+              "description": "edit issues (title, body, labels, assignees)",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addLabelsToLabelable",
+                    "removeLabelsFromLabelable",
+                    "replaceActorsForAssignable",
+                    "updateIssue"
+                  ],
+                  "subject": [
+                    "Issue"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "issue.comment",
+              "applied": false,
+              "description": "comment on issues",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addComment",
+                    "updateIssueComment"
+                  ],
+                  "subject": [
+                    "Issue"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "issue.close",
+              "applied": false,
+              "description": "close and reopen issues",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "addComment",
+                    "closeIssue",
+                    "reopenIssue"
+                  ],
+                  "subject": [
+                    "Issue"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "issue.delete",
+              "applied": false,
+              "description": "delete issues",
+              "rules": [
+                {
+                  "kind": "graphql",
+                  "operation": "mutation",
+                  "fields": [
+                    "deleteIssue"
+                  ],
+                  "subject": [
+                    "Issue"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "actions.rerun",
+              "applied": false,
+              "description": "re-run workflow runs (also only the failed jobs, or one job)",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/web/actions/runs/*/rerun",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/web/actions/runs/*/rerun-failed-jobs",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/web/actions/jobs/*/rerun",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "actions.cancel",
+              "applied": false,
+              "description": "cancel workflow runs",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/web/actions/runs/*/cancel",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "actions.dispatch",
+              "applied": false,
+              "description": "start a workflow (gh workflow run)",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/web/actions/workflows/*/dispatches",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "actions.delete",
+              "applied": false,
+              "description": "delete workflow runs",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/web/actions/runs/*",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "release.create",
+              "applied": false,
+              "description": "create releases and upload assets (a new tag needs a tag rule)",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/web/releases"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/repos/acme/web/releases/*/assets",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PATCH"
+                  ],
+                  "path": "/repos/acme/web/releases/*",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "release.edit",
+              "applied": false,
+              "description": "edit releases",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PATCH"
+                  ],
+                  "path": "/repos/acme/web/releases/*",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "release.delete",
+              "applied": false,
+              "description": "delete releases and their assets",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/web/releases/*",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/web/releases/assets/*",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/repos/acme/web/git/refs/tags/**",
+                  "wildcard": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "name": "always",
+          "rule": "GraphQL query fields any request may ask for",
+          "fields": [
+            "__schema",
+            "__type",
+            "__typename",
+            "rateLimit"
+          ]
+        },
+        {
+          "name": "viewer",
+          "rule": "GraphQL viewer: with user.read or any group on a listed repo; only these fields",
+          "fields": [
+            "__typename",
+            "avatarUrl",
+            "databaseId",
+            "id",
+            "login",
+            "name",
+            "url"
+          ]
+        },
+        {
+          "name": "node ids",
+          "rule": "node, nodes and mutations: every id is looked up with your token and must be an object of a listed repo with the group"
+        },
+        {
+          "name": "in-repo reads",
+          "rule": "below a top-level field, these object fields stay in the repo: any field below them passes",
+          "fields": [
+            "authors",
+            "autoMergeRequest",
+            "baseRef",
+            "branchProtectionRule",
+            "checkRuns",
+            "checkSuite",
+            "checkSuites",
+            "codeOfConduct",
+            "comments",
+            "commit",
+            "commits",
+            "committer",
+            "contactLinks",
+            "contexts",
+            "defaultBranchRef",
+            "edges",
+            "entries",
+            "files",
+            "fundingLinks",
+            "headRef",
+            "history",
+            "issue",
+            "issueOrPullRequest",
+            "issueTemplates",
+            "issues",
+            "label",
+            "labels",
+            "languages",
+            "latestOpinionatedReviews",
+            "latestRelease",
+            "latestReviews",
+            "licenseInfo",
+            "mergeCommit",
+            "milestone",
+            "milestones",
+            "node",
+            "nodes",
+            "object",
+            "pageInfo",
+            "parents",
+            "potentialMergeCommit",
+            "primaryLanguage",
+            "pullRequest",
+            "pullRequestTemplates",
+            "pullRequests",
+            "reactionGroups",
+            "ref",
+            "refs",
+            "release",
+            "releaseAssets",
+            "releases",
+            "repositoryTopics",
+            "reviewRequests",
+            "reviewThreads",
+            "reviews",
+            "statusCheckRollup",
+            "subIssuesSummary",
+            "target",
+            "tree",
+            "workflow",
+            "workflowRun"
+          ]
+        },
+        {
+          "name": "nested reads",
+          "rule": "below any other object field (it may leave the repo), only these fields",
+          "fields": [
+            "__typename",
+            "avatarUrl",
+            "closed",
+            "color",
+            "cursor",
+            "databaseId",
+            "description",
+            "endCursor",
+            "fullDatabaseId",
+            "hasNextPage",
+            "hasPreviousPage",
+            "id",
+            "isFork",
+            "isPrivate",
+            "login",
+            "name",
+            "nameWithOwner",
+            "number",
+            "optionId",
+            "resourcePath",
+            "slug",
+            "startCursor",
+            "state",
+            "stateReason",
+            "title",
+            "totalCount",
+            "url"
+          ]
+        },
+        {
+          "name": "search scope",
+          "rule": "a search passes with repo.read when its repo: qualifiers name only listed repos (no org:, user:, owner:, -repo:, OR, NOT or parentheses); otherwise it needs search.read"
+        },
+        {
+          "name": "ref writes",
+          "rule": "an API write that changes a ref passes only when the same push would: merges (to the base), ref deletes, a release creating its tag; other ref-changing REST writes are refused"
+        }
+      ]
+    },
+    {
+      "name": "claude",
+      "configured": false
+    },
+    {
+      "name": "jira",
+      "configured": false,
+      "params": {
+        "cloudId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      },
+      "groups": [
+        {
+          "name": "(public)",
+          "applied": true,
+          "token": false,
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/acli/api/v1/version"
+            }
+          ]
+        },
+        {
+          "name": "issue.read",
+          "applied": false,
+          "description": "view and search issues, comments, boards, filters, dashboards",
+          "note": "every Jira read your token can, all projects",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET",
+                "HEAD",
+                "OPTIONS"
+              ],
+              "path": "/ex/jira/{cloudId}/**",
+              "wildcard": true
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "GET",
+                "HEAD",
+                "OPTIONS"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/**",
+              "wildcard": true
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/jql/parse"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/search/jql"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/search/approximate-count"
+            }
+          ]
+        },
+        {
+          "name": "issue.create",
+          "applied": false,
+          "description": "create issues and sub-tasks (also create-bulk, clone)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/bulk-create"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/clone"
+            }
+          ]
+        },
+        {
+          "name": "issue.edit",
+          "applied": false,
+          "description": "edit issues (summary, description, labels) and assign them",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/assign"
+            }
+          ]
+        },
+        {
+          "name": "issue.transition",
+          "applied": false,
+          "description": "move issues through their workflow (transition)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/transition"
+            }
+          ]
+        },
+        {
+          "name": "issue.delete",
+          "applied": false,
+          "description": "delete issues",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "DELETE"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue"
+            }
+          ]
+        },
+        {
+          "name": "issue.archive",
+          "applied": false,
+          "description": "archive and unarchive issues",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/archive"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/unarchive"
+            }
+          ]
+        },
+        {
+          "name": "comment.add",
+          "applied": false,
+          "description": "add comments (comment create)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/comment"
+            }
+          ]
+        },
+        {
+          "name": "comment.edit",
+          "applied": false,
+          "description": "edit comments (comment update, comment create --edit-last)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/*/comment/*",
+              "wildcard": true
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/comment"
+            }
+          ]
+        },
+        {
+          "name": "comment.delete",
+          "applied": false,
+          "description": "delete comments",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "DELETE"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/*/comment/*",
+              "wildcard": true
+            }
+          ]
+        },
+        {
+          "name": "worklog.add",
+          "applied": false,
+          "description": "log work on issues (REST only: acli has no command)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*/worklog",
+              "wildcard": true
+            }
+          ]
+        },
+        {
+          "name": "worklog.edit",
+          "applied": false,
+          "description": "edit worklogs (REST only)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*/worklog/*",
+              "wildcard": true
+            }
+          ]
+        },
+        {
+          "name": "worklog.delete",
+          "applied": false,
+          "description": "delete worklogs (REST only)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "DELETE"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*/worklog/*",
+              "wildcard": true
+            }
+          ]
+        },
+        {
+          "name": "attachment.add",
+          "applied": false,
+          "description": "attach files to issues (REST only: acli has no command)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*/attachments",
+              "wildcard": true
+            }
+          ]
+        },
+        {
+          "name": "attachment.delete",
+          "applied": false,
+          "description": "delete attachments",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "DELETE"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/attachment/delete/*",
+              "wildcard": true
+            }
+          ]
+        },
+        {
+          "name": "watcher.delete",
+          "applied": false,
+          "description": "remove watchers from issues (watcher remove)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "DELETE"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/*/watcher",
+              "wildcard": true
+            }
+          ]
+        },
+        {
+          "name": "link.add",
+          "applied": false,
+          "description": "link issues to each other (link create)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/link"
+            }
+          ]
+        },
+        {
+          "name": "link.delete",
+          "applied": false,
+          "description": "remove links between issues (link delete)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "DELETE"
+              ],
+              "path": "/cli/{cloudId}/api/v1/jira/issue/link/delete/*",
+              "wildcard": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sentry",
+      "configured": true,
+      "hosts": [
+        "sentry.io"
+      ],
+      "auth": "bearer",
+      "groups": [
+        {
+          "name": "(rules)",
+          "applied": true,
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/api/0/projects/acme/**",
+              "wildcard": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "egress": {
+    "any": false,
+    "hosts": [
+      "pypi.org",
+      "db.local:5432"
+    ],
+    "deny": [
+      "evil.example"
+    ],
+    "private_exceptions": [
+      "db.local:5432"
+    ]
+  },
+  "private": "refused"
+}

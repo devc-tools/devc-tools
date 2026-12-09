@@ -16,9 +16,9 @@ import {
   herdrMachineName,
   init,
   ls,
+  policyCmd,
   rm,
   selfCommand,
-  service,
   status,
   unpushedLines,
   up,
@@ -4138,314 +4138,320 @@ Deno.test('capture: any other value is exit 2; a running sandbox is never switch
   });
 });
 
-/** `service [NAME]` over a temp home with `config` (none: no config file); the lines it printed. */
-async function serviceLines(
-  config: string | null,
-  name?: string,
-): Promise<string[]> {
-  return await withTemp(async (home) => {
-    if (config !== null) {
-      await Deno.mkdir(`${home}/.config/devc-sbx`, { recursive: true });
-      await Deno.writeTextFile(`${home}/.config/devc-sbx/config.jsonc`, config);
-    }
-    const runner = new FakeRunner();
-    const deps = fakeDeps(home, runner);
-    assertEquals(await service(deps, name), 0);
-    // Reads no credential: no command run (gh auth token included), nothing fetched.
-    assertEquals(runner.calls, []);
-    assertEquals(deps.fetches.urls, []);
-    assertEquals(deps.errs, []);
-    return deps.lines;
-  });
+// policy: the proxy prints the rules (devc-sbx-proxy rules); these answer with its output for
+// proxy/internal/ruleset/testdata/policy*.json (kept current by that package's TestCLIFixtures).
+
+const RULESET = Deno.readTextFileSync(
+  new URL('./testdata/ruleset.json', import.meta.url),
+);
+const RULESET_MIN = Deno.readTextFileSync(
+  new URL('./testdata/ruleset-min.json', import.meta.url),
+);
+
+/** A runner for a sandbox `work` whose proxy is `state`, `rules` answering `ruleset`. */
+function policyRunner(
+  state: 'running' | 'stopped',
+  ruleset = RULESET,
+): FakeRunner {
+  return new FakeRunner()
+    .on(starts('docker', 'ps'), {
+      stdout: state === 'running'
+        ? 'p1\tdevc-sbx-work-proxy\tproxy\trunning\tdefault\n'
+        : '',
+    })
+    .on((c) => c.cmd === 'docker' && c.args.includes('rules'), {
+      stdout: ruleset,
+    });
 }
 
-const SERVICE_CHANGES =
-  'Changes apply at "devc-sbx up"; "devc-sbx status" shows a running sandbox\'s policy.';
+/** A temp home with sandbox `work`'s record and an applied policy. */
+async function policySandbox(t: string): Promise<string> {
+  const { home, folder } = await setup(t);
+  await workRecord(home, folder);
+  const paths = statePaths(home, 'work');
+  await Deno.mkdir(paths.dir, { recursive: true });
+  await Deno.writeTextFile(paths.policy, '{"version":1}\n');
+  return home;
+}
 
-/** A config with every kind of service; credentials of every source kind, none of them read. */
-const SERVICE_CONFIG = `{
-  "services": {
-    "github": {
-      "allow": ["user.read"],
-      "repos": {
-        "your-name/your-repo": {
-          "push": [{ "branch": "*", "force": true }, { "branch": "main", "default": true }],
-          "tags": [{ "tag": "v*" }, { "tag": "x*", "force": true, "delete": true }],
-          "allow": ["repo.read", "pr.create"]
-        },
-        "your-name/rules-only": { "push": [{ "branch": "dev*" }], "workflows": true },
-        "your-name/other-repo": {}
-      }
-    },
-    "claude": { "credential": { "source": { "command": ["security", "find-generic-password", "-w"] } } },
-    "jira": {
-      "credential": { "source": { "file": "~/.config/devc-sbx/jira-token" } },
-      "site": "yourcompany.atlassian.net",
-      "email": "you@example.com",
-      "allow": ["issue.read", "comment.add"]
-    },
-    "sentry": {
-      "credential": {
-        "source": { "env": "SENTRY_AUTH_TOKEN" },
-        "target": { "env": ["SENTRY_AUTH_TOKEN", "SENTRY_TOKEN"], "auth": { "header": "X-Api-Key" } }
-      },
-      "hosts": ["sentry.io", "us.sentry.io"],
-      "allow": [
-        { "methods": ["GET"], "paths": ["/api/0/**"] },
-        { "methods": ["GET", "POST"], "paths": ["/a/*", "/b/**"] }
-      ]
-    },
-    "linear": {
-      "credential": { "source": { "env": "LINEAR_TOKEN" }, "target": {} },
-      "hosts": ["api.linear.app"],
-      "allow": [{ "methods": ["POST"], "paths": ["/graphql"] }]
-    },
-    "empty": {
-      "credential": { "source": { "env": "E" }, "target": { "auth": { "basic": "me" } } },
-      "hosts": ["e.example.com"]
-    }
-  }
-}`;
-
-const JIRA_GROUP_LINES = [
-  'issue.read         view and search issues, comments, boards, filters, dashboards',
-  'issue.create       create issues and sub-tasks (also create-bulk, clone)',
-  'issue.edit         edit issues (summary, description, labels) and assign them',
-  'issue.transition   move issues through their workflow (transition)',
-  'issue.delete       delete issues',
-  'issue.archive      archive and unarchive issues',
-  'comment.add        add comments (comment create)',
-  'comment.edit       edit comments (comment update, comment create --edit-last)',
-  'comment.delete     delete comments',
-  'worklog.add        log work on issues (REST only: acli has no command)',
-  'worklog.edit       edit worklogs (REST only)',
-  'worklog.delete     delete worklogs (REST only)',
-  'attachment.add     attach files to issues (REST only: acli has no command)',
-  'attachment.delete  delete attachments',
-  'watcher.delete     remove watchers from issues (watcher remove)',
-  'link.add           link issues to each other (link create)',
-  'link.delete        remove links between issues (link delete)',
-];
-
-Deno.test('service: no NAME lists the services (your own by name); no config file is the defaults', async () => {
-  const pointer =
-    'Run "devc-sbx service NAME" for one service\'s settings and what it may be allowed.';
-  assertEquals(await serviceLines(null), [
-    'github  configured · no repos',
-    'claude  not configured',
-    'jira    not configured',
-    '',
-    pointer,
-  ]);
-  assertEquals(await serviceLines(SERVICE_CONFIG), [
-    'github  configured · 3 repos · 3 groups',
-    'claude  configured',
-    'jira    configured · issue.read, comment.add',
-    'empty   your own service · no access',
-    'linear  your own service · 1 rule',
-    'sentry  your own service · 2 rules',
-    '',
-    pointer,
-  ]);
-  assertEquals(
-    (await serviceLines(
-      '{ "services": { "github": { "repos": { "o/r": {} } }, "jira": { "credential": { "source": { "env": "J" } }, "site": "a.atlassian.net", "email": "e@x" } } }',
-    )).slice(0, 3),
-    [
-      'github  configured · 1 repo',
-      'claude  not configured',
-      'jira    configured · no access',
-    ],
-  );
+Deno.test('policy: a running proxy prints its own rules (docker exec); every configured service, applied groups only', async () => {
+  await withTemp(async (t) => {
+    const home = await policySandbox(t);
+    const runner = policyRunner('running');
+    const deps = fakeDeps(home, runner);
+    assertEquals(await policyCmd(deps, undefined, { name: 'work' }), 0);
+    assertEquals(argsOf(runner.find('docker', 'exec')), [
+      'exec',
+      'p1',
+      'devc-sbx-proxy',
+      'rules',
+      '--policy',
+      '/etc/devc-sbx/policy.json',
+    ]);
+    assertEquals(runner.find('docker', 'run'), []);
+    // Reads no credential.
+    assertEquals(runner.find('gh'), []);
+    const text = deps.lines.join('\n');
+    assert(deps.lines[0].startsWith('sandbox: work · applied '), deps.lines[0]);
+    assertStringIncludes(
+      text,
+      [
+        '  repo.read  acme/api, acme/web',
+        '      ⚠ every GET under the repo, incl. Actions logs',
+        '      GET,HEAD  /repos/{repo}/**',
+        '      QUERY     repository  node  nodes',
+        '      QUERY     search  (repo: qualifiers within listed repos)',
+      ].join('\n'),
+    );
+    assertStringIncludes(
+      text,
+      [
+        'github · github.com (git) · token: command gh auth token',
+        '  acme/api     fetch · push main (default), feature/* (force) · tags v* · workflows refused',
+        '  acme/web     fetch · no push',
+        '  web pages    the listed repos, without the token',
+        '  other repos  refused',
+      ].join('\n'),
+    );
+    assertStringIncludes(
+      text,
+      [
+        '  issue.read',
+        '      ⚠ every Jira read your token can, all projects',
+        '      GET,HEAD,OPTIONS  /ex/jira/{cloudId}/**',
+      ].join('\n'),
+    );
+    assertStringIncludes(
+      text,
+      [
+        'egress   pypi.org, db.local:5432 (without a token)',
+        'denied   evil.example',
+        'private  refused (this machine and the local network), except db.local:5432',
+      ].join('\n'),
+    );
+    // Unapplied groups are not in the summary.
+    assertEquals(text.includes('issue.create'), false);
+    assertEquals(text.includes('pr.edit'), false);
+  });
 });
 
-Deno.test('service jira: configured, every group in catalog order, the allowed ones marked', async () => {
-  assertEquals(await serviceLines(SERVICE_CONFIG, 'jira'), [
-    'jira (configured)',
-    '  site        yourcompany.atlassian.net',
-    '  email       you@example.com',
-    '  credential  file ~/.config/devc-sbx/jira-token',
-    '',
-    'allow (services.jira.allow):',
-    ...JIRA_GROUP_LINES.map((l) =>
-      ['issue.read ', 'comment.add '].some((g) => l.startsWith(g))
-        ? `  ✓ ${l}`
-        : `    ${l}`
-    ),
-    '',
-    'Writes on many issues at once (--jql) also need issue.read.',
-    '',
-    SERVICE_CHANGES,
-  ]);
-});
+Deno.test('policy SERVICE: every group, the applied ones marked, each with its rules', async () => {
+  await withTemp(async (t) => {
+    const home = await policySandbox(t);
+    const deps = fakeDeps(home, policyRunner('running'));
+    assertEquals(await policyCmd(deps, 'jira', { name: 'work' }), 0);
+    const text = deps.lines.join('\n');
+    assertStringIncludes(
+      text,
+      [
+        '    (public)  (no token)',
+        '      GET  /acli/api/v1/version',
+        '  ✓ issue.read  view and search issues, comments, boards, filters, dashboards',
+      ].join('\n'),
+    );
+    assertStringIncludes(
+      text,
+      [
+        '    issue.create  create issues and sub-tasks (also create-bulk, clone)',
+        '      POST  /cli/{cloudId}/api/v1/jira/issue',
+      ].join('\n'),
+    );
+    assertEquals(
+      deps.lines.at(-1),
+      '✓ = in services.jira.allow · changes apply at "devc-sbx up"',
+    );
 
-Deno.test('service jira: not configured, nothing marked, how to add it', async () => {
-  assertEquals(await serviceLines(null, 'jira'), [
-    'jira (not configured)',
-    '',
-    'allow (services.jira.allow):',
-    ...JIRA_GROUP_LINES.map((l) => `    ${l}`),
-    '',
-    'Add "services.jira" to config.jsonc (site, email, credential, allow); see the README\'s "Jira".',
-    '',
-    SERVICE_CHANGES,
-  ]);
-});
+    const gh = fakeDeps(home, policyRunner('running'));
+    assertEquals(await policyCmd(gh, 'github', { name: 'work' }), 0);
+    const ghText = gh.lines.join('\n');
+    assertStringIncludes(
+      ghText,
+      'acme/api (services.github.repos."acme/api".allow)',
+    );
+    assertStringIncludes(
+      ghText,
+      [
+        '    pr.edit  edit pull requests (title, body, base, labels), mark them ready',
+        '      MUTATION  addLabelsToLabelable  convertPullRequestToDraft  markPullRequestReadyForReview',
+        '                removeLabelsFromLabelable  updatePullRequest  (on PullRequest)',
+      ].join('\n'),
+    );
+    assertStringIncludes(
+      ghText,
+      'checks (decisions that are not a method and path)',
+    );
 
-Deno.test('service github: credential, account groups, each repo (rules, groups, fetch only)', async () => {
-  const repoGroups = [
-    'repo.read         read the repo: code, issues, PRs, runs, releases (every gh read)',
-    'pr.create         open pull requests',
-    'pr.edit           edit pull requests (title, body, base, labels), mark them ready',
-    'pr.comment        comment on pull requests, reply to review threads',
-    'pr.review         review pull requests, resolve review threads',
-    'pr.merge          merge pull requests, also --auto (needs a push rule for the base)',
-    'pr.close          close and reopen pull requests',
-    'issue.create      open issues',
-    'issue.edit        edit issues (title, body, labels, assignees)',
-    'issue.comment     comment on issues',
-    'issue.close       close and reopen issues',
-    'issue.delete      delete issues',
-    'actions.rerun     re-run workflow runs (also only the failed jobs, or one job)',
-    'actions.cancel    cancel workflow runs',
-    'actions.dispatch  start a workflow (gh workflow run)',
-    'actions.delete    delete workflow runs',
-    'release.create    create releases and upload assets (a new tag needs a tag rule)',
-    'release.edit      edit releases',
-    'release.delete    delete releases and their assets',
-  ];
-  assertEquals(await serviceLines(SERVICE_CONFIG, 'github'), [
-    'github (configured)',
-    '  credential  command gh auth token',
-    '',
-    'account allow (services.github.allow):',
-    '  ✓ user.read    your profile and rate limit (gh auth status, gh api user)',
-    '    search.read  search beyond the listed repos: all your token can see',
-    '',
-    'repos (services.github.repos):',
-    '  your-name/your-repo',
-    '    push       * (force), main (default)',
-    '    tags       v*, x* (force, delete)',
-    '    workflows  no',
-    '    allow:',
-    ...repoGroups.map((l) =>
-      ['repo.read ', 'pr.create '].some((g) => l.startsWith(g))
-        ? `      ✓ ${l}`
-        : `        ${l}`
-    ),
-    '  your-name/rules-only',
-    '    push       dev*',
-    '    workflows  yes',
-    '    allow: none',
-    '  your-name/other-repo',
-    '    fetch only · allow: none',
-    '',
-    SERVICE_CHANGES,
-  ]);
-  assertEquals(
-    await serviceLines(
-      '{ "services": { "github": { "credential": { "source": { "env": "GH_SBX_TOKEN" } } } } }',
-      'github',
-    ),
-    [
-      'github (configured)',
-      '  credential  env GH_SBX_TOKEN',
+    const eg = fakeDeps(home, policyRunner('running'));
+    assertEquals(await policyCmd(eg, 'egress', { name: 'work' }), 0);
+    assertEquals(eg.lines.slice(1), [
       '',
-      'account allow (services.github.allow):',
-      '    user.read    your profile and rate limit (gh auth status, gh api user)',
-      '    search.read  search beyond the listed repos: all your token can see',
-      '',
-      'repos (services.github.repos): none',
-      '',
-      SERVICE_CHANGES,
-    ],
-  );
+      'egress   pypi.org, db.local:5432 (without a token)',
+      'denied   evil.example',
+      'private  refused (this machine and the local network), except db.local:5432',
+    ]);
+  });
 });
 
-Deno.test('service claude: its credential source, or how to add it', async () => {
-  assertEquals(await serviceLines(SERVICE_CONFIG, 'claude'), [
-    'claude (configured)',
-    '  credential  command security find-generic-password -w',
-    '',
-    'No groups: the whole Anthropic API with your token.',
-    '',
-    SERVICE_CHANGES,
-  ]);
-  assertEquals(await serviceLines(null, 'claude'), [
-    'claude (not configured)',
-    '',
-    'Add "services.claude" to config.jsonc to hold your Claude token in the proxy; see the README\'s "Claude without a login".',
-    '',
-    SERVICE_CHANGES,
-  ]);
+Deno.test('policy: a stopped sandbox runs the proxy image on the policy last applied; not configured services', async () => {
+  await withTemp(async (t) => {
+    const home = await policySandbox(t);
+    const runner = policyRunner('stopped', RULESET_MIN);
+    const deps = fakeDeps(home, runner);
+    assertEquals(await policyCmd(deps, 'jira', { name: 'work' }), 0);
+    assertEquals(runner.find('docker', 'exec'), []);
+    assertEquals(argsOf(runner.find('docker', 'run')), [
+      'run',
+      '--rm',
+      'devc-sbx-proxy:dev',
+      'rules',
+      '--policy-json',
+      '{"version":1}\n',
+    ]);
+    assert(deps.lines[0].startsWith('sandbox: work · not running · applied '));
+    assertEquals(deps.lines[2], 'jira · not configured');
+    assertEquals(
+      deps.lines.at(-1),
+      'Add "services.jira" to config.jsonc (site, email, credential, allow); see the README\'s "Jira".',
+    );
+    const summary = fakeDeps(home, policyRunner('stopped', RULESET_MIN));
+    assertEquals(await policyCmd(summary, undefined, { name: 'work' }), 0);
+    assertEquals(summary.lines.some((l) => l.startsWith('jira')), false);
+    assertEquals(summary.lines.some((l) => l.startsWith('claude')), false);
+  });
 });
 
-Deno.test('service NAME for your own service: credential, target, hosts, rules', async () => {
-  assertEquals(await serviceLines(SERVICE_CONFIG, 'sentry'), [
-    'sentry (your own service)',
-    '  credential  env SENTRY_AUTH_TOKEN',
-    '  target      env SENTRY_AUTH_TOKEN, SENTRY_TOKEN · auth header X-Api-Key',
-    '  hosts       sentry.io, us.sentry.io',
-    '',
-    'allow (services.sentry.allow):',
-    '  GET  /api/0/**',
-    '  GET, POST  /a/*, /b/**',
-    '',
-    'No groups: your own services take method-and-path rules.',
-    '',
-    SERVICE_CHANGES,
-  ]);
-  assertEquals((await serviceLines(SERVICE_CONFIG, 'linear')).slice(2, 3), [
-    '  target      no env · auth bearer',
-  ]);
-  assertEquals(
-    (await serviceLines(SERVICE_CONFIG, 'empty')).slice(2, 7),
-    [
-      '  target      no env · auth basic me',
-      '  hosts       e.example.com',
-      '',
-      'allow (services.empty.allow):',
-      '  none',
-    ],
-  );
-});
+Deno.test('policy: a running proxy without "rules" falls back to the current image, with a note', async () => {
+  await withTemp(async (t) => {
+    const home = await policySandbox(t);
+    const runner = new FakeRunner()
+      .on(starts('docker', 'ps'), {
+        stdout: 'p1\tdevc-sbx-work-proxy\tproxy\trunning\tdefault\n',
+      })
+      .on(starts('docker', 'exec'), {
+        code: 2,
+        stderr: 'usage: devc-sbx-proxy --policy <file> --state-dir <dir> …\n',
+      })
+      .on(starts('docker', 'run'), { stdout: RULESET });
+    const deps = fakeDeps(home, runner);
+    assertEquals(await policyCmd(deps, undefined, { name: 'work' }), 0);
+    assertEquals(runner.find('docker', 'run').length, 1);
+    assertStringIncludes(
+      deps.errs.join('\n'),
+      'the running proxy predates "devc-sbx policy"',
+    );
+    assert(deps.lines[0].startsWith('sandbox: work · applied '));
 
-Deno.test('service: an unknown NAME or an invalid config is exit 2', async () => {
-  await withTemp(async (home) => {
-    const deps = fakeDeps(home, new FakeRunner());
-    await Deno.mkdir(`${home}/.config/devc-sbx`, { recursive: true });
-    const path = `${home}/.config/devc-sbx/config.jsonc`;
-    await Deno.writeTextFile(path, SERVICE_CONFIG);
-    for (const name of ['nope', 'GitHub', 'constructor']) {
-      const err = await assertRejects(
-        () => service(deps, name),
-        SandboxError,
-      );
-      assertEquals(err.code, 2);
-      assertEquals(
-        err.message,
-        [
-          `unknown service "${name}" (services: github, claude, jira, empty, linear, sentry)`,
-          'Usage: devc-sbx service [NAME]',
-          'Run "devc-sbx service --help" for details.',
-        ].join('\n'),
-      );
-    }
-    await Deno.writeTextFile(path, '{ "agents": ["vim"] }');
-    for (const name of [undefined, 'github']) {
-      const err = await assertRejects(
-        () => service(deps, name),
-        SandboxError,
-      );
-      assertEquals(err.code, 2);
-      assertStringIncludes(err.message, 'config.jsonc: agents');
-    }
-    await Deno.writeTextFile(path, '{ "agents": [ }');
+    const failing = new FakeRunner()
+      .on(starts('docker', 'ps'), {
+        stdout: 'p1\tdevc-sbx-work-proxy\tproxy\trunning\tdefault\n',
+      })
+      .on(starts('docker', 'exec'), {
+        code: 2,
+        stderr: 'devc-sbx-proxy: policy: bad\n',
+      });
     const err = await assertRejects(
-      () => service(deps, undefined),
+      () => policyCmd(fakeDeps(home, failing), undefined, { name: 'work' }),
       SandboxError,
     );
-    assertEquals(err.message, 'config.jsonc line 1: unexpected "}"');
-    assertEquals(deps.lines, []);
+    assertEquals(
+      err.message,
+      'the proxy could not list its rules: devc-sbx-proxy: policy: bad',
+    );
+  });
+});
+
+Deno.test('policy --json: the ruleset with the sandbox, its source, credential sources and config keys', async () => {
+  await withTemp(async (t) => {
+    const home = await policySandbox(t);
+    const deps = fakeDeps(home, policyRunner('running'));
+    assertEquals(
+      await policyCmd(deps, undefined, { name: 'work', json: true }),
+      0,
+    );
+    const rs = JSON.parse(deps.lines.join('\n'));
+    assertEquals(rs.sandbox, 'work');
+    assertEquals(rs.source, 'running');
+    assert(typeof rs.applied_at === 'string');
+    const gh = rs.services[0];
+    assertEquals(gh.credential, {
+      kind: 'command',
+      argv: ['gh', 'auth', 'token'],
+    });
+    assertEquals(gh.account.groups[0].config, 'services.github.allow');
+    assertEquals(
+      gh.repos[0].groups[0].config,
+      'services.github.repos."acme/api".allow',
+    );
+    const jira = rs.services.find((s: { name: string }) => s.name === 'jira');
+    assertEquals(jira.groups[0].name, '(public)');
+    assertEquals(jira.groups[0].config, undefined);
+    assertEquals(jira.groups[1].config, 'services.jira.allow');
+    // Every group, applied or not.
+    assert(jira.groups.some((g: { applied: boolean }) => !g.applied));
+  });
+});
+
+Deno.test('policy --config: the policy config.jsonc would give, no sandbox, no credential read, no cloud id', async () => {
+  await withTemp(async (t) => {
+    const { home } = await setup(t, jiraConfig());
+    const runner = new FakeRunner().on(starts('docker', 'run'), {
+      stdout: RULESET,
+    });
+    const deps = fakeDeps(home, runner);
+    assertEquals(await policyCmd(deps, undefined, { config: true }), 0);
+    const args = argsOf(runner.find('docker', 'run'));
+    assertEquals(args.slice(0, 6), [
+      'run',
+      '--rm',
+      'devc-sbx-proxy:dev',
+      'rules',
+      '--allow-missing-params',
+      '--policy-json',
+    ]);
+    const doc = JSON.parse(args[6]);
+    assertEquals(policyProblems({ ...doc, credentials: [] }), []);
+    const jira = doc.credentials.find((c: { service: string }) =>
+      c.service === 'jira'
+    );
+    assertEquals(jira.params, undefined);
+    assertEquals(jira.groups, ['issue.read']);
+    assertEquals(runner.find('gh'), []);
+    assertEquals(runner.find('docker', 'ps'), []);
+    assertEquals(deps.fetches.urls, []);
+    assertEquals(deps.lines[0], 'config.jsonc (not applied yet)');
+  });
+});
+
+Deno.test('policy: an unknown SERVICE is exit 2 naming the services; a sandbox with no policy says how to get one', async () => {
+  await withTemp(async (t) => {
+    const home = await policySandbox(t);
+    const err = await assertRejects(
+      () =>
+        policyCmd(fakeDeps(home, policyRunner('running')), 'nope', {
+          name: 'work',
+        }),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertEquals(
+      err.message,
+      [
+        'no service "nope" in this policy (services: github, claude, jira, sentry, egress)',
+        'Usage: devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]',
+        'Run "devc-sbx policy --help" for details.',
+      ].join('\n'),
+    );
+    await Deno.remove(statePaths(home, 'work').policy);
+    const none = await assertRejects(
+      () =>
+        policyCmd(fakeDeps(home, policyRunner('stopped')), undefined, {
+          name: 'work',
+        }),
+      SandboxError,
+    );
+    assertStringIncludes(
+      none.message,
+      'work has no policy yet; run "devc-sbx up',
+    );
   });
 });

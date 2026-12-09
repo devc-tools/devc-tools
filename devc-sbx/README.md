@@ -189,7 +189,8 @@ Each block under `services` is a service whose credential the proxy holds; the s
 gets a stand-in (a placeholder), which the proxy swaps for the real value on that service's own
 hosts, in the form the service expects, on requests its `allow` lets through. Everything else on
 those hosts is refused by the proxy (`{"message":"devc-sbx: services.<name>: GET /… is not
-allowed"}`), with or without the stand-in.
+allowed"}`), with or without the stand-in. The proxy judges requests only: what an allowed request
+gets back reaches the sandbox as the service sent it, never filtered.
 
 - **Built-ins** are named: `github` (always present), `claude` and `jira`. devc-sbx knows their
   hosts and how their credential is sent; their `credential` has only a `source`.
@@ -209,46 +210,66 @@ allowed"}`), with or without the stand-in.
 Inside the sandbox each service's stand-in is also in `/run/devc-sbx/services/<name>` (one
 read-only file per service), for tools that read a token from a file.
 
-### Seeing a service's options
+### Seeing the policy
 
-`devc-sbx service NAME` shows a service's settings in `config.jsonc` and every group its `allow`
-can hold, one line each with what it lets the agent do, the allowed ones marked `✓`; without
-NAME, one line per service. It reads only the config (the defaults when there is none): no
-sandbox or Docker, and no credential is read (a `command` source is shown, never run). Changes
-apply at `devc-sbx up`; `devc-sbx status` shows a running sandbox's policy.
+`devc-sbx policy` shows the rules the sandbox's proxy enforces, in each API's own terms: per
+service, the groups applied with their methods and paths, GraphQL fields and git rules, then
+egress. The proxy prints them (`devc-sbx-proxy rules`): a running proxy its own, a stopped
+sandbox the proxy image's on the policy last applied. It reads no credential.
 
 ```
-$ devc-sbx service
-github  configured · 2 repos · 4 groups
-claude  not configured
-jira    configured · issue.read, comment.add
-sentry  your own service · 1 rule
+$ devc-sbx policy
+sandbox: acme · applied Dec 8 14:02
 
-Run "devc-sbx service NAME" for one service's settings and what it may be allowed.
+github · api.github.com, uploads.github.com · token: command gh auth token
+  user.read
+      GET,HEAD  /
+      GET,HEAD  /user
+      GET,HEAD  /rate_limit
+      QUERY     viewer  (identity fields only)
+  repo.read  acme/api, acme/web
+      ⚠ every GET under the repo, incl. Actions logs
+      GET,HEAD  /repos/{repo}/**
+      QUERY     repository  node  nodes
+      QUERY     search  (repo: qualifiers within listed repos)
+  pr.comment  acme/api
+      MUTATION  addComment  addPullRequestReviewThreadReply  updateIssueComment  (on PullRequest)
+  also: always, viewer, node ids, in-repo reads, nested reads, search scope, ref writes (devc-sbx policy github)
 
-$ devc-sbx service jira
-jira (configured)
-  site        yourcompany.atlassian.net
-  email       you@example.com
-  credential  file ~/.config/devc-sbx/jira-token
+github · github.com (git) · token: command gh auth token
+  acme/api     fetch · push main (default), feature/* (force) · tags v* · workflows refused
+  acme/web     fetch · no push
+  web pages    the listed repos, without the token
+  other repos  refused
 
-allow (services.jira.allow):
-  ✓ issue.read         view and search issues, comments, boards, filters, dashboards
-    issue.create       create issues and sub-tasks (also create-bulk, clone)
-    …
-  ✓ comment.add        add comments (comment create)
-    …
+jira · yourco.atlassian.net, api.atlassian.com · token: file ~/.config/devc-sbx/jira-token · cloudId 3f2a…
+  (public)  (no token)
+      GET  /acli/api/v1/version
+  issue.read
+      ⚠ every Jira read your token can, all projects
+      GET,HEAD,OPTIONS  /ex/jira/{cloudId}/**
+      …
+  comment.add
+      POST  /cli/{cloudId}/api/v1/jira/issue/comment
 
-Writes on many issues at once (--jql) also need issue.read.
-
-Changes apply at "devc-sbx up"; "devc-sbx status" shows a running sandbox's policy.
+egress   pypi.org (without a token)
+private  refused (this machine and the local network)
 ```
 
-`service github` lists the account groups, then each repo with its push and tag rules and its
-groups; `service claude` and your own services show their credential source (and a custom
-service's target, hosts and rules). Your own services are listed by name. The one-line
-descriptions are the catalogs' (`descriptions` in [proxy/catalog/](proxy/catalog/)); an unknown
-group in `allow` ends with the `devc-sbx service` command that lists them.
+- **`policy SERVICE`** (`github`, `claude`, `jira`, `egress` or one of your own) lists every group
+  the service has, applied or not, each with its description and rules, the applied ones marked
+  `✓`: what each group you could add would let through. `policy github` adds each repo's git
+  rules and the checks that are not a method and path (GraphQL nested reads, node ids, search
+  scope, ref writes), with the field lists the proxy uses. A service not configured is listed
+  with how to add it.
+- **`--config`** shows the rules `config.jsonc` would give at `devc-sbx up`, with no sandbox (the
+  Jira cloud id is not known yet: paths keep `{cloudId}`).
+- **`--json`** prints the same rules as data: every group of every service with `applied`, the
+  config key that turns it on, and each service's credential source.
+- **`--name NAME`** picks the sandbox (default: the one for the current folder, else `default`).
+- `⚠` lines are the catalogs' notes on groups that reach further than their name suggests;
+  groups, descriptions and notes are in [proxy/catalog/](proxy/catalog/). An unknown group in
+  `allow` ends with the `devc-sbx policy` command that lists them.
 
 ### The GitHub credential
 
@@ -313,8 +334,8 @@ Per-repo groups, in `services.github.repos."<owner>/<repo>".allow`:
 | `release.edit`     | `release edit`                                                                                                                                                                                                     |
 | `release.delete`   | `release delete` (also `--cleanup-tag`), `release delete-asset`                                                                                                                                                    |
 
-`devc-sbx service github` lists these groups with a line each, the ones your config allows
-marked (see [Seeing a service's options](#seeing-a-services-options)).
+`devc-sbx policy github` lists these groups with their rules, the ones your config allows
+marked (see [Seeing the policy](#seeing-the-policy)).
 
 - **List `repo.read` alongside write groups.** A write group does not include reads, and `gh`
   reads before nearly every write (it looks the PR up before commenting on it).
@@ -500,8 +521,8 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
 | `link.add`          | `link create` (`--type` takes the link type's name, e.g. `Blocks`)                                        |
 | `link.delete`       | `link delete`                                                                                             |
 
-`devc-sbx service jira` lists these groups with a line each, the ones your config allows marked
-(see [Seeing a service's options](#seeing-a-services-options)).
+`devc-sbx policy jira` lists these groups with their rules, the ones your config allows marked
+(see [Seeing the policy](#seeing-the-policy)).
 
 - **`issue.read`** passes `GET`, `HEAD` and `OPTIONS` on both prefixes, and the three `POST`s a
   search sends (`…/rest/api/3/jql/parse`, `…/issue/search/jql`,
@@ -762,7 +783,8 @@ devc-sbx down [NAME]                stop a sandbox (its volumes and state are ke
 devc-sbx rm [NAME] [--yes]          remove a sandbox with its volumes and state (asks first)
 devc-sbx status [NAME]              a sandbox, its workspace, its policy and what it does not match yet
 devc-sbx ls                         every sandbox: name, mode, state, workspace
-devc-sbx service [NAME]             a service's settings and what it may be allowed (no sandbox needed)
+devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]
+                                    the rules the proxy enforces (SERVICE: every group, applied marked)
 devc-sbx exec [NAME] [-- cmd…]      a shell (or a command) in a sandbox
 devc-sbx version                    the version (also --version)
 ```
@@ -784,7 +806,8 @@ Whether a sandbox mounts a folder, and which, is fixed when it is created. `up` 
 a folder, or with any PATH for a volume sandbox, is refused (exit 2): pick another name, or
 `devc-sbx rm` it first. `up` refuses a sandbox whose folder is gone, too.
 
-The other commands take a NAME. Without one, they use the sandbox on a folder holding the current
+The other commands take a NAME (`policy` as `--name NAME`: its argument is a service). Without
+one, they use the sandbox on a folder holding the current
 folder (the deepest, if folders are nested; two sandboxes on that same folder need a NAME), else
 `default`. A NAME with no sandbox is exit 2 (`no sandbox named <name>; "devc-sbx ls" lists them`).
 

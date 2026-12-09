@@ -44,6 +44,8 @@ type Policy struct {
 	// Credentials are the service credentials besides GitHub's (credentials.go).
 	Credentials []*Credential `json:"credentials"`
 
+	// opts are the options the policy was parsed with.
+	opts Options
 	// repos keyed by lower-cased "owner/repo".
 	repos map[string]*Repo
 	// byHost: each credentials host's entry.
@@ -137,8 +139,19 @@ func Load(path string) (*Policy, error) {
 	return Parse(b)
 }
 
+// Options change what Parse accepts.
+type Options struct {
+	// AllowMissingParams lets a catalog-backed credentials entry leave out params (devc-sbx
+	// policy --config, before the Jira cloud id is known). Such an entry's rules are not
+	// expanded, so the policy is for listing rules (devc-sbx-proxy rules), never for serving.
+	AllowMissingParams bool
+}
+
 // Parse validates a policy document.
-func Parse(b []byte) (*Policy, error) {
+func Parse(b []byte) (*Policy, error) { return ParseWith(b, Options{}) }
+
+// ParseWith validates a policy document with options.
+func ParseWith(b []byte, o Options) (*Policy, error) {
 	// Required keys are checked on a generic decode first, since a typed decode cannot tell a
 	// missing key from a zero value.
 	var raw map[string]json.RawMessage
@@ -175,7 +188,7 @@ func Parse(b []byte) (*Policy, error) {
 
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	var p Policy
+	p := Policy{opts: o}
 	if err := dec.Decode(&p); err != nil {
 		return nil, fmt.Errorf("policy: %w", err)
 	}

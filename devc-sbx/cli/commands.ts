@@ -17,19 +17,14 @@ import { resolveRemoteEnv } from '@devc-tools/core/default_config.ts';
 import { mountSpecProblems, shellQuote } from '@devc-tools/core/mount_check.ts';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import {
-  type BranchRule,
-  type ClaudeService,
   CONFIG_FILE,
   DEFAULT_TARGET,
-  type GitHubService,
   type HerdrMode,
   HOST_TARGET,
   initConfig,
-  type JiraService,
   loadConfig,
   loadConfigOrDefaults,
   type SandboxConfig,
-  type TagRule,
   writeNewFile,
 } from './config.ts';
 import {
@@ -164,21 +159,22 @@ import {
   readJiraCredential,
   resolveCloudId,
 } from './jira.ts';
-import { type CredentialSource, readCredential } from './credential.ts';
+import { readCredential } from './credential.ts';
 import {
   accessText,
   authText,
-  BUILTIN_SERVICES,
-  catalogGroups,
-  type CatalogService,
   customEntry,
-  type CustomService,
-  groupDescription,
   type PolicyCredential,
   SERVICE_PLACEHOLDER_RE,
-  type ServiceAuth,
 } from './services.ts';
 import { enableRelativeWorktreesAtUp } from './relative_worktrees.ts';
+import {
+  annotate,
+  type Ruleset,
+  serviceLines,
+  serviceNames as rulesetServiceNames,
+  summaryLines,
+} from './policy_view.ts';
 
 export const VERSION = '0.1.0';
 
@@ -1669,249 +1665,202 @@ export async function ls(deps: Deps): Promise<number> {
   return EXIT.ok;
 }
 
-/** `service`'s usage line (also in `devc-sbx service --help`). */
-export const SERVICE_USAGE_LINE = 'Usage: devc-sbx service [NAME]';
+/** `policy`'s usage line (also in `devc-sbx policy --help`). */
+export const POLICY_USAGE_LINE =
+  'Usage: devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]';
 
-/** The last line of every one-service view. */
-const SERVICE_CHANGES =
-  'Changes apply at "devc-sbx up"; "devc-sbx status" shows a running sandbox\'s policy.';
-
-/** A credential source as written (never a value): `env NAME`, `file PATH`, `command ARGV`. */
-export function sourceText(s: CredentialSource): string {
-  if ('env' in s) return `env ${s.env}`;
-  if ('file' in s) return `file ${s.file}`;
-  return `command ${s.command.join(' ')}`;
+export interface PolicyOptions {
+  /** `--name`: the sandbox. */
+  name?: string;
+  /** `--config`: the rules config.jsonc would give, without a sandbox. */
+  config?: boolean;
+  /** `--json`: the ruleset as JSON. */
+  json?: boolean;
 }
 
-/** A custom target's auth form as configured: `bearer`, `header X-Api-Key`, `basic user`. */
-function targetAuthText(a: ServiceAuth): string {
-  if (a === 'bearer') return 'bearer';
-  if ('header' in a) return `header ${a.header}`;
-  return `basic ${a.basic}`;
-}
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
-/** `label  value` rows, indented `indent`, labels padded to the widest + 2. */
-function settingRows(rows: [string, string][], indent: number): string[] {
-  const width = Math.max(...rows.map(([l]) => l.length)) + 2;
-  return rows.map(([l, v]) => `${' '.repeat(indent)}${l.padEnd(width)}${v}`);
+/** `Dec 8 14:02`, local time. */
+export function appliedText(d: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${MONTHS[d.getMonth()]} ${d.getDate()} ${two(d.getHours())}:${
+    two(d.getMinutes())
+  }`;
 }
 
 /**
- * A catalog's groups, one line each in the catalog's order: `✓ name` when allowed (two spaces
- * otherwise), names padded to the longest + 2, then the description.
+ * The policy `up` would write for `config`, read from the config alone: fresh placeholders, no
+ * credential read, and no Jira cloud id (the proxy keeps `{cloudId}`, `--allow-missing-params`).
  */
-function groupRows(
-  catalog: CatalogService,
-  groups: string[],
-  allowed: string[],
-  indent: number,
-): string[] {
-  const width = Math.max(...groups.map((g) => g.length)) + 2;
-  return groups.map((g) =>
-    `${' '.repeat(indent)}${allowed.includes(g) ? '✓' : ' '} ${
-      g.padEnd(width)
-    }${groupDescription(catalog, g)}`.trimEnd()
-  );
-}
-
-/** `* (force), main (default)`: each rule's ref, then its flags that are true. */
-function refRulesText(rules: Array<BranchRule | TagRule>): string {
-  return rules.map((r) => {
-    const ref = 'branch' in r ? r.branch : r.tag;
-    const flags = (['force', 'default', 'delete'] as const).filter((f) =>
-      (r as { [k in typeof f]?: boolean })[f] === true
-    );
-    return flags.length === 0 ? ref : `${ref} (${flags.join(', ')})`;
-  }).join(', ');
-}
-
-/** The service names a NAME may be: the built-ins, then your own (by name, as the config has them). */
-function serviceNamesOf(config: SandboxConfig): string[] {
-  return [...BUILTIN_SERVICES, ...Object.keys(config.services.custom)];
-}
-
-/** `service` without NAME: one line per service. */
-function serviceListLines(config: SandboxConfig): string[] {
+export function configPolicy(config: SandboxConfig): Policy {
   const s = config.services;
-  const gh = s.github;
-  const repos = Object.keys(gh.repos).length;
-  const groups = gh.allow.length +
-    Object.values(gh.repos).reduce((n, r) => n + (r.allow?.length ?? 0), 0);
-  const rows: [string, string][] = [
-    [
-      'github',
-      [
-        'configured',
-        repos === 0 ? 'no repos' : plural(repos, 'repo'),
-        ...(groups === 0 ? [] : [plural(groups, 'group')]),
-      ].join(' · '),
-    ],
-    ['claude', s.claude === undefined ? 'not configured' : 'configured'],
-    [
-      'jira',
-      s.jira === undefined
-        ? 'not configured'
-        : `configured · ${accessText(s.jira.allow)}`,
-    ],
-    ...Object.entries(s.custom).map(([name, c]): [string, string] => [
-      name,
-      `your own service · ${accessText(c.allow)}`,
-    ]),
-  ];
-  return [
-    ...settingRows(rows, 0),
-    '',
-    'Run "devc-sbx service NAME" for one service\'s settings and what it may be allowed.',
-  ];
-}
-
-/** `service github`: the credential, the account groups, each repo's rules and groups. */
-function githubServiceLines(gh: GitHubService): string[] {
-  const out = [
-    'github (configured)',
-    ...settingRows([['credential', sourceText(gh.credential.source)]], 2),
-    '',
-    'account allow (services.github.allow):',
-    ...groupRows('github', catalogGroups('github', 'account'), gh.allow, 2),
-    '',
-  ];
-  const repos = Object.entries(gh.repos);
-  if (repos.length === 0) {
-    out.push('repos (services.github.repos): none');
-    return out;
+  const entries: PolicyCredential[] = [];
+  if (s.claude !== undefined) {
+    entries.push(claudeEntry(generateClaudePlaceholder('oauth')));
   }
-  out.push('repos (services.github.repos):');
-  for (const [name, r] of repos) {
-    out.push(`  ${name}`);
-    const push = r.push ?? [];
-    const tags = r.tags ?? [];
-    const allow = r.allow ?? [];
-    if (push.length === 0 && tags.length === 0 && allow.length === 0) {
-      out.push('    fetch only · allow: none');
-      continue;
-    }
-    const rows: [string, string][] = [];
-    if (push.length > 0) rows.push(['push', refRulesText(push)]);
-    if (tags.length > 0) rows.push(['tags', refRulesText(tags)]);
-    if (r.workflows !== undefined || push.length > 0) {
-      rows.push(['workflows', r.workflows === true ? 'yes' : 'no']);
-    }
-    if (rows.length > 0) out.push(...settingRows(rows, 4));
-    if (allow.length === 0) {
-      out.push('    allow: none');
-    } else {
-      out.push(
-        '    allow:',
-        ...groupRows('github', catalogGroups('github', 'repo'), allow, 6),
-      );
-    }
-  }
-  return out;
-}
-
-/** `service jira`: the site, email and credential, and every group, the allowed ones marked. */
-function jiraServiceLines(jira: JiraService | undefined): string[] {
-  const groups = catalogGroups('jira');
-  if (jira === undefined) {
-    return [
-      'jira (not configured)',
+  if (s.jira !== undefined) {
+    const { params: _, ...entry } = jiraEntry(
+      generatePlaceholder(),
+      s.jira,
       '',
-      'allow (services.jira.allow):',
-      ...groupRows('jira', groups, [], 2),
-      '',
-      'Add "services.jira" to config.jsonc (site, email, credential, allow); see the README\'s "Jira".',
-    ];
+    );
+    entries.push(entry);
   }
-  return [
-    'jira (configured)',
-    ...settingRows([
-      ['site', jira.site],
-      ['email', jira.email],
-      ['credential', sourceText(jira.credential.source)],
-    ], 2),
-    '',
-    'allow (services.jira.allow):',
-    ...groupRows('jira', groups, jira.allow, 2),
-    '',
-    'Writes on many issues at once (--jql) also need issue.read.',
-  ];
+  for (const [name, c] of Object.entries(s.custom)) {
+    entries.push(customEntry(name, generatePlaceholder(), c));
+  }
+  return resolvePolicy(config, generatePlaceholder(), sortEntries(entries));
 }
 
-/** `service claude`: its credential, or how to add it. */
-function claudeServiceLines(claude: ClaudeService | undefined): string[] {
-  if (claude === undefined) {
-    return [
-      'claude (not configured)',
-      '',
-      'Add "services.claude" to config.jsonc to hold your Claude token in the proxy; see the README\'s "Claude without a login".',
-    ];
+/** Runs `devc-sbx-proxy rules` through docker; its JSON, or exit 1 with the proxy's message. */
+async function proxyRules(deps: Deps, args: string[]): Promise<Ruleset> {
+  const res = await deps.runner.run('docker', args);
+  if (res.code !== 0) {
+    throw new SandboxError(
+      `the proxy could not list its rules: ${
+        firstLine(res.stderr) || `exit ${res.code}`
+      }`,
+    );
   }
-  return [
-    'claude (configured)',
-    ...settingRows([['credential', sourceText(claude.credential.source)]], 2),
-    '',
-    'No groups: the whole Anthropic API with your token.',
-  ];
+  return JSON.parse(res.stdout) as Ruleset;
 }
 
-/** `service NAME` for a custom service: its credential, target, hosts and rules. */
-function customServiceLines(name: string, c: CustomService): string[] {
-  const t = c.credential.target;
-  return [
-    `${name} (your own service)`,
-    ...settingRows([
-      ['credential', sourceText(c.credential.source)],
-      [
-        'target',
-        `${t.env.length === 0 ? 'no env' : `env ${t.env.join(', ')}`} · auth ${
-          targetAuthText(t.auth)
-        }`,
-      ],
-      ['hosts', c.hosts.join(', ')],
-    ], 2),
-    '',
-    `allow (services.${name}.allow):`,
-    ...(c.allow.length === 0
-      ? ['  none']
-      : c.allow.map((r) => `  ${r.methods.join(', ')}  ${r.paths.join(', ')}`)),
-    '',
-    'No groups: your own services take method-and-path rules.',
-  ];
+/** The first non-empty line of `s`, trimmed. */
+function firstLine(s: string): string {
+  return s.split('\n').map((l) => l.trim()).find((l) => l !== '') ?? '';
 }
 
 /**
- * `service [NAME]`: from the config alone (the defaults when there is none), one service's
- * settings and every group its `allow` can hold, the allowed ones marked; without NAME, one line
- * per service. Starts nothing, needs no Docker and reads no credential.
+ * `policy [SERVICE]`: the rules the sandbox's proxy enforces, printed by the proxy
+ * (`devc-sbx-proxy rules`): a running proxy's own, else the proxy image's on the policy last
+ * applied; with `--config`, on the policy config.jsonc would give. Without SERVICE, every
+ * configured service with its applied groups; with it, every group it has, the applied ones
+ * marked. Reads no credential.
  */
-export async function service(
+export async function policyCmd(
   deps: Deps,
-  nameArg: string | undefined,
+  serviceArg: string | undefined,
+  opts: PolicyOptions = {},
 ): Promise<number> {
-  const config = await loadConfigOrDefaults(deps.home, DEFAULT_PROFILE);
-  let lines: string[];
-  if (nameArg === undefined) {
-    lines = serviceListLines(config);
+  const docker = new Docker(deps.runner);
+  let rs: Ruleset;
+  let config: SandboxConfig | null;
+  let meta: Pick<Ruleset, 'sandbox' | 'source' | 'applied_at'>;
+  let applied: Date | null = null;
+  if (opts.config) {
+    config = await loadConfigOrDefaults(deps.home, DEFAULT_PROFILE);
+    const doc = configPolicy(config);
+    await docker.assertRunning();
+    await ensureProxyImage(deps, docker);
+    rs = await proxyRules(deps, [
+      'run',
+      '--rm',
+      PROXY_IMAGE,
+      'rules',
+      '--allow-missing-params',
+      '--policy-json',
+      policyText(doc),
+    ]);
+    meta = { source: 'config' };
   } else {
-    const s = config.services;
-    if (nameArg === 'github') lines = githubServiceLines(s.github);
-    else if (nameArg === 'jira') lines = jiraServiceLines(s.jira);
-    else if (nameArg === 'claude') lines = claudeServiceLines(s.claude);
-    else if (Object.hasOwn(s.custom, nameArg)) {
-      lines = customServiceLines(nameArg, s.custom[nameArg]);
-    } else {
-      throw usageError(
-        [
-          `unknown service "${nameArg}" (services: ${
-            serviceNamesOf(config).join(', ')
-          })`,
-          SERVICE_USAGE_LINE,
-          'Run "devc-sbx service --help" for details.',
-        ].join('\n'),
+    const name = await sandboxName(deps, opts.name);
+    await docker.assertRunning();
+    await knownSandbox(deps, docker, name);
+    const paths = statePaths(deps.home, name);
+    let doc: string;
+    try {
+      doc = await Deno.readTextFile(paths.policy);
+      applied = (await Deno.stat(paths.policy)).mtime;
+    } catch (err) {
+      if (!isNotFound(err)) throw err;
+      throw new SandboxError(
+        `${name} has no policy yet; run "${
+          commandFor('up', name, await cwdName(deps))
+        }" first, or "devc-sbx policy --config"`,
       );
     }
-    lines.push('', SERVICE_CHANGES);
+    config = (await readApplied(paths.applied))?.config ??
+      await loadConfigOrDefaults(deps.home, DEFAULT_PROFILE).catch(() => null);
+    const proxy = byRole(await docker.containers(name), 'proxy');
+    let fromRunning: Ruleset | null = null;
+    if (proxy?.state === 'running') {
+      const res = await deps.runner.run('docker', [
+        'exec',
+        proxy.id,
+        'devc-sbx-proxy',
+        'rules',
+        '--policy',
+        PROXY_POLICY_PATH,
+      ]);
+      if (res.code === 0) fromRunning = JSON.parse(res.stdout) as Ruleset;
+      else if (/^usage: devc-sbx-proxy --policy/m.test(res.stderr)) {
+        // A proxy started before `rules` existed: the current image's on the same policy.
+        deps.err(
+          `devc-sbx: the running proxy predates "devc-sbx policy"; these are the current proxy image's rules for its policy ("devc-sbx build ${name}" updates it)`,
+        );
+      } else {
+        throw new SandboxError(
+          `the proxy could not list its rules: ${
+            firstLine(res.stderr) || `exit ${res.code}`
+          }`,
+        );
+      }
+    }
+    if (fromRunning !== null) {
+      rs = fromRunning;
+      meta = { sandbox: name, source: 'running' };
+    } else {
+      await ensureProxyImage(deps, docker);
+      rs = await proxyRules(deps, [
+        'run',
+        '--rm',
+        PROXY_IMAGE,
+        'rules',
+        '--policy-json',
+        doc,
+      ]);
+      meta = {
+        sandbox: name,
+        source: proxy?.state === 'running' ? 'running' : 'applied',
+      };
+    }
+    if (applied !== null) meta.applied_at = applied.toISOString();
   }
+  const view = annotate(rs, config, meta);
+  if (
+    serviceArg !== undefined && !rulesetServiceNames(view).includes(serviceArg)
+  ) {
+    throw usageError(
+      [
+        `no service "${serviceArg}" in this policy (services: ${
+          rulesetServiceNames(view).join(', ')
+        })`,
+        POLICY_USAGE_LINE,
+        'Run "devc-sbx policy --help" for details.',
+      ].join('\n'),
+    );
+  }
+  if (opts.json) {
+    deps.out(JSON.stringify(view, null, 2));
+    return EXIT.ok;
+  }
+  const when = applied === null ? null : appliedText(applied);
+  const lines = serviceArg === undefined
+    ? summaryLines(view, when)
+    : serviceLines(view, serviceArg, when)!;
   for (const l of lines) deps.out(l);
   return EXIT.ok;
 }

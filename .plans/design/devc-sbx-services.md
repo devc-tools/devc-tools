@@ -279,7 +279,7 @@ logs, refusals and file names. The site Jira needs admitted (acli reads the clou
 
 **One group catalog per built-in, as data, expanded by the proxy** (decided 2026-12-08):
 `devc-sbx/proxy/catalog/jira.json` and `github.json`, embedded in the proxy and read by the CLI
-to refuse an unknown group name (exit 2) and to list the groups (`devc-sbx service`). A group is a list of method and path rules (the
+to refuse an unknown group name (exit 2). A group is a list of method and path rules (the
 custom-rule shape), with `{param}` segments filled from the entry (`{cloudId}` for Jira;
 `{owner}`/`{repo}` bound per listed repo for GitHub); GitHub's groups also list GraphQL fields.
 Adding a group or applying a capture pass is a data edit in one file; one matcher serves groups
@@ -296,7 +296,18 @@ for people, written as what the agent can do (naming acli or gh commands where c
 exactly the catalog's group names as keys, each a non-empty single line of at most 70
 characters, lower-case first, no final period. The proxy's loader refuses a catalog whose
 descriptions do not match its groups (both directions) or break those rules; matching never
-reads them. The CLI shows them in `devc-sbx service NAME`, in the `groups` key order of the file.
+reads them. `devc-sbx policy SERVICE` shows them, in the `groups` key order of the file.
+
+A catalog may have **`notes`** (devc-sbx-policy-cmd, 2026-12-09): for a group that reaches
+further than its name suggests, one line on what it covers (`issue.read`: every Jira read your
+token can, all projects), shown as `devc-sbx policy`'s `⚠` lines. Keys must be groups; each a
+single line of at most 50 characters, lower-case first, no final period; optional per group.
+
+**`devc-sbx-proxy rules`** (devc-sbx-policy-cmd) prints the ruleset a policy gives
+(proxy/internal/ruleset): every catalog group, applied or not, its rules expanded (params
+filled, GitHub's `{owner}/{repo}` bound per repo), GraphQL fields per operation, each repo's git
+rules, the checks that are not method and path (their field lists read from the GraphQL
+walker's own sets), egress. It is what `devc-sbx policy` shows.
 
 ## Threat model check
 

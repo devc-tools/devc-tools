@@ -337,3 +337,31 @@ func TestDescriptions(t *testing.T) {
 		t.Errorf("70 characters: %v", err)
 	}
 }
+
+// TestNotes: notes are optional; each names a group and is one line of at most 50 characters,
+// lower-case first, no final period. Group order is the file's.
+func TestNotes(t *testing.T) {
+	const base = `"groups":{"c.d":[{"methods":["GET"],"paths":["/"]}],"a.b":[{"methods":["GET"],"paths":["/"]}]},"descriptions":{"a.b":"read things","c.d":"do"}`
+	c, err := Parse("test", []byte(`{`+base+`}`))
+	if err != nil {
+		t.Fatalf("no notes: %v", err)
+	}
+	if strings.Join(c.Order, " ") != "c.d a.b" {
+		t.Errorf("order %v, want the file's (c.d a.b)", c.Order)
+	}
+	if c, err := Parse("test", []byte(`{`+base+`,"notes":{"a.b":"`+strings.Repeat("é", 50)+`"}}`)); err != nil || c.Notes["a.b"] == "" {
+		t.Errorf("50 characters: %v", err)
+	}
+	for name, notes := range map[string]string{
+		"a missing group":           `{"e.f":"other"}`,
+		"empty":                     `{"a.b":""}`,
+		"two lines":                 `{"a.b":"all\nof it"}`,
+		"upper-case first letter":   `{"a.b":"All"}`,
+		"final period":              `{"a.b":"all."}`,
+		"longer than 50 characters": `{"a.b":"` + strings.Repeat("x", 51) + `"}`,
+	} {
+		if _, err := Parse("test", []byte(`{`+base+`,"notes":`+notes+`}`)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

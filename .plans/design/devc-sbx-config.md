@@ -254,19 +254,19 @@ Any name other than a built-in's, e.g. `services.sentry`:
 - `up` on a running sandbox applies `source`, `hosts` and `allow` live; adding or removing the
   block, or changing `target`, takes `devc-sbx build`.
 
-## Seeing it: `devc-sbx service [NAME]`
+## Seeing it: `devc-sbx policy [SERVICE]`
 
-A read-only view of the `services` part of this file (devc-sbx-service-cmd, 2026-12-08):
-`devc-sbx service NAME` prints one service's settings (credential sources as written, never a
-value; the site and email; a custom service's target, hosts and rules; each GitHub repo's push,
-tag and workflow rules) and every group its `allow` can hold, one line each with the catalog's
-description, the allowed ones marked `✓`. Without NAME, one line per service: the built-ins,
-then custom services in the file's (alphabetical) order. It reads only this file (the defaults
-when there is none), validates it as every command does (exit 2 when invalid), starts nothing,
-needs no Docker and reads no credential (a `command` source is shown, not run). Output and exit
-codes: [archived/devc-sbx-service-cmd.md](../archived/devc-sbx-service-cmd.md) § Contracts and
-the README's "Seeing a service's options". An unknown group in `allow` ends with
-`Run "devc-sbx service jira" for each group's meaning.` (`github` for a GitHub key).
+The rules this file gives, as the proxy enforces them (devc-sbx-policy-cmd, 2026-12-09):
+`devc-sbx policy` prints, from the proxy (`devc-sbx-proxy rules`), every configured service's
+applied groups with their methods and paths, GraphQL fields and git rules, then egress;
+`policy SERVICE` every group the service has, applied or not, each with its description, note
+and rules, the applied ones marked `✓`; a built-in not configured with how to add it. It shows a
+sandbox's applied policy (running or not); `--config` the policy this file would give at `up`,
+with no sandbox and no credential read (the Jira cloud id stays `{cloudId}`); `--json` the same
+as data, each group with the config key that turns it on and each service's credential source
+as written. Output: [devc-sbx-policy-cmd.md](../archived/devc-sbx-policy-cmd.md) and the README's
+"Seeing the policy". An unknown group in `allow` ends with
+`Run "devc-sbx policy jira" for each group's meaning and rules.` (`github` for a GitHub key).
 
 ## Refused keys
 
@@ -279,8 +279,9 @@ parse is `config.jsonc line <N>: unexpected "<character>"` (`unexpected end of f
 
 None.
 
-Earlier: devc-sbx-service-cmd (2026-12-08) added `devc-sbx service [NAME]`, the read-only view
-above ([archived/devc-sbx-service-cmd.md](../archived/devc-sbx-service-cmd.md)).
+Earlier: devc-sbx-policy-cmd (2026-12-09) replaced `devc-sbx service` with `devc-sbx policy`
+(above). devc-sbx-service-cmd (2026-12-08) had added `devc-sbx service [NAME]`, a read-only
+view of this file ([archived/devc-sbx-service-cmd.md](../archived/devc-sbx-service-cmd.md)).
 devc-sbx-jira-groups (2026-12-08) built the rest of Jira's `allow` groups as
 catalog data ([archived/devc-sbx-jira-groups.md](../archived/devc-sbx-jira-groups.md)).
 devc-sbx-gh-api (2026-12-08) built GitHub's `allow` (account-level and per repo)

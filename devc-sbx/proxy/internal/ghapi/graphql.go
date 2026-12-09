@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/vektah/gqlparser/v2/ast"
@@ -52,6 +53,8 @@ var (
 	// foreignEdges are the object fields followed outside the repo (identity only below them).
 	foreignEdges = setOf(`nodes edges node pageInfo owner repository organization project column
 		fieldValueByName user author`)
+	// alwaysQuery are the top-level query fields any request may ask for.
+	alwaysQuery = setOf(`__typename __type __schema rateLimit`)
 	// viewerLeaves are the viewer's identity fields.
 	viewerLeaves = setOf(`__typename login id databaseId name url avatarUrl`)
 	// gatewayTypes are the types from which other repos' data is reachable: a fragment on one,
@@ -66,6 +69,37 @@ var (
 	// attachmentKinds are objects a mutation may name besides its subject (same repo only).
 	attachmentKinds = setOf(`Label Milestone Repository`)
 )
+
+// Fields are the walker's field lists, each sorted: what devc-sbx-proxy rules prints, read from
+// the sets the walker uses.
+type Fields struct {
+	// Always: top-level query fields any request may ask for.
+	Always []string
+	// Viewer: the fields of viewer that may be read.
+	Viewer []string
+	// InRepoEdges: object fields that stay in the repo of their parent.
+	InRepoEdges []string
+	// ForeignLeaves and ForeignEdges: what may be read below a field that may leave the repo.
+	ForeignLeaves []string
+	ForeignEdges  []string
+}
+
+// WalkerFields returns the walker's field lists.
+func WalkerFields() Fields {
+	return Fields{
+		Always: sorted(alwaysQuery), Viewer: sorted(viewerLeaves), InRepoEdges: sorted(inRepoEdges),
+		ForeignLeaves: sorted(foreignLeaves), ForeignEdges: sorted(foreignEdges),
+	}
+}
+
+func sorted(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
 
 func setOf(s string) map[string]bool {
 	m := map[string]bool{}
@@ -280,9 +314,10 @@ func (g *gql) stringArg(f *ast.Field, name string) (string, bool) {
 // queryField judges one top-level query field.
 func (g *gql) queryField(f *ast.Field) string {
 	d := g.d
-	switch f.Name {
-	case "__typename", "__type", "__schema", "rateLimit":
+	if alwaysQuery[f.Name] {
 		return ""
+	}
+	switch f.Name {
 	case "viewer":
 		if !d.hasQuery(d.p.GitHub.Allow, "viewer") && !d.anyRepoGroup() {
 			return "viewer needs the account-level user.read (or a group on a listed repo)"
