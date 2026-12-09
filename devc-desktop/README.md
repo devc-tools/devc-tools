@@ -43,7 +43,9 @@ column shows is remembered too.
 to the window's left edge, or onto `/main`'s «/» toggle in its top-left corner, and the column,
 rail included, shows over `/main` without resizing it. It stays while the pointer is over it, and
 hides a moment after the pointer leaves. A dialog or right-click menu open from the column keeps
-it shown, and so does a drag of the rail or the Containers divider. The window must be focused.
+it shown, and so does a drag of the rail or the Containers divider. The window must be focused,
+and no mouse button held: a text selection dragged to the left edge shows nothing, even once it
+is let go there, until the pointer has left the edge.
 Showing the column for good (Layout → Sidebar or Cmd+B) turns auto-hide off. The setting is
 remembered.
 

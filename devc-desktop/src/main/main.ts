@@ -716,7 +716,7 @@ async function main(): Promise<void> {
       // the same place): until it has left the toggle.
       if (
         e.message === 'devc-desktop:sidebar peek' && view === devcView &&
-        win.isFocused() && peekHeldAt === null
+        win.isFocused() && peekHeldAt === null && !buttonDown
       ) setPeek(true);
       if (e.message === 'devc-desktop:sidebar peek-end' && view === devcView) {
         peekHeldAt = null;
@@ -1498,6 +1498,13 @@ async function main(): Promise<void> {
    */
   let peekHeldAt: { x: number; y: number } | null = null;
   const PEEK_HOLD_MOVE = 40;
+  /**
+   * Whether a mouse button is down in one of the window's views ({@link watchPresses}): a text
+   * selection dragged toward the window's left edge, or onto `/main`'s toggle, shows no column.
+   */
+  let buttonDown = false;
+  /** The pointer reached the left edge with a button down: no column until it has left the edge. */
+  let edgeHeld = false;
 
   /** Layout → Auto-Hide Sidebar. */
   function setAutoHide(on: boolean): void {
@@ -1562,10 +1569,12 @@ async function main(): Promise<void> {
       Math.hypot(p.x - peekHeldAt.x, p.y - peekHeldAt.y) > PEEK_HOLD_MOVE
     ) peekHeldAt = null;
     const at = autoHideAt(p, laid);
+    if (at !== 'peek') edgeHeld = false;
+    else if (buttonDown) edgeHeld = true;
     const now = Date.now();
     if (at === 'peek' || at === 'keep' || columnBusy()) {
       autoHideKeptAt = now;
-      if (at === 'peek') setPeek(true);
+      if (at === 'peek' && !edgeHeld) setPeek(true);
       return;
     }
     if (peeking && now - autoHideKeptAt >= AUTOHIDE_GRACE) setPeek(false);
@@ -1584,6 +1593,7 @@ async function main(): Promise<void> {
 
   win.on('focus', startAutoHideWatch);
   win.on('blur', () => {
+    buttonDown = false;
     stopAutoHideWatch();
     // The pointer is wherever the other window is: the column hides, unless it is busy.
     if (!columnBusy()) setPeek(false);
@@ -2747,6 +2757,14 @@ async function main(): Promise<void> {
     // As for the other views (see their loop below): any press focuses the view it lands in.
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseDown' && !wc.isFocused()) wc.focus();
+      // Held buttons, for the auto-hide column: a move says which are down, in case the release
+      // was never seen (outside the window).
+      if (input.type === 'mouseDown') buttonDown = true;
+      else if (input.type === 'mouseUp') buttonDown = false;
+      else if (input.type === 'mouseMove') {
+        buttonDown = input.modifiers?.some((m) => m.endsWith('buttondown')) ??
+          false;
+      }
     });
   }
 
