@@ -357,7 +357,16 @@ export function gitconfigText(
 }
 
 /** The note the agents read: `target` is the workspace's path in the sandbox. */
-export function agentNoteText(mode: SandboxMode, target: string): string {
+export function agentNoteText(
+  mode: SandboxMode,
+  target: string,
+  opts: {
+    /** Repos of the user's own mounts are frozen too. */
+    userMountsFrozen?: boolean;
+    /** The gitconfig sets `worktree.useRelativePaths` (any target but `"host"`). */
+    relativeWorktrees?: boolean;
+  } = {},
+): string {
   const workspace = mode === 'bind'
     ? `- The workspace is ${target}. Clone other repos, add worktrees and create new repos
   anywhere in it, e.g. \`git clone https://github.com/<owner>/<repo> ${target}/<repo>\`. Files
@@ -365,10 +374,21 @@ export function agentNoteText(mode: SandboxMode, target: string): string {
     : `- The workspace is ${target}, a Docker volume: nothing here is on the user's machine.
   Clone repos into it, e.g. \`git clone https://github.com/<owner>/<repo> ${target}/<repo>\`.
   Work leaves only by \`git push\`, so push what should be kept.`;
-  const frozen = mode === 'bind'
-    ? '\n- `.git/config` and `.git/hooks` are read-only on purpose in the repos that were here when\n' +
-      '  the sandbox started; a repo you clone or create here is not.'
+  const anyFrozen = mode === 'bind' || opts.userMountsFrozen === true;
+  const where = mode === 'bind'
+    ? opts.userMountsFrozen === true
+      ? "the repos that were here, and in the user's own mounts, when\n  the sandbox started"
+      : 'the repos that were here when\n  the sandbox started'
+    : "the repos of the user's own mounts";
+  let frozen = anyFrozen
+    ? `\n- \`.git/config\` and \`.git/hooks\` are read-only on purpose in ${where}; a repo you clone or create here is not.`
     : '';
+  if (anyFrozen && opts.relativeWorktrees === true) {
+    frozen +=
+      '\n- `git worktree add` fails in such a repo until the user enables relative worktrees in it\n' +
+      '  on their machine (its read-only `.git/config` needs `extensions.relativeWorktrees`). Tell the\n' +
+      '  user; do not try to work around it.';
+  }
   return `# devc-sbx
 
 You are in a devc-sbx container.

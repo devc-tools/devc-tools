@@ -168,14 +168,18 @@ import {
   type PolicyCredential,
   SERVICE_PLACEHOLDER_RE,
 } from './services.ts';
-import { enableRelativeWorktreesAtUp } from './relative_worktrees.ts';
+import {
+  offerRelativeWorktrees,
+  type RelativeRepo,
+  repoName,
+} from './relative_worktrees.ts';
 import {
   assertUserMountsClear,
   createUserMountHooksDirs,
-  enableUserMountRelativeWorktrees,
   planUserMounts,
   userMountLine,
   type UserMountPlan,
+  userMountRelativeRepos,
   userMountSpecs,
   withUserMountsOwned,
 } from './user_mounts.ts';
@@ -676,6 +680,29 @@ async function planWithConfig(
   });
 }
 
+/**
+ * When the sandbox's gitconfig asks for relative worktrees (any `workspace.target` but `"host"`):
+ * the offer to enable them in the frozen repos that lack them (the folder's and the user mounts').
+ * Before any container starts; never throws.
+ */
+async function relativeWorktreesAtUp(
+  deps: Deps,
+  config: SandboxConfig,
+  plan: FolderPlan | null,
+  userMounts: readonly UserMountPlan[],
+  paths: StatePaths,
+): Promise<void> {
+  if (config.workspace.target === HOST_TARGET) return;
+  const repos: RelativeRepo[] = [
+    ...(plan === null ? [] : plan.frozenGitDirs.map((g) => ({
+      gitDir: g,
+      label: repoName(plan.folder, g),
+    }))),
+    ...userMountRelativeRepos(userMounts, deps.home),
+  ];
+  await offerRelativeWorktrees(deps, repos, paths.relativeDeclined);
+}
+
 /** Exit 2: no sandbox has this name. */
 function unknownSandbox(name: string): SandboxError {
   return usageError(`no sandbox named ${name}; "devc-sbx ls" lists them`);
@@ -868,6 +895,7 @@ export async function up(
       devc,
       plan,
       planError,
+      userMounts,
       paths,
       docker,
       proxy: proxyRow,
@@ -1049,18 +1077,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   );
 
   // Before any container starts.
-  if (plan !== null) {
-    const relative = await enableRelativeWorktreesAtUp(deps.runner, plan);
-    for (const w of relative.warnings) deps.err(w);
-    if (relative.summary !== null) deps.err(relative.summary);
-  }
-  for (
-    const l of await enableUserMountRelativeWorktrees(
-      deps.runner,
-      ctx.userMounts,
-      config.workspace.target !== HOST_TARGET,
-    )
-  ) deps.err(l);
+  await relativeWorktreesAtUp(deps, config, plan, ctx.userMounts, paths);
 
   await docker.ensureInternalNetwork(names.network, {
     [LABEL_NAME]: name,
@@ -1195,7 +1212,10 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   );
   await writeInPlace(
     paths.agentNote,
-    agentNoteText(record.mode, workspace.workspaceFolder),
+    agentNoteText(record.mode, workspace.workspaceFolder, {
+      userMountsFrozen: ctx.userMounts.length > 0,
+      relativeWorktrees: config.workspace.target !== HOST_TARGET,
+    }),
     0o644,
   );
   const state: WorkspaceState = {
@@ -1362,6 +1382,8 @@ interface ConvergeContext {
   plan: FolderPlan | null;
   /** Why a bind sandbox's folder cannot be walked now (a `needs build:` item). */
   planError: SandboxError | null;
+  /** The user file's writable binds that hold repos. */
+  userMounts: UserMountPlan[];
   paths: StatePaths;
   docker: Docker;
   proxy: ContainerRow;
@@ -1473,6 +1495,14 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
     loggedIn = true;
   }
 
+  // The running sandbox's gitconfig is the one it was built with.
+  await relativeWorktreesAtUp(
+    deps,
+    applied.config,
+    ctx.plan,
+    ctx.userMounts,
+    paths,
+  );
   deps.out(`${HEADING.alreadyUp} ${name}`);
   for (const l of lines) deps.out(l);
   const hints = await herdrAfterUp(deps, name, config.herdr, true);

@@ -125,7 +125,8 @@ own, filled by cloning inside, and nothing the agent writes reaches your machine
 - `target`: where it is in the sandbox. Default `"/workspaces"` (matches devc, so agent sessions
   keyed by path match). An absolute path outside the system and home trees, or `"host"`: the
   folder at its own path (a sandbox on a folder only; `up` refuses it for a volume sandbox). With
-  a path, worktree links must be relative; `up` turns relative worktrees on in each repo.
+  a path, worktree links must be relative; `up` offers (on a terminal, default no) to turn
+  relative worktrees on in each frozen repo lacking them, and warns about the rest.
 - `maxRepos`: the most repos and worktrees `up PATH` freezes in a folder; more is refused. A
   whole number, 1 or more; default `500`.
 

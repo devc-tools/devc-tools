@@ -178,7 +178,7 @@ Implemented 2026-12-09.
 
 - New `devc-sbx/cli/user_mounts.ts`: `planUserMounts`, `userMountOwned` / `withUserMountsOwned`,
   `assertUserMountsClear`, `userMountSpecs`, `createUserMountHooksDirs`,
-  `enableUserMountRelativeWorktrees`, `userMountLine`. The sandbox layer takes the freezes as
+  `userMountRelativeRepos`, `userMountLine`. The sandbox layer takes the freezes as
   `SandboxSpec.userMountFreezes`, after `workspace.mounts`; the workspace's `FolderPlan` is
   untouched.
 - `guardUserLayer` now returns `writable` (writable binds with an absolute target: setting,
@@ -198,10 +198,19 @@ Implemented 2026-12-09.
   one passes, as a read-only user bind needs no freezes. Volume `device=` paths in a Feature count
   as binds for this. In the user file they are no longer warned about (named volumes are not
   affected).
-- Relative worktrees: `up` writes the keys in user plans under a target, and also in host-layout
-  user plans when the sandbox's gitconfig sets `worktree.useRelativePaths` (workspace not
-  `"host"`), since git there would otherwise try to write them into the read-only config.
-  `enableRelativeWorktreesAtUp` gained `{ always }` for this.
+- Relative worktrees (follow-up, decided with the user 2026-12-09): devc-sbx no longer writes
+  `core.repositoryformatversion` / `extensions.relativeWorktrees` on its own, for the folder or
+  the user mounts. When the sandbox's gitconfig sets `useRelativePaths` (target not `"host"`),
+  `up` (also on a running sandbox, using the applied config) lists the frozen repos lacking them
+  and, on a terminal with host git 2.48+, asks `[y/N]`; yes writes them in place, no is recorded
+  in `~/.cache/devc-sbx/<name>/relative-worktrees-declined.json` and not asked again. Every repo
+  still lacking them gets one warning with the by-hand commands (version first: the extension
+  alone with version 0 makes git refuse the repo, checked here). Without them `git worktree add`
+  in the sandbox fails up front with only a `-b` branch left (checked with a read-only bind mount
+  of `.git/config`). `relative_worktrees.ts` now exports `offerRelativeWorktrees`;
+  `enableRelativeWorktreesAtUp` and the earlier `{ always }` option are gone; the agent note says
+  why `git worktree add` can fail and to tell the user. devc web's own write
+  (`devc/web/git_worktree.ts`, on a worktree the user asks it to make) is unchanged.
 - `gitRepoTouched` stays (the Feature refusal); `repoTouchMeaning` is gone. `warnings.json` from
   an older `up` may still hold the old risk: `savedRisks` drops it (`isLegacyRepoRisk`).
 - `status` buffers its workspace lines so the `mount` lines follow `repos:`, then `devc.jsonc:`.
@@ -211,5 +220,5 @@ Implemented 2026-12-09.
   does not set `useRelativePaths`, so `git worktree add` there writes absolute container paths that
   the next `up` refuses.
 
-Verified: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` (238 passed, 5
-ignored) in `devc-sbx/cli`. Host checks are in `.plans/devc-sbx-host-tests.md`.
+Verified: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` (240 passed, 5
+ignored, after the follow-up) in `devc-sbx/cli`. Host checks are in `.plans/devc-sbx-host-tests.md`.

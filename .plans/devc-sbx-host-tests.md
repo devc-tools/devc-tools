@@ -34,6 +34,11 @@ unless an installed one is current. `~/.config/devc-sbx/config.jsonc` is "the co
 - [ ] The same with a folder of repos as the source: every repo's `.git/config` read-only
 - [ ] The same mount with `,readonly`: no freezes, no `mount` line, no warning
 - [ ] `devc-sbx status` shows the `mount` line after `repos:`
+- [ ] Relative worktrees, on a terminal, with a target, a repo never given a relative worktree:
+      `up` asks `[y/N]`; Enter leaves `.git/config` unchanged, warns, and the next `up` does not
+      ask; in the sandbox `git worktree add ../x -b x` fails with "could not write config file";
+      the printed commands run on the host make it work without a rebuild
+- [ ] The same, answering `y`: the keys are written and `git worktree add` works in the sandbox
 
 ## Credentials and `services`
 

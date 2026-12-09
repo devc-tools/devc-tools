@@ -121,6 +121,8 @@ export interface StatePaths {
   warnings: string;
   /** The workspace the last `up` mounted: `{ target, volume? }`. */
   workspace: string;
+  /** The git dirs whose relative-worktree offer was declined (a JSON list); not asked again. */
+  relativeDeclined: string;
   /** How to reach the sandbox: user, workspace folder, remote env. */
   connection: string;
   /** What the running sandbox was built and last brought in line with (0644, no secrets). */
@@ -148,6 +150,7 @@ export function statePaths(home: string, name: string): StatePaths {
     agentNote: `${dir}/agent-note.md`,
     warnings: `${dir}/warnings.json`,
     workspace: `${dir}/workspace.json`,
+    relativeDeclined: `${dir}/relative-worktrees-declined.json`,
     connection: `${dir}/connection.json`,
     applied: `${dir}/applied.json`,
     devcontainerDir,

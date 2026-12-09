@@ -289,6 +289,21 @@ Deno.test('the agent note per workspace mode', () => {
   assertStringIncludes(vol, '/srv/ws/<repo>');
   assertStringIncludes(vol, 'Work leaves only by `git push`');
   assertEquals(vol.includes('.git/hooks'), false);
+
+  // Relative worktrees: the agent is told why `git worktree add` can fail, and to tell the user.
+  const rel = agentNoteText('bind', '/workspaces', { relativeWorktrees: true });
+  assertStringIncludes(rel, '`git worktree add` fails in such a repo');
+  assertStringIncludes(rel, 'Tell the\n  user; do not try to work around it.');
+  // A volume sandbox with frozen user mounts names them.
+  const volMounts = agentNoteText('volume', '/srv/ws', {
+    userMountsFrozen: true,
+    relativeWorktrees: true,
+  });
+  assertStringIncludes(
+    volMounts,
+    "read-only on purpose in the repos of the user's own mounts",
+  );
+  assertStringIncludes(volMounts, '`git worktree add` fails');
 });
 
 Deno.test('layering: defaults, then the user file, then the sandbox layer', async () => {

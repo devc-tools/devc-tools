@@ -17,8 +17,7 @@ import {
 import type { GuardContext, GuardResult } from './user_devcontainer.ts';
 import { checkoutsOf } from './config_diff.ts';
 import { checkoutCounts, tildePath } from './output.ts';
-import { enableRelativeWorktreesAtUp } from './relative_worktrees.ts';
-import type { Runner } from './runner.ts';
+import { type RelativeRepo, repoDir } from './relative_worktrees.ts';
 
 /** One writable user bind that holds repos, and its freezes. */
 export interface UserMountPlan {
@@ -183,25 +182,19 @@ export async function createUserMountHooksDirs(
 }
 
 /**
- * Writes the relative-worktree keys in each user plan, as `up` does for the workspace folder
- * (`relative_worktrees.ts`): under a target, and at its own path too when `relative` (the
- * sandbox's gitconfig sets `worktree.useRelativePaths`, so git there would write the keys itself,
- * into a config it cannot write). Returns the output lines (stderr).
+ * The frozen git dirs of every user plan, named by their repo's path (`~` for the home folder),
+ * for the relative-worktree offer (`relative_worktrees.ts`).
  */
-export async function enableUserMountRelativeWorktrees(
-  runner: Runner,
+export function userMountRelativeRepos(
   plans: readonly UserMountPlan[],
-  relative: boolean,
-): Promise<string[]> {
-  const lines: string[] = [];
-  for (const p of plans) {
-    const r = await enableRelativeWorktreesAtUp(runner, p.plan, {
-      always: relative,
-    });
-    lines.push(...r.warnings);
-    if (r.summary !== null) lines.push(`${r.summary} under ${p.source}`);
-  }
-  return lines;
+  home: string,
+): RelativeRepo[] {
+  return plans.flatMap((p) =>
+    p.plan.frozenGitDirs.map((g) => ({
+      gitDir: g,
+      label: tildePath(repoDir(g), home),
+    }))
+  );
 }
 
 /** `mount ~/work/web at /workspaces/web · 1 repo frozen`. */

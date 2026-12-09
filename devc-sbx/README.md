@@ -1029,10 +1029,25 @@ layout (`devc-sbx build` applies it).
 In the sandbox, git makes relative worktrees by default (`worktree.useRelativePaths` is set in
 its `/etc/gitconfig`). That needs `core.repositoryformatversion = 1` and
 `extensions.relativeWorktrees = true` in the repo's `.git/config`, which is read-only in the
-sandbox, so with a target `up` sets both in each repo it finds that lacks them, in place, from
-your computer, and says which (`relative worktrees: enabled in 2 repos (…)`). This needs git
-2.48 or later on your computer (older git refuses such a repo); with an older one `up` says so and
-skips it.
+sandbox, so in a repo without them `git worktree add` fails there, at once and leaving nothing but
+a `-b` branch. devc-sbx never changes them on its own. With a target, `up` lists the frozen repos
+(the folder's and your `devc.jsonc` mounts') that lack them and, on a terminal, asks:
+
+```
+"git worktree add" fails in the sandbox in these repos until relative worktrees are enabled in them: app, tools/bbb
+Enable them now? This sets core.repositoryformatversion = 1 and extensions.relativeWorktrees = true in each repo's .git/config (git older than 2.48 can no longer read the repo). [y/N]
+```
+
+Yes writes both, in place, from your computer (`relative worktrees: enabled in 2 repos (…)`). No
+(the default) is remembered in the sandbox's state, so those repos are not asked about again; a
+repo found later is. Off a terminal, or with git older than 2.48 (or none) on your computer,
+nothing is asked or written. Every repo still without them is named in one warning each `up`,
+with the commands that enable them by hand, in this order (the extension alone, with format
+version 0, makes git refuse the repo):
+
+```
+git config core.repositoryformatversion 1 && git config extensions.relativeWorktrees true
+```
 
 ## What is where
 
@@ -1045,7 +1060,8 @@ skips it.
   (`services/<name>`, mounted read-only in the sandbox at `/run/devc-sbx/services`), the proxy's
   certificate, the risky settings found at the last `up` (`warnings.json`), what the running
   sandbox was built and last brought in line with (`applied.json`, no secrets),
-  the workspace it mounted (`workspace.json`), the sandbox's environment for login shells
+  the workspace it mounted (`workspace.json`), the repos whose relative-worktree question you
+  answered no (`relative-worktrees-declined.json`), the sandbox's environment for login shells
   (`login-env.sh`) and the generated container config (`devcontainer/`, also a volume sandbox's
   `${localWorkspaceFolder}`).
 - Docker: containers `devc-sbx-<name>-proxy` and `devc-sbx-<name>-sandbox`, network

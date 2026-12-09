@@ -247,14 +247,16 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   on the source at its target (host layout when target = source), in both workspace modes, with
   the folder's refusals naming the file and the setting (new `devc-sbx/cli/user_mounts.ts`). The
   freezes join the sandbox layer after the workspace's, become owned targets and trees for other
-  user and Feature mounts, get their missing `hooks` dirs and relative-worktree keys. `up` and
+  user and Feature mounts, and get their missing `hooks` dirs. `up` and
   `status` print `mount ~/work/web at /workspaces/web · 1 repo frozen`. The "git repo, no
   freezes" warning is gone (an older `warnings.json`'s is dropped); a Feature's (or the image's)
   writable bind that reaches a repo is refused. README § Your mounts of git repos: frozen; design
   updated. Verified: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` (238
   passed, 5 ignored) in `devc-sbx/cli`. Not run: the host checks, gathered in
   [devc-sbx-host-tests.md](devc-sbx-host-tests.md). Follow-ups in the plan's notes (new repos under
-  a user mount are not a `needs build:` item).
+  a user mount are not a `needs build:` item). Follow-up (same day): `up` no longer writes the
+  relative-worktree keys into repos on its own; on a terminal it asks `[y/N]` (a no is remembered),
+  and warns about each repo still lacking them with the by-hand commands.
 
 - [devc-sbx-policy-cmd](archived/devc-sbx-policy-cmd.md) (2026-12-09): `devc-sbx policy
   [SERVICE] [--name NAME] [--config] [--json]` shows the rules the proxy enforces, in each API's

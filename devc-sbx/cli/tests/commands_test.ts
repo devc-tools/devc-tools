@@ -1915,13 +1915,42 @@ async function relativeSetup(t: string) {
   return { home, folder };
 }
 
-Deno.test('up with a target: relative worktrees enabled in place where missing, before the sandbox', async () => {
+const RELATIVE_QUESTION =
+  "Enable them now? This sets core.repositoryformatversion = 1 and extensions.relativeWorktrees = true in each repo's .git/config (git older than 2.48 can no longer read the repo). [y/N] ";
+
+/** The warning for repos still lacking relative worktrees. */
+function relativeWarning(n: number, names: string): string {
+  return `devc-sbx: warning: "git worktree add" fails in the sandbox in ${
+    n === 1 ? '1 repo' : `${n} repos`
+  } without relative worktrees (${names}); to allow it, run "git config core.repositoryformatversion 1 && git config extensions.relativeWorktrees true" in ${
+    n === 1 ? 'it' : 'each'
+  } on this machine (git 2.48 or later)`;
+}
+
+Deno.test('up with a target, off a terminal: no repo written, one warning naming those lacking relative worktrees', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await relativeSetup(t);
+    const before = await Deno.readTextFile(`${folder}/app/.git/config`);
+    const runner = healthyRunner();
+    const deps = fakeDeps(home, runner);
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(await Deno.readTextFile(`${folder}/app/.git/config`), before);
+    assertEquals(await relativeKeys(`${folder}/tools/bbb/.git`), ['0', '']);
+    assertEquals(runner.find('git', '--version'), []);
+    assertEquals(deps.errs, [
+      relativeWarning(2, 'app, tools/bbb'),
+      'Starting the sandbox…',
+    ]);
+    assertEquals(deps.lines.includes(RELATIVE_QUESTION), false);
+  });
+});
+
+Deno.test('up with a target, on a terminal: yes writes them in place before the sandbox; next up says nothing', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await relativeSetup(t);
     const app = `${folder}/app/.git`;
     const inode = (await Deno.stat(`${app}/config`)).ino;
     const done = await Deno.readTextFile(`${folder}/done/.git/config`);
-    // What the config held when the sandbox started.
     let atStart: [string, string] | null = null;
     const dc = new FakeDevcontainer();
     const run = dc.run.bind(dc);
@@ -1930,31 +1959,74 @@ Deno.test('up with a target: relative worktrees enabled in place where missing, 
       return await run(args);
     };
     const deps = fakeDeps(home, healthyRunner(), dc);
+    deps.isTty = true;
+    deps.answers.push('y');
     assertEquals(await up(deps, folder), 0);
-
+    assertEquals(deps.lines[0], RELATIVE_QUESTION);
     assertEquals(await relativeKeys(app), ['1', 'true']);
     assertEquals(await relativeKeys(`${folder}/tools/bbb/.git`), ['1', 'true']);
     assertEquals((await Deno.stat(`${app}/config`)).ino, inode);
     assertEquals(await Deno.readTextFile(`${folder}/done/.git/config`), done);
     assertEquals(atStart, ['1', 'true']);
-    // A progress line, on stderr.
     assertEquals(deps.errs, [
+      '"git worktree add" fails in the sandbox in these repos until relative worktrees are enabled in them: app, tools/bbb',
       'relative worktrees: enabled in 2 repos (app, tools/bbb)',
       'Starting the sandbox…',
     ]);
-    assertEquals(
-      deps.lines.some((l) => l.includes('relative worktrees')),
-      false,
-    );
 
-    // Next up: nothing missing, no line.
     const again = fakeDeps(home, healthyRunner());
+    again.isTty = true;
     assertEquals(await up(again, folder), 0);
     assertEquals(again.errs, ['Starting the sandbox…']);
+    assertEquals(again.lines.includes(RELATIVE_QUESTION), false);
   });
 });
 
-Deno.test('up with a target: a host git older than 2.48, or none, skips it with one line', async () => {
+Deno.test('up with a target, on a terminal: no writes nothing and is remembered; a new repo is asked about alone', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await relativeSetup(t);
+    const before = await Deno.readTextFile(`${folder}/app/.git/config`);
+    const deps = fakeDeps(home, healthyRunner());
+    deps.isTty = true;
+    deps.answers.push('');
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(deps.lines[0], RELATIVE_QUESTION);
+    assertEquals(await Deno.readTextFile(`${folder}/app/.git/config`), before);
+    assertEquals(deps.errs.slice(-2), [
+      relativeWarning(2, 'app, tools/bbb'),
+      'Starting the sandbox…',
+    ]);
+
+    // Not asked again; still warned.
+    const again = fakeDeps(home, healthyRunner());
+    again.isTty = true;
+    assertEquals(await up(again, folder), 0);
+    assertEquals(again.lines.includes(RELATIVE_QUESTION), false);
+    assertEquals(again.errs, [
+      relativeWarning(2, 'app, tools/bbb'),
+      'Starting the sandbox…',
+    ]);
+
+    // A repo added later: asked about alone, on the running sandbox too.
+    await makeRepo(`${folder}/fresh`);
+    const third = fakeDeps(home, runningRunner());
+    third.isTty = true;
+    third.answers.push('yes');
+    assertEquals(await up(third, folder), 0);
+    assertEquals(third.lines.includes(RELATIVE_QUESTION), true);
+    assertEquals(
+      third.errs.filter((l) => !l.includes('weakens')).slice(0, 3),
+      [
+        '"git worktree add" fails in the sandbox in this repo until relative worktrees are enabled in it: fresh',
+        'relative worktrees: enabled in 1 repo (fresh)',
+        relativeWarning(2, 'app, tools/bbb'),
+      ],
+    );
+    assertEquals(await relativeKeys(`${folder}/fresh/.git`), ['1', 'true']);
+  });
+});
+
+Deno.test('up with a target, on a terminal: a host git older than 2.48, or none, is not asked; a repo that cannot be written is named', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await relativeSetup(t);
     const before = await Deno.readTextFile(`${folder}/app/.git/config`);
@@ -1962,14 +2034,13 @@ Deno.test('up with a target: a host git older than 2.48, or none, skips it with 
       stdout: 'git version 2.39.5 (Apple Git-154)\n',
     });
     const deps = fakeDeps(home, old);
+    deps.isTty = true;
     assertEquals(await up(deps, folder), 0);
-    assertEquals(deps.errs.filter((l) => l.startsWith('devc-sbx:')), [
-      'devc-sbx: warning: host git is 2.39 (relative worktrees need 2.48 or later): not enabling them, so "git worktree add" in the sandbox fails in repos without extensions.relativeWorktrees.',
+    assertEquals(deps.lines.includes(RELATIVE_QUESTION), false);
+    assertEquals(deps.errs.slice(0, 2), [
+      'devc-sbx: warning: host git is 2.39 (relative worktrees need 2.48 or later): not offering to enable them',
+      relativeWarning(2, 'app, tools/bbb'),
     ]);
-    assertEquals(
-      deps.errs.some((l) => l.startsWith('relative worktrees')),
-      false,
-    );
     assertEquals(await Deno.readTextFile(`${folder}/app/.git/config`), before);
 
     const none = healthyRunner();
@@ -1978,27 +2049,43 @@ Deno.test('up with a target: a host git older than 2.48, or none, skips it with 
       answer: new Error('git not found on PATH — install it and try again'),
     });
     const deps2 = fakeDeps(home, none);
+    deps2.isTty = true;
     assertEquals(await up(deps2, folder), 0);
     assertStringIncludes(
       deps2.errs.join('\n'),
       'devc-sbx: warning: host git not found',
     );
     assertEquals(await Deno.readTextFile(`${folder}/app/.git/config`), before);
+
+    await Deno.writeTextFile(`${folder}/app/.git/config.lock`, '');
+    const deps3 = fakeDeps(home, healthyRunner());
+    deps3.isTty = true;
+    deps3.answers.push('y');
+    assertEquals(await up(deps3, folder), 0);
+    assertEquals(deps3.errs.slice(1, 4), [
+      'devc-sbx: warning: could not enable relative worktrees in app: the repo config is locked',
+      'relative worktrees: enabled in 1 repo (tools/bbb)',
+      relativeWarning(1, 'app'),
+    ]);
+    assertEquals(await relativeKeys(`${folder}/app/.git`), ['0', '']);
   });
 });
 
-Deno.test('up with a target: a repo whose config cannot be written is named; up goes on', async () => {
+Deno.test('up with a target: the repos of a devc.jsonc mount are offered too, named from the home folder', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await relativeSetup(t);
-    await Deno.writeTextFile(`${folder}/app/.git/config.lock`, '');
+    await makeRepo(`${home}/code/other`);
+    await writeUser(
+      home,
+      '{ "mounts": ["type=bind,source=${localEnv:HOME}/code/other,target=/workspaces/other"] }',
+    );
     const deps = fakeDeps(home, healthyRunner());
     assertEquals(await up(deps, folder), 0);
-    assertEquals(deps.errs, [
-      'devc-sbx: warning: could not enable relative worktrees in app: the repo config is locked',
-      'relative worktrees: enabled in 1 repo (tools/bbb)',
-      'Starting the sandbox…',
-    ]);
-    assertEquals(await relativeKeys(`${folder}/app/.git`), ['0', '']);
+    assertEquals(
+      deps.errs[0],
+      relativeWarning(3, 'app, tools/bbb, ~/code/other'),
+    );
+    assertEquals(await relativeKeys(`${home}/code/other/.git`), ['0', '']);
   });
 });
 
