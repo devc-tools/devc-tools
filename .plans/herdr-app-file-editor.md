@@ -14,16 +14,17 @@ This plan does two things:
 2. **`file-editor` mod.** A Herdr mod that opens a file in an editable pane beside the terminals
    and saves it. That works both for files on the Mac and for files inside a sandbox space.
 
-Status: **not ready.** The decisions under "Open decisions" belong to the user. Part 2 can be
-designed now, but it depends on part 1 only if it is built from inside a sandbox.
+Status: **part 1 done by hand; part 2 ready.** Decisions settled with the user on 2026-12-09
+(see "Decisions"). Part 2 is built by an agent in the `default` sandbox, through the part 1
+mount, and checked on the host.
 
 Reference: `~/.config/herdr-app/AGENTS.md` (rewritten by the app on every start; the source for
 everything below about the app), `herdr.d.ts` and `gpui-kit.d.ts` beside it.
 
 ## Checklist
 
-- [ ] Open decisions settled with the user
-- [ ] Part 1: the mounts exist (user `devc.jsonc` rows or a devc-sbx option, per decision 1)
+- [x] Open decisions settled with the user
+- [x] Part 1: the mounts exist (user `devc.jsonc` rows, per decision 1)
 - [ ] Part 1: from a sandbox, an edit to a personal layout or mod shows in the running app; a broken
       edit leaves `<name>.error` (layouts, keys) or a load error in `herdr-app status` (mods)
 - [ ] Part 1: docs (where the mounts are described, per decision 1)
@@ -149,22 +150,19 @@ decision 4):
   `{"kind":"file","pattern":"..."}`, a text-file extension list, so images still go to other
   handlers.
 
-## Open decisions (user)
+## Decisions (user, 2026-12-09)
 
-1. **Where the mounts live:** (a) rows in the user's own `~/.config/devc-sbx/devc.jsonc`. No code
-   change, only README guidance and a sample. (b) A devc-sbx option (e.g. a config key) that adds
-   the mounts and knows the rules above.
-2. **Keys and settings from a sandbox:** leave them host-only (simplest), or work out a safe route
-   later. Single-file binds are ruled out (see Contracts).
-3. **Reference docs in the sandbox:** (a) a read-only bind of the whole `~/.config/herdr-app` at
-   a separate path such as `/home/vscode/.config/herdr-app-ref`, which also exposes the socket path
-   and app state read-only. (b) The user copies `AGENTS.md` and `herdr.d.ts` into a folder of their
-   own that is mounted. (c) Agents rely on the mod folders' `gpui-kit.d.ts` and an `AGENTS.local.md`
-   kept in `mods/`.
-4. **Where the editor's source lives:** a folder in this repo (e.g. `herdr-mods/file-editor/`) plus
-   an install step that copies it into `~/.config/herdr-app/mods/`. Whether the app follows a
-   symlinked mod folder is untested, so check before relying on one. Or it lives only in Herdr's
-   `mods/` (through the part 1 mount) and this repo keeps nothing.
+1. **Mounts:** rows in the user's own `~/.config/devc-sbx/devc.jsonc` (no devc-sbx code):
+   `layouts/` and `mods/` read-write at `/home/vscode/.config/herdr-app/{layouts,mods}`. Live in the
+   `default` sandbox as of 2026-12-09.
+2. **Keys and settings:** host-only for now.
+3. **Reference docs:** a read-only bind of the whole `~/.config/herdr-app` at
+   `/home/vscode/.config/herdr-app-ref` (the user accepted the socket path and app state showing,
+   read-only).
+4. **Editor source:** lives only in `~/.config/herdr-app/mods/file-editor/` for now; a home in a
+   repo comes later. The .gitignore note below applies once it moves.
+5. **Direction:** sandboxes never drive the host (desired). A host-side agent directs the sandbox
+   agent over `hc` and runs the `herdr-app` checks itself.
 
 ## Validation
 

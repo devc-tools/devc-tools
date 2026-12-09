@@ -109,8 +109,8 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
   `prefers-color-scheme`; devc-desktop's **View → Appearance** (System / Light / Dark) sets
   `nativeTheme.themeSource`. Host terminals keep the host color.
 
-- [herdr-app-file-editor](herdr-app-file-editor.md) — **not ready** (four open decisions for the
-  user). Sandbox agents can edit the Herdr desktop app's `~/.config/herdr-app/` `layouts/` and
+- [herdr-app-file-editor](herdr-app-file-editor.md) — **part 1 done by hand (user devc.jsonc
+  mounts); part 2 ready**, built by a sandbox agent and checked on the host. Sandbox agents can edit the Herdr desktop app's `~/.config/herdr-app/` `layouts/` and
   `mods/` through directory bind mounts (no single-file binds, the app socket kept out of reach),
   and a `file-editor` Herdr mod opens a file in an editable pane, local or in a sandbox space, and
   saves it with a conflict check.
