@@ -241,6 +241,18 @@ async function classify(f: GitFound): Promise<Checkout> {
  * devc-sbx's own config or state.
  */
 export function assertFolderAllowed(folder: string, home: string): void {
+  assertNotRootOrHome(folder, home);
+  for (const own of [configDir(home), cacheRoot(home)]) {
+    if (isWithin(folder, own) || isWithin(own, folder)) {
+      throw usageError(
+        `refusing to mount ${folder}: it overlaps ${own}, which holds devc-sbx's own config and credentials`,
+      );
+    }
+  }
+}
+
+/** Refuses `/` and `$HOME` (exit 2). */
+function assertNotRootOrHome(folder: string, home: string): void {
   if (folder === '/') {
     throw usageError('refusing to mount / (the whole disk)');
   }
@@ -248,13 +260,6 @@ export function assertFolderAllowed(folder: string, home: string): void {
     throw usageError(
       `refusing to mount your home folder ${home}; mount a project folder inside it`,
     );
-  }
-  for (const own of [configDir(home), cacheRoot(home)]) {
-    if (isWithin(folder, own) || isWithin(own, folder)) {
-      throw usageError(
-        `refusing to mount ${folder}: it overlaps ${own}, which holds devc-sbx's own config and credentials`,
-      );
-    }
   }
 }
 
@@ -330,6 +335,7 @@ function isAbsolutePointer(value: string): boolean {
 async function assertRelativePointers(
   c: Checkout,
   target: string,
+  forMount: boolean,
 ): Promise<void> {
   if (c.kind !== 'worktree' && c.kind !== 'linked') return;
   const files: Array<[string, string | null]> = [
@@ -345,11 +351,17 @@ async function assertRelativePointers(
     throw usageError(
       `${
         c.kind === 'worktree' ? 'the worktree' : 'the checkout'
-      } ${c.path}: ${file} holds an absolute path (${value}), which does not exist in the sandbox at workspace.target ${target}. ${
+      } ${c.path}: ${file} holds an absolute path (${value}), which does not exist in the sandbox at ${
+        forMount ? 'the mount target' : 'workspace.target'
+      } ${target}. ${
         c.kind === 'worktree'
           ? `Run "git worktree repair --relative-paths" in ${c.path} (git 2.48+)`
           : 'Make its gitdir: line relative'
-      }, or set "workspace": { "target": "host" } to mount the folder at its own path`,
+      }, or ${
+        forMount
+          ? 'mount the source at its own path (target = source)'
+          : 'set "workspace": { "target": "host" } to mount the folder at its own path'
+      }`,
     );
   }
 }
@@ -363,12 +375,15 @@ function chooseLayout(
   folder: string,
   outside: Array<{ gitDir: string; usedBy: string }>,
   target: string | undefined,
+  forMount: boolean,
 ): PathLayout {
   if (target === undefined) return { mode: 'host' };
   const o = outside[0];
   if (o !== undefined) {
     throw usageError(
-      `${o.gitDir} (used by ${o.usedBy}) is outside ${folder}; with workspace.target ${target} only the folder is mounted, at ${target}, so it has no place in the sandbox. Run "devc-sbx up" in a folder that holds both, or set "workspace": { "target": "host" } to mount the folder at its own path`,
+      forMount
+        ? `${o.gitDir} (used by ${o.usedBy}) is outside ${folder}; with the mount target ${target} only the source is mounted, at ${target}, so it has no place in the sandbox. Mount a folder that holds both, or mount the source at its own path (target = source)`
+        : `${o.gitDir} (used by ${o.usedBy}) is outside ${folder}; with workspace.target ${target} only the folder is mounted, at ${target}, so it has no place in the sandbox. Run "devc-sbx up" in a folder that holds both, or set "workspace": { "target": "host" } to mount the folder at its own path`,
     );
   }
   return { mode: 'target', folder, target };
@@ -384,7 +399,10 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /**
- * Discovers `folder` (a real path) and builds its mount set. Under `host` (the default)
+ * Discovers `folder` (a real path) and builds its mount set. `forMount`: the folder is a bind
+ * source in the user devcontainer file, not the workspace folder; only `/` and the home folder are
+ * refused for it (the guards already checked it against devc-sbx's own dirs, and allow folders such
+ * as `~/.config/devc-sbx/claude`), and the messages name the mount target, not `workspace.target`. Under `host` (the default)
  * everything is mounted at its own path, so absolute `gitdir:` pointers keep working; with a
  * `target` the folder is mounted there and everything in it at `<target>/<rel>`, so only
  * relative pointers do.
@@ -392,9 +410,16 @@ async function exists(path: string): Promise<boolean> {
  */
 export async function planFolder(
   folder: string,
-  opts: { home: string; maxRepos?: number; target?: string },
+  opts: {
+    home: string;
+    maxRepos?: number;
+    target?: string;
+    forMount?: boolean;
+  },
 ): Promise<FolderPlan> {
-  assertFolderAllowed(folder, opts.home);
+  const forMount = opts.forMount ?? false;
+  if (forMount) assertNotRootOrHome(folder, opts.home);
+  else assertFolderAllowed(folder, opts.home);
   const bad = badPathChar(folder);
   if (bad !== null) {
     throw usageError(
@@ -447,9 +472,12 @@ export async function planFolder(
     folder,
     outsideGitDirs.map((g) => ({ gitDir: g, usedBy: usedBy(g) })),
     opts.target,
+    forMount,
   );
   if (layout.mode === 'target') {
-    for (const c of checkouts) await assertRelativePointers(c, layout.target);
+    for (const c of checkouts) {
+      await assertRelativePointers(c, layout.target, forMount);
+    }
   }
   const at = (p: string) => containerPathFor(layout, p);
 

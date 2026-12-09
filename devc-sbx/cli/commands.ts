@@ -79,6 +79,7 @@ import {
   type GuardContext,
   guardMergedConfiguration,
   guardUserLayer,
+  isLegacyRepoRisk,
   loadUserDevcontainer,
   ownedTargetsFor,
   type Risk,
@@ -168,6 +169,16 @@ import {
   SERVICE_PLACEHOLDER_RE,
 } from './services.ts';
 import { enableRelativeWorktreesAtUp } from './relative_worktrees.ts';
+import {
+  assertUserMountsClear,
+  createUserMountHooksDirs,
+  enableUserMountRelativeWorktrees,
+  planUserMounts,
+  userMountLine,
+  type UserMountPlan,
+  userMountSpecs,
+  withUserMountsOwned,
+} from './user_mounts.ts';
 import {
   annotate,
   type Ruleset,
@@ -572,7 +583,10 @@ function printWarnings(
 async function savedRisks(paths: StatePaths): Promise<Risk[] | null> {
   try {
     const raw = JSON.parse(await Deno.readTextFile(paths.warnings));
-    return Array.isArray(raw) ? raw as Risk[] : null;
+    // An older up's "git repo, no freezes" risk: such repos are now frozen or refused.
+    return Array.isArray(raw)
+      ? (raw as Risk[]).filter((r) => !isLegacyRepoRisk(r))
+      : null;
   } catch {
     return null;
   }
@@ -787,6 +801,7 @@ export async function up(
     ...ownedTargetsFor(plan, volumeMode ? config.workspace.target : null),
   };
   let risks: Risk[] = [];
+  let userMounts: UserMountPlan[] = [];
   if (userFile.path !== null && guardCtx !== null) {
     const guarded = await guardUserLayer(
       userFile.layer,
@@ -795,6 +810,17 @@ export async function up(
     );
     await assertBindSourcesExist(userFile.path, guarded.binds);
     risks = guarded.risks;
+    // The git repos the user file's writable binds reach: frozen like the folder's.
+    userMounts = await planUserMounts(userFile.path, guarded, {
+      home: deps.home,
+      maxRepos: config.workspace.maxRepos,
+    });
+    assertUserMountsClear(
+      userFile.path,
+      guarded,
+      userMounts,
+      workspace === null ? [] : [workspace.workspaceMount, ...workspace.mounts],
+    );
   }
 
   const docker = new Docker(deps.runner);
@@ -858,6 +884,7 @@ export async function up(
     plan,
     workspace: workspace!,
     guardCtx: guardCtx!,
+    userMounts,
     risks,
     paths,
     docker,
@@ -879,6 +906,8 @@ interface StartContext {
   plan: FolderPlan | null;
   workspace: WorkspaceSpec;
   guardCtx: GuardContext;
+  /** The user file's writable binds that hold repos, with their freezes. */
+  userMounts: UserMountPlan[];
   risks: Risk[];
   paths: StatePaths;
   docker: Docker;
@@ -960,6 +989,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     ),
     servicePlaceholdersPath: paths.servicePlaceholdersDir,
     herdrVolume: herdrVolumeName(name),
+    userMountFreezes: userMountSpecs(ctx.userMounts),
   };
   const merged = buildDevcontainerConfig(sandboxSpec);
   const problems = mountSpecProblems(merged, localFolder);
@@ -1000,7 +1030,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
       read.stdout,
       merged,
       config.image,
-      guardCtx,
+      withUserMountsOwned(guardCtx, ctx.userMounts),
     ),
   ];
   await writeInPlace(paths.warnings, JSON.stringify(risks) + '\n', 0o644);
@@ -1024,6 +1054,13 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     for (const w of relative.warnings) deps.err(w);
     if (relative.summary !== null) deps.err(relative.summary);
   }
+  for (
+    const l of await enableUserMountRelativeWorktrees(
+      deps.runner,
+      ctx.userMounts,
+      config.workspace.target !== HOST_TARGET,
+    )
+  ) deps.err(l);
 
   await docker.ensureInternalNetwork(names.network, {
     [LABEL_NAME]: name,
@@ -1130,6 +1167,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   );
 
   if (plan !== null) await createHooksDirs(plan);
+  await createUserMountHooksDirs(ctx.userMounts);
 
   printWarnings(deps, risks, userFile.path);
   const host = await hostGitIdentity(deps.runner, cacheRoot(deps.home));
@@ -1250,6 +1288,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
         : bindSummary(plan, deps.home)
     }`,
   );
+  for (const m of ctx.userMounts) deps.out(`  ${userMountLine(m, deps.home)}`);
   deps.out(`  services: ${servicesSummary(config)}`);
   if (ctx.capture) {
     deps.out(
@@ -1971,28 +2010,30 @@ export async function status(
   }
 
   const saved = await readWorkspaceState(paths);
+  // Printed after the user file is read: its frozen mounts follow the workspace lines.
+  const wsOut: string[] = [];
   let plan: FolderPlan | null = null;
   let folderNow: FolderNow | null = null;
   let volumeTarget: string | null = null;
   if (record === null) {
-    deps.out(`  workspace: ${damagedStateError().message}`);
+    wsOut.push(`  workspace: ${damagedStateError().message}`);
   } else if (record.mode === 'volume') {
     const volume = saved?.volume ?? workspaceVolumeName(name);
     volumeTarget = saved?.target ??
       (config === null || config.workspace.target === HOST_TARGET
         ? DEFAULT_TARGET
         : config.workspace.target);
-    deps.out(
+    wsOut.push(
       `  workspace: ${volumeLine(volume, volumeTarget)}${
         (await docker.volumeExists(volume)) ? '' : ' (not created yet)'
       }`,
     );
     if (sandboxRunning) {
       for (const l of await unpushedBlock(deps, name, volumeTarget)) {
-        deps.out(l);
+        wsOut.push(l);
       }
     } else {
-      deps.out('    not pushed: unknown (the sandbox is not running)');
+      wsOut.push('    not pushed: unknown (the sandbox is not running)');
     }
   } else {
     const folder = record.folder!;
@@ -2005,12 +2046,12 @@ export async function status(
       folderNow = { error: err instanceof Error ? err.message : String(err) };
     }
     const target = saved?.target ?? plan?.workspaceFolder;
-    deps.out(
+    wsOut.push(
       `  workspace: ${folder} mounted at ${
         target === undefined || target === folder ? 'its own path' : target
       } (files agents write land on this machine)`,
     );
-    deps.out(
+    wsOut.push(
       'error' in folderNow
         ? `  repos: cannot be sandboxed: ${folderNow.error}`
         : `  repos: ${
@@ -2022,28 +2063,43 @@ export async function status(
   let userRisks: Risk[] = [];
   let userPath: string | null = null;
   let devc: DevcFile | null = null;
+  const userLines: string[] = [];
   if (config !== null) {
     try {
       const user = await userDevcontainer(deps.home, DEFAULT_PROFILE);
       userPath = user.path;
       devc = await devcFile(user.path);
-      deps.out(`  devc.jsonc: ${user.path ?? 'none'}`);
+      userLines.push(`  devc.jsonc: ${user.path ?? 'none'}`);
       if (user.path !== null) {
         const localFolder = record?.folder ?? paths.devcontainerDir;
-        userRisks = (await guardUserLayer(user.layer, user.path, {
+        const guarded = await guardUserLayer(user.layer, user.path, {
           home: deps.home,
           folder: localFolder,
           containerFolder: volumeTarget ?? plan?.workspaceFolder ??
             localFolder,
           ...ownedTargetsFor(plan, volumeTarget),
-        })).risks;
+        });
+        userRisks = guarded.risks;
+        for (
+          const m of await planUserMounts(user.path, guarded, {
+            home: deps.home,
+            maxRepos: config.workspace.maxRepos,
+          })
+        ) {
+          wsOut.push(`  ${userMountLine(m, deps.home)}`);
+        }
       }
     } catch (err) {
-      deps.out(`  devc.jsonc: ${err instanceof Error ? err.message : err}`);
+      userLines.splice(
+        0,
+        userLines.length,
+        `  devc.jsonc: ${err instanceof Error ? err.message : err}`,
+      );
     }
   } else {
-    deps.out(`  config: ${configError}`);
+    userLines.push(`  config: ${configError}`);
   }
+  for (const l of [...wsOut, ...userLines]) deps.out(l);
   printWarnings(deps, (await savedRisks(paths)) ?? userRisks, userPath);
 
   const policy = await readPolicy(paths.policy);

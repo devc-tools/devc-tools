@@ -52,14 +52,20 @@ async function hostGitVersion(
 
 /**
  * Writes the relative-worktree keys, in place, into each of `plan`'s frozen git dirs that lacks
- * them. Only with a target (`"host"` does nothing); skipped, with one warning, when the host's git
- * is older than {@link MIN_GIT} (it would then refuse the repos) or missing. Never throws.
+ * them. Only with a target (`"host"` does nothing), unless `always` (a user mount's source at its
+ * own path in a sandbox whose gitconfig still asks for relative worktrees); skipped, with one
+ * warning, when the host's git is older than {@link MIN_GIT} (it would then refuse the repos) or
+ * missing. Never throws.
  */
 export async function enableRelativeWorktreesAtUp(
   runner: Runner,
   plan: FolderPlan,
+  opts: { always?: boolean } = {},
 ): Promise<RelativeWorktreesOutcome> {
-  if (plan.layout.mode !== 'target' || plan.frozenGitDirs.length === 0) {
+  if (
+    (plan.layout.mode !== 'target' && !opts.always) ||
+    plan.frozenGitDirs.length === 0
+  ) {
     return NOTHING;
   }
   const v = await hostGitVersion(runner);

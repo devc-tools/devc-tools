@@ -24,6 +24,17 @@ unless an installed one is current. `~/.config/devc-sbx/config.jsonc` is "the co
 - [ ] Changing `agents` on a running sandbox: `up` lists it under `needs build:`; `devc-sbx build`
       applies it
 
+## `devc.jsonc` mounts of git repos (devc-sbx-user-mount-freezes)
+
+- [ ] `devc.jsonc` with
+      `"mounts": ["type=bind,source=${localEnv:HOME}/code/other-repo,target=/workspaces/other"]`:
+      `devc-sbx up` prints `mount ~/code/other-repo at /workspaces/other · 1 repo frozen` and no
+      git repo warning; in the sandbox `echo x >> /workspaces/other/.git/config` is refused
+      (read-only file system); commit and push in `/workspaces/other` still work
+- [ ] The same with a folder of repos as the source: every repo's `.git/config` read-only
+- [ ] The same mount with `,readonly`: no freezes, no `mount` line, no warning
+- [ ] `devc-sbx status` shows the `mount` line after `repos:`
+
 ## Credentials and `services`
 
 - [ ] GitHub with no `credential`: `gh auth token` is used (pushes to a listed repo work)

@@ -103,6 +103,11 @@ export interface SandboxSpec {
   servicePlaceholdersPath: string;
   /** The herdr-core state volume. */
   herdrVolume: string;
+  /**
+   * The freezes of the user file's writable binds that hold repos (`user_mounts.ts`), after the
+   * workspace's mounts. Not the user's mounts themselves: those stay in the user layer.
+   */
+  userMountFreezes?: string[];
 }
 
 /**
@@ -225,6 +230,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
   };
   const mounts = [
     ...workspace.mounts,
+    ...(spec.userMountFreezes ?? []),
     `type=bind,source=${spec.caCertPath},target=${SANDBOX_CA_PATH},readonly`,
     `type=bind,source=${spec.gitconfigPath},target=/etc/gitconfig,readonly`,
     `type=bind,source=${spec.loginEnvPath},target=${LOGIN_ENV_TARGET},readonly`,

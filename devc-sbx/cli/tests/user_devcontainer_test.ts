@@ -163,7 +163,12 @@ Deno.test('the starter validates and contributes nothing', async () => {
   await withTemp(async (t) => {
     const layer = parseUserDevcontainer(STARTER_USER_DEVCONTAINER, 'starter');
     assertEquals(layer, {});
-    assertEquals(await passes(layer, await setup(t)), { risks: [], binds: [] });
+    assertEquals(await passes(layer, await setup(t)), {
+      risks: [],
+      binds: [],
+      writable: [],
+      targets: [],
+    });
     assertStringIncludes(
       STARTER_USER_DEVCONTAINER,
       '"type=bind,source=${localEnv:HOME}/.config/devc-sbx/claude,target=/home/vscode/.claude"',
@@ -221,7 +226,12 @@ Deno.test('podman-as-docker passes: its Feature, runArgs, securityOpt, volume an
       customizations: { vscode: { extensions: ['a.b'] } },
       forwardPorts: [3000],
     };
-    assertEquals(await passes(layer, ctx), { risks: [], binds: [] });
+    assertEquals(await passes(layer, ctx), {
+      risks: [],
+      binds: [],
+      writable: [],
+      targets: [],
+    });
     const merged = {
       ...PODMAN_META,
       securityOpt: [...PODMAN_META.securityOpt, 'seccomp=unconfined'],
@@ -238,7 +248,7 @@ Deno.test('podman-as-docker passes: its Feature, runArgs, securityOpt, volume an
     );
     assertEquals(
       await passes({ runArgs: ['--cap-add', 'NET_ADMIN'] }, ctx),
-      { risks: [], binds: [] },
+      { risks: [], binds: [], writable: [], targets: [] },
     );
   });
 });
@@ -784,59 +794,34 @@ Deno.test('warned, not refused: host namespaces, --volumes-from, devices', async
   });
 });
 
-Deno.test('warned: a bind mount of a repo or of a folder holding one, naming the repo; none for a folder inside one', async () => {
+Deno.test('a bind mount of a repo is not warned about: a writable one is recorded for its freezes, a read-only one is not', async () => {
   await withTemp(async (t) => {
     const ctx = await setup(t);
     await makeRepo(`${t}/other`);
-    await Deno.mkdir(`${t}/other/sub`);
-    await makeRepo(`${t}/holder/deep/r`);
-    await Deno.mkdir(`${t}/plain/x`, { recursive: true });
-    const cases: Array<[string, string]> = [
-      [
-        `${t}/other`,
-        `is the git repo ${t}/other: its git metadata is writable, no freezes`,
-      ],
-      [
-        `${t}/holder`,
-        `contains the git repo ${t}/holder/deep/r: its git metadata is writable, no freezes`,
-      ],
-    ];
-    for (const [src, meaning] of cases) {
-      const r = await passes(
-        { mounts: [`type=bind,source=${src},target=/m`] },
-        ctx,
-      );
-      assertEquals(r.risks, [{ setting: `mount ${src}`, meaning }]);
-    }
-    assertEquals(
-      riskWarning(
-        (await passes(
-          { mounts: [`type=bind,source=${t}/holder,target=/m`] },
-          ctx,
-        )).risks,
-        'devc.jsonc',
-      ),
-      `devc-sbx: warning: devc.jsonc weakens the sandbox: mount ${t}/holder (contains the git repo ${t}/holder/deep/r: its git metadata is writable, no freezes)`,
+    const r = await passes(
+      {
+        mounts: [
+          `type=bind,source=${t}/other,target=/m`,
+          `type=bind,source=${t}/other,target=/r,readonly`,
+        ],
+        runArgs: ['-v', `${t}/other:/v`, '-v', `${t}/other:/vr:ro`],
+      },
+      ctx,
     );
-    assertEquals(
-      (await passes(
-        { mounts: [`type=bind,source=${t}/other/sub,target=/m`] },
-        ctx,
-      )).risks,
-      [],
-    );
-    assertEquals(
-      (await passes(
-        { mounts: [`type=bind,source=${t}/plain,target=/m`] },
-        ctx,
-      )).risks,
-      [],
-    );
-    assertEquals(
-      (await passes({ mounts: ['type=volume,source=v,target=/m'] }, ctx)).risks,
-      [],
-    );
-    assertEquals(await gitRepoTouched(`${t}/plain/x`), null);
+    assertEquals(r.risks, []);
+    assertEquals(r.writable, [
+      {
+        setting: `mount type=bind,source=${t}/other,target=/m`,
+        source: `${t}/other`,
+        target: '/m',
+      },
+      {
+        setting: `runArgs -v ${t}/other:/v`,
+        source: `${t}/other`,
+        target: '/v',
+      },
+    ]);
+    assertEquals(r.targets.map((x) => x.target), ['/m', '/r', '/v', '/vr']);
   });
 });
 

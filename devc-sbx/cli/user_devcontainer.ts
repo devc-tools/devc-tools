@@ -315,6 +315,8 @@ interface MountUse {
   devices: string[];
   /** Whether the source is a host path the user mounts (for the missing-source check). */
   form: 'mount' | 'volume-flag';
+  /** `readonly`/`ro` in a `--mount` spec (a `-v` flag's `ro` is read from its value). */
+  readonly: boolean;
 }
 
 /** A `--mount`-style spec (`type=bind,source=…,target=…`). */
@@ -326,13 +328,20 @@ function parseMountSpec(spec: string, setting: string): MountUse {
     target: undefined,
     devices: [],
     form: 'mount',
+    readonly: false,
   };
   for (const part of spec.split(',')) {
     const eq = part.indexOf('=');
-    if (eq === -1) continue;
+    if (eq === -1) {
+      const flag = part.trim().toLowerCase();
+      if (flag === 'readonly' || flag === 'ro') out.readonly = true;
+      continue;
+    }
     const key = part.slice(0, eq).trim().toLowerCase();
     const value = part.slice(eq + 1);
-    if (key === 'type') out.type = value;
+    if (key === 'readonly' || key === 'ro') {
+      out.readonly = ['true', '1'].includes(value.trim().toLowerCase());
+    } else if (key === 'type') out.type = value;
     else if (key === 'source' || key === 'src') out.source = value;
     else if (key === 'target' || key === 'destination' || key === 'dst') {
       out.target = value;
@@ -364,6 +373,7 @@ function mountUses(
           target: typeof m.target === 'string' ? m.target : undefined,
           devices: [],
           form: 'mount',
+          readonly: false,
         });
       } else {
         throw usageError(
@@ -384,6 +394,7 @@ function mountUses(
         target: undefined,
         devices: [],
         form: 'volume-flag',
+        readonly: false,
       });
     } else if (f.name === '--tmpfs') {
       uses.push({
@@ -393,6 +404,7 @@ function mountUses(
         target: f.value.split(':')[0],
         devices: [],
         form: 'mount',
+        readonly: false,
       });
     }
   }
@@ -433,6 +445,20 @@ export interface GuardResult {
   risks: Risk[];
   /** Resolved host paths bind-mounted (for the missing-source check), with their setting. */
   binds: Array<{ setting: string; path: string }>;
+  /**
+   * The writable bind mounts (not `readonly`) with an absolute target, in order: their git repos
+   * are frozen (`user_mounts.ts`). `source` is as written, substituted and normalized.
+   */
+  writable: WritableBind[];
+  /** Every mount's target in the sandbox (substituted, absolute ones only), with its setting. */
+  targets: Array<{ setting: string; target: string }>;
+}
+
+/** A writable user bind mount: planned with `planFolder` when its source is a directory. */
+export interface WritableBind {
+  setting: string;
+  source: string;
+  target: string;
 }
 
 /** The devices a sandbox may have without a warning. */
@@ -441,6 +467,8 @@ const QUIET_DEVICES = ['/dev/net/tun', '/dev/fuse'];
 /**
  * A git repo whose metadata a mount reaches: the mount is the repo, or holds it. A mount inside a
  * repo is not one: only the repo's working tree is reachable, and changes there show in `git diff`.
+ * The user file's own binds are frozen instead (`user_mounts.ts`); a writable one a Feature or the
+ * image declares cannot be (it is known only after the merge), so it is refused.
  */
 export interface RepoTouch {
   /** The repo: its work tree (the directory holding `.git`) or a bare repo's directory. */
@@ -489,14 +517,14 @@ export async function gitRepoTouched(path: string): Promise<RepoTouch | null> {
   return null;
 }
 
-/** The warning's meaning for a mount that touches `t`. */
-export function repoTouchMeaning(t: RepoTouch): string {
-  switch (t.relation) {
-    case 'is':
-      return `is the git repo ${t.repo}: its git metadata is writable, no freezes`;
-    case 'contains':
-      return `contains the git repo ${t.repo}: its git metadata is writable, no freezes`;
-  }
+/**
+ * The meaning of the risk older `up`s recorded for a mount that reached a repo (`warnings.json`);
+ * such repos are now frozen or refused, so a recorded one is dropped when read.
+ */
+export function isLegacyRepoRisk(r: Risk): boolean {
+  return r.setting.startsWith('mount ') &&
+    /^(is|contains) the git repo .*: its git metadata is writable, no freezes$/
+      .test(r.meaning);
 }
 
 /** Checks one host path a mount reaches (each of its literal and real forms). */
@@ -554,21 +582,38 @@ async function ownDirsOf(home: string): Promise<string[][]> {
   return [await both(configDir(home)), await both(cacheRoot(home))];
 }
 
-/** Guards every mount use; returns the risky ones and the bind sources. */
+/**
+ * Guards every mount use; returns the risky ones and the bind sources. `repos`: what a writable
+ * bind reaching a git repo means: `plan` (the user file: frozen by `user_mounts.ts`) or `refuse`
+ * (a Feature's, or the image's: `whose` names it in the message).
+ */
 async function guardMounts(
   r: Refusals,
   uses: MountUse[],
   ctx: GuardContext,
-  feature: string | undefined,
+  repos: { mode: 'plan' } | { mode: 'refuse'; whose: string },
   result: GuardResult,
 ): Promise<void> {
   const ownDirs = await ownDirsOf(ctx.home);
   for (const u of uses) {
+    let readonly = u.readonly;
+    let rawTarget = u.target;
+    if (u.form === 'volume-flag' && u.source !== undefined) {
+      // `-v source:target[:options]`: substituted first (`${localEnv:HOME}` holds a colon).
+      const parts = substitute(u.source, ctx).split(':');
+      if (parts.length >= 2) rawTarget = parts[1];
+      if (parts.length >= 3 && parts[2].split(',').includes('ro')) {
+        readonly = true;
+      }
+    }
     // The target.
-    if (u.target !== undefined) {
-      const sub = substitute(u.target, ctx);
+    let target: string | undefined;
+    if (rawTarget !== undefined) {
+      const sub = substitute(rawTarget, ctx);
       if (sub.startsWith('/')) {
         const t = resolvePosix('/', sub);
+        target = t;
+        result.targets.push({ setting: u.setting, target: t });
         if (ctx.ownedTargets.includes(t)) {
           r.refuse(
             u.setting,
@@ -630,16 +675,26 @@ async function guardMounts(
         real === null || real === p ? [p] : [p, real],
         ownDirs,
       );
-      const touch = await gitRepoTouched(real ?? p);
-      if (touch !== null) {
-        result.risks.push({
-          setting: `mount ${p}`,
-          meaning: repoTouchMeaning(touch),
-          ...(feature === undefined ? {} : { feature }),
+      if (repos.mode === 'refuse' && !readonly) {
+        const touch = await gitRepoTouched(real ?? p);
+        if (touch !== null) {
+          r.refuse(
+            u.setting,
+            `${p} is (or holds) the git repo ${touch.repo}; devc-sbx cannot freeze ${repos.whose} mounts`,
+          );
+        }
+      }
+    }
+    if (isBind) {
+      result.binds.push({ setting: u.setting, path: hostPaths[0] });
+      if (!readonly && target !== undefined) {
+        result.writable.push({
+          setting: u.setting,
+          source: hostPaths[0],
+          target,
         });
       }
     }
-    if (isBind) result.binds.push({ setting: u.setting, path: hostPaths[0] });
   }
 }
 
@@ -780,7 +835,12 @@ export async function guardUserLayer(
   ctx: GuardContext,
 ): Promise<GuardResult> {
   const r = new Refusals(where);
-  const result: GuardResult = { risks: [], binds: [] };
+  const result: GuardResult = {
+    risks: [],
+    binds: [],
+    writable: [],
+    targets: [],
+  };
   for (const [key, why] of Object.entries(OWNED_KEYS)) {
     if (key in layer) r.refuse(`"${key}"`, why);
   }
@@ -862,7 +922,7 @@ export async function guardUserLayer(
     r,
     mountUses(layer.mounts, flags, where),
     ctx,
-    undefined,
+    { mode: 'plan' },
     result,
   );
   return result;
@@ -946,7 +1006,12 @@ export async function guardMergedConfiguration(
     );
   }
   const merged = read.mergedConfiguration;
-  const result: GuardResult = { risks: [], binds: [] };
+  const result: GuardResult = {
+    risks: [],
+    binds: [],
+    writable: [],
+    targets: [],
+  };
   const features = featuresOf(read);
   const featureTargets = new Set<string>();
   for (const { id, meta } of features) {
@@ -965,7 +1030,10 @@ export async function guardMergedConfiguration(
       'remoteEnv',
       isObj(written.remoteEnv) ? written.remoteEnv : {},
     );
-    await guardMounts(r, mountUses(meta.mounts, [], r.where), ctx, id, result);
+    await guardMounts(r, mountUses(meta.mounts, [], r.where), ctx, {
+      mode: 'refuse',
+      whose: "a Feature's",
+    }, result);
     if (Array.isArray(meta.mounts)) {
       for (const m of meta.mounts) {
         const t = targetOf(m, ctx);
@@ -1022,7 +1090,7 @@ export async function guardMergedConfiguration(
     r,
     mountUses(unexplained, [], r.where),
     ctx,
-    undefined,
+    { mode: 'refuse', whose: "the image's" },
     result,
   );
   return result.risks;

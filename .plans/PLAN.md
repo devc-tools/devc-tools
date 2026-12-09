@@ -15,12 +15,6 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
-- [devc-sbx-user-mount-freezes](devc-sbx-user-mount-freezes.md) — **ready.** Bind mounts in
-  devc-sbx's `devc.jsonc` whose source is (or holds) a git repo are frozen like the workspace
-  folder: `planFolder` runs on each writable bind source at its target, in both workspace modes,
-  with the same refusals. This replaces the "git repo, no freezes" warning. A Feature's mount that
-  reaches a repo is refused.
-
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
   only) and a media view with frame playback, tags and layer toggles. Normal blend only at first;
@@ -246,6 +240,21 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-user-mount-freezes](archived/devc-sbx-user-mount-freezes.md) (2026-12-09): a
+  writable bind mount in devc-sbx's `devc.jsonc` (`mounts`, `-v`, `--mount`) whose source is (or
+  holds) a git repo is frozen like the workspace folder: `planFolder` (new `forMount` option) runs
+  on the source at its target (host layout when target = source), in both workspace modes, with
+  the folder's refusals naming the file and the setting (new `devc-sbx/cli/user_mounts.ts`). The
+  freezes join the sandbox layer after the workspace's, become owned targets and trees for other
+  user and Feature mounts, get their missing `hooks` dirs and relative-worktree keys. `up` and
+  `status` print `mount ~/work/web at /workspaces/web · 1 repo frozen`. The "git repo, no
+  freezes" warning is gone (an older `warnings.json`'s is dropped); a Feature's (or the image's)
+  writable bind that reaches a repo is refused. README § Your mounts of git repos: frozen; design
+  updated. Verified: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` (238
+  passed, 5 ignored) in `devc-sbx/cli`. Not run: the host checks, gathered in
+  [devc-sbx-host-tests.md](devc-sbx-host-tests.md). Follow-ups in the plan's notes (new repos under
+  a user mount are not a `needs build:` item).
 
 - [devc-sbx-policy-cmd](archived/devc-sbx-policy-cmd.md) (2026-12-09): `devc-sbx policy
   [SERVICE] [--name NAME] [--config] [--json]` shows the rules the proxy enforces, in each API's

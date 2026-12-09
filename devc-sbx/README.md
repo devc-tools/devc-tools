@@ -688,7 +688,31 @@ the devcontainer CLI's merged configuration, which adds what Features and the im
   `dockerComposeFile`, `service`, `runServices`; `--name`; `devc-sbx.*` labels, also in a
   `--label-file`;
 - a mount on the folder, a repo, inside any `.git`, on or inside the volume workspace's target, or
-  on `/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`.
+  on `/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`; also on or inside the git metadata
+  frozen for one of your own mounts (see [Your mounts of git repos](#your-mounts-of-git-repos-frozen));
+- a writable mount of your home folder;
+- a writable bind mount a Feature (or the image) declares whose source is a git repo or holds one:
+  `Feature <id>: mount …: <source> is (or holds) the git repo <repo>; devc-sbx cannot freeze a
+  Feature's mounts`. Its mounts are known only after the merge, so they cannot be frozen.
+
+### Your mounts of git repos: frozen
+
+A writable bind mount in your file (`mounts`, `runArgs` `-v` or `--mount`) whose source is a git
+repo, or a folder holding repos, gets the same freezes as the sandbox's folder: `up` walks the
+source as it walks the folder, and mounts every repo's, worktree's and bare repo's `.git/config`,
+`hooks` and worktree pointers read-only, at their paths under the mount's target. Your mount itself
+stays as you wrote it. `up` and `status` show one line for each:
+
+```
+  mount ~/work/web at /workspaces/web · 1 repo frozen
+```
+
+The folder's refusals apply, naming your file and the mount: a `.git` that is a link, a worktree
+whose pointers disagree, more than `workspace.maxRepos` repos in the source, and, when the target
+is not the source's own path, a git dir outside the source or an absolute worktree pointer (mount
+the source at its own path, `target` = `source`, to keep absolute pointers working). A mount inside
+a repo (a home directory that is a dotfiles repo, say) is not frozen: only that repo's working tree
+is reachable, and changes there show in `git diff`. A `readonly` mount needs no freezes.
 
 A `--label-file` is read on your computer (its path substituted as mount sources are) and refused
 when it sets a `devc-sbx.*` label, or when it cannot be read and so cannot be checked.
@@ -717,10 +741,8 @@ devc-sbx: warning: devc.jsonc weakens the sandbox: --pid=host (the sandbox sees 
   `--volumes-from`;
 - `--device` other than `/dev/net/tun` and `/dev/fuse` (also a device a Feature declares, named
   `[Feature <id>]`);
-- a mount whose source is a git repo or holds one, naming the repo: `mount <source> (is the git
-  repo <repo>: its git metadata is writable, no freezes)` or `(contains the git repo <repo>: …)`,
-  where that repo's git settings and hooks are writable in the sandbox, with no freezes. A mount inside a repo (a home directory that is a dotfiles repo, say) gives no warning:
-  only that repo's working tree is reachable, and changes there show in `git diff`.
+
+A mount of a git repo is not one of these: your own are frozen, a Feature's are refused (above).
 
 ## Herdr
 
@@ -836,8 +858,9 @@ Up: acme
   devc-sbx status acme  rules, mounts and services in full
 ```
 
-`up` prints a short summary: the workspace, the services and Herdr. The full policy is in
-`status`.
+`up` prints a short summary: the workspace, each of your `devc.jsonc` mounts whose repos it froze
+(`mount ~/work/web at /workspaces/web · 1 repo frozen`), the services and Herdr. The full policy is
+in `status`.
 
 ### `up` on a running sandbox
 

@@ -1041,6 +1041,83 @@ Deno.test('warnings: a mount inside a git repo (its working tree only) gives non
   });
 });
 
+Deno.test('up and status: a devc.jsonc bind of a repo is frozen, shown, and not warned about', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await makeRepo(`${t}/other`);
+    await Deno.remove(`${t}/other/.git/hooks`, { recursive: true });
+    await writeUser(
+      home,
+      `{ "mounts": ["type=bind,source=${t}/other,target=/workspaces/other"] }`,
+    );
+    const deps = fakeDeps(home, healthyRunner());
+    assertEquals(await up(deps, folder), 0);
+    const merged = JSON.parse(
+      await Deno.readTextFile(statePaths(home, 'work').devcontainerJson),
+    );
+    for (
+      const want of [
+        `type=bind,source=${t}/other,target=/workspaces/other`,
+        `type=bind,source=${t}/other/.git,target=/workspaces/other/.git`,
+        `type=bind,source=${t}/other/.git/config,target=/workspaces/other/.git/config,readonly`,
+        `type=bind,source=${t}/other/.git/hooks,target=/workspaces/other/.git/hooks,readonly`,
+      ]
+    ) {
+      assert(merged.mounts.includes(want), `mounts lack ${want}`);
+    }
+    assert((await Deno.stat(`${t}/other/.git/hooks`)).isDirectory);
+    assertEquals(deps.errs.filter((e) => e.includes('weakens')), []);
+    assertEquals(deps.lines.slice(0, 3), [
+      'Up: work',
+      `  bind ${folder} at its own path · 1 repo frozen`,
+      `  mount ${t}/other at /workspaces/other · 1 repo frozen`,
+    ]);
+
+    // An older up's recorded "git repo" risk is not repeated.
+    await Deno.writeTextFile(
+      statePaths(home, 'work').warnings,
+      JSON.stringify([{
+        setting: `mount ${t}/other`,
+        meaning:
+          `is the git repo ${t}/other: its git metadata is writable, no freezes`,
+      }]) + '\n',
+    );
+    const st = fakeDeps(home, runningRunner());
+    assertEquals(await status(st, 'work'), 0);
+    const i = st.lines.findIndex((l) => l.startsWith('  repos: '));
+    assertEquals(
+      st.lines[i + 1],
+      `  mount ${t}/other at /workspaces/other · 1 repo frozen`,
+    );
+    assertEquals(
+      st.lines[i + 2],
+      `  devc.jsonc: ${home}/.config/devc-sbx/devc.jsonc`,
+    );
+    assertEquals(st.errs.filter((e) => e.includes('weakens')), []);
+  });
+});
+
+Deno.test('up: a devc.jsonc bind on a frozen target of another is exit 2 naming the setting', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await makeRepo(`${t}/other`);
+    await Deno.mkdir(`${t}/h`);
+    await writeUser(
+      home,
+      `{ "mounts": ["type=bind,source=${t}/other,target=/o", "type=bind,source=${t}/h,target=/o/.git/hooks"] }`,
+    );
+    const err = await assertRejects(
+      () => up(fakeDeps(home, healthyRunner()), folder),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertStringIncludes(
+      err.message,
+      `${home}/.config/devc-sbx/devc.jsonc: mount type=bind,source=${t}/h,target=/o/.git/hooks: the target /o/.git/hooks`,
+    );
+  });
+});
+
 Deno.test('status: no user file is "none"', async () => {
   await withTemp(async (t) => {
     const { home } = await setup(t);

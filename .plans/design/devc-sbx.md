@@ -307,7 +307,12 @@ socket, mounts of devc-sbx's own config and state,
 its env keys, the image/build/workspace keys, the container name and `devc-sbx.*` labels, mounts
 on targets the sandbox layer owns; none can be lifted. They run on the file and again on the devcontainer CLI's merged
 configuration (Features and the image). Risky settings (`--pid=host` and other host namespaces,
-`--volumes-from`, host devices, mounts of a git repo) pass with a warning every run. A Claude home
+`--volumes-from`, host devices) pass with a warning every run. A writable bind in the file whose
+source is (or holds) a git repo is frozen like the folder (devc-sbx-user-mount-freezes): its source
+is planned with `planFolder` at its target (the host layout when the target is the source), its
+freezes join the sandbox layer after the workspace's, become owned targets and trees, and get the
+folder's refusals; `up` and `status` print a `mount … · N repos frozen` line for each. A Feature's
+(or the image's) writable bind that reaches a repo is refused: it is known only after the merge. A Claude home
 shared across sandboxes (or one per sandbox) is the user's own mount on `~/.claude`, with no
 special handling (devc-sbx-workspace-modes; the README gives the trade-offs); devc-sbx's agent
 note is at `/etc/claude-code/CLAUDE.md`.

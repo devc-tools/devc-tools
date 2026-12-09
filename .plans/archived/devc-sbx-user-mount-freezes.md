@@ -25,16 +25,16 @@ to this plan's files.
 
 ## Checklist
 
-- [ ] Each writable bind source in the user file is planned with `planFolder` at its target; its
+- [x] Each writable bind source in the user file is planned with `planFolder` at its target; its
       freeze mounts join the sandbox layer
-- [ ] Refusals for user bind sources (Contracts, "Refusals")
-- [ ] A Feature's bind mount that reaches a git repo is refused
-- [ ] The owned targets and trees include the user mounts' freezes
-- [ ] Missing `hooks` dirs are created for the user mounts' git dirs too
-- [ ] The "git repo" risk is gone; `gitRepoTouched` stays only if something still uses it
-- [ ] `up` and `status` show each frozen user mount
-- [ ] Docs: `devc-sbx/README.md`, `.plans/design/devc-sbx.md`
-- [ ] Tests
+- [x] Refusals for user bind sources (Contracts, "Refusals")
+- [x] A Feature's bind mount that reaches a git repo is refused
+- [x] The owned targets and trees include the user mounts' freezes
+- [x] Missing `hooks` dirs are created for the user mounts' git dirs too
+- [x] The "git repo" risk is gone; `gitRepoTouched` stays only if something still uses it
+- [x] `up` and `status` show each frozen user mount
+- [x] Docs: `devc-sbx/README.md`, `.plans/design/devc-sbx.md`
+- [x] Tests
 
 ## Existing touchpoints
 
@@ -174,4 +174,42 @@ In `devc-sbx/cli`: `deno task check`, `deno task test`.
 
 ## Implementation notes
 
-(Filled in during implementation.)
+Implemented 2026-12-09.
+
+- New `devc-sbx/cli/user_mounts.ts`: `planUserMounts`, `userMountOwned` / `withUserMountsOwned`,
+  `assertUserMountsClear`, `userMountSpecs`, `createUserMountHooksDirs`,
+  `enableUserMountRelativeWorktrees`, `userMountLine`. The sandbox layer takes the freezes as
+  `SandboxSpec.userMountFreezes`, after `workspace.mounts`; the workspace's `FolderPlan` is
+  untouched.
+- `guardUserLayer` now returns `writable` (writable binds with an absolute target: setting,
+  source, target) and `targets` (every mount's target). `readonly` is read from `--mount` specs
+  (`readonly`, `ro`, `readonly=true`) and from a `-v` flag's `:ro`. `-v` targets are now checked
+  against the owned targets too (they were not before).
+- `planFolder` takes `forMount`: only `/` and the home folder are refused (the guards already
+  check devc-sbx's own dirs and allow `~/.config/devc-sbx/claude`), and the target refusals name
+  "the mount target" and suggest `target` = `source` instead of `workspace.target`. In practice
+  `checkSource` refuses `$HOME` and `/` first (they hold devc-sbx's dirs); the message still names
+  the file and the setting.
+- Refusal messages use the setting as the guards already name it (`/…/devc.jsonc: mount
+  type=bind,…: …`), not `mounts[2]`: "as other user-file refusals do".
+- A plan's own mount of the source (a bare repo as the source gives one at `T`) is dropped from the
+  freezes, and `T` itself is not owned: the user's mount stays as written.
+- Feature (and image-metadata) binds reaching a repo are refused only when writable; a `readonly`
+  one passes, as a read-only user bind needs no freezes. Volume `device=` paths in a Feature count
+  as binds for this. In the user file they are no longer warned about (named volumes are not
+  affected).
+- Relative worktrees: `up` writes the keys in user plans under a target, and also in host-layout
+  user plans when the sandbox's gitconfig sets `worktree.useRelativePaths` (workspace not
+  `"host"`), since git there would otherwise try to write them into the read-only config.
+  `enableRelativeWorktreesAtUp` gained `{ always }` for this.
+- `gitRepoTouched` stays (the Feature refusal); `repoTouchMeaning` is gone. `warnings.json` from
+  an older `up` may still hold the old risk: `savedRisks` drops it (`isLegacyRepoRisk`).
+- `status` buffers its workspace lines so the `mount` lines follow `repos:`, then `devc.jsonc:`.
+- Not done (follow-up): a repo added under a user mount's source while the sandbox runs is not a
+  `needs build:` item (only the workspace folder's checkouts are tracked in `applied.json`).
+  With `workspace.target: "host"` and a user mount under another target, the sandbox's gitconfig
+  does not set `useRelativePaths`, so `git worktree add` there writes absolute container paths that
+  the next `up` refuses.
+
+Verified: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` (238 passed, 5
+ignored) in `devc-sbx/cli`. Host checks are in `.plans/devc-sbx-host-tests.md`.
