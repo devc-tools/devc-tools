@@ -2757,14 +2757,10 @@ async function main(): Promise<void> {
     // As for the other views (see their loop below): any press focuses the view it lands in.
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseDown' && !wc.isFocused()) wc.focus();
-      // Held buttons, for the auto-hide column: a move says which are down, in case the release
-      // was never seen (outside the window).
+      // Held buttons, for the auto-hide column: from the press and the release only. A move's
+      // modifiers can't say, as a macOS three-finger drag's moves carry no held button.
       if (input.type === 'mouseDown') buttonDown = true;
       else if (input.type === 'mouseUp') buttonDown = false;
-      else if (input.type === 'mouseMove') {
-        buttonDown = input.modifiers?.some((m) => m.endsWith('buttondown')) ??
-          false;
-      }
     });
   }
 
