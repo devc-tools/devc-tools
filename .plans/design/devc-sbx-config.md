@@ -21,7 +21,7 @@ Principles:
   other, off until listed.
 - **No secrets in the file.** It names where a credential comes from, never the credential.
 - **Config is host-only.** It is read from `~/.config/devc-sbx/` and from a recorded sandbox
-  home's `.sbx-config/` (below), never from anywhere a sandbox can write: no sandbox may mount any
+  home's `.devc-sbx/` (below), never from anywhere a sandbox can write: no sandbox may mount any
   of them, and a home inside a folder a sandbox mounts writable is refused.
 - **Unknown keys are refused** (exit 2, `config.jsonc: <key path>: unknown key`), keys of
   earlier layouts included; no silent migration.
@@ -130,14 +130,14 @@ own, filled by cloning inside, and nothing the agent writes reaches your machine
   relative worktrees on in each frozen repo lacking them, and warns about the rest.
 - `maxRepos`: the most repos and worktrees `up PATH` freezes in a folder; more is refused. A
   whole number, 1 or more; default `500`.
-- `source`: only in a sandbox home's `.sbx-config/config.jsonc` (refused in the global file):
-  the home's folder to mount, relative to the home. Default `"mounts"`. When it does not exist
+- `source`: only in a sandbox home's `.devc-sbx/config.jsonc` (refused in the global file):
+  the home's folder to mount, relative to the home. Default `"mount"`. When it does not exist
   as `up` creates the sandbox, the sandbox uses a volume. Fixed at creation; a changed value is
   reported, not applied.
 
 ## Sandbox homes
 
-A folder holding `.sbx-config/` is a sandbox home ([devc-sbx-homes](../devc-sbx-homes.md)).
+A folder holding `.devc-sbx/` is a sandbox home ([devc-sbx-homes](../devc-sbx-homes.md)).
 `devc-sbx up` without PATH anywhere under it starts the sandbox named after it, which mounts
 `workspace.source` (or uses a volume) at `workspace.target`. The home's `config.jsonc` is merged
 over the global file: objects key by key, arrays and scalars replaced, and each

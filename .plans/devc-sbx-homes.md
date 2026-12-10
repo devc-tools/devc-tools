@@ -6,16 +6,16 @@ adds a **sandbox home**: a folder holding a config dir and, optionally, the fold
 
 ```
 /some-sbx               ← the home; the sandbox is named some-sbx
-  .sbx-config/          ← the home's config: config.jsonc and/or devc.jsonc, layered on the global ones
+  .devc-sbx/          ← the home's config: config.jsonc and/or devc.jsonc, layered on the global ones
     config.jsonc
     devc.jsonc
-  mounts/               ← workspace.source (default "mounts"): mounted at workspace.target
+  mount/                ← workspace.source (default "mount"): mounted at workspace.target
     aaa/
     aaa.worktrees/
     bbb/
 ```
 
-`devc-sbx up` anywhere under `/some-sbx` starts that sandbox: bind on `/some-sbx/mounts` when it
+`devc-sbx up` anywhere under `/some-sbx` starts that sandbox: bind on `/some-sbx/mount` when it
 exists at creation, else a volume. Design: `.plans/design/devc-sbx.md`; config contract:
 `.plans/design/devc-sbx-config.md` (updated with this plan's keys and the amended "host-only"
 principle; its Gaps section lists this plan until done).
@@ -29,10 +29,10 @@ checks" are the user's.
    home's `config.jsonc` is merged over it (rules in Contracts). The two `devc.jsonc` files are
    layered with devc-core's `mergeConfigs` (global, then home). Either home file may be absent.
 2. **The mounted folder is `workspace.source`**, a folder name relative to the home, default
-   `"mounts"`. Where it appears in the sandbox stays `workspace.target` (default `/workspaces`),
+   `"mount"`. Where it appears in the sandbox stays `workspace.target` (default `/workspaces`),
    which the home's config may set like any key.
 3. **No source folder at creation means volume mode.** The mode is fixed when `up` creates the
-   sandbox, as today; a `mounts/` made later does not turn a volume sandbox into a bind one.
+   sandbox, as today; a `mount/` made later does not turn a volume sandbox into a bind one.
 4. **The config belongs to the sandbox, not to the folder a command runs in.** The home is
    recorded in `sandbox.json` at creation; every command acting on that sandbox (from anywhere,
    by `--name` or the current folder) reads global + home config, and a sandbox without a home
@@ -41,15 +41,15 @@ checks" are the user's.
    bare `up` is still the volume sandbox `default` (the existing quirk that bare `up` ignores
    bind folders, unlike `status`, is left alone).
 6. **A home owns its whole tree: `up PATH` is refused when PATH is a home or inside one**, the
-   home root included (it would also mount `.sbx-config/`). A second sandbox from a home is
+   home root included (it would also mount `.devc-sbx/`). A second sandbox from a home is
    `up --name NAME` there. Allowing a nested plain bind sandbox was considered and declined
    (global-only config inside a configured project, and a lookup quirk); relaxing it later
    breaks nothing.
 7. **`--name` in a home**: a NAME that exists is used as its record says (its own home, or
    none), whatever folder the command runs in; a new NAME creates a sandbox from this home.
 8. **Config is never read from anywhere a sandbox can write.** The "host-only" principle becomes:
-   configuration is read from `~/.config/devc-sbx/` and from recorded homes' `.sbx-config/`, and
-   no sandbox may mount (read-write or read-only) any home's `.sbx-config/`, nor may a home be
+   configuration is read from `~/.config/devc-sbx/` and from recorded homes' `.devc-sbx/`, and
+   no sandbox may mount (read-write or read-only) any home's `.devc-sbx/`, nor may a home be
    inside a folder a sandbox mounts writable.
 
 ## Running unattended
@@ -67,7 +67,7 @@ only for something that would weaken the threat model (decision 8).
 - [ ] Every config reader goes through one per-sandbox resolver (`up`, `build`, `status`,
       `policy` with and without `--config`, `reload`-like convergence)
 - [ ] Refusals: PATH at or in a home; a workspace folder or mount reaching a known home's
-      `.sbx-config/`; a home inside a writable mount
+      `.devc-sbx/`; a home inside a writable mount
 - [ ] Writable user bind sources recorded in `workspace.json` (for the trust check)
 - [ ] `resolveName` (other commands' current-folder lookup) knows homes
 - [ ] Output: `up`, `status`, `ls` show the home; `workspace.source` drift reported
@@ -92,7 +92,7 @@ only for something that would weaken the threat model (decision 8).
   config at ~2036), `policy` (`--config` and applied fallbacks at ~1849/~1881),
   `WorkspaceState` / `readWorkspaceState`, `containerLabels`, `ls`.
 - `devc-sbx/cli/folder.ts` — `assertFolderAllowed` (refuses overlap with config/cache dirs),
-  `planFolder` (the walk; where a `.sbx-config/` inside a mounted folder is found), `isWithin`.
+  `planFolder` (the walk; where a `.devc-sbx/` inside a mounted folder is found), `isWithin`.
 - `devc-sbx/cli/user_devcontainer.ts` — `checkSource` / `ownDirsOf` (sources reaching devc-sbx's
   own dirs), `guardMounts`, `GuardContext`, `loadUserDevcontainer`.
 - `devc-sbx/cli/sandbox_config.ts` — `buildDevcontainerConfig` (user layer input becomes the
@@ -105,16 +105,16 @@ only for something that would weaken the threat model (decision 8).
 
 ### The home
 
-- `HOME_CONFIG_DIR = '.sbx-config'` (one exported constant; the name may change, nothing else
+- `HOME_CONFIG_DIR = '.devc-sbx'` (one exported constant; the name may change, nothing else
   spells it).
-- A **home** is a folder `H` (real path) holding `H/.sbx-config` as a real directory (lstat: a
-  link is refused, exit 2, `<H>/.sbx-config is a link; a sandbox home's config dir must be a
+- A **home** is a folder `H` (real path) holding `H/.devc-sbx` as a real directory (lstat: a
+  link is refused, exit 2, `<H>/.devc-sbx is a link; a sandbox home's config dir must be a
   directory`).
 - `findHome(cwd): Promise<string | null>` — walks up from `realPath(cwd)` to `/`; the first folder
-  holding `.sbx-config` (as above) is the home. Pure reading, no git.
+  holding `.devc-sbx` (as above) is the home. Pure reading, no git.
 - A home may not be `/` or `$HOME`, nor overlap `~/.config/devc-sbx` or `~/.cache/devc-sbx`
   (exit 2, the messages of `assertNotRootOrHome` / `assertFolderAllowed`, naming the home).
-- Home files, in `H/.sbx-config/`: `config.jsonc`; the user devcontainer file by the same four
+- Home files, in `H/.devc-sbx/`: `config.jsonc`; the user devcontainer file by the same four
   names in the same order (more than one: the existing "more than one" exit 2, naming the dir).
   Nothing else there is read.
 
@@ -123,18 +123,18 @@ only for something that would weaken the threat model (decision 8).
 - `assertHomeTrusted(home, deps)`: exit 2 when `home` is inside (or equal to) a folder some
   sandbox mounts writable: every record's bind `folder`, and every sandbox's recorded writable
   user bind sources (below). Message:
-  `refusing the sandbox home <home>: it is inside <folder>, which the sandbox <name> mounts; a sandbox could have written <home>/.sbx-config`.
+  `refusing the sandbox home <home>: it is inside <folder>, which the sandbox <name> mounts; a sandbox could have written <home>/.devc-sbx`.
   Run on every command that would read a home's config (not only at creation).
 - `workspace.json` gains `userBinds: string[]`: the real paths of the writable bind sources of
   the merged user devcontainer layer, written at each `up`. Absent in older files: treated as
   `[]`.
 - **Known homes** are the `home` of every record, plus the home being started. The workspace
-  folder (`assertFolderAllowed`) may not be, hold, or be inside a known home's `.sbx-config`:
-  `refusing to mount <folder>: it reaches <home>/.sbx-config, a sandbox home's config, which a sandbox must never reach`.
+  folder (`assertFolderAllowed`) may not be, hold, or be inside a known home's `.devc-sbx`:
+  `refusing to mount <folder>: it reaches <home>/.devc-sbx, a sandbox home's config, which a sandbox must never reach`.
 - `checkSource` refuses any user mount (read-only too) whose source is, holds, or is inside a
-  known home's `.sbx-config`, as it does for `CONFIG_DIR_READ_NAMES`:
-  `the source <p> reaches <home>/.sbx-config, a sandbox home's config, which the sandbox must never reach`.
-- A `.sbx-config/` that is not a known home's is **not** refused when found inside a mounted
+  known home's `.devc-sbx`, as it does for `CONFIG_DIR_READ_NAMES`:
+  `the source <p> reaches <home>/.devc-sbx, a sandbox home's config, which the sandbox must never reach`.
+- A `.devc-sbx/` that is not a known home's is **not** refused when found inside a mounted
   folder: it can never become a home (`assertHomeTrusted`), and refusing it would let an agent
   block the next `up` by making an empty directory.
 - A home's `workspace.source` folder is checked by `assertFolderAllowed` and walked like any bind
@@ -143,9 +143,9 @@ only for something that would weaken the threat model (decision 8).
 ### Config
 
 - **`workspace.source`**: allowed only in a home's `config.jsonc`. In the global file:
-  `config.jsonc: workspace.source: only a sandbox home's .sbx-config/config.jsonc may set it`
+  `config.jsonc: workspace.source: only a sandbox home's .devc-sbx/config.jsonc may set it`
   (exit 2). Value: a relative path of one or more segments, no `.`, `..`, empty segment, leading
-  `/`, comma, quote or control character, not starting with `.sbx-config`; default `"mounts"`.
+  `/`, comma, quote or control character, not starting with `.devc-sbx`; default `"mount"`.
   Errors keyed `workspace.source`.
 - **Layering** (`loadSandboxConfig(home | null, deps)` → `{ config, paths: string[] }`):
   1. Global: as today; a missing global file is the defaults when a home `config.jsonc` exists,
@@ -188,7 +188,7 @@ A new sandbox from `H`: config from `H`; `<H>/<workspace.source>` a directory �
 
 Messages (exit 2):
 
-- PATH at a home: `<path> is a sandbox home (.sbx-config/); run "devc-sbx up" there, which mounts <H>/<source>`
+- PATH at a home: `<path> is a sandbox home (.devc-sbx/); run "devc-sbx up" there, which mounts <H>/<source>`
   (or `… which uses a volume (no <H>/<source>)`).
 - PATH inside a home: `<path> is inside the sandbox home <H>; run "devc-sbx up" there (or "devc-sbx up --name NAME" for another sandbox from that home)`.
 - Name taken: `sandbox "<name>" is not this home's (<its folder, home, or "a volume sandbox">); use --name for a sandbox from <H>`.
@@ -197,7 +197,7 @@ On an existing home sandbox, a merged `workspace.source` that no longer names th
 is not applied: `up` and `status` print
 `  workspace.source: "<new>" is not applied; the sandbox mounts <folder> (fixed when created; devc-sbx rm then up)`
 (volume sandbox: `… the sandbox uses a volume …`). A recorded home that is gone or no longer holds
-`.sbx-config/`: exit 2,
+`.devc-sbx/`: exit 2,
 `sandbox "<name>" comes from the home <H>, which is gone; "devc-sbx rm <name>" removes the sandbox`.
 
 ### Other commands (`resolveName`)
@@ -214,7 +214,10 @@ whose `home` holds the cwd (compared by the home's path). Deepest path wins; tie
 
 ## Concept boundaries
 
-- **home** (this plan: the folder holding `.sbx-config/`) vs `deps.home` / `$HOME` (the user's
+- A home's `.devc-sbx/` (`HOME_CONFIG_DIR`, inside a project folder) vs devc-sbx's own
+  `~/.config/devc-sbx/` (`configDir`) and `~/.cache/devc-sbx/` (`cacheRoot`). Code compares
+  paths, never the bare name `devc-sbx`.
+- **home** (this plan: the folder holding `.devc-sbx/`) vs `deps.home` / `$HOME` (the user's
   home folder, used across the CLI) vs Claude home (`README § Claude home`). Name things
   `sandboxHome` / `homeDir` in code where `home` alone would be ambiguous; `deps.home` keeps its
   meaning.
@@ -223,7 +226,7 @@ whose `home` holds the cwd (compared by the home's path). Deepest path wins; tie
   `workspaceMount`/`workspaceFolder` (owned, refused in user files).
 - Home layering vs **profiles** (`configPathForProfile`, `DEFAULT_PROFILE`, the
   `devc-sbx.profile` label): homes do not add a profile; the profile seam stays as it is.
-- `.sbx-config/devc.jsonc` (home user devcontainer layer) vs a project's `.devcontainer/` (never
+- `.devc-sbx/devc.jsonc` (home user devcontainer layer) vs a project's `.devcontainer/` (never
   read by devc-sbx).
 
 ## Validation
@@ -233,21 +236,21 @@ whose `home` holds the cwd (compared by the home's path). Deepest path wins; tie
   merge rules (repo entry and `credential` replaced whole, arrays replace, objects merge, errors
   name the right file, `workspace.source` refused globally), trust refusals (home inside a bind
   folder, inside a recorded user bind, a workspace folder or mount reaching a known home's
-  `.sbx-config`, an unrecorded `.sbx-config` inside a bind folder not refused), `resolveName`
+  `.devc-sbx`, an unrecorded `.devc-sbx` inside a bind folder not refused), `resolveName`
   with homes, record round-trip with and without `home`.
 
 ## Host checks (the user)
 
-- `/tmp/h/.sbx-config/config.jsonc` with one repo added, `/tmp/h/mounts/aaa` a repo:
-  `cd /tmp/h/mounts/aaa && devc-sbx up` → sandbox `h`, bind on `/tmp/h/mounts`, `/workspaces/aaa`;
+- `/tmp/h/.devc-sbx/config.jsonc` with one repo added, `/tmp/h/mount/aaa` a repo:
+  `cd /tmp/h/mount/aaa && devc-sbx up` → sandbox `h`, bind on `/tmp/h/mount`, `/workspaces/aaa`;
   `devc-sbx policy` shows the merged repos; `status` from `/tmp/h` shows the `home:` line.
-- `devc-sbx up .` in `/tmp/h` and in `/tmp/h/mounts/aaa`: both exit 2 with the messages above.
-- A home with no `mounts/`: `up` there makes a volume sandbox named after it.
+- `devc-sbx up .` in `/tmp/h` and in `/tmp/h/mount/aaa`: both exit 2 with the messages above.
+- A home with no `mount/`: `up` there makes a volume sandbox named after it.
 - `up --name h2` in `/tmp/h`: a second sandbox, same config; bare `status` there asks for a name.
-- In a sandbox on `~/code-sbx`, `mkdir -p /workspaces/x/.sbx-config`; on the host,
+- In a sandbox on `~/code-sbx`, `mkdir -p /workspaces/x/.devc-sbx`; on the host,
   `cd ~/code-sbx/x && devc-sbx up` → refused (inside a folder the sandbox mounts);
-  `devc-sbx up ~/code-sbx` still works (an unrecorded `.sbx-config` is ignored).
-- With the home `/tmp/h` recorded: `devc-sbx up /tmp` → refused (reaches `/tmp/h/.sbx-config`).
+  `devc-sbx up ~/code-sbx` still works (an unrecorded `.devc-sbx` is ignored).
+- With the home `/tmp/h` recorded: `devc-sbx up /tmp` → refused (reaches `/tmp/h/.devc-sbx`).
 
 ## Implementation notes
 
