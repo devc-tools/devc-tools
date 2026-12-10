@@ -217,3 +217,31 @@ func TestCLIFixtures(t *testing.T) {
 		}
 	}
 }
+
+// A pattern key is a row of its own, the key as written; {repo} in its paths is the key's
+// pattern part.
+func TestPatternRows(t *testing.T) {
+	rs := load(t, func(m map[string]any) {
+		repos := m["github"].(map[string]any)["repos"].(map[string]any)
+		repos["acme/*"] = map[string]any{"allow": []any{"repo.read"}}
+		repos["acme/svc-*"] = map[string]any{}
+	}, policy.Options{})
+	gh := service(rs, "github")
+	var got []string
+	for _, r := range gh.Repos {
+		got = append(got, r.Repo)
+	}
+	if want := []string{"acme/*", "acme/api", "acme/svc-*", "acme/web"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("rows %v, want %v", got, want)
+	}
+	star := gh.Repos[0]
+	if !reflect.DeepEqual(groupNames(star.Groups, true), []string{"repo.read"}) {
+		t.Errorf("acme/* applied %v", groupNames(star.Groups, true))
+	}
+	if r := star.Groups[0].Rules[0]; r.Path != "/repos/acme/*/**" {
+		t.Errorf("acme/*'s repo.read first rule %+v, want /repos/acme/*/**", r)
+	}
+	if r := gh.Repos[2].Groups[0].Rules[0]; r.Path != "/repos/acme/svc-*/**" {
+		t.Errorf("acme/svc-*'s first rule %+v", r)
+	}
+}

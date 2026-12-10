@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "placeholder": "devcsbx_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "unlisted": "refuse",
+    "repos": {
+      "acme/*": {
+        "allow": [
+          "repo.read"
+        ]
+      },
+      "acme/svc-*": {
+        "allow": [
+          "repo.read",
+          "pr.comment",
+          "actions.rerun"
+        ]
+      },
+      "acme/locked": {}
+    }
+  }
+}

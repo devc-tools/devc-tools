@@ -106,6 +106,12 @@ On github.com, the placeholder is recognized in `Authorization: Basic` (as user 
 | other `/<owner>/<repo>/…` paths  | forwarded, no credential  | 403                   | 403; or no credential under `"anonymous"` |
 | paths naming no repo             | forwarded, no credential  |                       |                                           |
 
+"Listed" is `Policy.Repo()`: the repo's exact key, else the `"owner/<prefix>*"` key with the
+longest prefix that starts its name (case-insensitive), its entry used whole, never merged. A
+pattern's entry is returned as a copy carrying the requested name, so per-repo work (check
+clones, the default-branch cache) is the repo's own; refusals name the pattern
+(`acme/web (via acme/*)`). This applies to the API below too.
+
 A request carrying some other credential is forwarded with it unchanged. A placeholder is never
 forwarded anywhere: it is replaced or stripped.
 
@@ -277,6 +283,8 @@ One JSON line per decision on stderr, with no headers, bodies or tokens:
 
 A push refused for workflow files also has a top-level `"workflows": ["<path>", …]` field
 (paths only, never contents).
+A repo judged by a pattern key (`"acme/*"`) has `"via": "acme/*"` beside its `repo` (the name
+as requested).
 
 `op` is `fetch`, `push`, `web` (other github.com paths), `api` (api.github.com and
 uploads.github.com: `method`, `path`, the `repo` judged for, and for GraphQL a `graphql` field,

@@ -1,0 +1,67 @@
+[
+  {
+    "name": "an exact key",
+    "repo": "acme/api",
+    "key": "acme/api"
+  },
+  {
+    "name": "an exact key over the patterns that also match",
+    "repo": "acme/infra",
+    "key": "Acme/Infra"
+  },
+  {
+    "name": "exact keys ignore case",
+    "repo": "ACME/API",
+    "key": "acme/api"
+  },
+  {
+    "name": "owner/* covers every repo of the owner",
+    "repo": "acme/web",
+    "key": "acme/*"
+  },
+  {
+    "name": "the longest prefix wins",
+    "repo": "acme/svc-billing",
+    "key": "acme/svc-*"
+  },
+  {
+    "name": "a longer prefix still",
+    "repo": "acme/svc-api-gateway",
+    "key": "acme/svc-api-*"
+  },
+  {
+    "name": "* may match nothing",
+    "repo": "acme/svc-",
+    "key": "acme/svc-*"
+  },
+  {
+    "name": "a prefix that is not the start of the name",
+    "repo": "acme/my-svc-x",
+    "key": "acme/*"
+  },
+  {
+    "name": "patterns ignore case",
+    "repo": "ACME/SVC-Billing",
+    "key": "acme/svc-*"
+  },
+  {
+    "name": "another owner's pattern",
+    "repo": "other/thing",
+    "key": "other/*"
+  },
+  {
+    "name": "an owner with no pattern: unlisted",
+    "repo": "lone/y",
+    "key": null
+  },
+  {
+    "name": "an owner that only starts like a listed one",
+    "repo": "acme-corp/api",
+    "key": null
+  },
+  {
+    "name": "a different owner",
+    "repo": "nobody/api",
+    "key": null
+  }
+]

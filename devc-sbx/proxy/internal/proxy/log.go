@@ -9,9 +9,11 @@ import (
 
 // entry is one decision line. It never holds headers, bodies or tokens.
 type entry struct {
-	T       string              `json:"t"`
-	Host    string              `json:"host"`
-	Repo    string              `json:"repo,omitempty"`
+	T    string `json:"t"`
+	Host string `json:"host"`
+	Repo string `json:"repo,omitempty"`
+	// Via is the "owner/<prefix>*" key Repo was matched through, if any.
+	Via     string              `json:"via,omitempty"`
 	Op      string              `json:"op"`
 	Method  string              `json:"method,omitempty"`
 	Path    string              `json:"path,omitempty"`

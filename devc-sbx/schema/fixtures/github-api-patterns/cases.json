@@ -1,0 +1,121 @@
+{
+  "world": {
+    "nodes": {
+      "PR_kwDOFixtureW1": {
+        "type": "PullRequest",
+        "repo": "acme/web",
+        "kind": "PullRequest"
+      },
+      "PR_kwDOFixtureS1": {
+        "type": "PullRequest",
+        "repo": "acme/svc-api",
+        "kind": "PullRequest"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "REST read on a repo only acme/* covers",
+      "method": "GET",
+      "path": "/repos/acme/web/pulls",
+      "want": "allow"
+    },
+    {
+      "name": "REST write acme/* does not allow",
+      "method": "POST",
+      "path": "/repos/acme/web/actions/runs/1/rerun",
+      "want": "refuse",
+      "reason_prefix": "POST /repos/acme/web/actions/runs/1/rerun is not allowed for acme/web (via acme/*) (groups: repo.read)"
+    },
+    {
+      "name": "REST write the longer prefix allows",
+      "method": "POST",
+      "path": "/repos/acme/svc-api/actions/runs/1/rerun",
+      "want": "allow"
+    },
+    {
+      "name": "an exact key over the pattern: no groups",
+      "method": "GET",
+      "path": "/repos/acme/locked/pulls",
+      "want": "refuse",
+      "reason_prefix": "GET /repos/acme/locked/pulls is not allowed for acme/locked (groups: none)"
+    },
+    {
+      "name": "a repo no pattern matches follows unlisted",
+      "method": "GET",
+      "path": "/repos/other/x/pulls",
+      "want": "refuse",
+      "reason_prefix": "other/x is not in the sandbox's repo list"
+    },
+    {
+      "name": "GraphQL repository through acme/*",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"acme\",name:\"web\"){name}}",
+      "want": "allow"
+    },
+    {
+      "name": "GraphQL repository: the exact key's entry",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"acme\",name:\"locked\"){name}}",
+      "want": "refuse",
+      "reason_prefix": "reading acme/locked needs repo.read"
+    },
+    {
+      "name": "GraphQL repository no pattern matches",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "query{repository(owner:\"other\",name:\"x\"){name}}",
+      "want": "refuse",
+      "reason_prefix": "other/x is not in the sandbox's repo list"
+    },
+    {
+      "name": "GraphQL mutation acme/* does not allow",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: AddCommentInput!){addComment(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "subjectId": "PR_kwDOFixtureW1",
+          "body": "hi"
+        }
+      },
+      "want": "refuse",
+      "reason_prefix": "addComment on a pull request in acme/web (via acme/*) needs pr.close or pr.comment (groups: repo.read)"
+    },
+    {
+      "name": "GraphQL mutation the longer prefix allows",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($input: AddCommentInput!){addComment(input:$input){clientMutationId}}",
+      "variables": {
+        "input": {
+          "subjectId": "PR_kwDOFixtureS1",
+          "body": "hi"
+        }
+      },
+      "want": "allow"
+    },
+    {
+      "name": "repo: search on a repo only a pattern covers",
+      "method": "GET",
+      "path": "/search/issues?q=repo%3Aacme%2Fweb+is%3Apr",
+      "want": "allow"
+    },
+    {
+      "name": "repo: search on the exact key without repo.read",
+      "method": "GET",
+      "path": "/search/issues?q=repo%3Aacme%2Flocked",
+      "want": "refuse",
+      "reason_prefix": "searching acme/locked needs repo.read"
+    },
+    {
+      "name": "repo: search naming a repo no pattern matches",
+      "method": "GET",
+      "path": "/search/issues?q=repo%3Aother%2Fx",
+      "want": "refuse",
+      "reason_prefix": "the search names other/x, which is not in the sandbox's repo list"
+    }
+  ]
+}

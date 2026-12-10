@@ -138,7 +138,7 @@ func Decide(repo *Repo, cmds []Command, c Checker) []RefVerdict {
 			rule := MatchTag(repo.Tags, t)
 			switch {
 			case rule == nil:
-				refuse("no tag rule for %s in %s", t, repo.Name)
+				refuse("no tag rule for %s in %s", t, repo.Label())
 			case v.Kind == KindCreate:
 				v.Verdict = Allow
 			case v.Kind == KindDelete:
@@ -165,17 +165,17 @@ func Decide(repo *Repo, cmds []Command, c Checker) []RefVerdict {
 		}
 		def, err := defaultBranch()
 		if err != nil {
-			refuse("could not look up the default branch of %s: %s", repo.Name, shortError(err))
+			refuse("could not look up the default branch of %s: %s", repo.Label(), shortError(err))
 			continue
 		}
 		rule := MatchBranch(repo.Push, b, def)
 		switch {
 		case rule == nil && b != def && strings.EqualFold(b, def):
-			refuse("%s differs from the default branch %s of %s only in case", b, def, repo.Name)
+			refuse("%s differs from the default branch %s of %s only in case", b, def, repo.Label())
 		case rule == nil && b == def:
-			refuse("%s is the default branch of %s; a rule needs \"default\": true", b, repo.Name)
+			refuse("%s is the default branch of %s; a rule needs \"default\": true", b, repo.Label())
 		case rule == nil:
-			refuse("no push rule for %s in %s", b, repo.Name)
+			refuse("no push rule for %s in %s", b, repo.Label())
 		case v.Kind == KindCreate:
 			v.Verdict = Allow
 		case v.Kind == KindDelete:
@@ -248,7 +248,7 @@ func checkWorkflows(repo *Repo, cmd Command, v *RefVerdict, c Checker, defaultBr
 	}
 	def, err := defaultBranch()
 	if err != nil {
-		cantCheck(fmt.Errorf("could not look up the default branch of %s: %s", repo.Name, shortError(err)))
+		cantCheck(fmt.Errorf("could not look up the default branch of %s: %s", repo.Label(), shortError(err)))
 		return
 	}
 	vsDefault, vsRemote, err := c.GuardedDiff(cmd.Ref, cmd.Old, cmd.New, def)
@@ -272,7 +272,7 @@ func checkWorkflows(repo *Repo, cmd Command, v *RefVerdict, c Checker, defaultBr
 	if len(paths) > 1 {
 		v.Reason += fmt.Sprintf(" and %d more", len(paths)-1)
 	}
-	v.Reason += " (workflow files are not allowed in " + repo.Name + ")"
+	v.Reason += " (workflow files are not allowed in " + repo.Label() + ")"
 }
 
 // MatchBranch picks the rule for branch b, given the repo's default branch def.

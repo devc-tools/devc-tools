@@ -80,6 +80,9 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	repo := st.policy.Repo(repoName)
 	op := classify(r, rest)
 	e := entry{Host: host, Repo: repoName, Op: op}
+	if repo != nil {
+		e.Via = repo.Pattern
+	}
 	if op == opPushAdv {
 		e.Op = opPush
 	}
@@ -101,7 +104,7 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case repo == nil:
 			deny(repoName + " is not in the sandbox's repo list")
 		case !repo.CanRead():
-			deny("reading " + repo.Name + " is not allowed")
+			deny("reading " + repo.Label() + " is not allowed")
 		default:
 			if !s.inject(w, r, st, &e) {
 				return
@@ -117,9 +120,9 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case repo == nil:
 			deny(repoName + " is not in the sandbox's repo list; nothing is pushed to it")
 		case !repo.CanRead():
-			deny("reading " + repo.Name + " is not allowed")
+			deny("reading " + repo.Label() + " is not allowed")
 		case !repo.CanPush():
-			deny(repo.Name + " has no push rules")
+			deny(repo.Label() + " has no push rules")
 		case op == opPushAdv:
 			if !s.inject(w, r, st, &e) {
 				return
@@ -137,7 +140,7 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			deny(repoName + " is not in the sandbox's repo list")
 			return
 		case !repo.CanRead():
-			deny("reading " + repo.Name + " is not allowed")
+			deny("reading " + repo.Label() + " is not allowed")
 			return
 		default:
 			stripPlaceholder(r.Header, st.policy.Placeholder)

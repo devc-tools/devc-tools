@@ -113,7 +113,7 @@ func (d *decider) searchAllowed(q string, scopable, accountOK bool) string {
 			return fmt.Sprintf("the search names %s, which is not in the sandbox's repo list (search.read searches everything)", name)
 		}
 		if !d.hasQuery(repo.Allow, "search") {
-			return fmt.Sprintf("searching %s needs repo.read", repo.Name)
+			return fmt.Sprintf("searching %s needs repo.read", repo.Label())
 		}
 	}
 	return ""

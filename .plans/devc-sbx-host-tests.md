@@ -165,3 +165,23 @@ names the method and path). `up` applies a changed `allow` to a running sandbox.
       `cd /tmp/h && devc-sbx up` still works
 - [ ] `devc-sbx init --host --path /tmp/h/mount/y` → refused (inside another home)
 - [ ] `devc-sbx policy --config` in `/tmp/h`: the layered config's rules
+
+## GitHub profiles and wildcards (devc-sbx-github-profiles)
+
+- [ ] A profile used by two repos (`"o/a": "work"`, `"o/b": { "use": "work", "workflows": true }`):
+      `up` prints `services: github (2 repos, …)`; in each, a push to a branch the profile allows
+      passes, one it does not is refused with its usual message; `devc-sbx policy github` shows
+      `o/a (profile work)`
+- [ ] A home's `.devc-sbx/config.jsonc` redefining `work`: `up` and `status` print
+      `profile "work" redefined by …/.devc-sbx/config.jsonc`, and the home's rules apply
+- [ ] Editing the profile with the sandbox running: `up` reports each repo that uses it in
+      `policy updated:` lines, and the new rules apply without a rebuild
+- [ ] `"acme/*": "readonly"` with a real org (`readonly` = `{ "allow": ["repo.read"] }`): `git
+      clone` of an org repo not listed by name works with the token (a private one included),
+      `gh repo view acme/<repo>` works, a push is refused with
+      `devc-sbx: acme/<repo> (via acme/*) has no push rules`, and the proxy log line has
+      `"via":"acme/*"`
+- [ ] An exact entry overriding the pattern for one repo (`"acme/one": { "push": [{ "branch":
+      "agent/*" }] }` beside `"acme/*": "readonly"`): pushing `agent/x` to `acme/one` passes;
+      the same push to another org repo is refused `(via acme/*)`
+- [ ] A repo of another owner under `"acme/*"`: unlisted (`egress` decides), as before

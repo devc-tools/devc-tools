@@ -130,6 +130,8 @@ type gql struct {
 	memo  map[string]string
 	busy  map[string]bool
 	repo  string
+	// via: the pattern key repo was matched through, if any.
+	via string
 }
 
 // graphQL judges a POST /graphql body.
@@ -154,11 +156,11 @@ func (d *decider) graphQL(body []byte) Verdict {
 			why = "GraphQL subscriptions are refused"
 		}
 		if why != "" {
-			v.Reason, v.Repo = why, g.repo
+			v.Reason, v.Repo, v.Via = why, g.repo, g.via
 			return v
 		}
 	}
-	v.Allow, v.Repo = true, g.repo
+	v.Allow, v.Repo, v.Via = true, g.repo, g.via
 	return v
 }
 
@@ -390,14 +392,15 @@ func (g *gql) readRepo(repoName, field string) string {
 		return fmt.Sprintf("%s is not in the sandbox's repo list (no API access)", repoName)
 	}
 	if g.repo == "" {
-		g.repo = repo.Name
+		g.repo, g.via = repo.Name, repo.Pattern
 	}
 	if !g.d.hasQuery(repo.Allow, field) {
-		return fmt.Sprintf("reading %s needs repo.read (groups: %s)", repo.Name, listOrNone(repo.Allow))
+		return fmt.Sprintf("reading %s needs repo.read (groups: %s)", repo.Label(), listOrNone(repo.Allow))
 	}
 	return ""
 }
 
+// anyRepoGroup reports whether any repo key, exact or "owner/<prefix>*", has a group.
 func (d *decider) anyRepoGroup() bool {
 	for _, r := range d.p.GitHub.Repos {
 		if len(r.Allow) > 0 {
@@ -474,7 +477,7 @@ func (g *gql) mutationField(f *ast.Field) string {
 		return fmt.Sprintf("%s is not in the sandbox's repo list (no API access)", repoName)
 	}
 	if g.repo == "" {
-		g.repo = repo.Name
+		g.repo, g.via = repo.Name, repo.Pattern
 	}
 	kind := ""
 	ok := false
@@ -499,7 +502,7 @@ func (g *gql) mutationField(f *ast.Field) string {
 				need = append(need, gname)
 			}
 		}
-		return fmt.Sprintf("%s on %s in %s needs %s (groups: %s)", m, kindName(kind), repo.Name, orList(need), listOrNone(repo.Allow))
+		return fmt.Sprintf("%s on %s in %s needs %s (groups: %s)", m, kindName(kind), repo.Label(), orList(need), listOrNone(repo.Allow))
 	}
 	if catalog.CheckedRefMutations[m] {
 		if why := d.checkMerge(repo, prID, expectedHead); why != "" {

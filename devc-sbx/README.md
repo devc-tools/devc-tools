@@ -120,7 +120,8 @@ this order.
           "workflows": false, // true: allow pushing new workflow and local action files
           "allow": ["repo.read", "pr.create", "pr.comment"] // what gh may do; none: no API
         },
-        "your-name/other-repo": {} // listed: fetch with your token, no pushes
+        "your-name/other-repo": {}, // listed: fetch with your token, no pushes
+        "acme/*": "readonly" // every acme repo not listed itself; see "Wildcards" below
       } // repos not listed follow "egress" (see "services.github" below)
     },
     "claude": { // optional; see "Claude without a login"
@@ -173,6 +174,19 @@ this order.
   out in full. `devc-sbx policy github` shows a repo's profile beside it
   (`acme/api (profile work)`), and editing a profile changes every repo that uses it on the next
   `up`.
+- **Wildcards**: a repo key may end in `*`: `"acme/*"` (every repo of `acme`) or
+  `"acme/svc-*"` (those whose name starts `svc-`). The owner is always written out, and `*`
+  appears once, at the end (`*/*`, `acme/*-svc` and `acme/a*b` are refused). A repo uses its
+  own key when it has one, else the wildcard key with the longest prefix that matches it
+  (names ignore case); the entry chosen is used whole, never merged with another
+  (`acme/infra` listed itself gets nothing from `acme/*`). A repo no key matches is not
+  listed. Refusals name the key that matched: `no push rule for feat in acme/web (via acme/*)`.
+  - **What a wildcard costs:** `acme/*` sends your token with requests for **every** repo of
+    `acme` your token can reach, private ones included, and for repos created in or
+    transferred into `acme` later, none of them named in your config. Only the entry's rules
+    limit what the sandbox does there, so pair `*` with a narrow profile such as `readonly`
+    and list the repos the agent should push to by name. A search across a whole organization
+    (`org:acme`) still needs `search.read`; `acme/*` does not allow it.
 - **Repos not listed follow `egress`.** With `"*"` in `egress.allow`, public ones can be cloned
   and fetched without your token, like any public site (their archives on
   `codeload.github.com` already can be downloaded); with an allowlist they are refused. Private

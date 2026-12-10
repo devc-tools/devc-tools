@@ -59,7 +59,7 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, st *state, hos
 	ctx, cancel := context.WithTimeout(r.Context(), apiTimeout)
 	defer cancel()
 	v := ghapi.Decide(ctx, st.policy, req, &apiLookup{s: s, token: st.token})
-	e.Repo, e.GraphQL = v.Repo, v.GraphQL
+	e.Repo, e.Via, e.GraphQL = v.Repo, v.Via, v.GraphQL
 	if !v.Allow {
 		deny(v.Reason)
 		return

@@ -49,8 +49,11 @@ type Verdict struct {
 	Allow bool
 	// Reason says why a request was refused (without the "devc-sbx: " prefix).
 	Reason string
-	// Repo is the listed repo the request was judged for ("owner/repo" as listed), if any.
+	// Repo is the listed repo the request was judged for ("owner/repo" as listed, or as
+	// requested when a pattern key matched it), if any.
 	Repo string
+	// Via is the "owner/<prefix>*" key Repo was matched through, if any.
+	Via string
 	// GraphQL is "<type> <fields>" for a GraphQL request ("mutation addComment").
 	GraphQL string
 }
@@ -164,7 +167,7 @@ func (d *decider) rest(r Request) Verdict {
 	if repo == nil {
 		return refuse("%s is not in the sandbox's repo list (no API access)", repoName)
 	}
-	v := Verdict{Repo: repo.Name}
+	v := Verdict{Repo: repo.Name, Via: repo.Pattern}
 	owner, name, _ := strings.Cut(repoName, "/")
 	params := map[string]string{"owner": owner, "repo": name}
 	if err := d.gh.CheckParams(params); err != nil {
@@ -177,7 +180,7 @@ func (d *decider) rest(r Request) Verdict {
 		return v
 	}
 	if !pathmatch.Match(rules, r.Method, path) {
-		v.Reason = fmt.Sprintf("%s %s is not allowed for %s (groups: %s)", r.Method, path, repo.Name, listOrNone(repo.Allow))
+		v.Reason = fmt.Sprintf("%s %s is not allowed for %s (groups: %s)", r.Method, path, repo.Label(), listOrNone(repo.Allow))
 		return v
 	}
 	if why := d.restRefChange(repo, r, rest); why != "" {

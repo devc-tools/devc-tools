@@ -1148,3 +1148,52 @@ func TestAnthropicThroughProxy(t *testing.T) {
 		t.Error("no claude injection log line")
 	}
 }
+
+// TestGitPatternThroughProxy: a repo only an "owner/<prefix>*" key covers is fetched with the
+// credential and pushed to under the pattern's rules, its refusals and log lines naming the
+// pattern; its check clone is its own; a repo no key matches follows unlisted.
+func TestGitPatternThroughProxy(t *testing.T) {
+	h := newHarness(t, policyJSON(`{"acme/*":{"push":[{"branch":"agent/*"}]},"acme/locked":{}}`, "refuse", openEgress))
+	h.gh.defaults["acme/web"] = "main"
+	h.upstreamRepo("acme/web")
+	h.upstreamRepo("acme/locked")
+	h.upstreamRepo("other/x")
+
+	work := filepath.Join(h.dir, "web")
+	h.git("", "clone", "--quiet", "https://github.com/acme/web.git", work)
+	os.WriteFile(filepath.Join(work, "f"), []byte("x\n"), 0o644)
+	h.git(work, "add", "f")
+	h.git(work, "commit", "--quiet", "-m", "x")
+	c := h.git(work, "rev-parse", "HEAD")
+	h.git(work, "push", "--quiet", "origin", "HEAD:refs/heads/agent/a")
+	if got := h.upstreamRef("acme/web", "refs/heads/agent/a"); got != c {
+		t.Fatalf("agent/a on GitHub = %q, want %s", got, c)
+	}
+	out, err := h.gitTry(work, "push", "origin", "HEAD:refs/heads/feat")
+	if err == nil || !strings.Contains(out, "devc-sbx: no push rule for feat in acme/web (via acme/*)") {
+		t.Fatalf("push feat: err %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(h.dir, "state", "clones", "acme", "web.git")); err != nil {
+		t.Errorf("no check clone under the repo's own name: %v", err)
+	}
+
+	// The exact key wins over the pattern: no push rules.
+	locked := filepath.Join(h.dir, "locked")
+	h.git("", "clone", "--quiet", "https://github.com/acme/locked.git", locked)
+	if out, err := h.gitTry(locked, "push", "origin", "main:refs/heads/agent/b"); err == nil || !strings.Contains(out, "acme/locked has no push rules") {
+		t.Fatalf("push to acme/locked: err %v\n%s", err, out)
+	}
+	// No key matches: unlisted (refuse).
+	if out, err := h.gitTry("", "clone", "--quiet", "https://github.com/other/x.git", filepath.Join(h.dir, "x")); err == nil || !strings.Contains(out, "403") {
+		t.Fatalf("clone other/x under refuse: err %v\n%s", err, out)
+	}
+
+	logs := h.logs.String()
+	if !strings.Contains(logs, `"repo":"acme/web","via":"acme/*"`) {
+		t.Errorf("no log line with the repo and the pattern:\n%s", logs)
+	}
+	if strings.Contains(logs, `"repo":"acme/locked","via"`) {
+		t.Error("an exact key's log line has via")
+	}
+	h.checkLogs()
+}

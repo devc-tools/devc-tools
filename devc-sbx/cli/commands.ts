@@ -28,6 +28,8 @@ import {
   loadSandboxConfig,
   parseConfigText,
   redefinedProfileLines,
+  REPO_KEY_RE,
+  REPO_PATTERN_RE,
   type SandboxConfig,
   type WorkspaceMode,
   writeNewFile,
@@ -1560,8 +1562,9 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     ...await herdrAfterUp(deps, name, config.herdr, false),
   ];
   if (volumeMode && createdVolume) {
-    const repo = Object.keys(config.services.github.repos).sort()[0] ??
-      'OWNER/REPO';
+    const repo = Object.keys(config.services.github.repos).filter((k) =>
+      REPO_KEY_RE.test(k)
+    ).sort()[0] ?? 'OWNER/REPO';
     hints.push([
       `${exec} -- git clone https://github.com/${repo} ${workspace.workspaceFolder}/${
         repo.slice(repo.indexOf('/') + 1)
@@ -1589,19 +1592,23 @@ function folderSummary(plan: FolderPlan, home: string): string {
 }
 
 /**
- * `github (2 repos, 5 groups), claude, jira (issue.read), sentry (2 rules)`; `(no access)` for
- * none. github's groups count its account-level API groups and each repo's; none: left out.
+ * `github (2 repos, 1 pattern, 5 groups), claude, jira (issue.read), sentry (2 rules)`;
+ * `(no access)` for none. github's repos are its exact keys, its patterns its `owner/<prefix>*`
+ * keys (none: left out); its groups count its account-level API groups and each key's (none:
+ * left out).
  */
 export function servicesSummary(config: SandboxConfig): string {
   const gh = config.services.github;
-  const repos = Object.keys(gh.repos).length;
+  const keys = Object.keys(gh.repos);
+  const patterns = keys.filter((k) => REPO_PATTERN_RE.test(k)).length;
+  const repos = keys.length - patterns;
   // API groups named: account-level ones plus each repo's.
   const groups = gh.allow.length +
     Object.values(gh.repos).reduce((n, r) => n + (r.allow?.length ?? 0), 0);
   const parts = [
     `github (${repos === 0 ? 'no repos' : plural(repos, 'repo')}${
-      groups === 0 ? '' : `, ${plural(groups, 'group')}`
-    })`,
+      patterns === 0 ? '' : `, ${plural(patterns, 'pattern')}`
+    }${groups === 0 ? '' : `, ${plural(groups, 'group')}`})`,
   ];
   if (config.services.claude !== undefined) parts.push('claude');
   const jira = config.services.jira;

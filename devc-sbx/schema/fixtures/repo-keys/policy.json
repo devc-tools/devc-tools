@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "placeholder": "devcsbx_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {
+      "acme/api": {
+        "push": [
+          {
+            "branch": "*"
+          }
+        ]
+      },
+      "acme/*": {
+        "allow": [
+          "repo.read"
+        ]
+      },
+      "acme/svc-*": {
+        "push": [
+          {
+            "branch": "agent/*"
+          }
+        ]
+      },
+      "acme/svc-api-*": {},
+      "Acme/Infra": {},
+      "other/*": {},
+      "lone/x": {}
+    }
+  }
+}

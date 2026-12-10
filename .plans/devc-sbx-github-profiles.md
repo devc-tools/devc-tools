@@ -35,20 +35,20 @@ Phase 1 — profiles (CLI only)
 
 Phase 2 — wildcard repo keys (proxy and CLI)
 
-- [ ] Repo keys may end in `*` in config (`config.ts`) and in `policy.json` (`policy.go`,
+- [x] Repo keys may end in `*` in config (`config.ts`) and in `policy.json` (`policy.go`,
       `schema/policy.schema.json`) (Contracts: Wildcard keys)
-- [ ] `Policy.Repo()` matches the exact name first, then the longest matching prefix pattern;
+- [x] `Policy.Repo()` matches the exact name first, then the longest matching prefix pattern;
       the entry it returns carries the repo's real name and the pattern it matched
-- [ ] Refusal and log messages name the pattern (`acme/foo (via acme/*)`)
-- [ ] Code that lists every repo handles pattern keys: `anyRepoGroup`, `ruleset.go`, the
+- [x] Refusal and log messages name the pattern (`acme/foo (via acme/*)`)
+- [x] Code that lists every repo handles pattern keys: `anyRepoGroup`, `ruleset.go`, the
       services summary, `policyChanges`, and the volume-mode clone hint
-- [ ] A TS matcher in the CLI with the same rules as Go's, tested against the same cases
-- [ ] Go and TS unit tests (Validation)
-- [ ] README (Contracts: Docs; the wildcard part, including what a wildcard costs)
-- [ ] Host checks added to [devc-sbx-host-tests.md](devc-sbx-host-tests.md)
-- [ ] Commit phase 2
+- [x] A TS matcher in the CLI with the same rules as Go's, tested against the same cases
+- [x] Go and TS unit tests (Validation)
+- [x] README (Contracts: Docs; the wildcard part, including what a wildcard costs)
+- [x] Host checks added to [devc-sbx-host-tests.md](devc-sbx-host-tests.md)
+- [x] Commit phase 2
 
-- [ ] Validation passes
+- [x] Validation passes
 
 ## Existing touchpoints
 

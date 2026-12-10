@@ -61,7 +61,7 @@ func (d *decider) restRefChange(repo *policy.Repo, r Request, rest string) strin
 	switch {
 	case first == "git" || first == "contents" || first == "merges" || first == "merge-upstream" ||
 		first == "branches" || pullWriteRe.MatchString(lower):
-		return fmt.Sprintf("%s %s changes git data in %s; that is done by push, not the API", r.Method, rest, repo.Name)
+		return fmt.Sprintf("%s %s changes git data in %s; that is done by push, not the API", r.Method, rest, repo.Label())
 	}
 	return ""
 }
@@ -73,14 +73,14 @@ func (d *decider) branchDelete(repo *policy.Repo, b string) string {
 	}
 	def, err := d.lk.DefaultBranch(d.ctx, repo.Name)
 	if err != nil {
-		return fmt.Sprintf("could not look up the default branch of %s: %s", repo.Name, shortError(err))
+		return fmt.Sprintf("could not look up the default branch of %s: %s", repo.Label(), shortError(err))
 	}
 	rule := policy.MatchBranch(repo.Push, b, def)
 	switch {
 	case rule == nil && strings.EqualFold(b, def):
-		return fmt.Sprintf("deleting %s, the default branch of %s, is refused", b, repo.Name)
+		return fmt.Sprintf("deleting %s, the default branch of %s, is refused", b, repo.Label())
 	case rule == nil:
-		return fmt.Sprintf("deleting branch %s needs a push rule for it with \"delete\": true in %s", b, repo.Name)
+		return fmt.Sprintf("deleting branch %s needs a push rule for it with \"delete\": true in %s", b, repo.Label())
 	case !rule.Delete:
 		return fmt.Sprintf("the rule for %s does not allow delete", b)
 	}
@@ -95,7 +95,7 @@ func (d *decider) tagDelete(repo *policy.Repo, t string) string {
 	rule := policy.MatchTag(repo.Tags, t)
 	switch {
 	case rule == nil:
-		return fmt.Sprintf("deleting tag %s needs a tag rule for it with \"delete\": true in %s", t, repo.Name)
+		return fmt.Sprintf("deleting tag %s needs a tag rule for it with \"delete\": true in %s", t, repo.Label())
 	case !rule.Delete:
 		return fmt.Sprintf("the rule for tag %s does not allow delete", t)
 	}
@@ -119,7 +119,7 @@ func (d *decider) releaseTag(repo *policy.Repo, kind, id string, body []byte) st
 	if !hasTag {
 		rel, err := d.lk.Release(d.ctx, repo.Name, id)
 		if err != nil {
-			return fmt.Sprintf("could not look up release %s of %s: %s", id, repo.Name, shortError(err))
+			return fmt.Sprintf("could not look up release %s of %s: %s", id, repo.Label(), shortError(err))
 		}
 		tag = rel.Tag
 		if _, ok := fields["target_commitish"]; !ok {
@@ -131,13 +131,13 @@ func (d *decider) releaseTag(repo *policy.Repo, kind, id string, body []byte) st
 	}
 	exists, err := d.lk.TagExists(d.ctx, repo.Name, tag)
 	if err != nil {
-		return fmt.Sprintf("could not look up tag %s of %s: %s", tag, repo.Name, shortError(err))
+		return fmt.Sprintf("could not look up tag %s of %s: %s", tag, repo.Label(), shortError(err))
 	}
 	if exists {
 		return ""
 	}
 	if policy.MatchTag(repo.Tags, tag) == nil {
-		return fmt.Sprintf("the release would create tag %s: no tag rule for %s in %s", tag, tag, repo.Name)
+		return fmt.Sprintf("the release would create tag %s: no tag rule for %s in %s", tag, tag, repo.Label())
 	}
 	if repo.Workflows {
 		return ""
@@ -147,14 +147,14 @@ func (d *decider) releaseTag(repo *policy.Repo, kind, id string, body []byte) st
 	}
 	def, err := d.lk.DefaultBranch(d.ctx, repo.Name)
 	if err != nil {
-		return fmt.Sprintf("could not look up the default branch of %s: %s", repo.Name, shortError(err))
+		return fmt.Sprintf("could not look up the default branch of %s: %s", repo.Label(), shortError(err))
 	}
 	paths, err := d.lk.TargetWorkflowPaths(d.ctx, repo.Name, target, def)
 	if err != nil {
 		return fmt.Sprintf("could not check workflow files for tag %s: %s", tag, shortError(err))
 	}
 	if len(paths) > 0 {
-		return fmt.Sprintf("tag %s would bring %s%s (workflow files are not allowed in %s)", tag, paths[0], more(paths), repo.Name)
+		return fmt.Sprintf("tag %s would bring %s%s (workflow files are not allowed in %s)", tag, paths[0], more(paths), repo.Label())
 	}
 	return ""
 }
@@ -193,23 +193,23 @@ func (d *decider) checkMerge(repo *policy.Repo, prID, expected string) string {
 		return "could not look up the pull request: " + shortError(err)
 	}
 	if !strings.EqualFold(pr.Repo, repo.Name) {
-		return fmt.Sprintf("the pull request is in %s, not %s", pr.Repo, repo.Name)
+		return fmt.Sprintf("the pull request is in %s, not %s", pr.Repo, repo.Label())
 	}
 	if expected != "" && expected != pr.HeadOID {
 		return fmt.Sprintf("the head of #%d moved; fetch and retry", pr.Number)
 	}
 	def, err := d.lk.DefaultBranch(d.ctx, repo.Name)
 	if err != nil {
-		return fmt.Sprintf("could not look up the default branch of %s: %s", repo.Name, shortError(err))
+		return fmt.Sprintf("could not look up the default branch of %s: %s", repo.Label(), shortError(err))
 	}
 	rule := policy.MatchBranch(repo.Push, pr.Base, def)
 	switch {
 	case rule == nil && pr.Base != def && strings.EqualFold(pr.Base, def):
-		return fmt.Sprintf("%s differs from the default branch %s of %s only in case", pr.Base, def, repo.Name)
+		return fmt.Sprintf("%s differs from the default branch %s of %s only in case", pr.Base, def, repo.Label())
 	case rule == nil && pr.Base == def:
-		return fmt.Sprintf("merging #%d pushes to %s, the default branch of %s; a push rule needs \"default\": true", pr.Number, pr.Base, repo.Name)
+		return fmt.Sprintf("merging #%d pushes to %s, the default branch of %s; a push rule needs \"default\": true", pr.Number, pr.Base, repo.Label())
 	case rule == nil:
-		return fmt.Sprintf("merging #%d pushes to %s: no push rule for %s in %s", pr.Number, pr.Base, pr.Base, repo.Name)
+		return fmt.Sprintf("merging #%d pushes to %s: no push rule for %s in %s", pr.Number, pr.Base, pr.Base, repo.Label())
 	}
 	if repo.Workflows {
 		return ""
@@ -219,7 +219,7 @@ func (d *decider) checkMerge(repo *policy.Repo, prID, expected string) string {
 		return fmt.Sprintf("could not check workflow files in #%d: %s", pr.Number, shortError(err))
 	}
 	if len(paths) > 0 {
-		return fmt.Sprintf("merging #%d into %s changes %s%s (workflow files are not allowed in %s)", pr.Number, pr.Base, paths[0], more(paths), repo.Name)
+		return fmt.Sprintf("merging #%d into %s changes %s%s (workflow files are not allowed in %s)", pr.Number, pr.Base, paths[0], more(paths), repo.Label())
 	}
 	return ""
 }

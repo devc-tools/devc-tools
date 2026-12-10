@@ -110,6 +110,10 @@ func TestFixtures(t *testing.T) {
 			t.Run(filepath.Base(dir), func(t *testing.T) { runEgressFixture(t, dir) })
 			continue
 		}
+		if strings.HasPrefix(filepath.Base(dir), "repo-keys") {
+			t.Run(filepath.Base(dir), func(t *testing.T) { runRepoKeyFixture(t, dir) })
+			continue
+		}
 		if strings.HasPrefix(filepath.Base(dir), "github-api") {
 			// The API decision's fixtures: run by internal/ghapi; here the policy loads.
 			if _, err := Load(filepath.Join(dir, "policy.json")); err != nil {
@@ -617,5 +621,116 @@ func TestSchemaMatchesStructs(t *testing.T) {
 		if !reflect.DeepEqual(pair[0], pair[1]) {
 			t.Errorf("%s: schema has %v, Go has %v", name, pair[0], pair[1])
 		}
+	}
+}
+
+// repoKeyCase is a case of the fixtures/repo-keys* directories: the key a repo name is matched
+// through (null: none, the repo is unlisted). The CLI's matchRepo runs the same cases.
+type repoKeyCase struct {
+	Name string  `json:"name"`
+	Repo string  `json:"repo"`
+	Key  *string `json:"key"`
+}
+
+func runRepoKeyFixture(t *testing.T, dir string) {
+	p, err := Load(filepath.Join(dir, "policy.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []repoKeyCase
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		r := p.Repo(c.Repo)
+		switch {
+		case c.Key == nil && r != nil:
+			t.Errorf("%s: %s matched %s, want none", c.Name, c.Repo, r.Label())
+		case c.Key == nil:
+		case r == nil:
+			t.Errorf("%s: %s matched nothing, want %s", c.Name, c.Repo, *c.Key)
+		case r.Pattern != "" && r.Pattern != *c.Key, r.Pattern == "" && r.Name != *c.Key:
+			t.Errorf("%s: %s matched %s, want %s", c.Name, c.Repo, r.Label(), *c.Key)
+		}
+	}
+}
+
+func TestRepoKeys(t *testing.T) {
+	for key, ok := range map[string]bool{
+		"acme/api": true, "acme/*": true, "acme/svc-*": true, "acme/a.b_c-*": true,
+		"*/*": false, "*/x": false, "acme/*-svc": false, "acme/a*b": false, "acme/**": false,
+		"acme*/x": false, "acme/": false, "/x": false,
+	} {
+		_, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{"` + key + `":{}}}}`))
+		if (err == nil) != ok {
+			t.Errorf("%s: err = %v, want ok %v", key, err, ok)
+		}
+	}
+	_, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{"acme/*":{},"ACME/*":{}}}}`))
+	if err == nil || !strings.Contains(err.Error(), "listed twice") {
+		t.Errorf("acme/* and ACME/*: err = %v, want listed twice", err)
+	}
+	// A pattern and the exact name it would match are two keys, not a duplicate.
+	if _, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{"acme/*":{},"acme/x":{}}}}`)); err != nil {
+		t.Errorf("acme/* and acme/x: %v", err)
+	}
+}
+
+func TestRepoPatternCopy(t *testing.T) {
+	p, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{
+		"acme/*":{"push":[{"branch":"agent/*"}],"allow":["repo.read"]},
+		"acme/api":{}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := p.GitHub.Repos["acme/*"]
+	r := p.Repo("Acme/Web")
+	if r == nil {
+		t.Fatal("Acme/Web: no entry")
+	}
+	if r == shared {
+		t.Fatal("the shared entry was returned, want a copy")
+	}
+	if r.Name != "Acme/Web" || r.Pattern != "acme/*" {
+		t.Errorf("Name %q Pattern %q, want Acme/Web and acme/*", r.Name, r.Pattern)
+	}
+	if got := r.Label(); got != "Acme/Web (via acme/*)" {
+		t.Errorf("Label() = %q", got)
+	}
+	if len(r.Push) != 1 || r.Push[0].Branch != "agent/*" || !reflect.DeepEqual(r.Allow, []string{"repo.read"}) {
+		t.Errorf("the copy's rules: %+v", r)
+	}
+	if shared.Name != "acme/*" || shared.Pattern != "" {
+		t.Errorf("the shared entry changed: Name %q Pattern %q", shared.Name, shared.Pattern)
+	}
+	if p.Repo("acme/other").Name != "acme/other" {
+		t.Error("a second lookup did not get its own name")
+	}
+	exact := p.Repo("ACME/API")
+	if exact != p.GitHub.Repos["acme/api"] || exact.Pattern != "" || exact.Label() != "acme/api" {
+		t.Errorf("exact: %+v %q", exact, exact.Label())
+	}
+	if p.Repo("acme/") != nil || p.Repo("acme/x/y") != nil {
+		t.Error("a name that is not owner/repo matched a pattern")
+	}
+}
+
+func TestPatternRefusalText(t *testing.T) {
+	p, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{
+		"acme/*":{"push":[{"branch":"agent/*"}]}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := "main"
+	c := fixtureCase{Name: "pattern", DefaultBranch: &main}
+	got := Decide(p.Repo("acme/web"), []Command{{Old: strings.Repeat("0", 40), New: strings.Repeat("1", 40), Ref: "refs/heads/feature"}}, fixtureChecker{t: t, c: c})
+	if len(got) != 1 || got[0].Verdict != Refuse || got[0].Reason != "devc-sbx: no push rule for feature in acme/web (via acme/*)" {
+		t.Errorf("got %+v", got)
 	}
 }

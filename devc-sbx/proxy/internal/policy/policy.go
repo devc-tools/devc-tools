@@ -46,8 +46,10 @@ type Policy struct {
 
 	// opts are the options the policy was parsed with.
 	opts Options
-	// repos keyed by lower-cased "owner/repo".
+	// repos keyed by lower-cased "owner/repo": the exact keys.
 	repos map[string]*Repo
+	// patterns: the "owner/<prefix>*" keys, by their lower-cased prefix ("acme/svc-").
+	patterns map[string]*Repo
 	// byHost: each credentials host's entry.
 	byHost map[string]*Credential
 }
@@ -71,8 +73,20 @@ type Repo struct {
 	// Allow are the repo's API groups (catalog/github.json); none: no API access.
 	Allow []string `json:"allow"`
 
-	// Name is the key as written in the file ("owner/repo").
+	// Name is the repo's name: the key as written in the file ("owner/repo"), or, for an entry
+	// Policy.Repo returns through a pattern key, the name as requested.
 	Name string `json:"-"`
+	// Pattern is the "owner/<prefix>*" key an entry was matched through; "" for an exact key.
+	Pattern string `json:"-"`
+}
+
+// Label names the repo in refusal and reason text: Name, with the pattern it was matched
+// through ("acme/foo (via acme/*)").
+func (r *Repo) Label() string {
+	if r.Pattern == "" {
+		return r.Name
+	}
+	return r.Name + " (via " + r.Pattern + ")"
 }
 
 // Rule is a branch push rule.
@@ -127,7 +141,11 @@ type Egress struct {
 var (
 	// placeholderRe: DEVCSBX_ (devcsbx_ before 2026-12-07) and 40 base62 characters.
 	placeholderRe = regexp.MustCompile(`^(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$`)
-	repoKeyRe     = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
+	// repoNameRe: "owner/repo".
+	repoNameRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
+	// repoKeyRe: a github.repos key, "owner/repo" or "owner/<prefix>*" (one * and only at the
+	// end; the prefix may be empty).
+	repoKeyRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/(?:[A-Za-z0-9._-]+|[A-Za-z0-9._-]*\*)$`)
 )
 
 // Load reads and validates a policy file.
@@ -250,15 +268,20 @@ func (p *Policy) validate() error {
 		return err
 	}
 	p.repos = map[string]*Repo{}
+	p.patterns = map[string]*Repo{}
 	for name, r := range p.GitHub.Repos {
 		if r == nil {
 			return fmt.Errorf("github.repos[%q] is null", name)
 		}
 		if !repoKeyRe.MatchString(name) {
-			return fmt.Errorf("github.repos: %q is not owner/repo", name)
+			return fmt.Errorf("github.repos: %q is not owner/repo or owner/<prefix>*", name)
 		}
 		key := strings.ToLower(name)
-		if _, dup := p.repos[key]; dup {
+		into := p.repos
+		if prefix, ok := strings.CutSuffix(key, "*"); ok {
+			key, into = prefix, p.patterns
+		}
+		if _, dup := into[key]; dup {
 			return fmt.Errorf("github.repos: %q is listed twice (repo names ignore case)", name)
 		}
 		r.Name = name
@@ -291,7 +314,7 @@ func (p *Policy) validate() error {
 		if err := checkGroups(r.Allow, gh.RepoGroupNames(), fmt.Sprintf("github.repos[%q].allow", name), "repo"); err != nil {
 			return err
 		}
-		p.repos[key] = r
+		into[key] = r
 	}
 	if err := p.validateEgress(); err != nil {
 		return err
@@ -327,9 +350,31 @@ func checkPattern(s string) error {
 	return nil
 }
 
-// Repo returns the listed entry for owner/repo (case-insensitive), or nil.
+// Repo returns the listed entry for owner/repo (case-insensitive), or nil: the exact key's, else
+// the entry of the pattern key ("owner/<prefix>*") with the longest prefix that starts the name.
+// A pattern's entry is returned as a copy with Name set to ownerRepo and Pattern to the key; the
+// shared entry is never changed. Entries are never merged: the one chosen is used whole.
 func (p *Policy) Repo(ownerRepo string) *Repo {
-	return p.repos[strings.ToLower(ownerRepo)]
+	lower := strings.ToLower(ownerRepo)
+	if r := p.repos[lower]; r != nil {
+		return r
+	}
+	if len(p.patterns) == 0 || !repoNameRe.MatchString(ownerRepo) {
+		return nil
+	}
+	var best *Repo
+	bestLen := -1
+	for prefix, r := range p.patterns {
+		if len(prefix) > bestLen && strings.HasPrefix(lower, prefix) {
+			best, bestLen = r, len(prefix)
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	c := *best
+	c.Name, c.Pattern = ownerRepo, best.Name
+	return &c
 }
 
 // CanRead reports whether a listed repo may be fetched with the credential.

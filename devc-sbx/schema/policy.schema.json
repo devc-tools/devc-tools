@@ -37,10 +37,10 @@
           }
         },
         "repos": {
-          "description": "Listed repos, keyed owner/repo (compared case-insensitively; a name listed twice in different case is an error).",
+          "description": "Listed repos, keyed owner/repo or owner/<prefix>* (one * and only at the end; the prefix may be empty). Compared case-insensitively; a key listed twice in different case is an error. A repo name uses its exact key, else the pattern key with the longest prefix that starts it; the entry chosen is used whole.",
           "type": "object",
           "propertyNames": {
-            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$"
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/(?:[A-Za-z0-9._-]+|[A-Za-z0-9._-]*\\*)$"
           },
           "additionalProperties": {
             "$ref": "#/$defs/repo"

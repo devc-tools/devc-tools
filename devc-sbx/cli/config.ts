@@ -223,9 +223,40 @@ export interface SandboxConfig {
   };
 }
 
-/** `owner/repo`, as the policy schema's `propertyNames` has it. */
+/** `owner/repo`, an exact repo name (the policy schema's `propertyNames` also takes patterns). */
 export const REPO_KEY_RE =
   /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
+/**
+ * `owner/<prefix>*`, a pattern repo key: one `*`, only at the end; the prefix may be empty. With
+ * {@link REPO_KEY_RE}, what the policy schema's `propertyNames` takes.
+ */
+export const REPO_PATTERN_RE =
+  /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]*\*$/;
+
+/**
+ * The entry for the repo `name` (case-insensitive), as the proxy's `Policy.Repo()` picks it: the
+ * exact key's, else the pattern key's (`owner/<prefix>*`) with the longest prefix that starts the
+ * name; null when none matches (the repo is unlisted). The entry is used whole, never merged.
+ */
+export function matchRepo(
+  repos: Record<string, RepoEntry>,
+  name: string,
+): { key: string; entry: RepoEntry } | null {
+  const lower = name.toLowerCase();
+  let best: string | null = null;
+  for (const key of Object.keys(repos)) {
+    const k = key.toLowerCase();
+    if (k === lower) return { key, entry: repos[key] };
+    if (
+      REPO_PATTERN_RE.test(key) && REPO_KEY_RE.test(name) &&
+      lower.startsWith(k.slice(0, -1)) &&
+      (best === null || key.length > best.length)
+    ) {
+      best = key;
+    }
+  }
+  return best === null ? null : { key: best, entry: repos[best] };
+}
 /** A profile name (`services.github.profiles.<name>`). */
 export const PROFILE_NAME_RE = /^[a-z][a-z0-9-]*$/;
 /** A ref pattern: no character git refuses in a ref name, as the policy schema has it. */
@@ -535,7 +566,9 @@ function readGitHub(
   const seen = new Map<string, string>();
   for (const [name, entry] of Object.entries(reposRaw)) {
     const key = `${where}.repos.${JSON.stringify(name)}`;
-    if (!REPO_KEY_RE.test(name)) fail(key, 'not owner/repo');
+    if (!REPO_KEY_RE.test(name) && !REPO_PATTERN_RE.test(name)) {
+      fail(key, 'not owner/repo or owner/<prefix>*');
+    }
     const lower = name.toLowerCase();
     const other = seen.get(lower);
     if (other !== undefined) {
