@@ -15,6 +15,13 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
+- [devc-sbx-homes](devc-sbx-homes.md) — a sandbox home: a folder holding `.sbx-config/`
+  (`config.jsonc`/`devc.jsonc` merged over the global ones) and `mounts/` (`workspace.source`;
+  absent at creation → volume). Bare `up` anywhere under it starts that sandbox; the home is
+  recorded in `sandbox.json`, so every command on it reads the same layered config. `up PATH` at
+  or inside a home is refused. Config is never read from anywhere a sandbox can write (trust
+  checks). Decided with the user 2026-12-09; ready.
+
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
   only) and a media view with frame playback, tags and layer toggles. Normal blend only at first;
