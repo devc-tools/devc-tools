@@ -232,11 +232,10 @@ Phase 2 — wildcard repo keys (proxy and CLI)
   `matchScore` for repo keys: they have different rules on purpose.
 - **`unlisted`** (`refuse` / `anonymous`) still means "no entry matched", now including "no
   pattern matched".
-- **`devc-sbx-json-surface`'s `githubRepos`** (a pending plan; devc-web-sandboxes uses it to
-  offer repos by their remote) lists repo keys as written. After phase 2 an entry may end in
-  `*`. If that plan is implemented first, phase 2 updates its README text to say entries may be
-  patterns and consumers should match them with the rules above. If phase 2 comes first, tell
-  that plan so (add a line to its Contracts).
+- **`devc-sbx-json-surface`'s `githubRepos`** (a pending plan, run after this one;
+  devc-web-sandboxes uses it to offer repos by their remote) lists repo keys as written, so it
+  will include pattern keys. Its Contracts already state that and the yes/no matching rule for
+  consumers; nothing in this plan builds it.
 - **`profile`** on `RepoEntry` is CLI-only metadata. It is not a `policy.json` field.
 
 ## Validation

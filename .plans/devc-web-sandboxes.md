@@ -46,7 +46,8 @@ ones there. `devc/web/protocol.ts` validates only browser → server messages.
 7. **PR review:** a `PrBackend` that runs the `gh-pr-*` recipes from `devc-bridge/builtin/` in
    the sandbox with its own `gh` (as `pr_host.ts` runs them on the host with the host's `gh`,
    including the per-run policy file it writes, here written into the sandbox's temp dir).
-   `pin(root)` offers a repo when its GitHub remote is in `connection`'s `githubRepos`; grants are
+   `pin(root)` offers a repo when its GitHub remote matches an entry of `connection`'s `githubRepos`
+   (an exact name, or an `owner/<prefix>*` pattern; the rule is in devc-sbx-json-surface's Contracts); grants are
    every PR capability — the proxy's `allow` groups decide what GitHub actually accepts, and a
    refusal comes back as the recipe's error.
 8. **Push:** `git push` of the pinned branch in the sandbox; the proxy's push, tag and workflow

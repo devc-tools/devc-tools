@@ -6,7 +6,8 @@ it cannot get from today's human-readable output: the list of sandboxes, and how
 running one plus which GitHub repos it lists. This plan adds both as versioned JSON on stdout.
 Nothing in devc changes here; devc-web-sandboxes is the consumer.
 
-**Status: ready** (2026-12-10).
+**Status: ready** (2026-12-10), **after [devc-sbx-github-profiles](devc-sbx-github-profiles.md)**:
+that plan lets a `services.github.repos` key end in `*` (`acme/*`), which `githubRepos` reports.
 
 ## Checklist
 
@@ -16,7 +17,7 @@ Nothing in devc changes here; devc-web-sandboxes is the consumer.
       `TAKES_NAME` (its one argument is a NAME, as for `exec`), usage text and per-command help
 - [ ] Unit tests through the fake runner: `ls --json` with no sandboxes, a running and a stopped
       sandbox, an older record; `connection` for a running sandbox (fields from `connection.json`,
-      repos from `applied.json`), a stopped one (same exit and message as `exec`), no
+      repos from `applied.json`, including a pattern key such as `acme/*` reported as written), a stopped one (same exit and message as `exec`), no
       `applied.json` (`githubRepos: []`), outside every home without a NAME (as `exec`)
 - [ ] README: a short "For programs" section naming both commands, their JSON and the
       `version` rule
@@ -96,7 +97,13 @@ resolves it (`sandboxName`). Always JSON; there is no human form.
   `sandboxConnection` returns (devc-core's `ContainerInfo`), so a consumer passing them to
   devc-core's `dockerExecArgv` execs as `devc-sbx exec` does.
 - `githubRepos`: the keys of `services.github.repos` in `applied.json`'s config (what the running
-  proxy enforces), sorted; `[]` when there is no `applied.json` or no GitHub service.
+  proxy enforces), as written, sorted; `[]` when there is no `applied.json` or no GitHub service.
+  A key is an exact `owner/repo` or a pattern `owner/<prefix>*` (one `*`, only at the end;
+  devc-sbx-github-profiles). Profiles are already expanded in `applied.json` and never appear.
+  **A consumer asking "does the proxy have rules for `owner/repo`?"** answers yes when some entry,
+  compared case-insensitively, equals the name, or ends in `*` and the name starts with the part
+  before the `*`. Which entry wins (exact, then longest prefix) only matters for *what* the rules
+  are, which this field does not carry, so a consumer needs only that yes/no test.
 - Not running, unknown, or no NAME outside every home: the error and exit code `exec` gives
   in the same case (today `sandboxConnection`'s `SandboxError`, exit 1, for not running), and
   nothing on stdout.
@@ -104,8 +111,8 @@ resolves it (`sandboxName`). Always JSON; there is no human form.
 ## Concept boundaries
 
 - `connection` is not `exec`: it runs nothing in the sandbox and needs no terminal.
-- `githubRepos` lists the repos the proxy has rules for; it is not the repos cloned in the
-  workspace, and not the `allow` groups (consumers that need groups can use `policy --json`).
+- `githubRepos` lists the repo keys the proxy has rules for, patterns included; it is not the
+  repos cloned in the workspace, not an expansion of a pattern into repo names, and not the `allow` groups (consumers that need groups can use `policy --json`).
 - `<state>/connection.json` is a private state file; `devc-sbx connection` is the public form of
   it. Consumers never read state files.
 
