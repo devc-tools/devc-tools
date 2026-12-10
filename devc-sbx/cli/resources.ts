@@ -7,12 +7,12 @@ import type { SandboxMode } from './names.ts';
 /** The sandbox's name, on its containers, network and volumes. */
 export const LABEL_NAME = 'devc-sbx.name';
 export const LABEL_ROLE = 'devc-sbx.role';
-/** `bind` or `volume`. */
+/** `host` or `volume`. */
 export const LABEL_MODE = 'devc-sbx.mode';
-/** A bind sandbox's folder (bind sandboxes only). */
+/** The sandbox's folder: its home's `mount/`. */
 export const LABEL_FOLDER = 'devc-sbx.folder';
 export const LABEL_PROFILE = 'devc-sbx.profile';
-/** A sandbox made from a sandbox home: the home's path. */
+/** The sandbox home it was made from. */
 export const LABEL_HOME = 'devc-sbx.home';
 /**
  * On a proxy started for the GitHub API capture pass ({@link CAPTURE_ENV}): `github-api`. Absent
@@ -72,25 +72,22 @@ export const HERDR_STATE_TARGET = '/home/vscode/.local/state/herdr-core';
 
 export type Role = 'proxy' | 'sandbox';
 
-/**
- * The labels every container of a sandbox carries; {@link LABEL_FOLDER} for bind only,
- * {@link LABEL_HOME} for a sandbox made from a home.
- */
+/** The labels every container of a sandbox carries. */
 export function containerLabels(
   name: string,
   role: Role,
   mode: SandboxMode,
-  folder: string | null,
+  folder: string,
   profile: string,
-  sandboxHome: string | null = null,
+  sandboxHome: string,
 ): Record<string, string> {
   return {
     [LABEL_NAME]: name,
     [LABEL_ROLE]: role,
     [LABEL_MODE]: mode,
-    ...(mode === 'bind' && folder !== null ? { [LABEL_FOLDER]: folder } : {}),
+    [LABEL_FOLDER]: folder,
     [LABEL_PROFILE]: profile,
-    ...(sandboxHome !== null ? { [LABEL_HOME]: sandboxHome } : {}),
+    [LABEL_HOME]: sandboxHome,
   };
 }
 

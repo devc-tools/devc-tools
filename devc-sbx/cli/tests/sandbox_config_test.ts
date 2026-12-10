@@ -5,12 +5,12 @@ import {
   ACLI_STEP,
   agentNoteText,
   AGENTS_FEATURE,
-  bindWorkspace,
   buildDevcontainerConfig,
   dockerfileText,
   featuresFor,
   GH_FEATURE,
   gitconfigText,
+  hostWorkspace,
   loginEnvText,
   NODE_FEATURE,
   type SandboxSpec,
@@ -23,7 +23,7 @@ const PLACEHOLDER = 'devcsbx_' + 'A'.repeat(40);
 async function spec(f: string, raw: unknown = {}): Promise<SandboxSpec> {
   return {
     config: validateConfig(raw),
-    workspace: bindWorkspace(
+    workspace: hostWorkspace(
       await planFolder(f, { home: '/nonexistent-home' }),
     ),
     placeholder: PLACEHOLDER,
@@ -261,7 +261,7 @@ Deno.test('the gitconfig parses: credential helper, SSH rewrites, safe.directory
 });
 
 Deno.test('the agent note says the API is refused and to clone with git', () => {
-  for (const mode of ['bind', 'volume'] as const) {
+  for (const mode of ['host', 'volume'] as const) {
     const note = agentNoteText(mode, '/workspaces');
     assertStringIncludes(note, 'git clone https://github.com/<owner>/<repo>');
     assertStringIncludes(note, '`gh repo clone`');
@@ -272,7 +272,7 @@ Deno.test('the agent note says the API is refused and to clone with git', () => 
 });
 
 Deno.test('the agent note per workspace mode', () => {
-  const bind = agentNoteText('bind', '/workspaces');
+  const bind = agentNoteText('host', '/workspaces');
   assertStringIncludes(
     bind,
     '- The workspace is /workspaces. Clone other repos, add worktrees and create new repos\n  anywhere in it, e.g. `git clone https://github.com/<owner>/<repo> /workspaces/<repo>`.',
@@ -288,10 +288,18 @@ Deno.test('the agent note per workspace mode', () => {
   );
   assertStringIncludes(vol, '/srv/ws/<repo>');
   assertStringIncludes(vol, 'Work leaves only by `git push`');
-  assertEquals(vol.includes('.git/hooks'), false);
+  // The home's mount/ at /host: for handing files over; its repos frozen.
+  assertStringIncludes(
+    vol,
+    "- /host is a folder on the user's machine for handing files to them; work in /srv/ws, not\n  in /host.",
+  );
+  assertStringIncludes(
+    vol,
+    'read-only on purpose in the repos that were in /host when\n  the sandbox started; a repo you clone or create in /srv/ws is not.',
+  );
 
   // Relative worktrees: the agent is told why `git worktree add` can fail, and to tell the user.
-  const rel = agentNoteText('bind', '/workspaces', { relativeWorktrees: true });
+  const rel = agentNoteText('host', '/workspaces', { relativeWorktrees: true });
   assertStringIncludes(rel, '`git worktree add` fails in such a repo');
   assertStringIncludes(rel, 'Tell the\n  user; do not try to work around it.');
   // A volume sandbox with frozen user mounts names them.
@@ -301,7 +309,7 @@ Deno.test('the agent note per workspace mode', () => {
   });
   assertStringIncludes(
     volMounts,
-    "read-only on purpose in the repos of the user's own mounts",
+    "read-only on purpose in the repos that were in /host, and in the user's own mounts, when",
   );
   assertStringIncludes(volMounts, '`git worktree add` fails');
 });

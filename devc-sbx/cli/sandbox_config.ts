@@ -5,7 +5,7 @@
 
 import { type ConfigObject, mergeConfigs } from '@devc-tools/core/merge.ts';
 import { shellQuote } from '@devc-tools/core/mount_check.ts';
-import { AGENTS, type SandboxConfig } from './config.ts';
+import { AGENTS, HOST_FOLDER_TARGET, type SandboxConfig } from './config.ts';
 import type { SandboxMode } from './names.ts';
 import type { FolderPlan } from './folder.ts';
 import {
@@ -35,13 +35,14 @@ export const CLAUDE_NOTE_PATH = '/etc/claude-code/CLAUDE.md';
 export const LOGIN_ENV_TARGET = '/etc/profile.d/devc-sbx-env.sh';
 
 /**
- * The workspace mount for either mode: a bind sandbox's folder mount and freezes (from its
- * `FolderPlan`), or a volume sandbox's volume at the target and no other mount.
+ * The workspace mount for either mode: in `host` mode the home's `mount/` and its freezes (from
+ * its `FolderPlan`); in `volume` mode the volume at the target, and `mount/` and its freezes at
+ * `/host`.
  */
 export interface WorkspaceSpec {
   mode: SandboxMode;
   /**
-   * The devcontainer CLI's local folder (`--workspace-folder`, `${localWorkspaceFolder}`): a bind
+   * The devcontainer CLI's local folder (`--workspace-folder`, `${localWorkspaceFolder}`): a host
    * sandbox's folder, or a volume sandbox's state `devcontainer/` dir (nothing of it mounted).
    */
   localFolder: string;
@@ -49,14 +50,14 @@ export interface WorkspaceSpec {
   workspaceMount: string;
   /** devcontainer.json's `workspaceFolder`: the workspace's path in the sandbox. */
   workspaceFolder: string;
-  /** The folder's other mounts (repos, freezes); none in volume mode. */
+  /** The folder's other mounts (repos, freezes); in volume mode, the folder at `/host` too. */
   mounts: string[];
 }
 
-/** Bind mode's workspace: the folder plan's mounts. */
-export function bindWorkspace(plan: FolderPlan): WorkspaceSpec {
+/** Host mode's workspace: the folder plan's mounts. */
+export function hostWorkspace(plan: FolderPlan): WorkspaceSpec {
   return {
-    mode: 'bind',
+    mode: 'host',
     localFolder: plan.folder,
     workspaceMount: plan.workspaceMount,
     workspaceFolder: plan.workspaceFolder,
@@ -64,18 +65,24 @@ export function bindWorkspace(plan: FolderPlan): WorkspaceSpec {
   };
 }
 
-/** A volume sandbox's workspace: `volume` at `target`; nothing of `localFolder` is mounted. */
+/**
+ * A volume sandbox's workspace: `volume` at `target`, and the home's `mount/` (`hostPlan`, planned
+ * at `/host`) beside it. Nothing of `localFolder` is mounted.
+ */
 export function volumeWorkspace(
   localFolder: string,
   volume: string,
   target: string,
+  hostPlan: FolderPlan | null = null,
 ): WorkspaceSpec {
   return {
     mode: 'volume',
     localFolder,
     workspaceMount: `type=volume,source=${volume},target=${target}`,
     workspaceFolder: target,
-    mounts: [],
+    mounts: hostPlan === null
+      ? []
+      : [hostPlan.workspaceMount, ...hostPlan.mounts],
   };
 }
 
@@ -356,7 +363,10 @@ export function gitconfigText(
   return lines.join('\n') + '\n';
 }
 
-/** The note the agents read: `target` is the workspace's path in the sandbox. */
+/**
+ * The note the agents read: `target` is the workspace's path in the sandbox; in volume mode the
+ * home's `mount/` is at {@link HOST_FOLDER_TARGET}.
+ */
 export function agentNoteText(
   mode: SandboxMode,
   target: string,
@@ -367,23 +377,24 @@ export function agentNoteText(
     relativeWorktrees?: boolean;
   } = {},
 ): string {
-  const workspace = mode === 'bind'
+  const workspace = mode === 'host'
     ? `- The workspace is ${target}. Clone other repos, add worktrees and create new repos
   anywhere in it, e.g. \`git clone https://github.com/<owner>/<repo> ${target}/<repo>\`. Files
   you write here are also in the user's folder on their machine.`
     : `- The workspace is ${target}, a Docker volume: nothing here is on the user's machine.
   Clone repos into it, e.g. \`git clone https://github.com/<owner>/<repo> ${target}/<repo>\`.
-  Work leaves only by \`git push\`, so push what should be kept.`;
-  const anyFrozen = mode === 'bind' || opts.userMountsFrozen === true;
-  const where = mode === 'bind'
-    ? opts.userMountsFrozen === true
-      ? "the repos that were here, and in the user's own mounts, when\n  the sandbox started"
-      : 'the repos that were here when\n  the sandbox started'
-    : "the repos of the user's own mounts";
-  let frozen = anyFrozen
-    ? `\n- \`.git/config\` and \`.git/hooks\` are read-only on purpose in ${where}; a repo you clone or create here is not.`
-    : '';
-  if (anyFrozen && opts.relativeWorktrees === true) {
+  Work leaves only by \`git push\`, so push what should be kept.
+- ${HOST_FOLDER_TARGET} is a folder on the user's machine for handing files to them; work in ${target}, not
+  in ${HOST_FOLDER_TARGET}.`;
+  const here = mode === 'host' ? 'here' : `in ${HOST_FOLDER_TARGET}`;
+  const where = opts.userMountsFrozen === true
+    ? `the repos that were ${here}, and in the user's own mounts, when\n  the sandbox started`
+    : `the repos that were ${here} when\n  the sandbox started`;
+  let frozen =
+    `\n- \`.git/config\` and \`.git/hooks\` are read-only on purpose in ${where}; a repo you clone or create ${
+      mode === 'host' ? 'here' : `in ${target}`
+    } is not.`;
+  if (opts.relativeWorktrees === true) {
     frozen +=
       '\n- `git worktree add` fails in such a repo until the user enables relative worktrees in it\n' +
       '  on their machine (its read-only `.git/config` needs `extensions.relativeWorktrees`). Tell the\n' +

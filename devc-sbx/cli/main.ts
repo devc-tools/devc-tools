@@ -8,6 +8,7 @@ import {
   down,
   exec,
   init,
+  initHome,
   ls,
   POLICY_USAGE_LINE,
   policyCmd,
@@ -30,11 +31,13 @@ they use (GitHub, Jira, Claude) and applies your rules to every request
 Usage: devc-sbx <command> [options]
 
 Commands:
-  init                                write starter config files to ~/.config/devc-sbx/
-  up      [PATH] [--name NAME]
-                                      start a sandbox, or bring a running one in line with the config
-                                      (PATH: mount that folder; none: a volume of its own)
-  build   [PATH] [--name NAME]
+  init    --global                    write starter config files to ~/.config/devc-sbx/
+  init    (--host | --volume) [--path P]
+                                      make the current folder (or P) a sandbox home
+  up      [--path P] [--name NAME]
+                                      start the home's sandbox, or bring a running one in
+                                      line with the config
+  build   [--path P] [--name NAME]
                                       rebuild a sandbox (up, replacing a running one)
   down    [NAME]                      stop a sandbox (its volumes and state are kept)
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
@@ -49,7 +52,7 @@ Commands:
 Options for every command:
   -h, --help                          show the command's help
 
-NAME defaults to the sandbox for the current folder, else "default".
+NAME defaults to the sandbox of the sandbox home holding the current folder.
 Run "devc-sbx help <command>" or "devc-sbx <command> --help" for details.
 
 Exit codes: 0 ok, 1 failure, 2 bad arguments, config or folder,
@@ -57,9 +60,10 @@ Exit codes: 0 ok, 1 failure, 2 bad arguments, config or folder,
 
 /** Each command's `Usage:` line. */
 const USAGE_LINE: Record<string, string> = {
-  init: 'Usage: devc-sbx init',
-  up: 'Usage: devc-sbx up [PATH] [--name NAME]',
-  build: 'Usage: devc-sbx build [PATH] [--name NAME]',
+  init:
+    'Usage: devc-sbx init --global | devc-sbx init (--host | --volume) [--path P]',
+  up: 'Usage: devc-sbx up [--path P] [--name NAME]',
+  build: 'Usage: devc-sbx build [--path P] [--name NAME]',
   down: 'Usage: devc-sbx down [NAME]',
   rm: 'Usage: devc-sbx rm [NAME] [--yes]',
   status: 'Usage: devc-sbx status [NAME]',
@@ -73,20 +77,40 @@ const USAGE_LINE: Record<string, string> = {
 export const COMMAND_HELP: Record<string, string> = {
   init: `${USAGE_LINE.init}
 
-Writes starter files to ~/.config/devc-sbx/ and never overwrites one that exists:
+Every sandbox comes from a sandbox home: a folder holding .devc-sbx/ (its own
+settings, merged over the global ones) and mount/ (mounted in the sandbox).
+
+--host or --volume makes the current folder (or P; created when missing) a home,
+choosing where its sandbox's workspace is (fixed when the sandbox is created):
+  --host     mount/ is the workspace, at /workspaces (workspace.target); what agents
+             write lands on this machine
+  --volume   a Docker volume of the sandbox's own is the workspace; mount/ is at
+             /host, for handing files back and forth
+It writes .devc-sbx/config.jsonc (setting workspace.mode), .devc-sbx/devc.jsonc and
+mount/. Git repos cloned into mount/ are frozen in the sandbox (git settings read-only).
+A home cannot be /, your home folder, inside a folder a sandbox mounts, or inside
+(or holding) another home.
+
+--global writes the starter files every sandbox uses to ~/.config/devc-sbx/:
   config.jsonc   the services the sandbox may use (GitHub repos, Claude, Jira, your own)
                  and their rules, egress, agents, workspace (target, maxRepos), herdr
-  devc.jsonc     your own devcontainer additions (Features, mounts, settings)`,
+  devc.jsonc     your own devcontainer additions (Features, mounts, settings)
+
+Never overwrites a file that exists.
+
+Options:
+  --global         the global starter files
+  --host           a home whose mount/ is the workspace
+  --volume         a home whose workspace is a volume, mount/ at /host
+  --path P         the folder to make a home (default: the current folder)`,
   up: `${USAGE_LINE.up}
 
-Starts a sandbox. Without PATH, its workspace is a Docker volume of its own and nothing
-on this machine is mounted. With PATH, that folder is mounted read-write as the
-workspace; the git settings of its repos are made read-only.
-
-In a sandbox home (a folder holding .devc-sbx/, here or above), without PATH: the
-home's sandbox, named after it, with .devc-sbx/config.jsonc and devc.jsonc layered over
-the global ones; it mounts the home's mount/ folder (workspace.source), or uses a
-volume when there is none. PATH may not be a home or inside one.
+Starts the sandbox of the sandbox home holding the current folder (or P), named after
+the home; "devc-sbx init" makes a home. Its config is the home's .devc-sbx/config.jsonc
+and devc.jsonc layered over the global ones. The home's mount/ is mounted read-write:
+as the workspace (workspace.mode "host"), or at /host beside a Docker volume
+workspace ("volume"); the git settings of its repos are made read-only. The mode is
+fixed when the sandbox is created.
 
 If the sandbox is already running, brings it in line with the config: service rules
 and credentials are applied to the running proxy, and its Herdr machine is added again
@@ -94,16 +118,17 @@ if it is missing. Changes that need a new container are listed; "devc-sbx build"
 applies them.
 
 Options:
-  --name NAME      the sandbox's name (default: the folder's name with PATH, the
-                   home's in a sandbox home, "default" otherwise); its Herdr
-                   machine is devc-sbx-NAME
+  --path P         a folder in the sandbox home (default: the current folder)
+  --name NAME      the sandbox's name (default: the home's); its Herdr machine is
+                   devc-sbx-NAME. An existing NAME starts that sandbox from anywhere;
+                   a new one is another sandbox from this home (sharing its mount/)
 
 Needs Docker running, and "gh auth login" for GitHub.`,
   build: `${USAGE_LINE.build}
 
 Like up, but replaces a running sandbox. Use it after changing agents, git, image,
 workspace target, services added or removed, a service's credential.target, or
-devc.jsonc, or after adding or removing repos in a mounted folder.`,
+devc.jsonc, or after adding or removing repos in the home's mount/.`,
   down: `${USAGE_LINE.down}
 
 Stops a sandbox and removes its containers. Volumes and state are kept;
@@ -111,7 +136,7 @@ Stops a sandbox and removes its containers. Volumes and state are kept;
   rm: `${USAGE_LINE.rm}
 
 Removes a sandbox with its volumes, state and Herdr machine, after listing them and
-asking. A mounted folder is never touched.
+asking. The sandbox home and its mount/ are never touched.
 
 Options:
   --yes   do not ask (required when not run from a terminal)`,
@@ -154,7 +179,7 @@ const GENERAL_POINTER = [
 
 interface Parsed {
   command: string;
-  /** `up`/`build`'s PATH. */
+  /** `--path` for `init`/`up`/`build`. */
   path?: string;
   /** `--name` for `up`/`build`/`policy`; the NAME argument for the other commands. */
   name?: string;
@@ -167,9 +192,9 @@ interface Parsed {
 }
 
 const FLAGS: Record<string, string[]> = {
-  init: [],
-  up: ['--name'],
-  build: ['--name'],
+  init: ['--global', '--host', '--volume', '--path'],
+  up: ['--path', '--name'],
+  build: ['--path', '--name'],
   down: [],
   rm: ['--yes'],
   status: [],
@@ -179,8 +204,7 @@ const FLAGS: Record<string, string[]> = {
   version: [],
 };
 
-/** Commands whose one argument is a PATH, and those whose one argument is a NAME. */
-const TAKES_PATH = ['up', 'build'];
+/** Commands whose one argument is a NAME. */
 const TAKES_NAME = ['down', 'rm', 'status', 'exec'];
 /** Commands whose one argument is a SERVICE (the sandbox is then --name). */
 const TAKES_SERVICE = ['policy'];
@@ -230,12 +254,13 @@ export function parseArgs(argv: string[]): Parsed {
           `unknown option "${a}" for ${command}`,
         );
       }
-      if (flag === '--name') {
+      if (flag === '--name' || flag === '--path') {
         const v = inline ?? rest[++i];
         if (v === undefined) {
-          throw commandUsageError(command, '--name needs a value');
+          throw commandUsageError(command, `${flag} needs a value`);
         }
-        parsed.name = v;
+        if (flag === '--name') parsed.name = v;
+        else parsed.path = v;
       } else {
         if (inline !== undefined) {
           throw commandUsageError(command, `${flag} takes no value`);
@@ -244,20 +269,47 @@ export function parseArgs(argv: string[]): Parsed {
       }
       continue;
     }
+    if (command === 'up' || command === 'build') {
+      throw commandUsageError(
+        command,
+        `${command} takes no PATH; run it in a sandbox home, or use --path`,
+      );
+    }
     if (
       positional ||
-      !(TAKES_PATH.includes(command) || TAKES_NAME.includes(command) ||
-        TAKES_SERVICE.includes(command))
+      !(TAKES_NAME.includes(command) || TAKES_SERVICE.includes(command))
     ) {
       throw commandUsageError(
         command,
         `unexpected argument "${a}" for ${command}`,
       );
     }
-    if (TAKES_PATH.includes(command)) parsed.path = a;
-    else if (TAKES_SERVICE.includes(command)) parsed.service = a;
+    if (TAKES_SERVICE.includes(command)) parsed.service = a;
     else parsed.name = a;
     positional = true;
+  }
+  if (command === 'init') {
+    const modes = ['--global', '--host', '--volume'].filter((f) =>
+      parsed.flags.has(f)
+    );
+    if (modes.length === 0) {
+      throw commandUsageError(
+        command,
+        'init needs --host or --volume (a sandbox home here), or --global (the global config)',
+      );
+    }
+    if (modes.length > 1) {
+      throw commandUsageError(
+        command,
+        `${modes.join(' and ')} cannot be used together`,
+      );
+    }
+    if (modes[0] === '--global' && parsed.path !== undefined) {
+      throw commandUsageError(
+        command,
+        '--global and --path cannot be used together',
+      );
+    }
   }
   return parsed;
 }
@@ -303,7 +355,11 @@ export async function run(
   const d = deps ?? defaultDeps();
   switch (p.command) {
     case 'init':
-      return await init(d);
+      return p.flags.has('--global') ? await init(d) : await initHome(
+        d,
+        p.flags.has('--host') ? 'host' : 'volume',
+        p.path,
+      );
     case 'up':
       return await up(d, p.path, { name: p.name });
     case 'build':

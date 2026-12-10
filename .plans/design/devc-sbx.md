@@ -1,7 +1,8 @@
 # devc-sbx — design
 
-A devcontainer sandbox for agents, identified by a name, with a Docker volume of its own as its
-workspace or (`up PATH`) a folder mounted, whose GitHub access goes
+A devcontainer sandbox for agents, identified by a name and made from a sandbox home (a folder
+holding its `.devc-sbx/` settings and a `mount/` folder), whose workspace is that `mount/` (host
+mode) or a Docker volume of its own beside `mount/` at `/host` (volume mode), and whose GitHub access goes
 through a credential-injecting MITM proxy. The sandbox never holds a real credential. It holds a
 **placeholder token** that is worthless anywhere but the proxy; the proxy checks each request
 against per-repo rules and, when they allow it, swaps the placeholder for the real credential.
@@ -10,8 +11,8 @@ Inspired by microsandbox's "sandboxes that lie about their secrets"
 injection" row of `.plans/design/devcontainer-agent-sandbox-hardening.md`.
 
 It is meant to be usable by people who do not use devc and do not want to learn containers: they
-need Docker and a logged-in `gh`, write one config file once, and run `devc-sbx up` (or
-`devc-sbx up PATH` for a folder of theirs). devc-core does the container work underneath; nothing of devc's own config is read.
+need Docker and a logged-in `gh`, write one config file once (`devc-sbx init --global`), make a
+home (`devc-sbx init --host` or `--volume`), clone repos into its `mount/` and run `devc-sbx up` there. devc-core does the container work underneath; nothing of devc's own config is read.
 
 The proxy is meant to replace devc-bridge's `gh-*` commands (push and PR review) for sandboxes.
 devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
@@ -35,6 +36,7 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | —     | [devc-sbx-services](../archived/devc-sbx-services.md)          | The service model ([devc-sbx-services.md](devc-sbx-services.md)): `credential.source`/`target`, custom services, group catalogs, one credentials handler (policy `credentials`, version 1); Jira `write` → `allow: ["issue.read"]` (done 2026-12-08) |
 | —     | [devc-sbx-jira-groups](../archived/devc-sbx-jira-groups.md)    | Jira groups beyond `issue.read` from an acli capture pass (built on a machine with Jira access)                                                                                                                                                      |
 | —     | [devc-sbx-homes](../archived/devc-sbx-homes.md)                | Sandbox homes: a folder with `.devc-sbx/` (config layered over the global files) and `mount/` (`workspace.source`; absent: volume); bare `up` anywhere under it; `up PATH` at or in a home refused; trust checks (done 2026-12-09)                    |
+| —     | [devc-sbx-home-only](../archived/devc-sbx-home-only.md)        | Every sandbox is a home made by `init (--host\|--volume) [--path P]` (`init --global`: the global starters); `workspace.mode` in the home's config; `mount/` always mounted (volume mode: at `/host`); `default`, `up PATH`, `workspace.source` removed (done 2026-12-10) |
 | later | (not written)                                                  | GitHub App tokens, release publishing of the image                                                                                                                                                                                                   |
 
 ## Threat model
@@ -60,17 +62,18 @@ craft any HTTP request.
    its own placeholder, and every other placeholder is stripped. On a credential's hosts every
    request is checked, with or without the placeholder; a placeholder in another form is
    refused. A placeholder sent anywhere else is just a string.
-3. **The host should not run anything from a bind-mounted folder without checking it.** In
-   bind mode the folder's contents, git metadata included, are writable by the agent: new
+3. **The host should not run anything from a home's `mount/` without checking it.** In
+   both modes `mount/`'s contents, git metadata included, are writable by the agent: new
    repos, worktrees, `.gitmodules`, ignored files, `.git/info/`. The host should not run
    git there (including prompt and editor git integrations) or project code from there
    without checking first. The freezes keep the git config, hooks and link files of the repos
    that existed at `up` read-only in the sandbox; everything else the agent creates or writes
-   in the folder lands on the host, a trade-off bind mode accepts. Nothing checks it for the
-   user (the git audit was removed; see Decisions). Volume mode keeps agent-written files off
-   the host entirely.
+   in `mount/` lands on the host, a trade-off devc-sbx accepts. Nothing checks it for the
+   user (the git audit was removed; see Decisions). Volume mode keeps the agent's working files
+   off the host; only what it puts in `/host` lands there.
 4. **Nothing the sandbox can write is read as configuration on the host.** Rules and settings live
-   only in `~/.config/devc-sbx/`. The mounted folder's `.devcontainer/` is never read: its
+   only in `~/.config/devc-sbx/` and recorded homes' `.devc-sbx/`, which no sandbox can reach.
+   A `.devcontainer/` in `mount/` is never read: its
    `initializeCommand` runs on the host and its `mounts`/`runArgs` could undo the sandbox. No user
    mount may reach the files devc-sbx reads there (or `~/.cache/devc-sbx/`).
 5. **The proxy's view of GitHub never comes from the sandbox.** Its check clones fetch from
@@ -81,18 +84,19 @@ craft any HTTP request.
 
 ```
 host
- ├─ devc-sbx up [PATH] [--name N] reads ~/.config/devc-sbx/config.jsonc and the user
- │    devcontainer file (devc.jsonc; guarded), and for a sandbox from a sandbox home its
- │    .devc-sbx/ files layered over them; nothing a sandbox can write
+ ├─ devc-sbx up [--path P] [--name N] in a home: reads ~/.config/devc-sbx/config.jsonc and
+ │    the user devcontainer file (devc.jsonc; guarded), with the home's .devc-sbx/ files
+ │    layered over them; nothing a sandbox can write
  │    writes the resolved policy + credential file, starts the two containers
  │    sandbox config = devc-sbx defaults → user devcontainer → sandbox layer
  │
  ├─ docker network devc-sbx-<name>-int  (--internal: no route out)
  │    ├─ sandbox container   HTTPS_PROXY → proxy:3128, GH_TOKEN=<placeholder>, trusts proxy CA
- │    │    └─ /workspaces           workspace.target; per the sandbox's mode:
- │    │                             bind (up PATH): the folder ("host": at its own path),
- │    │                               top level rw, git metadata that existed at up frozen
- │    │                             volume (up): devc-sbx-<name>-workspace; nothing mounted
+ │    │    ├─ /workspaces           workspace.target; per the sandbox's mode:
+ │    │    │                        host: the home's mount/ ("host": at its own path),
+ │    │    │                          top level rw, git metadata that existed at up frozen
+ │    │    │                        volume: devc-sbx-<name>-workspace
+ │    │    └─ /host                 volume mode only: the home's mount/, rw, frozen as above
  │    └─ proxy container     also on the default bridge network → internet
  │         ├─ github.com / api.github.com / uploads.github.com → MITM, rules, inject
  │         ├─ api.anthropic.com (services.claude set) → MITM, Claude placeholder swapped
@@ -111,7 +115,8 @@ host
   devc-sbx-config-contract, `services.github.credential` may name an environment variable, a
   file or another command instead. GitHub App installation tokens
   scoped to the configured repos are a later hardening step.
-- **One global config, no per-sandbox config.** A repo allowed is allowed in every sandbox. Agents
+- **One global config, no per-sandbox config** (since devc-sbx-homes, a home's `.devc-sbx/` is
+  layered over it; see Sandbox homes). A repo allowed is allowed in every sandbox. Agents
   and the workspace target are global settings too. (A narrowing `--only <repo>` flag may come
   later; nothing per-sandbox can widen access.)
 - **A sandbox is a name** (devc-sbx-names, decided with the user 2026-12-07; it replaced "a
@@ -126,6 +131,10 @@ host
   A bind folder may be a repo, or hold many repos and their `<repo>.worktrees/` counterparts,
   and every repo in it gets frozen git metadata; two sandboxes may mount the same folder.
   Greenfield: old folder-hash sandboxes are removed by hand, never migrated.
+  **Replaced by devc-sbx-home-only (2026-12-10):** `default` and `up PATH` are gone; every
+  sandbox comes from a home and is named after it (or `--name`); the record is
+  `{name, mode: host|volume, home, folder}`; commands without a NAME use the home holding the
+  current folder, and outside every home are exit 2.
 - **Repos not listed follow egress** (no setting; `unlisted` cut 2026-12-07). Open egress lets
   public ones through without a credential; an allowlist refuses them; pushes to them are always
   refused. The proxy intercepts only github.com, so `codeload.github.com` and
@@ -174,7 +183,8 @@ host
   absolute worktree links are refused unless the target is `"host"`.
 - **Two workspace modes** (devc-sbx-workspace-modes, decided and built 2026-12-06; chosen by
   PATH since devc-sbx-names, when `workspace.mode` left the config and volume became the
-  default): **bind** (`up PATH`) mounts the folder
+  default; since devc-sbx-home-only the mode is `init`'s choice, written to the home's
+  `workspace.mode`, and "bind" is called **host**): **bind** (`up PATH`) mounts the folder
   read-write, its top level included, so agents add worktrees, repos and clones beside the
   others; the user accepts that agent-written files land in the host folder. The read-only top
   level protected little (a repo could already gain a nested repo or worktree; ignored files,
@@ -301,17 +311,22 @@ rest is in devc-sbx-cli.
 
 ## Sandbox homes — `<folder>/.devc-sbx/`
 
-Built by [devc-sbx-homes](../archived/devc-sbx-homes.md) (2026-12-09); the contract is
-[devc-sbx-config.md § Sandbox homes](devc-sbx-config.md#sandbox-homes). A folder holding
-`.devc-sbx/` is a home: bare `up` anywhere under it makes (or restarts) the sandbox named after
-it, mounting the home's `workspace.source` (default `mount/`) at `workspace.target`, or a volume
-when that folder is absent at creation. The home's `config.jsonc` is merged over the global one,
-its user devcontainer file layered over the global one with devc's merge. The home is in the
-record; every command on that sandbox reads the same layered config wherever it runs. A home owns
-its tree: `up PATH` at or in one is refused. Trust: a home inside a folder any sandbox mounts
-writable (a bind folder, or a user bind recorded in `workspace.json`) is refused, and no mount of
-any sandbox may reach a recorded home's `.devc-sbx/`. An unrecorded `.devc-sbx/` inside a mounted
-folder is ignored, so an agent cannot block `up` by making one.
+Built by [devc-sbx-homes](../archived/devc-sbx-homes.md) (2026-12-09) and made the only kind of
+sandbox by [devc-sbx-home-only](../archived/devc-sbx-home-only.md) (2026-12-10); the contract is
+[devc-sbx-config.md § Sandbox homes](devc-sbx-config.md#sandbox-homes). `devc-sbx init --host`
+or `--volume` (`--path P`, else the current folder) makes a home: `.devc-sbx/config.jsonc` setting
+`workspace.mode`, `.devc-sbx/devc.jsonc` and `mount/`, never overwriting. Bare `up` anywhere
+under it makes (or restarts) the sandbox named after it. `mount/` is always mounted, writable and
+frozen: at `workspace.target` in host mode, at `/host` beside a volume workspace in volume mode.
+A home without `config.jsonc`, without `workspace.mode` or without `mount/` is exit 2 pointing
+at `init`; outside every home `up` is exit 2. The mode is fixed at creation (drift is reported).
+The home's `config.jsonc` is merged over the global one, its user devcontainer file layered over
+the global one with devc's merge. The home is in the record; every command on that sandbox reads
+the same layered config wherever it runs. Trust: a home inside a folder any sandbox mounts
+writable (any recorded home's `mount/`, either mode, or a user bind recorded in
+`workspace.json`) is refused, homes do not nest, and no mount of any sandbox may reach a
+recorded home's `.devc-sbx/`. An unrecorded `.devc-sbx/` inside a mounted folder is ignored, so
+an agent cannot block `up` by making one.
 
 ## User devcontainer — `~/.config/devc-sbx/devc.jsonc`
 

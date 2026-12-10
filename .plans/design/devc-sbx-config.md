@@ -117,34 +117,43 @@ The base image. Default `"mcr.microsoft.com/devcontainers/base:ubuntu"`.
 
 ### `workspace`
 
-Where the workspace is in the sandbox. Whether it is a folder of yours or a Docker volume is not
-a setting: it is the sandbox's, chosen when `up` creates it (`devc-sbx up PATH`: that folder is
-mounted, repos present at `up` have their git config, hooks and worktree links read-only, and
-anything the agent writes lands on your machine; `devc-sbx up`: a Docker volume of the sandbox's
-own, filled by cloning inside, and nothing the agent writes reaches your machine).
+Where the workspace is in the sandbox, and, in a sandbox home's config, the home's mode. Every
+sandbox comes from a [sandbox home](#sandbox-homes), whose `mount/` is always mounted, writable,
+its repos present at `up` with their git config, hooks and worktree links read-only.
 
-- `target`: where it is in the sandbox. Default `"/workspaces"` (matches devc, so agent sessions
-  keyed by path match). An absolute path outside the system and home trees, or `"host"`: the
-  folder at its own path (a sandbox on a folder only; `up` refuses it for a volume sandbox). With
-  a path, worktree links must be relative; `up` offers (on a terminal, default no) to turn
-  relative worktrees on in each frozen repo lacking them, and warns about the rest.
-- `maxRepos`: the most repos and worktrees `up PATH` freezes in a folder; more is refused. A
-  whole number, 1 or more; default `500`.
-- `source`: only in a sandbox home's `.devc-sbx/config.jsonc` (refused in the global file):
-  the home's folder to mount, relative to the home. Default `"mount"`. When it does not exist
-  as `up` creates the sandbox, the sandbox uses a volume. Fixed at creation; a changed value is
-  reported, not applied.
+- `mode`: only in a sandbox home's `.devc-sbx/config.jsonc` (refused in the global file:
+  `config.jsonc: workspace.mode: only a sandbox home's .devc-sbx/config.jsonc may set it`), and
+  required there (`<home>/.devc-sbx/config.jsonc does not set workspace.mode; add "workspace":
+  { "mode": "host" } or "volume"`). `"host"`: `mount/` is the workspace, at `target`; anything
+  the agent writes lands on your machine. `"volume"`: a Docker volume of the sandbox's own is
+  the workspace, at `target`, filled by cloning inside; `mount/` is at `/host`, for handing
+  files back. `devc-sbx init --host|--volume` writes it. Fixed when `up` creates the sandbox; a
+  changed value is reported by `up` and `status`, not applied.
+- `target`: where the workspace is in the sandbox. Default `"/workspaces"` (matches devc, so
+  agent sessions keyed by path match). An absolute path outside the system and home trees, and
+  not `/host`, under it or holding it, or `"host"`: `mount/` at its own path (host mode only;
+  `up` refuses it for a volume sandbox). With a path (and always for `/host`), worktree links
+  must be relative; `up` offers (on a terminal, default no) to turn relative worktrees on in
+  each frozen repo lacking them, and warns about the rest.
+- `maxRepos`: the most repos and worktrees `up` freezes in a home's `mount/`; more is refused.
+  A whole number, 1 or more; default `500`.
+
+`workspace.source` (devc-sbx-homes) is removed: an unknown key.
 
 ## Sandbox homes
 
-A folder holding `.devc-sbx/` is a sandbox home ([devc-sbx-homes](../archived/devc-sbx-homes.md)).
-`devc-sbx up` without PATH anywhere under it starts the sandbox named after it, which mounts
-`workspace.source` (or uses a volume) at `workspace.target`. The home's `config.jsonc` is merged
-over the global file: objects key by key, arrays and scalars replaced, and each
+A folder holding `.devc-sbx/` is a sandbox home ([devc-sbx-homes](../archived/devc-sbx-homes.md),
+made the only kind of sandbox by [devc-sbx-home-only](../archived/devc-sbx-home-only.md)).
+`devc-sbx init (--host | --volume) [--path P]` makes one: `.devc-sbx/config.jsonc` (a commented
+starter setting only `workspace.mode`), `.devc-sbx/devc.jsonc` and `mount/`, none overwritten.
+`devc-sbx up` anywhere under it (or `--path P`) starts the sandbox named after it. A home is
+complete only with `.devc-sbx/config.jsonc` setting `workspace.mode` and a `mount/` folder;
+anything less is exit 2 saying what to run. The home's `config.jsonc` is merged over the global
+file: objects key by key, arrays and scalars replaced, and each
 `services.github.repos."owner/repo"` entry and each `credential` block replaced whole. The two
-`devc.jsonc` files are layered with devc's merge. The home is the sandbox's, recorded when it is
-created: every command on that sandbox reads the same layered config, wherever it runs.
-`up PATH` at or inside a home is refused.
+`devc.jsonc` files are layered with devc's merge. The global file may be absent when the home
+has one. The home is the sandbox's, recorded when it is created: every command on that sandbox
+reads the same layered config, wherever it runs. Homes do not nest.
 
 ## Services
 
@@ -295,6 +304,10 @@ parse is `config.jsonc line <N>: unexpected "<character>"` (`unexpected end of f
 ## Gaps (today's code vs this contract)
 
 None.
+
+Earlier: devc-sbx-home-only (2026-12-10) made every sandbox a home made by `init`, added
+`workspace.mode` (home only) and removed `workspace.source`
+([archived/devc-sbx-home-only.md](../archived/devc-sbx-home-only.md)).
 
 Earlier: devc-sbx-homes (2026-12-09) built sandbox homes, `workspace.source` and the amended
 host-only principle ([archived/devc-sbx-homes.md](../archived/devc-sbx-homes.md)).

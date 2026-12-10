@@ -13,6 +13,7 @@ import { resolvePosix } from '@devc-tools/core/posix.ts';
 import { SandboxError, usageError } from './errors.ts';
 import { containerPathFor, type FolderPlan, isWithin } from './folder.ts';
 import { cacheRoot, CONFIG_DIR_READ_NAMES, configDir } from './paths.ts';
+import { HOST_FOLDER_TARGET } from './config.ts';
 
 type Obj = Record<string, unknown>;
 
@@ -109,7 +110,7 @@ export function riskWarning(
 export interface GuardContext {
   home: string;
   /**
-   * `${localWorkspaceFolder}`: a bind sandbox's folder, or a volume sandbox's state
+   * `${localWorkspaceFolder}`: a host sandbox's folder, or a volume sandbox's state
    * `devcontainer/` dir (under `~/.cache/devc-sbx/`, so a user mount of it is refused).
    */
   folder: string;
@@ -130,9 +131,10 @@ export interface GuardContext {
 }
 
 /**
- * The owned targets of bind mode's `plan` (see the plan's Guards), by their paths in the sandbox
- * (the plan's layout), or of volume mode's workspace at `volumeTarget` (a user mount on or under
- * it is refused).
+ * The owned targets of the home folder's `plan` (see the plan's Guards), by their paths in the
+ * sandbox (the plan's layout: the workspace in host mode, `/host` in volume mode), and of volume
+ * mode's workspace at `volumeTarget` (a user mount on or under it is refused). `/host` is owned
+ * in both modes.
  */
 export function ownedTargetsFor(
   plan: FolderPlan | null,
@@ -144,6 +146,7 @@ export function ownedTargetsFor(
     '/etc/gitconfig',
     '/etc/claude-code',
     '/run/devc-sbx',
+    HOST_FOLDER_TARGET,
   ]);
   if (volumeTarget !== null) {
     ownedTargets.add(volumeTarget);

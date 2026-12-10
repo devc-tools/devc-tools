@@ -210,8 +210,9 @@ export function fakeDeps(
     runner,
     devcontainer,
     home,
-    // Outside every bind sandbox's folder: `[NAME]` resolves to `default` unless a test sets it.
-    cwd: home,
+    // `<home>/../default`: a test that makes a sandbox home there (commands_test's `setup`) gets
+    // it as the current folder's sandbox, `default`; elsewhere it is no home at all.
+    cwd: `${home.slice(0, home.lastIndexOf('/'))}/default`,
     out: (l) => lines.push(l),
     err: (l) => errs.push(l),
     platform: 'darwin',

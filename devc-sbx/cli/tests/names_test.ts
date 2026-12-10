@@ -1,9 +1,11 @@
 import { assertEquals, assertRejects, assertThrows } from '@std/assert';
 import {
   checkName,
-  DEFAULT_NAME,
+  listSandboxEntries,
   listSandboxes,
   nameFromFolder,
+  NO_SANDBOX_HERE,
+  OlderRecordError,
   readSandboxRecord,
   resolveName,
   writeSandboxRecord,
@@ -58,27 +60,36 @@ Deno.test('nameFromFolder: lowercased, other characters to -, leading ones dropp
   );
 });
 
-Deno.test('the record: written, read back, damaged is exit 1; listSandboxes skips dirs without one', async () => {
+Deno.test('the record: written, read back, damaged is exit 1, older exit 2; listSandboxes skips dirs without one', async () => {
   await withTemp(async (home) => {
     assertEquals(await readSandboxRecord(home, 'acme'), null);
     assertEquals(await listSandboxes(home), []);
     await writeSandboxRecord(home, {
       name: 'acme',
-      mode: 'bind',
-      folder: '/u/acme',
+      mode: 'host',
+      home: '/u/acme',
+      folder: '/u/acme/mount',
     });
-    await writeSandboxRecord(home, { name: 'default', mode: 'volume' });
+    await writeSandboxRecord(home, {
+      name: 'default',
+      mode: 'volume',
+      home: '/u/default',
+      folder: '/u/default/mount',
+    });
     const paths = statePaths(home, 'acme');
     assertEquals(
       JSON.parse(await Deno.readTextFile(paths.record)),
-      { name: 'acme', mode: 'bind', folder: '/u/acme' },
+      { name: 'acme', mode: 'host', home: '/u/acme', folder: '/u/acme/mount' },
     );
     assertEquals((await Deno.stat(paths.record)).mode! & 0o777, 0o644);
     assertEquals(await readSandboxRecord(home, 'default'), {
       name: 'default',
       mode: 'volume',
+      home: '/u/default',
+      folder: '/u/default/mount',
     });
-    // An old folder-hash state dir, and a dir of a damaged record: skipped.
+    // An old folder-hash state dir, a dir of a damaged record and an older record: skipped by
+    // listSandboxes; listSandboxEntries names the older one.
     await Deno.mkdir(`${home}/.cache/devc-sbx/0123456789ab`, {
       recursive: true,
     });
@@ -87,16 +98,29 @@ Deno.test('the record: written, read back, damaged is exit 1; listSandboxes skip
       statePaths(home, 'broken').record,
       '{"name":"other","mode":"volume"}',
     );
+    await Deno.mkdir(`${home}/.cache/devc-sbx/old`);
+    await Deno.writeTextFile(
+      statePaths(home, 'old').record,
+      '{"name":"old","mode":"bind","folder":"/u/old"}',
+    );
     assertEquals((await listSandboxes(home)).map((r) => r.name), [
       'acme',
       'default',
     ]);
+    assertEquals(
+      (await listSandboxEntries(home)).map((e) =>
+        'older' in e ? `${e.name} (older)` : e.name
+      ),
+      ['acme', 'default', 'old (older)'],
+    );
     for (
       const text of [
         'not json',
         '{"name":"broken","mode":"clone"}',
         '{"name":"other","mode":"volume"}',
-        '{"name":"broken","mode":"bind"}',
+        '{"name":"broken","mode":"host","home":"/h"}',
+        '{"name":"broken","mode":"host","folder":"/h/mount"}',
+        '{"name":"broken","mode":"volume","home":"h","folder":"/h/mount"}',
       ]
     ) {
       await Deno.writeTextFile(statePaths(home, 'broken').record, text);
@@ -104,32 +128,47 @@ Deno.test('the record: written, read back, damaged is exit 1; listSandboxes skip
         () => readSandboxRecord(home, 'broken'),
         SandboxError,
       );
-      assertEquals(err.code, 1);
+      assertEquals(err.code, 1, text);
       assertEquals(
         err.message,
         `the sandbox's state is missing or damaged; run "devc-sbx build"`,
       );
     }
+    for (
+      const text of [
+        '{"name":"broken","mode":"bind","folder":"/u/b"}',
+        '{"name":"broken","mode":"volume"}',
+      ]
+    ) {
+      await Deno.writeTextFile(statePaths(home, 'broken').record, text);
+      const err = await assertRejects(
+        () => readSandboxRecord(home, 'broken'),
+        OlderRecordError,
+      );
+      assertEquals(err.code, 2);
+      assertEquals(
+        err.message,
+        'sandbox "broken" was made by an older devc-sbx; "devc-sbx rm broken" removes it',
+      );
+    }
   });
 });
 
-Deno.test('resolveName: explicit; the bind folder holding the cwd (deepest wins); two on one folder; else default', async () => {
+Deno.test('resolveName: explicit; the home holding the cwd (deepest wins); two from one home; else exit 2', async () => {
   await withTemp(async (t) => {
     const home = `${t}/home`;
     const code = `${t}/code`;
-    await Deno.mkdir(`${code}/acme/api/src`, { recursive: true });
+    await Deno.mkdir(`${code}/acme/mount/api/src`, { recursive: true });
     await Deno.mkdir(`${t}/elsewhere`);
-    await writeSandboxRecord(home, {
-      name: 'code',
-      mode: 'bind',
-      folder: code,
-    });
-    await writeSandboxRecord(home, {
-      name: 'acme',
-      mode: 'bind',
-      folder: `${code}/acme`,
-    });
-    await writeSandboxRecord(home, { name: 'scratch', mode: 'volume' });
+    const rec = (name: string, h: string) =>
+      writeSandboxRecord(home, {
+        name,
+        mode: 'host',
+        home: h,
+        folder: `${h}/mount`,
+      });
+    await rec('code', code);
+    await rec('acme', `${code}/acme`);
 
     assertEquals(
       await resolveName(home, `${t}/elsewhere`, 'scratch'),
@@ -137,20 +176,21 @@ Deno.test('resolveName: explicit; the bind folder holding the cwd (deepest wins)
     );
     assertEquals(await resolveName(home, `${code}/acme`, 'x'), 'x');
     assertEquals(await resolveName(home, code), 'code');
-    // In a repo inside the folder; nested bind folders: the deepest.
-    assertEquals(await resolveName(home, `${code}/acme/api/src`), 'acme');
-    assertEquals(await resolveName(home, `${t}/elsewhere`), DEFAULT_NAME);
+    // In a repo inside the home's mount/; nested homes: the deepest.
+    assertEquals(await resolveName(home, `${code}/acme/mount/api/src`), 'acme');
+    const none = await assertRejects(
+      () => resolveName(home, `${t}/elsewhere`),
+      SandboxError,
+    );
+    assertEquals(none.code, 2);
+    assertEquals(none.message, NO_SANDBOX_HERE);
     // Through a symlink: the real path.
     await Deno.symlink(`${code}/acme`, `${t}/link`);
-    assertEquals(await resolveName(home, `${t}/link/api`), 'acme');
+    assertEquals(await resolveName(home, `${t}/link/mount`), 'acme');
 
-    await writeSandboxRecord(home, {
-      name: 'acme-2',
-      mode: 'bind',
-      folder: `${code}/acme`,
-    });
+    await rec('acme-2', `${code}/acme`);
     const err = await assertRejects(
-      () => resolveName(home, `${code}/acme/api`),
+      () => resolveName(home, `${code}/acme/mount/api`),
       SandboxError,
     );
     assertEquals(err.code, 2);

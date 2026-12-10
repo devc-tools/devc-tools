@@ -1,6 +1,7 @@
-// Sandbox homes: a folder holding `.devc-sbx/` (its config, layered over the global config) and,
-// optionally, the folder to mount (`workspace.source`, default `mount`). `up` without PATH
-// anywhere under a home starts the sandbox made from it; the home is recorded in `sandbox.json`.
+// Sandbox homes: a folder holding `.devc-sbx/` (its config, layered over the global config, with
+// `workspace.mode`) and `mount/` (mounted writable by every sandbox from it), made by
+// `devc-sbx init`. Every sandbox comes from a home: `up` anywhere under one starts the sandbox
+// made from it; the home is recorded in `sandbox.json`.
 //
 // Config is never read from anywhere a sandbox can write: a home inside a folder some sandbox
 // mounts writable is refused ({@link assertHomeTrusted}), and no sandbox may mount a known home's
@@ -51,7 +52,7 @@ export async function findSandboxHome(start: string): Promise<string | null> {
 export function assertHomeAllowed(sandboxHome: string, home: string): void {
   if (sandboxHome === '/' || sandboxHome === home) {
     throw usageError(
-      `${homeConfigDir(sandboxHome)}: a sandbox home cannot be ${
+      `a sandbox home cannot be ${
         sandboxHome === '/' ? '/ (the whole disk)' : `your home folder ${home}`
       }; put it in a project folder`,
     );
@@ -65,22 +66,21 @@ export function assertHomeAllowed(sandboxHome: string, home: string): void {
   }
 }
 
-/** A folder some sandbox mounts writable: its bind folder, or a writable user bind source. */
+/** A folder some sandbox mounts writable: its home's `mount/`, or a writable user bind source. */
 export interface MountedFolder {
   name: string;
   folder: string;
 }
 
 /**
- * Every folder a sandbox mounts writable, by the records (bind folders) and each sandbox's
- * `workspace.json` (`userBinds`, the user file's writable bind sources at its last `up`).
+ * Every folder a sandbox mounts writable, by the records (each home's `mount/`, in both modes)
+ * and each sandbox's `workspace.json` (`userBinds`, the user file's writable bind sources at its
+ * last `up`).
  */
 export async function writableMounts(home: string): Promise<MountedFolder[]> {
   const out: MountedFolder[] = [];
   for (const r of await listSandboxes(home)) {
-    if (r.mode === 'bind' && r.folder !== undefined) {
-      out.push({ name: r.name, folder: r.folder });
-    }
+    out.push({ name: r.name, folder: r.folder });
     for (const b of await recordedUserBinds(home, r.name)) {
       out.push({ name: r.name, folder: b });
     }
@@ -133,9 +133,7 @@ export async function knownHomeConfigDirs(
   extra: string | null = null,
 ): Promise<string[]> {
   const homes = new Set<string>();
-  for (const r of await listSandboxes(home)) {
-    if (r.home !== undefined) homes.add(r.home);
-  }
+  for (const r of await listSandboxes(home)) homes.add(r.home);
   if (extra !== null) homes.add(extra);
   return [...homes].sort().map(homeConfigDir);
 }
@@ -152,6 +150,32 @@ export function assertFolderClearOfHomes(
     if (isWithin(folder, c) || isWithin(c, folder)) {
       throw usageError(
         `refusing to mount ${folder}: it reaches ${c}, a sandbox home's config, which a sandbox must never reach`,
+      );
+    }
+  }
+}
+
+/**
+ * Refuses (exit 2) making `sandboxHome` a home when it is inside another home, or holds a recorded
+ * one: a home cannot nest.
+ */
+export async function assertHomeNotNested(
+  sandboxHome: string,
+  home: string,
+): Promise<void> {
+  if (sandboxHome !== '/') {
+    const parent = sandboxHome.slice(0, sandboxHome.lastIndexOf('/')) || '/';
+    const outer = await findSandboxHome(parent);
+    if (outer !== null) {
+      throw usageError(
+        `${sandboxHome} is inside the sandbox home ${outer}; a home cannot be inside another`,
+      );
+    }
+  }
+  for (const r of await listSandboxes(home)) {
+    if (r.home !== sandboxHome && isWithin(sandboxHome, r.home)) {
+      throw usageError(
+        `${sandboxHome} holds the sandbox home ${r.home}; a home cannot hold another`,
       );
     }
   }

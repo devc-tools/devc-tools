@@ -14,10 +14,10 @@ unless an installed one is current. `~/.config/devc-sbx/config.jsonc` is "the co
 
 ## Sandbox basics
 
-- [ ] `devc-sbx up` with the `init` config: volume sandbox `default`, workspace at `/workspaces`
-- [ ] `devc-sbx up ~/code-sbx` (a folder of repos): bind mode at `/workspaces`, repos and worktrees
-      frozen (their `.git/config` and hooks read-only in the sandbox)
-- [ ] `workspace.target: "host"` on a folder: everything at its own host path
+- [ ] `devc-sbx init --global`, then `devc-sbx init --host --path ~/sbx/t2`, clone repos into
+      `~/sbx/t2/mount/`, `cd ~/sbx/t2 && devc-sbx up`: host mode at `/workspaces`, repos and
+      worktrees frozen (their `.git/config` and hooks read-only in the sandbox)
+- [ ] `workspace.target: "host"` in a host home's config: everything at its own host path
 - [ ] A volume sandbox: clone inside, `down`, `up` again: the clone is still there; `devc-sbx rm`
       lists unpushed work and removes the volume
 - [ ] Podman as Docker: `up`, `exec`, `down`
@@ -143,21 +143,25 @@ names the method and path). `up` applies a changed `allow` to a running sandbox.
 - [ ] A company site (the capture ran on a free personal site): the same paths, no other
       request refused
 
-## Sandbox homes (devc-sbx-homes)
+## Sandbox homes (devc-sbx-homes, devc-sbx-home-only)
 
-- [ ] `/tmp/h/.devc-sbx/config.jsonc` adding one repo, `/tmp/h/mount/aaa` a repo:
-      `cd /tmp/h/mount/aaa && devc-sbx up` → sandbox `h`, `home: /tmp/h (config: config.jsonc +
-      .devc-sbx/config.jsonc)`, bind on `/tmp/h/mount` at `/workspaces`; `/workspaces/aaa` in
-      the sandbox; `devc-sbx policy` lists both files' repos; `status` from `/tmp/h` shows the
-      `home:` line; `ls` shows `(home /tmp/h)`
-- [ ] `devc-sbx up .` in `/tmp/h` and in `/tmp/h/mount/aaa`: both exit 2 naming the home
-- [ ] A home with no `mount/`: `up` there makes a volume sandbox named after it
+- [ ] `devc-sbx init --volume --path ~/sbx/t1 && cd ~/sbx/t1 && devc-sbx up`: `/workspaces` is a
+      volume, `/host` is `~/sbx/t1/mount`; a file written to `/host/x` appears on the Mac
+- [ ] A repo cloned into a volume home's `mount/`: frozen at `/host/<repo>` (its `.git/config`
+      read-only in the sandbox)
+- [ ] `/tmp/h` a host home (`init --host`) whose config adds one repo, `/tmp/h/mount/aaa` a repo:
+      `cd /tmp/h/mount/aaa && devc-sbx up` → sandbox `h`, `home: /tmp/h (host; config:
+      config.jsonc + .devc-sbx/config.jsonc)`, `mount /tmp/h/mount at /workspaces`;
+      `/workspaces/aaa` in the sandbox; `devc-sbx policy` lists both files' repos; `status` from
+      `/tmp/h` shows the `home:` line; `ls` shows the home
+- [ ] Edit `workspace.mode` after `up`: `status` shows the drift line; `rm` then `up` applies it
+- [ ] `devc-sbx up` in `~/Downloads`: exit 2 pointing at `init`; `devc-sbx up ~/x`: exit 2 (no PATH)
 - [ ] `up --name h2` in `/tmp/h`: a second sandbox with the same config; bare `status` there
       asks for a name
 - [ ] `/tmp/h/.devc-sbx/devc.jsonc` with a `containerEnv` value: it is in the sandbox, over the
       global file's
-- [ ] In a sandbox on `~/code-sbx`, `mkdir -p /workspaces/x/.devc-sbx`; on the host
-      `cd ~/code-sbx/x && devc-sbx up` → refused (inside a folder the sandbox mounts);
-      `devc-sbx up ~/code-sbx` still works
-- [ ] With the home `/tmp/h` recorded, `devc-sbx up /tmp` → refused (reaches `/tmp/h/.devc-sbx`)
+- [ ] In the sandbox `h`, `mkdir -p /workspaces/x/.devc-sbx`; on the host
+      `cd /tmp/h/mount/x && devc-sbx up` → refused (inside a folder the sandbox mounts);
+      `cd /tmp/h && devc-sbx up` still works
+- [ ] `devc-sbx init --host --path /tmp/h/mount/y` → refused (inside another home)
 - [ ] `devc-sbx policy --config` in `/tmp/h`: the layered config's rules

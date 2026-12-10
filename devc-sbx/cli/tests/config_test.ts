@@ -6,9 +6,11 @@ import {
 } from '@std/assert';
 import {
   DEFAULT_IMAGE,
+  homeStarterConfig,
   initConfig,
   loadConfig,
   parseConfig,
+  parseConfigText,
   reservedRootOf,
   STARTER_CONFIG,
   validateConfig,
@@ -40,7 +42,7 @@ Deno.test('an empty config takes every default', () => {
     git: {},
     herdr: 'prompt',
     image: DEFAULT_IMAGE,
-    workspace: { target: '/workspaces', maxRepos: 500, source: 'mount' },
+    workspace: { target: '/workspaces', maxRepos: 500, mode: null },
     services: {
       github: {
         credential: { source: { command: ['gh', 'auth', 'token'] } },
@@ -148,7 +150,7 @@ Deno.test('a full config is kept as written', () => {
   assertEquals(c.agents, ['claude', 'pi']);
   assertEquals(c.git, { name: 'A B', email: 'a@b.c' });
   assertEquals(c.image, 'ubuntu:24.04');
-  assertEquals(c.workspace, { target: 'host', maxRepos: 20, source: 'mount' });
+  assertEquals(c.workspace, { target: 'host', maxRepos: 20, mode: null });
 });
 
 Deno.test('each config error names its key', () => {
@@ -225,13 +227,13 @@ Deno.test('a JSONC syntax error names the file, the line and what was unexpected
   assertEquals(end.message, 'config.jsonc line 2: unexpected end of file');
 });
 
-Deno.test('a missing config suggests devc-sbx init; init writes once', async () => {
+Deno.test('a missing config suggests devc-sbx init --global; init writes once', async () => {
   await withTemp(async (home) => {
     const err = await assertRejects(() => loadConfig(home), SandboxError);
     assertEquals(err.code, 2);
     assertEquals(
       err.message,
-      `no config at ${home}/.config/devc-sbx/config.jsonc; run "devc-sbx init"`,
+      `no config at ${home}/.config/devc-sbx/config.jsonc; run "devc-sbx init --global"`,
     );
 
     const first = await initConfig(home);
@@ -342,7 +344,7 @@ Deno.test('workspace.target: /workspaces by default; "host" or a plain absolute 
   assertEquals(validateConfig({ workspace: {} }).workspace, {
     target: '/workspaces',
     maxRepos: 500,
-    source: 'mount',
+    mode: null,
   });
   assertEquals(
     validateConfig({ workspace: { target: 'host' } }).workspace.target,
@@ -401,23 +403,70 @@ Deno.test('workspace.target: /workspaces by default; "host" or a plain absolute 
       '/home/vscode',
       '/home/vscode/code',
       '/opt',
+      '/host',
+      '/host/x',
     ]
   ) {
     refuses({ workspace: { target: reserved } }, 'workspace.target');
   }
+  assertStringIncludes(
+    assertThrows(
+      () => validateConfig({ workspace: { target: '/host/x' } }),
+      SandboxError,
+    ).message,
+    "overlaps /host, where a volume sandbox mounts its home's mount/",
+  );
+  assertEquals(
+    validateConfig({ workspace: { target: '/hostile' } }).workspace.target,
+    '/hostile',
+  );
   assertEquals(reservedRootOf('/lib32/x'), '/lib*');
   assertEquals(reservedRootOf('/workspaces'), null);
   assertEquals(reservedRootOf('/srv/etc'), null);
 });
 
-Deno.test('workspace.mode is an unknown key; maxRepos is a whole number, 1 or more', () => {
-  for (const mode of ['bind', 'volume']) {
+Deno.test('workspace.mode: only in a home config, host or volume; source is unknown; maxRepos is a whole number, 1 or more', () => {
+  for (const mode of ['host', 'volume']) {
     const err = assertThrows(
       () => validateConfig({ workspace: { mode } }),
       SandboxError,
     );
     assertEquals(err.code, 2);
-    assertEquals(err.message, 'config.jsonc: workspace.mode: unknown key');
+    assertEquals(
+      err.message,
+      "config.jsonc: workspace.mode: only a sandbox home's .devc-sbx/config.jsonc may set it",
+    );
+    assertEquals(
+      validateConfig({ workspace: { mode } }, { homeConfig: true }).workspace
+        .mode,
+      mode,
+    );
+  }
+  for (const bad of ['bind', 'Host', '', 7]) {
+    assertThrows(
+      () => validateConfig({ workspace: { mode: bad } }, { homeConfig: true }),
+      SandboxError,
+      'workspace.mode',
+    );
+  }
+  for (const homeConfig of [false, true]) {
+    assertEquals(
+      assertThrows(
+        () =>
+          validateConfig({ workspace: { source: 'mount' } }, { homeConfig }),
+        SandboxError,
+      ).message,
+      'config.jsonc: workspace.source: unknown key',
+    );
+  }
+  // The home starter validates as a home config and sets only the mode.
+  for (const mode of ['host', 'volume'] as const) {
+    const raw = parseConfigText(homeStarterConfig(mode), 'h');
+    assertEquals(raw, { workspace: { mode } });
+    assertEquals(
+      validateConfig(raw, { homeConfig: true }).workspace.mode,
+      mode,
+    );
   }
   assertEquals(validateConfig({}).workspace.maxRepos, 500);
   assertEquals(

@@ -2,13 +2,13 @@ import { assertEquals, assertThrows } from '@std/assert';
 import { COMMAND_HELP, errorText, parseArgs, run, USAGE } from '../main.ts';
 import { SandboxError } from '../errors.ts';
 
-Deno.test('commands, PATH, NAME and flags', () => {
+Deno.test('commands, --path, NAME and flags', () => {
   assertEquals(parseArgs(['up']), {
     command: 'up',
     flags: new Set<string>(),
     cmd: [],
   });
-  assertEquals(parseArgs(['up', 'dir', '--name', 'acme']), {
+  assertEquals(parseArgs(['up', '--path', 'dir', '--name', 'acme']), {
     command: 'up',
     path: 'dir',
     name: 'acme',
@@ -21,7 +21,7 @@ Deno.test('commands, PATH, NAME and flags', () => {
     flags: new Set<string>(),
     cmd: [],
   });
-  assertEquals(parseArgs(['build', '--name', 'x', 'dir']), {
+  assertEquals(parseArgs(['build', '--name', 'x', '--path=dir']), {
     command: 'build',
     path: 'dir',
     name: 'x',
@@ -66,6 +66,51 @@ Deno.test('commands, PATH, NAME and flags', () => {
     cmd: [],
   });
   assertEquals(parseArgs(['policy', '--config']).flags, new Set(['--config']));
+  // init: exactly one of --global, --host, --volume; --path with the last two.
+  assertEquals(parseArgs(['init', '--global']).flags, new Set(['--global']));
+  assertEquals(parseArgs(['init', '--host', '--path', 'p']), {
+    command: 'init',
+    path: 'p',
+    flags: new Set(['--host']),
+    cmd: [],
+  });
+  assertEquals(parseArgs(['init', '--volume']).flags, new Set(['--volume']));
+});
+
+Deno.test('init without a choice, or with two, is exit 2 naming them', () => {
+  const msg = (argv: string[]) => {
+    const err = assertThrows(() => parseArgs(argv), SandboxError);
+    assertEquals(err.code, 2);
+    return err.message.split('\n')[0];
+  };
+  assertEquals(
+    msg(['init']),
+    'init needs --host or --volume (a sandbox home here), or --global (the global config)',
+  );
+  assertEquals(
+    msg(['init', '--path', 'x']),
+    'init needs --host or --volume (a sandbox home here), or --global (the global config)',
+  );
+  assertEquals(
+    msg(['init', '--host', '--volume']),
+    '--host and --volume cannot be used together',
+  );
+  assertEquals(
+    msg(['init', '--global', '--host']),
+    '--global and --host cannot be used together',
+  );
+  assertEquals(
+    msg(['init', '--global', '--path', 'x']),
+    '--global and --path cannot be used together',
+  );
+  assertEquals(
+    msg(['up', 'dir']),
+    'up takes no PATH; run it in a sandbox home, or use --path',
+  );
+  assertEquals(
+    msg(['build', '.']),
+    'build takes no PATH; run it in a sandbox home, or use --path',
+  );
 });
 
 Deno.test('bad arguments are exit 2; -p/--profile is not taken', () => {
@@ -75,7 +120,12 @@ Deno.test('bad arguments are exit 2; -p/--profile is not taken', () => {
       ['nope'],
       ['up', '-p', 'work'],
       ['up', '--profile', 'work'],
-      ['up', 'a', 'b'],
+      ['up', 'a'],
+      ['up', '--path'],
+      ['up', '--host'],
+      ['up', '--volume'],
+      ['up', '--mount'],
+      ['init', '--global=1'],
       ['up', '--max-repos', '10'],
       ['build', '--max-repos=10'],
       ['up', '--name'],
@@ -128,11 +178,13 @@ they use (GitHub, Jira, Claude) and applies your rules to every request
 Usage: devc-sbx <command> [options]
 
 Commands:
-  init                                write starter config files to ~/.config/devc-sbx/
-  up      [PATH] [--name NAME]
-                                      start a sandbox, or bring a running one in line with the config
-                                      (PATH: mount that folder; none: a volume of its own)
-  build   [PATH] [--name NAME]
+  init    --global                    write starter config files to ~/.config/devc-sbx/
+  init    (--host | --volume) [--path P]
+                                      make the current folder (or P) a sandbox home
+  up      [--path P] [--name NAME]
+                                      start the home's sandbox, or bring a running one in
+                                      line with the config
+  build   [--path P] [--name NAME]
                                       rebuild a sandbox (up, replacing a running one)
   down    [NAME]                      stop a sandbox (its volumes and state are kept)
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
@@ -147,7 +199,7 @@ Commands:
 Options for every command:
   -h, --help                          show the command's help
 
-NAME defaults to the sandbox for the current folder, else "default".
+NAME defaults to the sandbox of the sandbox home holding the current folder.
 Run "devc-sbx help <command>" or "devc-sbx <command> --help" for details.
 
 Exit codes: 0 ok, 1 failure, 2 bad arguments, config or folder,
@@ -246,7 +298,7 @@ Deno.test('usage errors: three lines on stderr, exit 2', async () => {
   const up = (first: string) =>
     [
       first,
-      'Usage: devc-sbx up [PATH] [--name NAME]',
+      'Usage: devc-sbx up [--path P] [--name NAME]',
       'Run "devc-sbx up --help" for details.',
     ].join('\n');
   assertEquals(await cli(['up', '--force']), {
@@ -255,8 +307,8 @@ Deno.test('usage errors: three lines on stderr, exit 2', async () => {
     code: 2,
   });
   assertEquals(
-    (await cli(['up', 'a', 'b'])).err,
-    up('devc-sbx: unexpected argument "b" for up'),
+    (await cli(['up', 'a'])).err,
+    up('devc-sbx: up takes no PATH; run it in a sandbox home, or use --path'),
   );
   assertEquals(
     (await cli(['up', '--name'])).err,

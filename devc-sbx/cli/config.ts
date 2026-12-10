@@ -8,6 +8,7 @@ import { isNotFound } from '@devc-tools/core/errors.ts';
 import {
   configPathForProfile,
   DEFAULT_PROFILE,
+  homeConfigDir,
   homeConfigPath,
 } from './paths.ts';
 import { SandboxError, usageError } from './errors.ts';
@@ -96,8 +97,19 @@ export const DEFAULT_IMAGE = 'mcr.microsoft.com/devcontainers/base:ubuntu';
 export const HOST_TARGET = 'host';
 /** `workspace.target`'s default: where devc mounts projects. */
 export const DEFAULT_TARGET = '/workspaces';
-/** `workspace.source`'s default: the sandbox home's folder to mount. */
-export const DEFAULT_SOURCE = 'mount';
+/**
+ * Where a volume-mode sandbox mounts its home's `mount/` folder (copy-out to this machine). Not
+ * {@link HOST_TARGET}, which is a `workspace.target` value.
+ */
+export const HOST_FOLDER_TARGET = '/host';
+
+/**
+ * `workspace.mode`, set only in a sandbox home's config and fixed when the sandbox is created:
+ * `host` (the home's `mount/` is the workspace) or `volume` (a Docker volume is the workspace,
+ * `mount/` is at {@link HOST_FOLDER_TARGET}).
+ */
+export type WorkspaceMode = 'host' | 'volume';
+export const WORKSPACE_MODES: readonly WorkspaceMode[] = ['host', 'volume'];
 
 /** `services.github.credential`'s default: the host's `gh` login. */
 export const DEFAULT_GITHUB_CREDENTIAL: CredentialSource = {
@@ -178,11 +190,11 @@ export interface SandboxConfig {
    * sandbox's folder there, everything in it at `<target>/<path relative to the folder>`; a
    * volume sandbox's volume there; default `/workspaces`) or {@link HOST_TARGET} (a bind
    * sandbox's folder and everything in it at their own host paths; refused at `up` for a volume
-   * sandbox). `maxRepos`: how many repos and worktrees `up PATH` freezes in a folder at most.
-   * `source`: a sandbox home's folder to mount, relative to the home (set only in a home's
-   * config; default {@link DEFAULT_SOURCE}); absent when the sandbox is created: a volume.
+   * sandbox). `maxRepos`: how many repos and worktrees `up` freezes in the home's `mount/` at
+   * most. `mode`: the home's {@link WorkspaceMode} (set only in a home's config; null when no
+   * home config is layered).
    */
-  workspace: { target: string; maxRepos: number; source: string };
+  workspace: { target: string; maxRepos: number; mode: WorkspaceMode | null };
   /**
    * The services the proxy holds credentials for: the built-ins, and the custom services (any
    * other name under `services`) by name.
@@ -363,6 +375,15 @@ function mountTarget(v: unknown, key: string): string {
     fail(key, `"${s}" must be an absolute path or "${HOST_TARGET}"`);
   }
   if (s === '/') fail(key, 'must not be /');
+  if (
+    s === HOST_FOLDER_TARGET || s.startsWith(`${HOST_FOLDER_TARGET}/`) ||
+    HOST_FOLDER_TARGET.startsWith(`${s}/`)
+  ) {
+    fail(
+      key,
+      `"${s}" overlaps ${HOST_FOLDER_TARGET}, where a volume sandbox mounts its home's mount/; pick a path such as /workspaces`,
+    );
+  }
   if (s.slice(1).split('/').some((p) => p === '' || p === '.' || p === '..')) {
     fail(key, `"${s}" must be a plain path (no //, . or ..)`);
   }
@@ -378,29 +399,6 @@ function mountTarget(v: unknown, key: string): string {
     );
   }
   return s;
-}
-
-/**
- * `workspace.source`: a relative folder path inside the home (one or more plain segments), never
- * the home's config dir.
- */
-function sourcePath(v: unknown, key: string): string {
-  const s = str(v, key);
-  if (s.startsWith('/')) {
-    fail(key, `"${s}" must be relative to the sandbox home`);
-  }
-  const parts = s.replace(/\/$/, '').split('/');
-  if (parts.some((p) => p === '' || p === '.' || p === '..')) {
-    fail(key, `"${s}" must be a plain relative path (no //, . or ..)`);
-  }
-  // deno-lint-ignore no-control-regex
-  if (/[,"\x00-\x1f\x7f]/.test(s)) {
-    fail(key, `"${s}" must not contain a comma, quote or control character`);
-  }
-  if (parts[0] === '.devc-sbx') {
-    fail(key, `"${s}" is the sandbox home's config dir`);
-  }
-  return parts.join('/');
 }
 
 /** One git identity value: a single line. */
@@ -562,7 +560,7 @@ function credentialLabel(name: string): string {
  */
 /**
  * Validates a config and fills in the defaults. `homeConfig`: the text is (or includes) a sandbox
- * home's config, the only place `workspace.source` may be set.
+ * home's config, the only place `workspace.mode` may be set.
  */
 export function validateConfig(
   raw: unknown,
@@ -645,16 +643,21 @@ export function validateConfig(
   if (/\s/.test(image)) fail('image', 'must not contain whitespace');
 
   const workspaceRaw = obj(raw.workspace, 'workspace');
-  onlyKeys(workspaceRaw, ['target', 'maxRepos', 'source'], 'workspace');
-  if (workspaceRaw.source !== undefined && !opts.homeConfig) {
+  onlyKeys(workspaceRaw, ['target', 'maxRepos', 'mode'], 'workspace');
+  if (workspaceRaw.mode !== undefined && !opts.homeConfig) {
     fail(
-      'workspace.source',
+      'workspace.mode',
       "only a sandbox home's .devc-sbx/config.jsonc may set it",
     );
   }
-  const source = workspaceRaw.source === undefined
-    ? DEFAULT_SOURCE
-    : sourcePath(workspaceRaw.source, 'workspace.source');
+  let mode: WorkspaceMode | null = null;
+  if (workspaceRaw.mode !== undefined) {
+    const m = str(workspaceRaw.mode, 'workspace.mode');
+    if (!(WORKSPACE_MODES as readonly string[]).includes(m)) {
+      fail('workspace.mode', `"${m}" must be "host" or "volume"`);
+    }
+    mode = m as WorkspaceMode;
+  }
   const target = workspaceRaw.target === undefined
     ? DEFAULT_TARGET
     : mountTarget(workspaceRaw.target, 'workspace.target');
@@ -755,7 +758,7 @@ export function validateConfig(
     git,
     herdr: herdr as HerdrMode,
     image,
-    workspace: { target, maxRepos, source },
+    workspace: { target, maxRepos, mode },
     services,
   };
 }
@@ -766,7 +769,7 @@ export function parseConfig(text: string, where: string): SandboxConfig {
 }
 
 /** JSONC text (comments and trailing commas allowed) parsed; exit 2 naming `label` and the line. */
-function parseConfigText(text: string, label: string): unknown {
+export function parseConfigText(text: string, label: string): unknown {
   const errors: ParseError[] = [];
   const raw = parse(text, errors, {
     allowTrailingComma: true,
@@ -796,7 +799,7 @@ export async function loadConfig(
     text = await Deno.readTextFile(path);
   } catch (err) {
     if (isNotFound(err)) {
-      throw usageError(`no config at ${path}; run "devc-sbx init"`);
+      throw usageError(`no config at ${path}; run "devc-sbx init --global"`);
     }
     throw err;
   }
@@ -881,8 +884,9 @@ export interface LoadedConfig {
  * The config of a sandbox made from the home `sandboxHome` (null: none): the global file, with
  * the home's `.devc-sbx/config.jsonc` merged over it ({@link mergeConfigRaw}). An error names the
  * file it is in; one only the merge gives names both (`config.jsonc + <home file>`). With no file
- * at all: `missing: 'error'` is the `devc-sbx init` refusal, `'defaults'` the defaults. Does not
- * check that the home can be trusted (`home.ts`'s `assertHomeTrusted`).
+ * at all: `missing: 'error'` is the `devc-sbx init` refusal, `'defaults'` the defaults. A home
+ * must be complete ({@link assertHomeComplete}). Does not check that the home can be trusted
+ * (`home.ts`'s `assertHomeTrusted`): run that first.
  */
 export async function loadSandboxConfig(
   home: string,
@@ -893,12 +897,17 @@ export async function loadSandboxConfig(
   const homePath = sandboxHome === null ? null : homeConfigPath(sandboxHome);
   const globalText = await readIfExists(globalPath);
   const homeText = homePath === null ? null : await readIfExists(homePath);
+  if (sandboxHome !== null && homeText === null) {
+    throw incompleteHome(sandboxHome, 'no config.jsonc');
+  }
   if (homeText === null) {
     if (globalText === null) {
       if (opts.missing === 'defaults') {
         return { config: validateConfig({}), files: [] };
       }
-      throw usageError(`no config at ${globalPath}; run "devc-sbx init"`);
+      throw usageError(
+        `no config at ${globalPath}; run "devc-sbx init --global"`,
+      );
     }
     return {
       config: parseConfig(globalText, globalPath),
@@ -920,13 +929,11 @@ export async function loadSandboxConfig(
   } catch (err) {
     homeAlone = relabel(err, homeLabel);
   }
+  let config: SandboxConfig;
   try {
-    return {
-      config: validateConfig(mergeConfigRaw(globalRaw, homeRaw), {
-        homeConfig: true,
-      }),
-      files,
-    };
+    config = validateConfig(mergeConfigRaw(globalRaw, homeRaw), {
+      homeConfig: true,
+    });
   } catch (err) {
     throw homeAlone ??
       relabel(
@@ -934,12 +941,27 @@ export async function loadSandboxConfig(
         globalText === null ? homeLabel : `${CONFIG_FILE} + ${homeLabel}`,
       );
   }
+  if (config.workspace.mode === null) {
+    throw usageError(
+      `${homeLabel} does not set workspace.mode; add "workspace": { "mode": "host" } or "volume"`,
+    );
+  }
+  return { config, files };
+}
+
+/** Exit 2: a `.devc-sbx/` that is not a complete sandbox home, and how to finish it. */
+export function incompleteHome(sandboxHome: string, why: string): SandboxError {
+  return usageError(
+    `${
+      homeConfigDir(sandboxHome)
+    }/ is not a complete sandbox home (${why}); run "devc-sbx init --host" or "--volume" there`,
+  );
 }
 
 /** The commented starter `devc-sbx init` writes. It validates as is and equals the defaults. */
 export const STARTER_CONFIG =
-  `// devc-sbx config: the only file devc-sbx reads. Every sandbox uses it.
-// Nothing inside the folder you sandbox is read as configuration. No secrets here: a service's
+  `// devc-sbx config: every sandbox uses it; a sandbox home's .devc-sbx/config.jsonc is merged
+// over it. Nothing inside the folder a sandbox mounts is read as configuration. No secrets here: a service's
 // "credential" says where the credential comes from, never the credential itself.
 {
   // ---- Sandbox ---------------------------------------------------------------------------
@@ -968,16 +990,15 @@ export const STARTER_CONFIG =
   // The base image the sandbox is built from.
   // "image": "${DEFAULT_IMAGE}",
   "workspace": {
-    // Where the workspace is in the sandbox. "devc-sbx up" (no PATH, the default) mounts a
-    // Docker volume of the sandbox's own there, filled by cloning in the sandbox; nothing of
-    // this machine is mounted and work leaves only by push. "devc-sbx up PATH" mounts that
-    // folder there instead, and everything in it at <target>/<its path in the folder>; what
-    // agents write lands in it on this machine. "/workspaces" matches devc, so agent sessions
-    // keyed by the path match devc's; worktree links must then be relative ("git worktree
-    // repair --relative-paths"). "host": the folder at its own path (a folder only, not a
-    // volume).
+    // Where the workspace is in the sandbox. A sandbox home's "workspace.mode" (set by
+    // "devc-sbx init --host" or "--volume", in the home's own config) says what is there: the
+    // home's mount/ folder ("host"; what agents write lands on this machine), or a Docker volume
+    // of the sandbox's own ("volume"; the home's mount/ is then at ${HOST_FOLDER_TARGET}). "/workspaces"
+    // matches devc, so agent sessions keyed by the path match devc's; worktree links must then
+    // be relative ("git worktree repair --relative-paths"). "host": mount/ at its own path
+    // ("host" mode only).
     "target": "${DEFAULT_TARGET}"
-    // The most repos and worktrees "devc-sbx up PATH" freezes in a folder.
+    // The most repos and worktrees "devc-sbx up" freezes in a home's mount/.
     // "maxRepos": ${DEFAULT_MAX_REPOS}
   },
 
@@ -1097,6 +1118,39 @@ export async function writeNewFile(
     throw err;
   }
   return true;
+}
+
+/**
+ * The starter `devc-sbx init --host|--volume` writes as a home's `.devc-sbx/config.jsonc`. Its one
+ * setting is `workspace.mode`; it validates as a home config and repeats no global default.
+ */
+export function homeStarterConfig(mode: WorkspaceMode): string {
+  return `// devc-sbx sandbox home config: merged over ~/.config/devc-sbx/config.jsonc for this home's
+// sandboxes. Objects merge key by key; a list or a single value here replaces the global one; a
+// repo under services.github.repos and a service's "credential" are replaced whole. Only what
+// this sandbox needs differently belongs here. "devc-sbx policy --config" shows the result.
+{
+  "workspace": {
+    // Fixed when the sandbox is created (a later change is reported, not applied; "devc-sbx rm",
+    // then "devc-sbx up"):
+    //   "host":   this home's mount/ is the workspace, at workspace.target (/workspaces); what
+    //             agents write there lands on this machine.
+    //   "volume": a Docker volume of the sandbox's own is the workspace; this home's mount/ is at
+    //             ${HOST_FOLDER_TARGET}, for handing files back and forth.
+    // Git repos in mount/ are frozen either way (their git settings read-only in the sandbox).
+    "mode": "${mode}"
+  }
+
+  // A repo only this sandbox may push to, for example:
+  // ,"services": {
+  //   "github": {
+  //     "repos": {
+  //       "OWNER/REPO": { "push": [{ "branch": "agent/*" }] }
+  //     }
+  //   }
+  // }
+}
+`;
 }
 
 /** Writes the starter config unless one exists. Never overwrites. */

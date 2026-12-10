@@ -1,24 +1,27 @@
 # devc-sbx
 
-A safe place to let a coding agent work on your code. `devc-sbx up` starts a sandbox — a
-container, which is like a small separate computer running on yours — whose workspace is a
-Docker volume of its own; `devc-sbx up PATH` starts one around a folder of yours instead (see
-[the workspace](#the-workspace-bind-or-volume)). Each sandbox has a name (`default`, or the
-folder's). The agent can edit the files there, run commands and use git and GitHub, but:
+A safe place to let a coding agent work on your code. A sandbox — a container, which is like a
+small separate computer running on yours — comes from a [sandbox home](#sandbox-homes): a folder
+`devc-sbx init` makes, holding the sandbox's settings (`.devc-sbx/`) and a `mount/` folder for
+the repos it works on. `devc-sbx up` in the home starts it, named after the home. In a host-mode
+home `mount/` is the workspace; in a volume-mode home the workspace is a Docker volume of its own
+and `mount/` is a folder for handing files back (see
+[the workspace](#the-workspace-host-or-volume)). The agent can edit the files there, run commands
+and use git and GitHub, but:
 
 - **It never holds your GitHub credential.** It gets a stand-in token that only works through a
   proxy devc-sbx runs beside it. The proxy holds your real token and uses it only for what your
   rules allow: fetching the repos you list, and pushing to the branches you list. Your Claude
   token can be held the same way ([Claude without a login](#claude-without-a-login)).
-- **It cannot change the git settings of your repos.** In a volume sandbox (the default) nothing
-  it writes is on your computer at all; its work leaves only by `git push`. In a sandbox on a
-  folder (bind mode) every repo's `.git/config` and `.git/hooks` are read-only inside the
-  sandbox; what it creates or writes in the folder is on your computer, so look before you run
-  git or project code there (see [Bind mode](#bind-mode)).
+- **It cannot change the git settings of your repos.** Every repo in the home's `mount/` has its
+  `.git/config` and `.git/hooks` read-only inside the sandbox. What it writes in `mount/` is on
+  your computer, so look before you run git or project code there (see
+  [Host mode](#host-mode)). In a volume sandbox it works in the volume, and its work leaves by
+  `git push` (or what it puts in `mount/`).
 - **Nothing it can write configures it.** Settings live in `~/.config/devc-sbx/` on your
-  computer (`config.jsonc`, and optionally your own devcontainer settings in `devc.jsonc`), and
-  for a [sandbox home](#sandbox-homes) in that folder's `.devc-sbx/`, beside the folder the
-  sandbox mounts, never in it. The sandbox cannot see or change any of them.
+  computer (`config.jsonc`, and optionally your own devcontainer settings in `devc.jsonc`), and in
+  each [sandbox home](#sandbox-homes)'s `.devc-sbx/`, beside the `mount/` folder the sandbox
+  mounts, never in it. The sandbox cannot see or change any of them.
 
 You do not need to know Docker or devcontainers to use it.
 
@@ -49,17 +52,22 @@ checkout's source no longer matches.
 ## Quick start
 
 ```sh
-devc-sbx init          # writes ~/.config/devc-sbx/config.jsonc and devc.jsonc
-# edit it: list the GitHub repos the agent may use under services.github (see below)
-devc-sbx up            # start the sandbox "default": a Docker volume, nothing of yours mounted
-devc-sbx exec -- git clone https://github.com/<owner>/<repo> /workspaces/<repo>
-devc-sbx exec          # open a shell inside it; run your agent there (e.g. `claude`)
-devc-sbx down          # stop it (the volume keeps the work)
+devc-sbx init --global # writes ~/.config/devc-sbx/config.jsonc and devc.jsonc
+# edit it: list the GitHub repos every sandbox may use under services.github (see below)
 
-devc-sbx up ~/code/my-project   # or a sandbox on a folder, named "my-project"
-cd ~/code/my-project && devc-sbx exec   # commands without a NAME use the folder's sandbox
-devc-sbx ls            # every sandbox: name, mode, state, workspace
+mkdir -p ~/sbx/acme && cd ~/sbx/acme
+devc-sbx init --host   # a sandbox home: .devc-sbx/ (its settings) and mount/ (its workspace)
+git clone https://github.com/<owner>/<repo> mount/<repo>
+devc-sbx up            # start the sandbox "acme": mount/ at /workspaces, its repos' git config read-only
+devc-sbx exec          # open a shell inside it; run your agent there (e.g. `claude`)
+devc-sbx down          # stop it
+
+devc-sbx init --volume --path ~/sbx/scratch   # or a home whose workspace is a Docker volume
+devc-sbx up --path ~/sbx/scratch
+devc-sbx ls            # every sandbox: name, mode, state, home
 ```
+
+Commands without a NAME use the sandbox of the home holding the current folder.
 
 ## The config file
 
@@ -68,7 +76,7 @@ devc-sbx ls            # every sandbox: name, mode, state, workspace
 every sandbox; a [sandbox home](#sandbox-homes) can add its own on top. Comments are allowed.
 
 The file has two parts: the **sandbox** settings first (alphabetical), then **`services`**, one block per service
-whose credential the proxy holds (`github` first; see [Services](#services)). `devc-sbx init` writes a commented starter in
+whose credential the proxy holds (`github` first; see [Services](#services)). `devc-sbx init --global` writes a commented starter in
 this order.
 
 ```jsonc
@@ -175,11 +183,10 @@ this order.
     be `"*"`. Nor can it cover a configured service's hosts (`api.anthropic.com` with
     `services.claude`, `api.atlassian.com` and the site with `services.jira`, a custom service's
     `hosts`): the service's own rules govern those, and an allowlist need not list them.
-- **`workspace`**: where the workspace is in the sandbox (`target`), and the most repos and
-  worktrees `up PATH` freezes in a folder (`maxRepos`, default 500); see
-  [the workspace](#the-workspace-bind-or-volume). Whether a sandbox mounts a folder is not a
-  setting: `up PATH` does, `up` alone does not (in a [sandbox home](#sandbox-homes), its
-  `workspace.source` folder decides; only a home's config may set `source`).
+- **`workspace`**: where the workspace is in the sandbox (`target`), the most repos and
+  worktrees `up` freezes in a home's `mount/` (`maxRepos`, default 500), and, in a
+  [sandbox home](#sandbox-homes)'s config only, its `mode` (`"host"` or `"volume"`, required
+  there; `devc-sbx init` writes it); see [the workspace](#the-workspace-host-or-volume).
 - **`git`**: the name and email for commits made in the sandbox. Without it, your own git config's
   `user.name` and `user.email` are used.
 
@@ -268,7 +275,8 @@ private  refused (this machine and the local network)
   Jira cloud id is not known yet: paths keep `{cloudId}`).
 - **`--json`** prints the same rules as data: every group of every service with `applied`, the
   config key that turns it on, and each service's credential source.
-- **`--name NAME`** picks the sandbox (default: the one for the current folder, else `default`).
+- **`--name NAME`** picks the sandbox (default: the one of the home holding the current folder).
+  Outside every home, `--config` shows the global file alone.
 - `⚠` lines are the catalogs' notes on groups that reach further than their name suggests;
   groups, descriptions and notes are in [proxy/catalog/](proxy/catalog/). An unknown group in
   `allow` ends with the `devc-sbx policy` command that lists them.
@@ -594,7 +602,7 @@ HTTPS API on hosts you name, whose token the proxy holds.
 
 For the usual devcontainer knobs — Features (e.g. Docker inside the sandbox), extra mounts,
 `postCreateCommand`, `remoteUser`, VS Code customizations, a Claude home —
-write a devcontainer.json-style file at `~/.config/devc-sbx/devc.jsonc` (`devc-sbx init` writes a
+write a devcontainer.json-style file at `~/.config/devc-sbx/devc.jsonc` (`devc-sbx init --global` writes a
 commented one). It is added to every sandbox, between devc-sbx's own defaults and the sandbox's
 own settings, which always win.
 
@@ -603,8 +611,8 @@ own settings, which always win.
   keep one. An empty or comment-only file adds nothing. `devc-sbx status` names the file in use.
 - **devcontainer.json keys only.** devc's own settings (`baselineFeatures`, `gitProtect`,
   `bridgeClientMount`, `$replace`) are refused: devc-sbx does not read devc's settings or its
-  `~/.config/devc/` files, and never the folder's `.devcontainer/`.
-- **`${localWorkspaceFolder}` is the sandbox's folder** (bind mode), which the agent can write.
+  `~/.config/devc/` files, and never a `.devcontainer/` in `mount/`.
+- **`${localWorkspaceFolder}` is the home's `mount/`** (host mode), which the agent can write.
   In a volume sandbox it is the sandbox's own state directory
   (`~/.cache/devc-sbx/<name>/devcontainer`), which a mount may not reach. Keep files this file
   points at (a seccomp profile, a script) in `~/.config/devc-sbx/` and reference them as
@@ -689,8 +697,8 @@ the devcontainer CLI's merged configuration, which adds what Features and the im
 - `image`, `build`, `dockerFile`, `context`, `workspaceMount`, `workspaceFolder`,
   `dockerComposeFile`, `service`, `runServices`; `--name`; `devc-sbx.*` labels, also in a
   `--label-file`;
-- a mount on the folder, a repo, inside any `.git`, on or inside the volume workspace's target, or
-  on `/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`; also on or inside the git metadata
+- a mount on the home's `mount/` (or `/host`), a repo, inside any `.git`, on or inside the volume
+  workspace's target, or on `/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`; also on or inside the git metadata
   frozen for one of your own mounts (see [Your mounts of git repos](#your-mounts-of-git-repos-frozen));
 - a writable mount of your home folder;
 - a writable bind mount a Feature (or the image) declares whose source is a git repo or holds one:
@@ -700,16 +708,16 @@ the devcontainer CLI's merged configuration, which adds what Features and the im
 ### Your mounts of git repos: frozen
 
 A writable bind mount in your file (`mounts`, `runArgs` `-v` or `--mount`) whose source is a git
-repo, or a folder holding repos, gets the same freezes as the sandbox's folder: `up` walks the
-source as it walks the folder, and mounts every repo's, worktree's and bare repo's `.git/config`,
+repo, or a folder holding repos, gets the same freezes as the home's `mount/`: `up` walks the
+source as it walks `mount/`, and mounts every repo's, worktree's and bare repo's `.git/config`,
 `hooks` and worktree pointers read-only, at their paths under the mount's target. Your mount itself
 stays as you wrote it. `up` and `status` show one line for each:
 
 ```
-  mount ~/work/web at /workspaces/web · 1 repo frozen
+mount ~/work/web at /workspaces/web · 1 repo frozen
 ```
 
-The folder's refusals apply, naming your file and the mount: a `.git` that is a link, a worktree
+`mount/`'s refusals apply, naming your file and the mount: a `.git` that is a link, a worktree
 whose pointers disagree, more than `workspace.maxRepos` repos in the source, and, when the target
 is not the source's own path, a git dir outside the source or an absolute worktree pointer (mount
 the source at its own path, `target` = `source`, to keep absolute pointers working). A mount inside
@@ -753,7 +761,7 @@ the image: your own `hc` copies itself in, through `devc-sbx exec`, so there is 
 published port and no egress entry. Install `hc` on your computer from
 <https://releases.herdr.dev/core/install.sh>, or with the Herdr app.
 
-A sandbox's Herdr machine is `devc-sbx-<name>` (`devc-sbx-default`, `devc-sbx-my-project`).
+A sandbox's Herdr machine is `devc-sbx-<name>` (`devc-sbx-acme`, `devc-sbx-my-project`).
 `up` (and `build`) asks your `hc` whether it is added (`hc machine ls --json`: a `--via` machine
 with that name whose command execs this sandbox), and acts on the `herdr` key of
 `config.jsonc`:
@@ -799,14 +807,18 @@ sandbox. A newer `hc` never updates a machine on its own: the app says
 ## Commands
 
 ```
-devc-sbx init                       write starter config.jsonc and devc.jsonc (never overwrites)
-devc-sbx up [PATH] [--name NAME]    start a sandbox (PATH: on that folder; none: a volume), or
-                                    bring a running one in line with the config
-devc-sbx build [PATH] [--name NAME] rebuild a sandbox (up, replacing a running one)
+devc-sbx init --global              write starter config.jsonc and devc.jsonc (never overwrites)
+devc-sbx init (--host | --volume) [--path P]
+                                    make the current folder (or P) a sandbox home
+devc-sbx up [--path P] [--name NAME]
+                                    start the home's sandbox, or bring a running one in line
+                                    with the config
+devc-sbx build [--path P] [--name NAME]
+                                    rebuild a sandbox (up, replacing a running one)
 devc-sbx down [NAME]                stop a sandbox (its volumes and state are kept)
 devc-sbx rm [NAME] [--yes]          remove a sandbox with its volumes and state (asks first)
 devc-sbx status [NAME]              a sandbox, its workspace, its policy and what it does not match yet
-devc-sbx ls                         every sandbox: name, mode, state, workspace
+devc-sbx ls                         every sandbox: name, mode, state, home
 devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]
                                     the rules the proxy enforces (SERVICE: every group, applied marked)
 devc-sbx exec [NAME] [-- cmd…]      a shell (or a command) in a sandbox
@@ -819,22 +831,24 @@ the error, the usage line and where the help is, on stderr (exit 2).
 
 **Names.** A sandbox is its name: its containers, network and volumes are `devc-sbx-<name>-…`,
 its state `~/.cache/devc-sbx/<name>/`, its hostname `<name>` and its Herdr machine
-`devc-sbx-<name>`. `up` without PATH is the volume sandbox `default` (in a
-[sandbox home](#sandbox-homes): the home's sandbox, named after the home); `up PATH` is a sandbox on
-that folder named after it (lowercased, characters other than `a-z0-9.-` as `-`, leading ones
-that are not a letter or digit dropped, at most 23); `--name NAME` picks another (`a-z`, `0-9`,
-`.` and `-`, starting with a letter or digit, at most 23). Two sandboxes may mount the same
-folder (`up . --name acme-2`).
+`devc-sbx-<name>`. `up` starts the sandbox of the [sandbox home](#sandbox-homes) holding the
+current folder (or `--path P`), named after the home (lowercased, characters other than
+`a-z0-9.-` as `-`, leading ones that are not a letter or digit dropped, at most 23); `--name NAME`
+picks another (`a-z`, `0-9`, `.` and `-`, starting with a letter or digit, at most 23), a second
+sandbox from the same home sharing its `mount/`. Outside every home, `up` is exit 2 pointing at
+`devc-sbx init`, unless `--name` names an existing sandbox, which starts as it was created. `up`
+takes no PATH argument (`--path` says which home).
 
-Whether a sandbox mounts a folder, and which, is fixed when it is created. `up` (or
-`up --name NAME`) without PATH restarts it as it was; `up` with another PATH for a name that has
-a folder, or with any PATH for a volume sandbox, is refused (exit 2): pick another name, or
-`devc-sbx rm` it first. `up` refuses a sandbox whose folder is gone, too.
+A sandbox's mode is fixed when it is created: a later edit of `workspace.mode` is reported by `up`
+and `status`, not applied (`devc-sbx rm`, then `up`). `up` refuses a sandbox whose home or
+`mount/` is gone.
 
 The other commands take a NAME (`policy` as `--name NAME`: its argument is a service). Without
-one, they use the sandbox on a folder holding the current
-folder (the deepest, if folders are nested; two sandboxes on that same folder need a NAME), else
-`default`. A NAME with no sandbox is exit 2 (`no sandbox named <name>; "devc-sbx ls" lists them`).
+one, they use the sandbox of the home holding the current folder (the deepest; two sandboxes
+from that home need a NAME). Outside every home, or in a home whose sandbox is not created yet,
+that is exit 2. A NAME with no sandbox is exit 2 (`no sandbox named <name>; "devc-sbx ls" lists
+them`). A sandbox made by an older devc-sbx (before homes) is exit 2 for every command but `ls`
+(which marks it) and `rm` (which removes it).
 
 Exit codes: 0 ok (also `rm` declined); 1 something failed; 2 bad arguments, config, or a folder
 that cannot be protected, or a credential file others can read; 3 Docker or `gh` missing, not
@@ -850,18 +864,20 @@ warnings (`devc-sbx: warning: …`) and errors (`devc-sbx: …`), so `devc-sbx u
 the result. What to run next is a blank line and `command   note` rows:
 
 ```
-$ devc-sbx up ~/code/acme
+~/sbx/acme$ devc-sbx up
 Starting the sandbox…                                   # stderr
 Up: acme
-  bind ~/code/acme at /workspaces · 2 repos, 1 worktree frozen
+  home: ~/sbx/acme (host; config: config.jsonc + .devc-sbx/config.jsonc)
+  mount ~/sbx/acme/mount at /workspaces · 2 repos, 1 worktree frozen
   services: github (2 repos), claude, jira (issue.read)
   herdr: added as devc-sbx-acme
 
-  devc-sbx exec acme    open a shell
-  devc-sbx status acme  rules, mounts and services in full
+  devc-sbx exec    open a shell
+  devc-sbx status  rules, mounts and services in full
 ```
 
-`up` prints a short summary: the workspace, each of your `devc.jsonc` mounts whose repos it froze
+`up` prints a short summary: the home, the workspace (in volume mode the volume, then
+`mount ~/sbx/x/mount at /host · …`), each of your `devc.jsonc` mounts whose repos it froze
 (`mount ~/work/web at /workspaces/web · 1 repo frozen`), the services and Herdr. The full policy is
 in `status`.
 
@@ -896,73 +912,75 @@ with.
 
 `rm` removes what `down` does, then every Docker volume labelled with the sandbox's name (the
 volume workspace, the herdr-core state) and its state in `~/.cache/devc-sbx/<name>/`. It never
-touches a sandbox's folder, the proxy's shared `devc-sbx-proxy-cache` or a volume without the label. It
+touches a sandbox's home or its `mount/`, the proxy's shared `devc-sbx-proxy-cache` or a volume without the label. It
 also removes the sandbox's Herdr machine. It first lists what goes; for a volume workspace, the
 unpushed branches and uncommitted files in it when the sandbox is running (otherwise it says to
 `up` first to see them). Then it asks `Remove these? [y/N]`; anything but yes removes nothing
 (`Nothing removed.`, exit 0). `--yes` skips the listing and the question, and is needed when not
 run from a terminal.
 
-## The workspace: bind or volume
+## The workspace: host or volume
 
 ```sh
-devc-sbx up                    # volume: the sandbox's own Docker volume (the default)
-devc-sbx up ~/code-sbx         # bind: that folder
+devc-sbx init --host           # host: the home's mount/ is the workspace
+devc-sbx init --volume         # volume: a Docker volume is the workspace; mount/ is at /host
 ```
 
 Agents can do all their work in the sandbox either way: clone, branch, add worktrees, commit and
-push through the proxy. The modes differ in where the files live. The mode is the sandbox's,
-fixed when `up` creates it; `config.jsonc` only says where the workspace is (`workspace.target`).
+push through the proxy. The modes differ in where the workspace lives. The mode is written by
+`init` into the home's `.devc-sbx/config.jsonc` (`workspace.mode`) and fixed when `up` creates
+the sandbox; `workspace.target` says where the workspace is. The home's `mount/` is mounted,
+writable, in both modes, and its repos are frozen the same way.
 
-|                     | **bind** (`up PATH`)                                                                                                                                                                                                                                                                                                                  | **volume** (`up`, the default)                                                                                                           |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Where the files are | Your folder, mounted read-write: what the agent writes is on your computer                                                                                                                                                                                                                                                            | A Docker volume per sandbox (`devc-sbx-<name>-workspace`); nothing of your computer is mounted or read, whichever folder you run `up` in |
-| Your editor         | Works on the folder as usual                                                                                                                                                                                                                                                                                                          | Only inside the sandbox (`devc-sbx exec`)                                                                                                |
-| How work gets out   | It is already in the folder; and `git push`                                                                                                                                                                                                                                                                                           | `git push` (or `docker cp`); `down` keeps the volume, `devc-sbx rm` deletes it                                                           |
-| What protects you   | Your credential stays in the proxy; push rules; nothing on your computer outside the folder is reachable; the repos, worktrees and git dirs there at `up` keep `.git/config`, `.git/hooks` and worktree links read-only                                                                                                               | All of bind's that apply, and nothing the agent writes reaches your disk                                                                 |
-| What does not       | The agent can write anything else in the folder: new repos and worktrees (not frozen until the next `up`), files git ignores (`node_modules`, `build`), `.git/info/`, a `.gitmodules` and submodule link — some of which your own git, editor or shell prompt would act on. Look before using the folder on your computer (see below) | Code you pull from the sandbox's pushes runs wherever you run it                                                                         |
+|                   | **host**                                                                                                                                                                                                                                                                                                                          | **volume**                                                                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The workspace     | The home's `mount/`, at `workspace.target` (`/workspaces`): what the agent writes there is on your computer                                                                                                                                                                                                                       | A Docker volume per sandbox (`devc-sbx-<name>-workspace`) at `workspace.target`; the home's `mount/` is at `/host`, for handing files back                                |
+| Your editor       | Works on `mount/` as usual                                                                                                                                                                                                                                                                                                        | Only inside the sandbox (`devc-sbx exec`) for the workspace; `mount/` as usual                                                                                            |
+| How work gets out | It is already in `mount/`; and `git push`                                                                                                                                                                                                                                                                                         | `git push` (or what the agent copies to `/host`); `down` keeps the volume, `devc-sbx rm` deletes it                                                                       |
+| What protects you | Your credential stays in the proxy; push rules; nothing on your computer outside `mount/` is reachable; the repos, worktrees and git dirs there at `up` keep `.git/config`, `.git/hooks` and worktree links read-only                                                                                                             | The same, and the agent's work in the volume does not reach your disk                                                                                                     |
+| What does not     | The agent can write anything else in `mount/`: new repos and worktrees (not frozen until the next `up`), files git ignores (`node_modules`, `build`), `.git/info/`, a `.gitmodules` and submodule link — some of which your own git, editor or shell prompt would act on. Look before using `mount/` on your computer (see below) | What the agent puts in `mount/` (the same as host mode's, though agents are told to work in the volume); code you pull from the sandbox's pushes runs wherever you run it |
 
-### Bind mode
+### Host mode
 
-The folder is mounted at `/workspaces` (or another target, or at its own path; see
-[below](#where-the-folder-is-in-the-sandbox-workspacetarget)). It can be one repo, or a folder
-holding many repos and their worktrees (`my-repo.worktrees/feature`). devc-sbx finds every repo
-in it by reading files — it never runs git on your computer in a folder the sandbox could change.
+The home's `mount/` is mounted at `/workspaces` (or another target, or at its own path; see
+[below](#where-mount-is-in-the-sandbox-workspacetarget)). It holds the repos you clone into it
+and their worktrees (`my-repo.worktrees/feature`). devc-sbx finds every repo in it by reading
+files — it never runs git on your computer in a folder the sandbox could change.
 
-- The whole folder is writable, its top level included: agents add worktrees
+- The whole of `mount/` is writable, its top level included: agents add worktrees
   (`git worktree add ../my-repo.worktrees/x`), clone and `git init` new repos beside yours.
 - In each repo, worktree and git dir found at `up`, `.git/config`, `.git/hooks` and the worktree
   link files are read-only. Commits, branches, fetches and pushes all work. Repos and worktrees
   made in the sandbox are frozen from the next `up`.
 
-What bind mode protects: the git config, hooks and worktree links of the repos there at `up`
+What host mode protects: the git config, hooks and worktree links of the repos there at `up`
 are read-only in the sandbox, and your credentials stay in the proxy. What it does not: anything
-the agent creates or writes in the folder lands on your computer — new repos and worktrees,
+the agent creates or writes in `mount/` lands on your computer — new repos and worktrees,
 `.git/info/`, a `.gitmodules` and submodule entries, files git ignores — and your own git,
-editor or shell prompt may act on it. Do not run git or project code from the folder on your
-computer without looking first (see below). Volume mode keeps what the agent writes off your
-computer.
+editor or shell prompt may act on it. Do not run git or project code from `mount/` on your
+computer without looking first (see below). Volume mode keeps the agent's working files off
+your computer.
 
-`up` refuses (exit 2, naming the path): `/`, your home folder, a folder holding devc-sbx's
-own files, a path with a comma, a `.git` that is a link, a worktree whose link files do not
-point at each other (`git worktree repair` fixes it), and more than 500 repos and worktrees
-(`workspace.maxRepos` in `config.jsonc` raises the limit).
+`up` refuses (exit 2, naming the path): a `mount/` holding devc-sbx's own files, a path with a
+comma, a `.git` that is a link, a worktree whose link files do not point at each other
+(`git worktree repair` fixes it), and more than 500 repos and worktrees (`workspace.maxRepos` in
+`config.jsonc` raises the limit). The same checks run on a volume sandbox's `mount/`.
 
-### Using the folder from your Mac
+### Using `mount/` from your Mac
 
-In bind mode the folder is shared with the agent, and some tools on your computer run code from
-a folder's git setup or project files on their own. While a sandbox uses the folder:
+In both modes a home's `mount/` is shared with the agent, and some tools on your computer run
+code from a folder's git setup or project files on their own. While a sandbox uses it:
 
 - **Turn off your shell prompt's git status there.** Prompts that show git status (starship,
   oh-my-zsh, powerlevel10k) run `git status` in every repo you `cd` into, and a submodule the
   agent planted makes `git status` run that submodule's own git settings (its `core.fsmonitor`
-  is a command). E.g. powerlevel10k: `POWERLEVEL9K_VCS_DISABLED_WORKDIR_PATTERN='~/code-sbx(|/*)'`;
+  is a command). E.g. powerlevel10k: `POWERLEVEL9K_VCS_DISABLED_WORKDIR_PATTERN='~/sbx(|/*)'`;
   starship: `ignore_submodules = true` under `[git_status]` (that covers submodules only).
   Do not change the repos' `.git/config` from your computer while the sandbox runs: git
   replaces the file, which can drop its read-only mount in the sandbox.
 - **Turn off your editor's git integration for it.** VS Code: open it in a profile with
   `"git.enabled": false`, or a `.code-workspace` file kept **outside** the folder with that
-  setting (a `.vscode/settings.json` inside the folder is the agent's to write).
+  setting (a `.vscode/settings.json` inside `mount/` is the agent's to write).
 - **Look before any git command in it on your computer**: new repos and worktrees, `.gitmodules`
   and submodule links, `.git/info/` files. git acts on them, and nothing checks them for you.
 - **Do not run its project code on your computer** (`npm test`, `make`, a `.envrc` direnv would
@@ -971,43 +989,47 @@ a folder's git setup or project files on their own. While a sandbox uses the fol
 ### Volume mode
 
 ```sh
-devc-sbx up                    # the sandbox "default"
-devc-sbx up --name my-task     # another one
+devc-sbx init --volume --path ~/sbx/task && devc-sbx up --path ~/sbx/task
+devc-sbx up --name task-2      # in that home: a second sandbox from it, with its own volume
 ```
 
 `up` creates the volume `devc-sbx-<name>-workspace` (empty at first, open to every user) and
-mounts it at the target (`/workspaces` unless `workspace.target` says otherwise); nothing of
-your computer is mounted, and the folder you run `up` in plays no part. Fill the volume by
+mounts it at the target (`/workspaces` unless `workspace.target` says otherwise). Fill it by
 cloning inside the sandbox through the proxy:
 
 ```sh
 devc-sbx exec -- git clone https://github.com/<owner>/<repo> /workspaces/<repo>
 ```
 
-There is no freeze (nothing in the volume is ever read on your computer). `down` keeps the volume, so the next `up` finds the
-work where it was. `status` lists, when the sandbox is running, each repo in the volume with
-unpushed commits, branches never pushed and uncommitted files under `not pushed:`
-(`not pushed: unknown (the sandbox is not running)` otherwise). `devc-sbx rm` deletes the volume after showing the same list. With
-`workspace.target` `"host"`, `up` refuses a volume sandbox (exit 2): `"host"` is for a folder.
+Nothing in the volume is ever read on your computer, so nothing there is frozen. The home's
+`mount/` is mounted at `/host`, writable, for the agent to hand you files (a report, a patch);
+the agent's note says to work in the workspace, not in `/host`. Repos you put in `mount/` are
+found and frozen at `/host/<repo>` as in [host mode](#host-mode), with the same cautions.
 
-### Where the folder is in the sandbox: `workspace.target`
+`down` keeps the volume, so the next `up` finds the work where it was. `status` lists, when the
+sandbox is running, each repo in the volume with unpushed commits, branches never pushed and
+uncommitted files under `not pushed:` (`not pushed: unknown (the sandbox is not running)`
+otherwise). `devc-sbx rm` deletes the volume after showing the same list. With
+`workspace.target` `"host"`, `up` refuses a volume sandbox (exit 2): `"host"` is for host mode.
+
+### Where `mount/` is in the sandbox: `workspace.target`
 
 ```jsonc
-"workspace": { "target": "/workspaces" } // the default; "host": the folder at its own path
+"workspace": { "target": "/workspaces" } // the default; "host": mount/ at its own path
 ```
 
-For a volume sandbox the target is where the volume is mounted (a path; `"host"` is refused).
-The rest of this section is about bind mode.
+For a volume sandbox the target is where the volume is mounted (a path; `"host"` is refused), and
+`mount/` is always at `/host`. The rest of this section is about host mode.
 
-- **A path** (`"/workspaces"`, the default): the folder given to `up` is mounted at the
-  target, and everything in it at `<target>/<its path in the folder>`. `up ~/code-sbx`
+- **A path** (`"/workspaces"`, the default): the home's `mount/` is mounted at the
+  target, and everything in it at `<target>/<its path in mount/>`. A `mount/`
   holding `aaa`, `aaa.worktrees/x`, `tools/bbb` and `tools/bbb.worktrees/y` gives
   `/workspaces/aaa`, `/workspaces/aaa.worktrees/x`, `/workspaces/tools/bbb` and
   `/workspaces/tools/bbb.worktrees/y`; the shell starts in `/workspaces`. `/workspaces` is where
   devc mounts projects, so agents that key their sessions by folder (Claude Code does) see the
   same paths in a sandbox and in a devc container.
-- **`"host"`**: the folder, its repos and worktrees are at the same paths as on your computer
-  (`/Users/you/code-sbx/aaa`). Works with any repo layout, including git's default absolute
+- **`"host"`**: `mount/`, its repos and worktrees are at the same paths as on your computer
+  (`/Users/you/sbx/acme/mount/aaa`). Works with any repo layout, including git's default absolute
   worktree links.
 
 Every repo and worktree is found and frozen the same way in both.
@@ -1015,18 +1037,20 @@ Every repo and worktree is found and frozen the same way in both.
 The target must be an absolute path without `//`, `.` or `..` (a trailing `/` is dropped), with
 no comma, quote or control character, and not `/` or under `/bin`, `/boot`, `/dev`, `/etc`,
 `/home`, `/lib*`, `/opt`, `/proc`, `/root`, `/run`, `/sbin`, `/sys`, `/tmp`, `/usr` or `/var`
-(the container's own trees, the sandbox user's home and devc-sbx's own files). Any other string
-than an absolute path or `"host"` is refused.
+(the container's own trees, the sandbox user's home and devc-sbx's own files), and not `/host`,
+under it or holding it (a volume sandbox's `mount/` is there). Any other string than an absolute
+path or `"host"` is refused.
 
 A target (the default included) needs **relative worktree links**, since your computer's paths
 do not exist in the sandbox. git writes absolute ones by default; switch a repo with
 `git worktree repair --relative-paths` (git 2.48 or later; `git config worktree.useRelativePaths
 true` for new worktrees), or set `"workspace": { "target": "host" }`. With a target, `up` refuses
 (exit 2, naming the worktree and the file, and suggesting both fixes): a worktree or submodule in
-the folder whose `.git` link, `gitdir` or `commondir` file holds an absolute path, and a git dir
-outside the folder (a worktree's main repo or a submodule's git dir) — it has no place under the
-target; give `up` a folder that holds both, or use `"host"`. `up` and `status` print where the
-folder is in the sandbox; `status` also says when the running sandbox was started with another
+`mount/` whose `.git` link, `gitdir` or `commondir` file holds an absolute path, and a git dir
+outside `mount/` (a worktree's main repo or a submodule's git dir) — it has no place under the
+target; keep both in `mount/`, or use `"host"`. A volume sandbox's `mount/` is at `/host`, a
+target too, with the same rules. `up` and `status` print where
+`mount/` is in the sandbox; `status` also says when the running sandbox was started with another
 layout (`devc-sbx build` applies it).
 
 In the sandbox, git makes relative worktrees by default (`worktree.useRelativePaths` is set in
@@ -1034,7 +1058,7 @@ its `/etc/gitconfig`). That needs `core.repositoryformatversion = 1` and
 `extensions.relativeWorktrees = true` in the repo's `.git/config`, which is read-only in the
 sandbox, so in a repo without them `git worktree add` fails there, at once and leaving nothing but
 a `-b` branch. devc-sbx never changes them on its own. With a target, `up` lists the frozen repos
-(the folder's and your `devc.jsonc` mounts') that lack them and, on a terminal, asks:
+(`mount/`'s and your `devc.jsonc` mounts') that lack them and, on a terminal, asks:
 
 ```
 "git worktree add" fails in the sandbox in these repos until relative worktrees are enabled in them: app, tools/bbb
@@ -1054,51 +1078,54 @@ git config core.repositoryformatversion 1 && git config extensions.relativeWorkt
 
 ## Sandbox homes
 
-A sandbox home is a folder that holds a sandbox's own settings beside the files it works on:
+Every sandbox comes from a sandbox home, a folder holding the sandbox's own settings beside the
+files it works on:
 
 ```
-~/some-sbx
-  .devc-sbx/
-    config.jsonc      ← merged over ~/.config/devc-sbx/config.jsonc
-    devc.jsonc        ← layered over ~/.config/devc-sbx/devc.jsonc
-  mount/              ← workspace.source: mounted at workspace.target (/workspaces)
+~/sbx/acme             ← the home; its sandbox is named acme
+  .devc-sbx/           ← never mounted
+    config.jsonc       ← merged over ~/.config/devc-sbx/config.jsonc; sets workspace.mode
+    devc.jsonc         ← layered over ~/.config/devc-sbx/devc.jsonc
+  mount/               ← always mounted, writable: the workspace (host) or /host (volume)
     aaa/
     aaa.worktrees/
     bbb/
 ```
 
-`devc-sbx up` (no PATH) anywhere under `~/some-sbx` starts the sandbox `some-sbx`. It mounts
-`mount/` as in [bind mode](#bind-mode) (repos frozen, worktrees beside their repo), and nothing
-else of the home: `.devc-sbx/` is never in a sandbox. Without `mount/` when the sandbox is first
-created, it uses a volume as in [volume mode](#volume-mode). Either file in `.devc-sbx/` may be
-left out; so may the global config, when the home has one.
+`devc-sbx init --host` (or `--volume`) makes the current folder, or `--path P` (created if
+missing), a home: it writes `.devc-sbx/config.jsonc` (a commented starter whose only setting is
+`"workspace": { "mode": "host" }`), `.devc-sbx/devc.jsonc` and `mount/`, never overwriting
+(`Kept … (exists)`; a kept `config.jsonc` with another or no mode is said, not changed). Nothing
+new to make is exit 2. Clone the repos the sandbox should have into `mount/`, set its rules in
+`.devc-sbx/config.jsonc`, then `devc-sbx up` anywhere under the home starts the sandbox named
+after it.
 
+- **A home must be complete.** `up` in a folder that is in no home, in a home without
+  `.devc-sbx/config.jsonc`, or whose config does not set `workspace.mode`, or without `mount/`,
+  is exit 2 saying what to run or add. `init` never makes a home in `/` or your home folder, inside
+  another home, or around a recorded one.
 - **How the home's `config.jsonc` combines with yours.** Settings merge key by key; a list or a
   single value in the home's file replaces yours. A repo under `services.github.repos` and a
   service's `credential` are replaced whole, never merged. `devc-sbx policy` shows the result;
-  an error names the file it is in.
-- **`workspace.source`** (home config only): the folder to mount, relative to the home; default
-  `"mount"`. It is fixed when the sandbox is created: a change is reported by `up` and `status`,
-  not applied (`devc-sbx rm`, then `up`).
+  an error names the file it is in. Either file in `.devc-sbx/` may set nothing more; the global
+  config may be left out when the home has one. `workspace.mode` may only be set here.
 - **The config is the sandbox's.** The home is recorded when the sandbox is created, so `status`,
-  `policy`, `exec` and `up --name some-sbx` read the same layered config from anywhere, and
-  `status` / `exec` without a name find it from anywhere in the home. `up` and `status` print
-  `home: ~/some-sbx (config: config.jsonc + .devc-sbx/config.jsonc)`.
-- **A home owns its whole tree.** `up PATH` with PATH the home or anything inside it is refused
-  (exit 2). A second sandbox from the same home is `devc-sbx up --name NAME` there. In a home,
-  an existing `--name` is used as it was created; a new one is made from the home.
-- **What protects the settings.** A home inside a folder some sandbox mounts writable (its bind
-  folder, or a `devc.jsonc` bind) is refused: a sandbox could have written its `.devc-sbx/`. No
-  sandbox may mount a known home's `.devc-sbx/`, read-only included. A `.devc-sbx/` an agent
-  makes inside its folder is not a home and is ignored.
+  `policy`, `exec` and `up --name acme` read the same layered config from anywhere, and the
+  commands without a name find it from anywhere in the home. `up` and `status` print
+  `home: ~/sbx/acme (host; config: config.jsonc + .devc-sbx/config.jsonc)`.
+- **Two sandboxes from one home.** `devc-sbx up --name NAME` there makes a second one, sharing
+  `mount/` (with its own volume in volume mode). An existing `--name` is used as it was created.
+- **What protects the settings.** A home inside a folder some sandbox mounts writable (any home's
+  `mount/`, in either mode, or a `devc.jsonc` bind) is refused: a sandbox could have written its
+  `.devc-sbx/`. No sandbox may mount a known home's `.devc-sbx/`, read-only included. A
+  `.devc-sbx/` an agent makes inside `mount/` is not a home and is ignored.
 
 ## What is where
 
 - `~/.config/devc-sbx/config.jsonc` — your settings; `devc.jsonc` — your devcontainer settings.
 - `<home>/.devc-sbx/` — a [sandbox home](#sandbox-homes)'s own `config.jsonc` and `devc.jsonc`.
-- `~/.cache/devc-sbx/<name>/` — one sandbox's state: its record (`sandbox.json`: its name, mode
-  and, in bind mode, its folder; for a sandbox from a home, the home; written once, when `up`
-  creates it), the resolved rules
+- `~/.cache/devc-sbx/<name>/` — one sandbox's state: its record (`sandbox.json`: its name, mode,
+  home and the home's `mount/`; written once, when `up` creates it), the resolved rules
   (`policy.json`), your
   token (`secrets/github-token`, readable only by you, seen only by the proxy), every other
   service's credential (`secrets/services/<name>`, the same), their stand-ins
@@ -1115,7 +1142,7 @@ left out; so may the global config, when the home has one.
   `devc-sbx-proxy-cache` (the proxy's certificate and its own copies of your repos, used to
   check pushes), in volume mode `devc-sbx-<name>-workspace`, and
   `devc-sbx-<name>-herdr-core` (Herdr's state). Each carries the label `devc-sbx.name=<name>`
-  (containers also `devc-sbx.mode`, in bind mode `devc-sbx.folder`, and from a home `devc-sbx.home`). `down` removes containers and the
+  (containers also `devc-sbx.mode`, `devc-sbx.folder` (the home's `mount/`) and `devc-sbx.home`). `down` removes containers and the
   network, never volumes; `devc-sbx rm` also removes the sandbox's labelled volumes and state.
 
 ## Tests
@@ -1125,7 +1152,7 @@ cd devc-sbx/cli
 deno fmt --check && deno lint && deno task check && deno task test
 ```
 
-The unit tests need no Docker or `gh`: they run against a fake. The end-to-end tests (bind mode,
+The unit tests need no Docker or `gh`: they run against a fake. The end-to-end tests (host mode,
 the default target, volume mode, `services.claude` with a fake token, or a real one in
 `DEVC_SBX_E2E_CLAUDE_TOKEN`) need both and
 a GitHub repo you can push to; it pushes a branch named `devc-sbx-e2e-<random>` and deletes

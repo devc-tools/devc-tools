@@ -1,8 +1,6 @@
 // Output layouts shared by the commands: hint rows, how a hint names the sandbox, `~` paths,
 // counts and the result headings. Results go to stdout; progress, warnings and errors to stderr.
 
-import { DEFAULT_NAME } from './names.ts';
-
 /** The column a hint's note starts at. */
 const HINT_NOTE_COLUMN = 24;
 /** A longer command puts its note on the next line. */
@@ -34,10 +32,10 @@ export function hintLines(rows: Hint[]): string[] {
 export type NamedCommand = 'up' | 'build' | 'down' | 'exec' | 'status' | 'rm';
 
 /**
- * `devc-sbx <cmd>` with the sandbox's name as `cmd` needs it from the current folder. `up` and
- * `build` never resolve a name from the current folder: `--name` for any sandbox but `default`.
- * The NAME commands leave it out when the current folder already names this sandbox
- * (`nameFromCwd`: `resolveName` with no argument; null when it could not be told).
+ * `devc-sbx <cmd>` with the sandbox's name as `cmd` needs it from the current folder: left out
+ * when the current folder already names this sandbox; else `up` and `build` take it as `--name`.
+ * `nameFromCwd`: for the NAME commands `resolveName` with no argument, for `up` and `build` the
+ * sandbox a bare `up` starts there (named after the home); null when it could not be told.
  */
 export function commandFor(
   cmd: NamedCommand,
@@ -45,7 +43,7 @@ export function commandFor(
   nameFromCwd: string | null,
 ): string {
   if (cmd === 'up' || cmd === 'build') {
-    return name === DEFAULT_NAME
+    return name === nameFromCwd
       ? `devc-sbx ${cmd}`
       : `devc-sbx ${cmd} --name ${name}`;
   }

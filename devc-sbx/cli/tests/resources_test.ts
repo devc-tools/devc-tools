@@ -23,22 +23,23 @@ Deno.test('the workspace and herdr-core volumes are one per sandbox', () => {
   assertEquals(herdrVolumeName('acme'), 'devc-sbx-acme-herdr-core');
 });
 
-Deno.test('labels carry name, role, mode, profile, and the folder for bind only', () => {
-  assertEquals(containerLabels('acme', 'proxy', 'bind', '/f', 'default'), {
-    'devc-sbx.name': 'acme',
-    'devc-sbx.role': 'proxy',
-    'devc-sbx.mode': 'bind',
-    'devc-sbx.folder': '/f',
-    'devc-sbx.profile': 'default',
-  });
+Deno.test('labels carry name, role, mode, folder, profile and home', () => {
   assertEquals(
-    containerLabels('default', 'sandbox', 'volume', null, 'default'),
+    containerLabels('acme', 'proxy', 'host', '/h/mount', 'default', '/h'),
     {
-      'devc-sbx.name': 'default',
-      'devc-sbx.role': 'sandbox',
-      'devc-sbx.mode': 'volume',
+      'devc-sbx.name': 'acme',
+      'devc-sbx.role': 'proxy',
+      'devc-sbx.mode': 'host',
+      'devc-sbx.folder': '/h/mount',
       'devc-sbx.profile': 'default',
+      'devc-sbx.home': '/h',
     },
+  );
+  assertEquals(
+    containerLabels('v', 'sandbox', 'volume', '/v/mount', 'default', '/v')[
+      'devc-sbx.mode'
+    ],
+    'volume',
   );
   assertEquals(labelArgs({ a: 'b' }), ['--label', 'a=b']);
 });

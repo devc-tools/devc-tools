@@ -335,9 +335,15 @@ Deno.test('refused: the Docker socket in every mount form, and /var/run', async 
     }
     // / holds the socket and devc-sbx's own files.
     await refused(
-      { mounts: ['type=bind,source=/,target=/host'] },
+      { mounts: ['type=bind,source=/,target=/rootfs'] },
       ctx,
       "devc-sbx's own config",
+    );
+    // /host is devc-sbx's: a volume sandbox's home mount/ is there.
+    await refused(
+      { mounts: ['type=volume,source=v,target=/host/x'] },
+      ctx,
+      'which devc-sbx owns in the sandbox',
     );
     // A named volume called docker.sock is not the socket.
     await passes({ mounts: ['type=volume,source=docker.sock,target=/v'] }, ctx);
@@ -880,11 +886,14 @@ Deno.test('a missing bind source is exit 2 naming it', async () => {
   });
 });
 
-Deno.test("ownedTargetsFor: the sandbox layer's own trees are all under a reserved paths.target root", () => {
+Deno.test("ownedTargetsFor: the sandbox layer's own trees are under a reserved paths.target root, or /host", () => {
   const { ownedTargets, ownedTrees } = ownedTargetsFor(null);
   for (const p of ownedTrees) {
+    // workspace.target refuses /host on its own (config.ts's mountTarget).
+    if (p === '/host') continue;
     assertEquals(reservedRootOf(p) !== null, true, p);
   }
+  assert(ownedTrees.includes('/host'));
   assertEquals(ownedTargets, []);
 });
 

@@ -23,10 +23,10 @@ where it appears in the container.
 | `"volume"` | `/host` (fixed)    | a Docker volume |
 
 Design: `.plans/design/devc-sbx.md`; config contract: `.plans/design/devc-sbx-config.md` (both
-updated by this plan). Predecessor: [devc-sbx-homes](archived/devc-sbx-homes.md), whose rules
+updated by this plan). Predecessor: [devc-sbx-homes](devc-sbx-homes.md), whose rules
 stay unless replaced here.
 
-**Status: ready** (decided with the user 2026-12-09).
+**Status: done** (decided with the user 2026-12-09; built 2026-12-10).
 
 ## Decided with the user (2026-12-09)
 
@@ -54,22 +54,22 @@ only for something that would weaken the trust rules (devc-sbx-homes decision 8,
 
 ## Checklist
 
-- [ ] CLI surface: `init --global`, `init (--host|--volume) [--path P]`, `up`/`build` with
+- [x] CLI surface: `init --global`, `init (--host|--volume) [--path P]`, `up`/`build` with
       `--path` and `--name` only; positional PATH removed (Contracts, "CLI")
-- [ ] `init` for a home (Contracts, "`init`")
-- [ ] Config: `workspace.mode` (home only, required there); `workspace.source` removed; `/host`
+- [x] `init` for a home (Contracts, "`init`")
+- [x] Config: `workspace.mode` (home only, required there); `workspace.source` removed; `/host`
       reserved
-- [ ] Record: `mode: 'host' | 'volume'`, `home` and `folder` required; older records refused
-- [ ] `up` target resolution (Contracts, "`up`"); `default`, `up PATH` and `refusePathInHome`
+- [x] Record: `mode: 'host' | 'volume'`, `home` and `folder` required; older records refused
+- [x] `up` target resolution (Contracts, "`up`"); `default`, `up PATH` and `refusePathInHome`
       removed
-- [ ] Volume mode mounts `mount/` at `/host`, planned and frozen like a host-mode folder
-- [ ] Sandbox lookup for `down`/`rm`/`status`/`exec`/`policy`: homes only, no `default`
-- [ ] Trust: every record's `folder` is a writable mount (both modes)
-- [ ] Output: `up`, `status`, `ls`; mode drift reported; agent note in volume mode names `/host`
-- [ ] Docs: `devc-sbx/README.md`, `.plans/design/devc-sbx.md`,
+- [x] Volume mode mounts `mount/` at `/host`, planned and frozen like a host-mode folder
+- [x] Sandbox lookup for `down`/`rm`/`status`/`exec`/`policy`: homes only, no `default`
+- [x] Trust: every record's `folder` is a writable mount (both modes)
+- [x] Output: `up`, `status`, `ls`; mode drift reported; agent note in volume mode names `/host`
+- [x] Docs: `devc-sbx/README.md`, `.plans/design/devc-sbx.md`,
       `.plans/design/devc-sbx-config.md`, `.plans/devc-sbx-host-tests.md`
-- [ ] Tests
-- [ ] `.plans/PLAN.md` Completed entry; plan archived
+- [x] Tests
+- [x] `.plans/PLAN.md` Completed entry; plan archived
 
 ## Existing touchpoints
 
@@ -313,4 +313,37 @@ Tests (at least):
 
 ## Implementation notes
 
-(Filled in during implementation.)
+- **Names.** The `/host` path is `HOST_FOLDER_TARGET` in `config.ts`, not `HOST_TARGET`: that name
+  already meant the `workspace.target` value `"host"` ("at its own path"). The two never mix: a
+  volume sandbox refuses the `"host"` target, and `mountTarget` refuses a path at, under or
+  holding `/host`. `bindWorkspace` is now `hostWorkspace`; "bind" is left only for Docker bind
+  mounts. `HOME_MOUNT_DIR` / `homeMountDir` are in `paths.ts`.
+- **Volume mode plans `mount/` like host mode** (`planFolder` at target `/host`), so its repos are
+  frozen, its hooks dirs mounted, and the relative-worktree question and warning cover them (with
+  `/host` a target, absolute worktree links there are refused as in host mode).
+  `volumeWorkspace` takes the plan and adds its mounts beside the volume.
+- **The agent note.** Volume mode adds a line saying `/host` is a folder on the user's machine for
+  handing files over, and to work in the target; the frozen-repos line now names "the repos that
+  were in /host" (host mode keeps "here").
+- **Hints.** `up`/`build` hints are bare (`devc-sbx up`) only when the cwd's home would start that
+  same sandbox (`cwdUpName`); the other commands still go by `resolveName`. The `status` hint after
+  `up` is printed in host mode only, keeping volume output short. `status` prints `repos: none`
+  for an empty `mount/`, and in volume mode a `/host: <folder>` line.
+- **`status` without a record** (a sandbox with containers but no `sandbox.json`) prints the
+  damaged-state message and loads no config. `policy --config` outside every home shows the global
+  file alone (no mode needed).
+- **Older records** (mode `bind`, or volume without `home`/`folder`) raise `OlderRecordError`
+  (exit 2, "`devc-sbx rm NAME` removes it"); `ls` lists them with `?` and `rm` removes them, the
+  only two commands that accept them. `listSandboxEntries` returns both kinds; `listSandboxes`
+  filters it.
+- **`init` refusals run before anything is written,** on the given path when it does not exist yet
+  (then on its real path once made): not `/` or `$HOME`, not inside a folder a sandbox mounts
+  writable, not inside another home (its `mount/` included) or around a recorded one, and
+  `.devc-sbx` / `mount` must be folders if present. A kept `config.jsonc` with another or no
+  mode is reported on its own line, not changed. A name already used by another home's sandbox
+  is warned with `up --name NAME`.
+- **Tests.** `fakeDeps`' cwd is `<t>/default`, a volume home in `commands_test`'s `setup()`, so
+  the older tests read as before. `home_test.ts` was rewritten for this model (init, layering,
+  refusals, both modes, drift); `main_test.ts` covers the init flag combinations and `up PATH`.
+  260 pass, 5 ignored (the Docker e2e tests, updated to make homes but not run here).
+- Nothing was run against Docker; the host checks are in `.plans/devc-sbx-host-tests.md`.

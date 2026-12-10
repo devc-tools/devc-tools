@@ -41,6 +41,17 @@ export function homeConfigDir(sandboxHome: string): string {
   return `${sandboxHome}/${HOME_CONFIG_DIR}`;
 }
 
+/**
+ * A sandbox home's folder every sandbox from it mounts, writable: the workspace in `host` mode, at
+ * `/host` beside a volume workspace in `volume` mode.
+ */
+export const HOME_MOUNT_DIR = 'mount';
+
+/** `<sandboxHome>/mount`. */
+export function homeMountDir(sandboxHome: string): string {
+  return `${sandboxHome}/${HOME_MOUNT_DIR}`;
+}
+
 /** `<sandboxHome>/.devc-sbx/config.jsonc`. */
 export function homeConfigPath(sandboxHome: string): string {
   return `${homeConfigDir(sandboxHome)}/config.jsonc`;

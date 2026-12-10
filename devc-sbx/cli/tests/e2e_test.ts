@@ -48,6 +48,17 @@ const mainRunner: DevcontainerRunner = {
   },
 };
 
+/** Makes `dir` a sandbox home in `mode` (as `devc-sbx init` does); returns its `mount/`. */
+async function homeAt(dir: string, mode: 'host' | 'volume'): Promise<string> {
+  await Deno.mkdir(`${dir}/.devc-sbx`, { recursive: true });
+  await Deno.writeTextFile(
+    `${dir}/.devc-sbx/config.jsonc`,
+    JSON.stringify({ workspace: { mode } }),
+  );
+  await Deno.mkdir(`${dir}/mount`, { recursive: true });
+  return `${dir}/mount`;
+}
+
 const enabled = Deno.env.get('DEVC_SBX_E2E') === '1';
 const repo = Deno.env.get('DEVC_SBX_E2E_REPO') ?? '';
 const unlisted = Deno.env.get('DEVC_SBX_E2E_UNLISTED') ??
@@ -84,7 +95,7 @@ Deno.test({
           },
         }),
       );
-      const folder = `${t}/work`;
+      const folder = await homeAt(`${t}/work`, 'host');
       const app = `${folder}/app`;
       await makeRepo(app);
       await git(app, 'remote', 'add', 'origin', `https://github.com/${repo}`);
@@ -280,7 +291,7 @@ Deno.test({
           },
         }),
       );
-      const folder = `${t}/code-sbx`;
+      const folder = await homeAt(`${t}/code-sbx`, 'host');
       const app = `${folder}/app`;
       await makeRepo(app);
       // A nested repo: /workspaces/tools/lib.
@@ -385,7 +396,7 @@ Deno.test({
 
 Deno.test({
   name:
-    'e2e: a volume sandbox (up --name): nothing of the current folder mounted, clone + push inside, down keeps the work, rm removes it',
+    "e2e: a volume home's sandbox (up --name): only mount/ mounted, at /host; clone + push inside, down keeps the work, rm removes it",
   ignore: !enabled,
   sanitizeResources: false,
   sanitizeOps: false,
@@ -409,9 +420,8 @@ Deno.test({
           },
         }),
       );
-      // An empty folder, the current one: a volume sandbox mounts nothing of it.
-      const folder = `${t}/vol-sbx`;
-      await Deno.mkdir(folder);
+      // A volume home, the current folder: its sandbox mounts only its empty mount/, at /host.
+      const folder = await homeAt(`${t}/vol-sbx`, 'volume');
       const W = '/workspaces';
       // A unique name: Docker's resources are this machine's, beside the user's own sandboxes.
       const sbx = `e2e-${crypto.randomUUID().slice(0, 8)}`;
@@ -452,8 +462,8 @@ Deno.test({
       );
       try {
         assertStringIncludes(lines.join('\n'), `volume ${volume} at ${W}`);
-        // Step 1 of the plan, on a real engine: the volume is the workspace mount and the host
-        // folder is not mounted at all.
+        // On a real engine: the volume is the workspace mount and the home's mount/ is at
+        // /host, nothing else of it.
         const mounts = JSON.parse(
           new TextDecoder().decode(
             (await new Deno.Command('docker', {
@@ -476,8 +486,10 @@ Deno.test({
           JSON.stringify(mounts),
         );
         assertEquals(
-          mounts.filter((m) => m.Source.startsWith(folder)),
-          [],
+          mounts.filter((m) => m.Source.startsWith(`${t}/vol-sbx`)).map((
+            m,
+          ) => [m.Source, m.Destination]),
+          [[folder, '/host']],
           JSON.stringify(mounts),
         );
 
@@ -553,8 +565,7 @@ Deno.test({
           },
         }),
       );
-      const folder = `${t}/work`;
-      await Deno.mkdir(folder);
+      const folder = await homeAt(`${t}/work`, 'host');
       // A unique name: Docker's resources are this machine's, beside the user's own sandboxes.
       const sbx = `e2e-${crypto.randomUUID().slice(0, 8)}`;
       const lines: string[] = [];
@@ -638,8 +649,7 @@ Deno.test({
           },
         }),
       );
-      const folder = `${t}/work`;
-      await Deno.mkdir(folder);
+      const folder = await homeAt(`${t}/work`, 'host');
       // A unique name: Docker's resources are this machine's, beside the user's own sandboxes.
       const sbx = `e2e-${crypto.randomUUID().slice(0, 8)}`;
       const lines: string[] = [];

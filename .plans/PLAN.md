@@ -15,14 +15,6 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
-- [devc-sbx-home-only](devc-sbx-home-only.md) — **ready.** Every sandbox is a sandbox home made
-  by `devc-sbx init (--host | --volume) [--path P]` (`init --global` is today's `init`), which
-  writes `workspace.mode` into the home's `.devc-sbx/config.jsonc` and makes `mount/`. `mount/`
-  is always mounted: at `/workspaces` (host) or at `/host` beside a volume workspace (volume).
-  `up`/`build` take `--path`/`--name` only; `default`, `up PATH`, records without a home and
-  `workspace.source` are removed (no compatibility). Incomplete homes are exit 2 pointing at
-  `init`; a later mode edit is reported, not applied.
-
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
   only) and a media view with frame playback, tags and layer toggles. Normal blend only at first;
@@ -248,6 +240,18 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-home-only](archived/devc-sbx-home-only.md) (2026-12-10): every sandbox is a sandbox
+  home made by `devc-sbx init (--host | --volume) [--path P]` (`init --global` writes the global
+  starters), which writes `workspace.mode` (home config only, required there) into
+  `.devc-sbx/config.jsonc`, plus `devc.jsonc` and `mount/`, never overwriting; refused in `/`,
+  `$HOME`, inside a mounted folder, inside or around another home. `mount/` is always mounted and
+  frozen: at `workspace.target` (host) or at `/host` beside a volume workspace (volume; the agent
+  note names it). `up`/`build` take `--path`/`--name` only; `default`, `up PATH`, homeless records
+  and `workspace.source` are removed; an incomplete home or no home is exit 2 pointing at `init`;
+  a later mode edit is reported, not applied; older records are refused except by `ls`/`rm`.
+  Every record's `mount/` counts as writable for the trust checks. README, design and config
+  contract rewritten for homes only; host checks added (nothing run against Docker).
 
 - [devc-sbx-homes](archived/devc-sbx-homes.md) (2026-12-09): sandbox homes. A folder holding
   `.devc-sbx/` is a home: bare `devc-sbx up` anywhere under it starts the sandbox named after it,
