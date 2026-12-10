@@ -1,8 +1,14 @@
 #!/bin/sh
 # devc-tools installer — fetch the prebuilt binaries for this machine and put them
-# where devc and devc-bridge expect to find each other.
+# where devc, devc-sbx and devc-bridge expect to find each other.
 #
 #   curl -fsSL https://github.com/devc-tools/devc-tools/releases/latest/download/install.sh | sh
+#
+# The release also publishes this script as install-devc-sbx.sh, stamped (see the
+# `devc:stamp` fence below) so that it installs only devc-sbx by default — one script, two
+# entry points:
+#
+#   curl -fsSL https://github.com/devc-tools/devc-tools/releases/latest/download/install-devc-sbx.sh | sh
 #
 # This file is the source of truth and is edited here, but it is *shipped as a release
 # asset*, not run from `main`: the copy GitHub serves at .../releases/latest/download/
@@ -13,9 +19,9 @@
 # Env knobs — it is piped to `sh`, so there are no flags:
 #
 #   DEVC_VERSION       install this tag instead (e.g. v0.1.0); a leading `v` is optional
-#   DEVC_INSTALL_DIR   where `devc`/`devc-bridge` go        (default ~/.local/bin)
-#   DEVC_TOOLS         subset to install, from: devc bridge client (default: all that
-#                      apply to this platform)
+#   DEVC_INSTALL_DIR   where `devc`/`devc-sbx`/`devc-bridge` go (default ~/.local/bin)
+#   DEVC_TOOLS         subset to install, from: devc sbx bridge client (default: all
+#                      that apply to this platform; install-devc-sbx.sh: sbx)
 #   DEVC_BRIDGE_CLIENT_DIR
 #                      where the container client goes      (default
 #                      ~/.config/devc-bridge/client) — the same variable
@@ -41,8 +47,13 @@ set -eu
 # publishing, so the uploaded copy installs its own release's binaries — no GitHub API
 # call, no rate limit, and no way to drift from the assets it was published beside. The
 # copy in the repo is unstamped and falls back to the API.
+#
+# DEVC_DEFAULT_TOOLS is what to install when DEVC_TOOLS is unset: empty means the
+# per-platform default (select_tools). The publish job sets it to `sbx` in the copy it
+# uploads as install-devc-sbx.sh, and leaves it empty in install.sh.
 # devc:stamp (start)
 DEVC_RELEASE_VERSION=''
+DEVC_DEFAULT_TOOLS=''
 # devc:stamp (end)
 
 DEVC_REPO='devc-tools/devc-tools'
@@ -98,30 +109,33 @@ detect_platform() {
 
 # --- what to install -----------------------------------------------------------------
 
-# Sets TOOLS. `devc` and the container client apply everywhere; the devc-bridge *host*
-# CLI is macOS-only — every command it ships is macOS (`caffeinate`), so there is nothing
-# a Linux host could usefully run even though the daemon itself is portable.
+# Sets TOOLS. `devc`, devc-sbx (`sbx`) and the container client apply everywhere; the
+# devc-bridge *host* CLI is macOS-only — every command it ships is macOS (`caffeinate`), so
+# there is nothing a Linux host could usefully run even though the daemon itself is
+# portable. DEVC_TOOLS wins; then the stamped DEVC_DEFAULT_TOOLS; then the platform's set.
 select_tools() {
   if [ "$OS_NAME" = 'macOS' ]; then
-    default_tools='devc bridge client'
+    default_tools='devc sbx bridge client'
   else
-    default_tools='devc client'
+    default_tools='devc sbx client'
   fi
 
-  if [ -z "${DEVC_TOOLS:-}" ]; then
+  requested="${DEVC_TOOLS:-}"
+  [ -n "$requested" ] || requested="$DEVC_DEFAULT_TOOLS"
+  if [ -z "$requested" ]; then
     TOOLS="$default_tools"
     return
   fi
 
   TOOLS=''
-  for t in $(printf '%s' "$DEVC_TOOLS" | tr ',' ' '); do
+  for t in $(printf '%s' "$requested" | tr ',' ' '); do
     case "$t" in
-      devc | client) ;;
+      devc | sbx | client) ;;
       bridge)
         [ "$OS_NAME" = 'macOS' ] ||
           die "DEVC_TOOLS=bridge: the devc-bridge host CLI is macOS-only"
         ;;
-      *) die "DEVC_TOOLS: unknown tool $t (known: devc, bridge, client)" ;;
+      *) die "DEVC_TOOLS: unknown tool $t (known: devc, sbx, bridge, client)" ;;
     esac
     TOOLS="$TOOLS $t"
   done
@@ -283,7 +297,7 @@ check_prereqs() {
   done
   [ -n "$missing" ] || return 0
   warn "not found on PATH:$missing"
-  warn '(devc needs docker at run time; install it when convenient)'
+  warn '(devc and devc-sbx need docker at run time; install it when convenient)'
 }
 
 check_path() {
@@ -316,6 +330,9 @@ main() {
   # Stage everything first; install only once all of it has verified, so a corrupt or
   # tampered asset aborts with nothing written anywhere.
   if want devc; then stage devc "devc-$BARE_VERSION-$HOST_TRIPLE.tar.gz" devc; fi
+  if want sbx; then
+    stage sbx "devc-sbx-$BARE_VERSION-$HOST_TRIPLE.tar.gz" devc-sbx
+  fi
   if want bridge; then
     stage bridge "devc-bridge-host-$BARE_VERSION-$HOST_TRIPLE.tar.gz" devc-bridge
   fi
@@ -324,6 +341,7 @@ main() {
   fi
 
   if want devc; then install_binary devc devc "$INSTALL_DIR" devc; fi
+  if want sbx; then install_binary sbx devc-sbx "$INSTALL_DIR" devc-sbx; fi
   BRIDGE_STOPPED=''
   if want bridge; then
     install_binary bridge devc-bridge "$INSTALL_DIR" devc-bridge
@@ -338,6 +356,7 @@ main() {
   echo
   say "installed $VERSION:"
   if want devc; then printf '  %-52s devc\n' "$INSTALL_DIR/devc"; fi
+  if want sbx; then printf '  %-52s devc-sbx\n' "$INSTALL_DIR/devc-sbx"; fi
   if want bridge; then
     printf '  %-52s devc-bridge (host)\n' "$INSTALL_DIR/devc-bridge"
   fi
@@ -355,7 +374,11 @@ main() {
   # allowlist to resolve: embedding the devcontainer CLI put a host `initializeCommand`'s
   # `/bin/sh -c` inside devc's own sandbox, which permits every host command anyway, so
   # the allowlist was giving up nothing real by staying. See devc/README.md.
-  say 'run `devc --help` to get started'
+  if want devc; then
+    say 'run `devc --help` to get started'
+  elif want sbx; then
+    say 'run `devc-sbx --help` to get started'
+  fi
   # Last, so it is what the user sees when the script ends.
   report_stopped_bridge
 }

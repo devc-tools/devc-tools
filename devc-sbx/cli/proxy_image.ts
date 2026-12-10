@@ -1,8 +1,39 @@
-// The proxy image `devc-sbx-proxy:dev`, built from the checkout. It carries a label with a hash
-// of its source, so `up` rebuilds it when the proxy or the policy schema changed (an older proxy
-// refuses a policy with keys it does not know).
+// The proxy image a sandbox runs. From a checkout: `devc-sbx-proxy:dev`, built from the
+// checkout's source; it carries a label with a hash of that source, so `up` rebuilds it when the
+// proxy or the policy schema changed (an older proxy refuses a policy with keys it does not
+// know). A compiled devc-sbx: the image the release of its own version published, pulled when
+// missing and never built.
 
 import { dirnamePosix } from '@devc-tools/core/posix.ts';
+import { PROXY_IMAGE } from './resources.ts';
+import { VERSION } from './version.ts';
+
+/** Where the release publishes the proxy image (`<repo>:<version>`, no leading `v`). */
+export const RELEASED_PROXY_REPO = 'ghcr.io/devc-tools/devc-sbx-proxy';
+
+/** Overrides the proxy image ref (to try a compiled build before its release exists). */
+export const PROXY_IMAGE_ENV = 'DEVC_SBX_PROXY_IMAGE';
+
+/**
+ * The proxy image ref: `DEVC_SBX_PROXY_IMAGE` when set and non-empty; the released image of this
+ * version for a compiled devc-sbx; else the checkout's local build, {@link PROXY_IMAGE}.
+ */
+export function proxyImageRef(
+  deps: { env(name: string): string | undefined; standalone: boolean },
+): string {
+  const override = deps.env(PROXY_IMAGE_ENV);
+  if (override !== undefined && override !== '') return override;
+  if (deps.standalone) return `${RELEASED_PROXY_REPO}:${VERSION}`;
+  return PROXY_IMAGE;
+}
+
+/** Whether {@link proxyImageRef} is the checkout's local build: built from source, never pulled. */
+export function isLocalProxyImage(
+  deps: { env(name: string): string | undefined; standalone: boolean },
+): boolean {
+  const override = deps.env(PROXY_IMAGE_ENV);
+  return (override === undefined || override === '') && !deps.standalone;
+}
 
 /** The label holding the source hash on the proxy image. */
 export const LABEL_SOURCE = 'devc-sbx.source';

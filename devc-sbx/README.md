@@ -25,6 +25,30 @@ and use git and GitHub, but:
 
 You do not need to know Docker or devcontainers to use it.
 
+## Install
+
+On macOS or Linux, just devc-sbx:
+
+```sh
+curl -fsSL https://github.com/devc-tools/devc-tools/releases/latest/download/install-devc-sbx.sh | sh
+```
+
+or devc-sbx with the rest of devc-tools (devc, and on macOS devc-bridge), which installs it by
+default:
+
+```sh
+curl -fsSL https://github.com/devc-tools/devc-tools/releases/latest/download/install.sh | sh
+```
+
+Either puts `devc-sbx` in `~/.local/bin` (the installer prints the line to add if that is not on
+your `PATH`; see [docs/install.md](../docs/install.md) for its options). Run the same line again
+to upgrade.
+
+The first `up` downloads the proxy (a small program in a container image,
+`ghcr.io/devc-tools/devc-sbx-proxy:<version>`, the one released with your devc-sbx). After an
+upgrade, `devc-sbx status` lists a running sandbox's proxy under `needs build:`;
+`devc-sbx build` moves it to the new one.
+
 ## What you need
 
 - **Docker Desktop** (or Docker on Linux), installed and running:
@@ -33,21 +57,6 @@ You do not need to know Docker or devcontainers to use it.
   `gh auth login` once. devc-sbx reads your token from it each time a sandbox starts. (Or point
   `services.github.credential` at an environment variable, a file or another command; see
   [the GitHub credential](#the-github-credential).)
-- **Deno**, to run devc-sbx from this repo: <https://deno.com>.
-
-To run it as `devc-sbx`, add an alias from a checkout of this repo:
-
-```sh
-alias devc-sbx="deno run --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net $PWD/devc-sbx/cli/main.ts"
-```
-
-If you already source `scripts/bash_aliases.sh` for this repo's other tools, it defines
-`devc-sbx2`, the same command run from source.
-
-The first `up` also builds the proxy (a small program in a container image) from
-`devc-sbx/proxy/`, which takes a minute or two. The image is labelled with a hash of its source
-(`devc-sbx/proxy/` and `devc-sbx/schema/policy.schema.json`); `up` rebuilds it whenever the
-checkout's source no longer matches.
 
 ## Quick start
 
@@ -902,8 +911,8 @@ failing command).
 ### Output
 
 Results go to stdout, under a heading naming the sandbox: `Up:`, `Already up:`, `Rebuilt:`,
-`Down:`, `Not running:`, `Removed:`, `Status:`. Progress (`Building the proxy image (first run
-only)…`, `Starting the sandbox…`, the image and devcontainer build logs) goes to stderr, as do
+`Down:`, `Not running:`, `Removed:`, `Status:`. Progress (`Pulling the proxy image <ref>…` or, from a checkout,
+`Building the proxy image (first run only)…`, `Starting the sandbox…`, the image and devcontainer build logs) goes to stderr, as do
 warnings (`devc-sbx: warning: …`) and errors (`devc-sbx: …`), so `devc-sbx up | cat` shows only
 the result. What to run next is a blank line and `command   note` rows:
 
@@ -1192,6 +1201,35 @@ after it.
   `devc-sbx-<name>-herdr-core` (Herdr's state). Each carries the label `devc-sbx.name=<name>`
   (containers also `devc-sbx.mode`, `devc-sbx.folder` (the home's `mount/`) and `devc-sbx.home`). `down` removes containers and the
   network, never volumes; `devc-sbx rm` also removes the sandbox's labelled volumes and state.
+
+## Developing
+
+To run devc-sbx from a checkout of this repo you need **Deno** (<https://deno.com>). Add an
+alias:
+
+```sh
+alias devc-sbx="deno run --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net $PWD/devc-sbx/cli/main.ts"
+```
+
+If you already source `scripts/bash_aliases.sh` for this repo's other tools, it defines
+`sbx2`, the same command run from source.
+
+From a checkout, the first `up` builds the proxy image `devc-sbx-proxy:dev` from
+`devc-sbx/proxy/` instead of pulling it, which takes a minute or two. The image is labelled with
+a hash of its source (`devc-sbx/proxy/` and `devc-sbx/schema/policy.schema.json`); `up` rebuilds
+it whenever the checkout's source no longer matches.
+
+`deno task build` in `devc-sbx/cli` compiles a `devc-sbx` binary there (its `--version` says how
+far it is from the release); `deno task build:release` is what the release runs. A compiled
+devc-sbx never builds the proxy: it pulls the released image of its own version. To try one
+before that release exists, point it at an image you have with `DEVC_SBX_PROXY_IMAGE` (any image
+ref, used as is and pulled when missing; it applies from a checkout too):
+
+```sh
+sbx2 up                           # once, from the checkout: builds devc-sbx-proxy:dev
+cd devc-sbx/cli && deno task build
+DEVC_SBX_PROXY_IMAGE=devc-sbx-proxy:dev ./devc-sbx up --path ~/sbx/acme
+```
 
 ## Tests
 

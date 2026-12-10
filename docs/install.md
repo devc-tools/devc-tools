@@ -8,10 +8,17 @@ curl -fsSL https://github.com/devc-tools/devc-tools/releases/latest/download/ins
 
 Prebuilt binaries for your machine go into `~/.local/bin`.
 
-| Platform | On your `PATH`                   | Also installed                       |
-| -------- | -------------------------------- | ------------------------------------ |
-| macOS    | `devc`, `devc-bridge` (host CLI) | Linux `devc-bridge` container client |
-| Linux    | `devc`                           | Linux `devc-bridge` container client |
+| Platform | On your `PATH`                               | Also installed                       |
+| -------- | -------------------------------------------- | ------------------------------------ |
+| macOS    | `devc`, `devc-sbx`, `devc-bridge` (host CLI) | Linux `devc-bridge` container client |
+| Linux    | `devc`, `devc-sbx`                           | Linux `devc-bridge` container client |
+
+To install only [devc-sbx](../devc-sbx/README.md), use the release's
+`install-devc-sbx.sh`: the same script, installing just `devc-sbx` by default.
+
+```sh
+curl -fsSL https://github.com/devc-tools/devc-tools/releases/latest/download/install-devc-sbx.sh | sh
+```
 
 The container client goes in `~/.config/devc-bridge/client/`. devc mounts it
 read-only into every bridge-enabled container it starts, so those containers
@@ -23,11 +30,13 @@ Feature downloads when the image is built.
 
 The installer is piped to `sh`, so it takes env vars instead of flags:
 
-| Variable           | Default            | Does                                          |
-| ------------------ | ------------------ | --------------------------------------------- |
-| `DEVC_VERSION`     | the latest release | Install a specific tag, e.g. `v0.1.0`         |
-| `DEVC_INSTALL_DIR` | `~/.local/bin`     | Where `devc`/`devc-bridge` go                 |
-| `DEVC_TOOLS`       | all that apply     | Subset to install: `devc`, `bridge`, `client` |
+| Variable           | Default            | Does                                                 |
+| ------------------ | ------------------ | ---------------------------------------------------- |
+| `DEVC_VERSION`     | the latest release | Install a specific tag, e.g. `v0.1.0`                |
+| `DEVC_INSTALL_DIR` | `~/.local/bin`     | Where `devc`/`devc-sbx`/`devc-bridge` go             |
+| `DEVC_TOOLS`       | all that apply     | Subset to install: `devc`, `sbx`, `bridge`, `client` |
+
+`install-devc-sbx.sh` defaults `DEVC_TOOLS` to `sbx`; set it to install more.
 
 ```sh
 curl -fsSL https://github.com/devc-tools/devc-tools/releases/latest/download/install.sh | DEVC_VERSION=v0.5.0 sh
@@ -48,8 +57,9 @@ meant for mirrors and the test harness.
 
 - **`PATH`:** if `~/.local/bin` isn't on your `PATH`, the installer says so and
   prints the line to add. It still installs.
-- **Docker:** `devc` runs containers through Docker, so install it first. The
-  installer warns if it's missing.
+- **Docker:** `devc` and `devc-sbx` run containers through Docker, so install
+  it first. The installer warns if it's missing. devc-sbx pulls its proxy image
+  (`ghcr.io/devc-tools/devc-sbx-proxy:<version>`) on its first `up`.
 - **Platforms:** macOS and Linux. The `devc-bridge` host CLI is macOS-only,
   because every command it ships is macOS (`caffeinate`). Windows is not
   supported.

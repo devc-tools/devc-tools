@@ -2,7 +2,7 @@
 // does not know containers: what is wrong and what to do.
 
 import { EXIT, SandboxError } from './errors.ts';
-import { isMissingBinary, type Runner } from './runner.ts';
+import { isMissingBinary, type Runner, type RunOptions } from './runner.ts';
 import {
   type CredentialHost,
   type CredentialSource,
@@ -31,9 +31,9 @@ function firstLine(text: string): string {
 export class Docker {
   constructor(private readonly runner: Runner) {}
 
-  private async docker(args: string[]) {
+  private async docker(args: string[], opts?: RunOptions) {
     try {
-      return await this.runner.run('docker', args);
+      return await this.runner.run('docker', args, opts);
     } catch (err) {
       if (isMissingBinary(err)) {
         throw new SandboxError(
@@ -113,6 +113,34 @@ export class Docker {
   async imageExists(tag: string): Promise<boolean> {
     return (await this.docker(['image', 'inspect', '--format', '{{.Id}}', tag]))
       .code === 0;
+  }
+
+  /**
+   * Pulls image `ref`, its progress on stderr. A failed pull is exit 1 naming the ref (a
+   * released proxy image not published yet, no network, or a ref that does not exist).
+   */
+  async pull(ref: string): Promise<void> {
+    const res = await this.docker(['pull', ref], { inherit: 'stderr' });
+    if (res.code !== 0) {
+      throw new SandboxError(
+        `pulling the proxy image ${ref} failed${
+          firstLine(res.stderr) ? `: ${firstLine(res.stderr)}` : ''
+        }; check your network connection, or set DEVC_SBX_PROXY_IMAGE to an image you have`,
+      );
+    }
+  }
+
+  /** The image ref a container was created from (`.Config.Image`): null when unknown. */
+  async containerImage(id: string): Promise<string | null> {
+    const res = await this.docker([
+      'container',
+      'inspect',
+      '--format',
+      '{{.Config.Image}}',
+      id,
+    ]);
+    const v = res.code === 0 ? res.stdout.trim() : '';
+    return v === '' ? null : v;
   }
 
   async build(

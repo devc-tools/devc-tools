@@ -1,4 +1,5 @@
-import { assertEquals, assertThrows } from '@std/assert';
+import { assert, assertEquals, assertMatch, assertThrows } from '@std/assert';
+import { VERSION } from '../version.ts';
 import { COMMAND_HELP, errorText, parseArgs, run, USAGE } from '../main.ts';
 import { SandboxError } from '../errors.ts';
 
@@ -265,11 +266,15 @@ Deno.test("help: each command's block with <cmd> --help, -h and help <cmd>; --he
 
 Deno.test('version and --version print the version', async () => {
   for (const argv of [['version'], ['--version']]) {
-    assertEquals(await cli(argv), {
-      out: ['devc-sbx 0.1.0'],
-      err: '',
-      code: 0,
-    });
+    const r = await cli(argv);
+    assertEquals({ ...r, out: [] }, { out: [], err: '', code: 0 });
+    assertEquals(r.out.length, 1);
+    // From source: `devc-sbx <VERSION>[+<git describe>] (source)`.
+    assert(r.out[0].startsWith(`devc-sbx ${VERSION}`), r.out[0]);
+    assertMatch(
+      r.out[0].slice(`devc-sbx ${VERSION}`.length),
+      /^(\+\S+)? \(source\)$/,
+    );
   }
 });
 

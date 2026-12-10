@@ -13,8 +13,8 @@ Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decision 1
 [shared-devcontainer-selfexec](archived/shared-devcontainer-selfexec.md)** (done, 2026-12-10):
 check that `grep -rn "\.\./devc/" devc-sbx/` finds nothing before starting; if it finds anything, stop.
 
-**Status: ready** (2026-12-10). D1 decided with the user; D2–D3 are defaults the user may
-change before it is built.
+**Status: done** (2026-12-10). D1 decided with the user; D2–D3 were defaults the user could
+change before it was built; built as written.
 
 ## Decisions
 
@@ -36,73 +36,73 @@ change before it is built.
 
 ### devc-sbx
 
-- [ ] `devc-sbx/cli/version.ts` with `export const VERSION = '<devc's version>';` (exactly the
+- [x] `devc-sbx/cli/version.ts` with `export const VERSION = '<devc's version>';` (exactly the
       line shape the release guard's `sed` reads); `commands.ts` imports it instead of declaring
       `VERSION` (keep re-exporting it if other modules import it from `commands.ts`)
-- [ ] Build info like devc's: `devc-sbx version` / `--version` print `devc-sbx <VERSION>`, plus
+- [x] Build info like devc's: `devc-sbx version` / `--version` print `devc-sbx <VERSION>`, plus
       the `git describe` build info on a local build (`version-info/`, as `devc/version_info.ts`
       and `devc/help.ts` do it)
-- [ ] `devc-sbx/cli/deno.json` tasks `build:info`, `build` (output `devc-sbx` in `devc-sbx/cli/`,
+- [x] `devc-sbx/cli/deno.json` tasks `build:info`, `build` (output `devc-sbx` in `devc-sbx/cli/`,
       `--include build_info.json`) and `build:release` (`--target $DEVC_TARGET`, output
       `../../dist/devc-sbx/devc-sbx`), with the `run` task's permissions; copy the shape of
       `devc/deno.json`'s three. New `devc-sbx/cli/.gitignore` with `/devc-sbx` and
       `/build_info.json`, like `devc/.gitignore`
-- [ ] `Deps` gains `standalone: boolean` (`Deno.build.standalone` in `defaultDeps()`; `false` in
+- [x] `Deps` gains `standalone: boolean` (`Deno.build.standalone` in `defaultDeps()`; `false` in
       the tests' `fakeDeps`), so the image choice is testable
-- [ ] Proxy image choice (Contracts, "Proxy image"): `proxyImageRef(deps)` in
+- [x] Proxy image choice (Contracts, "Proxy image"): `proxyImageRef(deps)` in
       `devc-sbx/cli/proxy_image.ts`; every use of `PROXY_IMAGE` in `commands.ts` (the chown run,
       `ca-cert`, the proxy container, `policy`'s `rules` runs) uses the resolved ref
-- [ ] `ensureProxyImage` (`commands.ts`) by origin: the local image as today; a released or
+- [x] `ensureProxyImage` (`commands.ts`) by origin: the local image as today; a released or
       overridden ref is pulled when `docker image inspect` does not find it (stderr:
       `Pulling the proxy image <ref>…`), never built
-- [ ] `Docker.pull(ref)` in `devc-sbx/cli/docker.ts`; a failed pull is a `SandboxError` naming
+- [x] `Docker.pull(ref)` in `devc-sbx/cli/docker.ts`; a failed pull is a `SandboxError` naming
       the ref (exit 1)
-- [ ] A running sandbox whose proxy container runs another image than the resolved ref gets a
+- [x] A running sandbox whose proxy container runs another image than the resolved ref gets a
       `needs build:` item `proxy image` in `up` and `status` (after an upgrade, `build` moves it
       to the new proxy; until then the old proxy keeps running)
-- [ ] Tests (fake runner): ref choice for checkout / standalone / override; standalone pulls
+- [x] Tests (fake runner): ref choice for checkout / standalone / override; standalone pulls
       when missing and does not when present, never builds; checkout builds as today; pull
       failure message; the `proxy image` needs-build item
-- [ ] `devc-sbx/README.md`: an "Install" section first (the two one-liners, Contracts); running
+- [x] `devc-sbx/README.md`: an "Install" section first (the two one-liners, Contracts); running
       from a checkout moves under a "Developing" heading; `DEVC_SBX_PROXY_IMAGE` documented there
 
 ### Installer
 
-- [ ] `install.sh`: tool `sbx` (macOS and Linux) — `select_tools` accepts it and it is in both
+- [x] `install.sh`: tool `sbx` (macOS and Linux) — `select_tools` accepts it and it is in both
       default sets; `main` stages and installs `devc-sbx-<version>-<target>.tar.gz` (binary
       `devc-sbx`) into `$INSTALL_DIR` through its own `stage` slot, like `devc`; the header
       comment's `DEVC_TOOLS` list includes it
-- [ ] A second stamp line inside the `devc:stamp` fence, `DEVC_DEFAULT_TOOLS=''` (empty: the
+- [x] A second stamp line inside the `devc:stamp` fence, `DEVC_DEFAULT_TOOLS=''` (empty: the
       per-OS default), read by `select_tools` when `DEVC_TOOLS` is unset; the release sets it to
       `sbx` for `install-devc-sbx.sh`
-- [ ] `tests/install_test.sh`: fixture assets for devc-sbx; cases: default install includes
+- [x] `tests/install_test.sh`: fixture assets for devc-sbx; cases: default install includes
       devc-sbx (Linux and macOS), `DEVC_TOOLS=sbx` installs only it, a copy with
       `DEVC_DEFAULT_TOOLS='sbx'` installs only it by default; the workflow cross-check at the end
       lists the four devc-sbx assets
 
 ### Release workflow (`.github/workflows/release.yml`)
 
-- [ ] `gate`: devc-sbx's `version.ts` in the version guard (four VERSIONs now); its checks:
+- [x] `gate`: devc-sbx's `version.ts` in the version guard (four VERSIONs now); its checks:
       `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` in `devc-sbx/cli`
-- [ ] `build` matrix: every leg runs `deno task build:release` in `devc-sbx/cli` and packages
+- [x] `build` matrix: every leg runs `deno task build:release` in `devc-sbx/cli` and packages
       `devc-sbx-$VERSION-$DEVC_TARGET.tar.gz` (holding `devc-sbx`) beside devc's; the two Linux
       legs run the built `devc-sbx --version`
-- [ ] `publish`: the expected asset list gains the four devc-sbx assets (and its error message's
+- [x] `publish`: the expected asset list gains the four devc-sbx assets (and its error message's
       count); the install.sh stamp step also writes `dist/release/install-devc-sbx.sh` (both
       stamp lines set, `grep`-checked and `sh -n` checked like `install.sh`)
-- [ ] New job `sandbox-proxy-image` (Contracts, "Image publishing"), `needs: [gate,
+- [x] New job `sandbox-proxy-image` (Contracts, "Image publishing"), `needs: [gate,
       sandbox-proxy]`; `publish` needs it too
-- [ ] Update the `sandbox-proxy` job's comment ("the image is not published yet")
-- [ ] `bash tests/workflow_guards_test.sh` still passes; extend it if it asserts the job list
+- [x] Update the `sandbox-proxy` job's comment ("the image is not published yet")
+- [x] `bash tests/workflow_guards_test.sh` still passes; extend it if it asserts the job list
 
 ### Docs
 
-- [ ] Root `README.md` and `devc/README.md` where they list what the installer installs
-- [ ] `scripts/bash_aliases.sh` header comment: the installed binary is the normal way; the
+- [x] Root `README.md` and `devc/README.md` where they list what the installer installs
+- [x] `scripts/bash_aliases.sh` header comment: the installed binary is the normal way; the
       alias is for running from a checkout
-- [ ] `.plans/design/devc-sbx.md` "Later": the image publishing item is done by this plan
-- [ ] Host checks below added to `.plans/devc-sbx-host-tests.md`
-- [ ] Validation passes
+- [x] `.plans/design/devc-sbx.md` "Later": the image publishing item is done by this plan
+- [x] Host checks below added to `.plans/devc-sbx-host-tests.md`
+- [x] Validation passes
 
 ## Existing touchpoints
 
@@ -198,6 +198,34 @@ In this devcontainer (no Docker: image pulls are covered by the fake-runner test
 - `actionlint .github/workflows/release.yml` if `actionlint` is available; otherwise say in the
   plan's notes that it was not run.
 - `devc/`: `deno task check`.
+
+## Notes (implementation, 2026-12-10)
+
+- Validation run in the devcontainer: `devc-sbx/cli` `deno fmt --check`, `deno lint`,
+  `deno task check`, `deno task test` (277 passed, 5 ignored); `deno task build`, then
+  `./devc-sbx --version` (`devc-sbx 0.13.0+297.gabc9c0c.dirty (local build)`) and
+  `./devc-sbx __devcontainer --version` (`0.88.0`); `deno task build:release` for
+  `x86_64-unknown-linux-gnu` printed exactly `devc-sbx 0.13.0` (binaries removed afterwards);
+  `bash tests/install_test.sh install.sh` ALL PASS; `bash tests/workflow_guards_test.sh` ALL
+  PASS; `devc/` `deno task check` passes. `actionlint` is not installed here and was **not
+  run**; instead the workflow was parsed as YAML, every `run:` block passed `bash -n`, and the
+  version guard, `Collect + checksums` and `Stamp install.sh` steps were run locally against
+  fixtures.
+- Image publishing is two jobs, not one: `sandbox-proxy-image` (a matrix leg per platform on
+  `ubuntu-24.04` / `ubuntu-24.04-arm`, the runners `build` actually uses, builds, smoke-tests
+  `devc-sbx-proxy version` and the architecture, and pushes `:<v>-amd64` / `:<v>-arm64`), then
+  `sandbox-proxy-image-tag` (`docker buildx imagetools create` of `:<v>` from the two). A
+  matrix job cannot run a step after both legs, and `imagetools create` needs its inputs in the
+  registry, so the per-platform tags stay published beside `:<v>`. `publish` needs both.
+  Every login/push/imagetools step is gated like `Publish release`;
+  `tests/workflow_guards_test.sh` checks the four by name and counts registry writes in
+  `release.yml` so a fifth cannot be added unguarded.
+- The `needs build:` item reads `proxy image is <ref>; the sandbox's proxy runs <ref>`, from the
+  proxy container's `.Config.Image` (unknown or equal: no item). A checkout always resolves to
+  `devc-sbx-proxy:dev`, so a source rebuild never produces it (as before).
+- `docs/install.md` also lists devc-sbx and `install-devc-sbx.sh`. The from-source shell
+  function is `sbx2` (scripts/bash_aliases.sh); its header and devc-sbx/README.md said
+  `devc-sbx2`, now corrected.
 
 ## Host checks (add to `.plans/devc-sbx-host-tests.md`)
 

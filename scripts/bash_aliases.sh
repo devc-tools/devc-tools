@@ -6,13 +6,15 @@
 # Each function runs its tool straight from source via Deno — no compile step:
 #   devc-bridge2 start | stop | status | restart
 #   devc2 config | up | attach | claude | exec | build | mounts | stop | down | status
-#   devc-sbx2 init | up | down | rm | status | reload | exec | version
+#   sbx2 init | up | build | down | rm | status | ls | policy | exec | version   (devc-sbx)
 #
 # On macOS, `devcd` opens the built devc-desktop app (devc-desktop/dist/<arch>/devcd.app).
 #
 # The from-source tools carry a `2` suffix so they don't shadow the installed `devc` /
-# `devc-bridge` binaries on PATH — both can coexist, and the plain names always mean the
-# released build.
+# `devc-sbx` / `devc-bridge` binaries on PATH — both can coexist, and the plain names always
+# mean the released build. The installed binaries (install.sh, or install-devc-sbx.sh for
+# devc-sbx alone) are the normal way to run these tools; the functions here are for running
+# them from a checkout while developing them.
 #
 # Sourcing also exports $DEVC_BIN (the same from-source invocation as the `devc2` function)
 # for non-shell callers that can't see shell functions.

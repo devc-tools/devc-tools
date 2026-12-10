@@ -185,3 +185,29 @@ names the method and path). `up` applies a changed `allow` to a running sandbox.
       "agent/*" }] }` beside `"acme/*": "readonly"`): pushing `agent/x` to `acme/one` passes;
       the same push to another org repo is refused `(via acme/*)`
 - [ ] A repo of another owner under `"acme/*"`: unlisted (`egress` decides), as before
+
+## Installable devc-sbx and the released proxy image (devc-sbx-install)
+
+- [ ] Release dry run (`workflow_dispatch`, `dry_run`): the `release-<tag>` artifact holds the
+      four `devc-sbx-<version>-<target>.tar.gz` assets and `install-devc-sbx.sh` (its stamp
+      lines `DEVC_RELEASE_VERSION='<tag>'` and `DEVC_DEFAULT_TOOLS='sbx'`); both legs of
+      `sandbox-proxy-image` built and smoke-tested their platform and pushed nothing;
+      `sandbox-proxy-image-tag` only printed its dry-run line
+- [ ] After the first real release: ghcr.io has `devc-sbx-proxy:<v>` (multi-arch, amd64 and
+      arm64) beside the per-platform `:<v>-amd64` / `:<v>-arm64`; make the `devc-sbx-proxy`
+      package public (the first push creates it private); `docker pull
+      ghcr.io/devc-tools/devc-sbx-proxy:<v>` works logged out, on the Mac (arm64) and on an
+      amd64 host; `docker run --rm ghcr.io/devc-tools/devc-sbx-proxy:<v> version` prints
+      `devc-sbx-proxy <v>`
+- [ ] On the Mac: `install-devc-sbx.sh` installs only `devc-sbx` (no `devc`, no `devc-bridge`);
+      `devc-sbx --version` prints `devc-sbx <v>`; in a home, `devc-sbx up` prints
+      `Pulling the proxy image ghcr.io/devc-tools/devc-sbx-proxy:<v>…`, pulls it and starts the
+      sandbox; `devc-sbx policy` works
+- [ ] `install.sh` with no `DEVC_TOOLS` installs `devc-sbx` beside `devc` (Mac and Linux)
+- [ ] Before a release exists: a locally built binary (`deno task build` in `devc-sbx/cli`) with
+      `DEVC_SBX_PROXY_IMAGE=devc-sbx-proxy:dev` (built once from the checkout) starts a sandbox,
+      and pulls nothing
+- [ ] After an upgrade (a running sandbox from an older release, or from a checkout's
+      `devc-sbx-proxy:dev`, then the released binary): `devc-sbx status` and `up` list
+      `proxy image is …; the sandbox's proxy runs …` under `needs build:`; `devc-sbx build` moves
+      the proxy to the new image and the item is gone

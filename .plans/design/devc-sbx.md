@@ -367,8 +367,10 @@ note is at `/etc/claude-code/CLAUDE.md`.
   refreshes itself, which the proxy cannot hold). Its rule would be on GraphQL (queries pass,
   mutations refused on `api.atlassian.com/graphql`); it needs its own capture pass. The proxy
   side (token held, swapped on `api.atlassian.com`) carries over.
-- Publishing `ghcr.io/devc-tools/devc-sbx-proxy` from `release.yml`, version pinned by the CLI
-  (planned: [devc-sbx-install](../devc-sbx-install.md)).
+- ~~Publishing `ghcr.io/devc-tools/devc-sbx-proxy` from `release.yml`, version pinned by the
+  CLI~~ — done by [devc-sbx-install](../archived/devc-sbx-install.md) (2026-12-10): jobs
+  `sandbox-proxy-image` and `sandbox-proxy-image-tag`; a compiled devc-sbx pulls the image of
+  its own version.
 - Content checks on push (LFS pointers), run in the check clone.
 - Reading a safe subset of a folder's `.devcontainer/devcontainer.json`, opt-in.
 - `--only <repo>` to narrow one sandbox's access.

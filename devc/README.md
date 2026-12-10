@@ -17,7 +17,8 @@ curl -fsSL https://github.com/devc-tools/devc-tools/releases/latest/download/ins
 ```
 
 That drops a prebuilt `devc` into `~/.local/bin` (macOS and Linux, Intel and
-ARM) — **Deno is not needed to use it**, only to develop it. See the
+ARM), beside [`devc-sbx`](../devc-sbx/README.md) (and `devc-bridge` on macOS),
+which it installs too — **Deno is not needed to use it**, only to develop it. See the
 [install guide](../docs/install.md) for the env knobs and the `PATH` note.
 
 **`docker` is the only thing `devc` needs on your `PATH`.** The

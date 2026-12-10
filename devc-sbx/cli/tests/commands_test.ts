@@ -24,7 +24,12 @@ import {
   unpushedLines,
   up,
 } from '../commands.ts';
-import { proxySourceHash } from '../proxy_image.ts';
+import {
+  isLocalProxyImage,
+  proxyImageRef,
+  proxySourceHash,
+} from '../proxy_image.ts';
+import { VERSION } from '../version.ts';
 import { SandboxError } from '../errors.ts';
 import { policyProblems } from '../policy.ts';
 import { statePaths } from '../paths.ts';
@@ -427,6 +432,195 @@ Deno.test('up keeps a proxy image whose source label matches, or with no checkou
     });
     assertEquals(await up(fakeDeps(home, runner2), folder), 0);
     assertEquals(runner2.find('docker', 'build').length, 0);
+  });
+});
+
+const RELEASED = `ghcr.io/devc-tools/devc-sbx-proxy:${VERSION}`;
+
+Deno.test("the proxy image: the checkout's local build, the released one when compiled, or the override", () => {
+  const env = (vars: Record<string, string>) => (n: string) => vars[n];
+  assertEquals(
+    proxyImageRef({ env: env({}), standalone: false }),
+    'devc-sbx-proxy:dev',
+  );
+  assertEquals(isLocalProxyImage({ env: env({}), standalone: false }), true);
+  assertEquals(proxyImageRef({ env: env({}), standalone: true }), RELEASED);
+  assertEquals(isLocalProxyImage({ env: env({}), standalone: true }), false);
+  assert(!RELEASED.includes(':v'));
+  for (const standalone of [false, true]) {
+    const vars = { DEVC_SBX_PROXY_IMAGE: 'registry.example/p:1' };
+    assertEquals(
+      proxyImageRef({ env: env(vars), standalone }),
+      'registry.example/p:1',
+    );
+    assertEquals(isLocalProxyImage({ env: env(vars), standalone }), false);
+    // Empty is unset.
+    const empty = { DEVC_SBX_PROXY_IMAGE: '' };
+    assertEquals(
+      proxyImageRef({ env: env(empty), standalone }),
+      standalone ? RELEASED : 'devc-sbx-proxy:dev',
+    );
+  }
+});
+
+Deno.test('a compiled devc-sbx pulls its released proxy image when missing, never builds it', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const runner = healthyRunner().on(starts('docker', 'image', 'inspect'), {
+      code: 1,
+    });
+    const pullOpts: unknown[] = [];
+    const run = runner.run.bind(runner);
+    runner.run = (cmd, args, opts) => {
+      if (cmd === 'docker' && args[0] === 'pull') pullOpts.push(opts);
+      return run(cmd, args, opts);
+    };
+    const deps = { ...fakeDeps(home, runner), standalone: true };
+    // A checkout beside it changes nothing: a compiled devc-sbx never builds.
+    await Deno.mkdir(deps.proxySource);
+    await Deno.writeTextFile(`${deps.proxySource}/Dockerfile`, 'FROM x\n');
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(argsOf(runner.find('docker', 'pull')), ['pull', RELEASED]);
+    assertEquals(pullOpts, [{ inherit: 'stderr' }]);
+    assertEquals(runner.find('docker', 'build').length, 0);
+    assertEquals(deps.errs.slice(0, 1), [
+      `Pulling the proxy image ${RELEASED}…`,
+    ]);
+    // Every proxy run uses it.
+    for (
+      const c of runner.find('docker', 'run').filter((c) =>
+        c.args.includes('ca-cert') || c.args.includes('-d') &&
+          c.args.includes('--network-alias')
+      )
+    ) {
+      assert(c.args.includes(RELEASED), c.args.join(' '));
+      assertEquals(c.args.includes('devc-sbx-proxy:dev'), false);
+    }
+    assertEquals(
+      runner.find('docker', 'run').filter((c) => c.args.includes('ca-cert'))
+        .length,
+      1,
+    );
+  });
+});
+
+Deno.test('a compiled devc-sbx uses a present released image as is; no label is read', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const runner = healthyRunner();
+    const deps = { ...fakeDeps(home, runner), standalone: true };
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(runner.find('docker', 'pull').length, 0);
+    assertEquals(runner.find('docker', 'build').length, 0);
+    assertEquals(
+      runner.calls.some((c) =>
+        c.args.some((a) => a.includes('devc-sbx.source'))
+      ),
+      false,
+    );
+    assertEquals(deps.errs.some((e) => e.includes('Pulling')), false);
+  });
+});
+
+Deno.test('DEVC_SBX_PROXY_IMAGE from a checkout: pulled when missing, never built', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const runner = healthyRunner().on(starts('docker', 'image', 'inspect'), {
+      code: 1,
+    });
+    const deps = fakeDeps(home, runner);
+    deps.envVars.DEVC_SBX_PROXY_IMAGE = 'devc-sbx-proxy:mine';
+    await Deno.mkdir(deps.proxySource);
+    await Deno.writeTextFile(`${deps.proxySource}/Dockerfile`, 'FROM x\n');
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(argsOf(runner.find('docker', 'pull')), [
+      'pull',
+      'devc-sbx-proxy:mine',
+    ]);
+    assertEquals(runner.find('docker', 'build').length, 0);
+    assert(
+      argsOf(runner.find('docker', 'run', '-d')).includes(
+        'devc-sbx-proxy:mine',
+      ),
+    );
+  });
+});
+
+Deno.test('a failed pull of the proxy image is exit 1 naming the ref; nothing starts', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const runner = healthyRunner()
+      .on(starts('docker', 'image', 'inspect'), { code: 1 })
+      .on(starts('docker', 'pull'), { code: 1 });
+    const deps = { ...fakeDeps(home, runner), standalone: true };
+    const err = await assertRejects(() => up(deps, folder), SandboxError);
+    assertEquals(err.code, 1);
+    assertStringIncludes(
+      err.message,
+      `pulling the proxy image ${RELEASED} failed`,
+    );
+    assertEquals(runner.find('docker', 'run').length, 0);
+  });
+});
+
+Deno.test('policy --config from a compiled devc-sbx runs the released image', async () => {
+  await withTemp(async (t) => {
+    const { home } = await setup(t);
+    const runner = healthyRunner().on(
+      (c) =>
+        c.cmd === 'docker' && c.args[0] === 'run' && c.args.includes('rules'),
+      { stdout: JSON.stringify({ services: [], egress: {} }) + '\n' },
+    );
+    const deps = { ...fakeDeps(home, runner), standalone: true };
+    await policyCmd(deps, undefined, { config: true }).catch(() => {});
+    const rules = runner.find('docker', 'run').filter((c) =>
+      c.args.includes('rules')
+    );
+    assertEquals(rules.length, 1);
+    assertEquals(rules[0].args[2], RELEASED);
+  });
+});
+
+Deno.test('a running proxy from another image than this devc-sbx uses needs build (up and status)', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const old = 'ghcr.io/devc-tools/devc-sbx-proxy:0.0.1';
+    const image = (runs: string) =>
+      runningRunner().on(
+        (c) =>
+          c.cmd === 'docker' && c.args[0] === 'container' &&
+          c.args[1] === 'inspect' && c.args.includes('{{.Config.Image}}'),
+        { stdout: runs + '\n' },
+      );
+    const item =
+      `    proxy image is ${RELEASED}; the sandbox's proxy runs ${old}`;
+
+    const u = { ...fakeDeps(home, image(old)), standalone: true };
+    assertEquals(await up(u, folder), 0);
+    assertEquals(u.lines, [
+      'Already up: work',
+      workHome(t),
+      '  needs build:',
+      item,
+      '',
+      '  devc-sbx build --name work',
+      '                        rebuild with these changes',
+    ]);
+
+    const s = { ...fakeDeps(home, image(old)), standalone: true };
+    assertEquals(await status(s, 'work'), 0);
+    const text = s.lines.join('\n');
+    assertStringIncludes(text, `  needs build:\n${item}`);
+    assertStringIncludes(text, 'devc-sbx build --name work');
+
+    // The same image, or a checkout's (always devc-sbx-proxy:dev): nothing.
+    const same = { ...fakeDeps(home, image(RELEASED)), standalone: true };
+    assertEquals(await up(same, folder), 0);
+    assertEquals(same.lines.join('\n').includes('needs build'), false);
+    const dev = fakeDeps(home, image('devc-sbx-proxy:dev'));
+    assertEquals(await status(dev, 'work'), 0);
+    assertEquals(dev.lines.join('\n').includes('needs build'), false);
   });
 });
 

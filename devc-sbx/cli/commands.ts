@@ -70,7 +70,12 @@ import {
   tildePath,
   warning,
 } from './output.ts';
-import { LABEL_SOURCE, proxySourceHash } from './proxy_image.ts';
+import {
+  isLocalProxyImage,
+  LABEL_SOURCE,
+  proxyImageRef,
+  proxySourceHash,
+} from './proxy_image.ts';
 import { EXIT, SandboxError, usageError } from './errors.ts';
 import {
   cacheRoot,
@@ -131,7 +136,6 @@ import {
   labelArgs,
   PROXY_ALIAS,
   PROXY_CACHE_VOLUME,
-  PROXY_IMAGE,
   PROXY_POLICY_PATH,
   PROXY_PORT,
   PROXY_SECRETS_DIR,
@@ -212,8 +216,6 @@ import {
   summaryLines,
 } from './policy_view.ts';
 
-export const VERSION = '0.1.0';
-
 export interface Deps {
   runner: Runner;
   devcontainer: DevcontainerRunner;
@@ -228,6 +230,8 @@ export interface Deps {
   gid: number | null;
   /** The proxy's source dir (its Dockerfile), built when the image is missing. */
   proxySource: string;
+  /** `Deno.build.standalone`: a compiled devc-sbx, which pulls its released proxy image. */
+  standalone: boolean;
   /** Whether stdin and stdout are a terminal (exec's `-t`, rm's confirmation). */
   isTty: boolean;
   /** Prints `question` and reads one line from the terminal; null at end of input. */
@@ -387,6 +391,7 @@ export function defaultDeps(): Deps {
     uid: Deno.uid(),
     gid: Deno.gid(),
     proxySource: fromFileUrl(new URL('../proxy', import.meta.url)),
+    standalone: Deno.build.standalone,
     isTty: Deno.stdin.isTerminal() && Deno.stdout.isTerminal(),
     ask: (q) => Promise.resolve(prompt(q.trimEnd())),
     env: (name) => Deno.env.get(name),
@@ -1302,7 +1307,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   ];
   await writeInPlace(paths.warnings, JSON.stringify(risks) + '\n', 0o644);
 
-  await ensureProxyImage(deps, docker);
+  const proxyImage = await ensureProxyImage(deps, docker);
 
   // Host state. The sandbox mounts none of policy.json or secrets/.
   const policy = resolvePolicy(config, placeholder, entries);
@@ -1350,7 +1355,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
         'chown',
         '-v',
         `${PROXY_CACHE_VOLUME}:${PROXY_STATE_DIR}`,
-        PROXY_IMAGE,
+        proxyImage,
         '-R',
         user,
         PROXY_STATE_DIR,
@@ -1366,7 +1371,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
       ...userArgs,
       '-v',
       `${PROXY_CACHE_VOLUME}:${PROXY_STATE_DIR}`,
-      PROXY_IMAGE,
+      proxyImage,
       'ca-cert',
       '--state-dir',
       PROXY_STATE_DIR,
@@ -1397,7 +1402,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
       `type=bind,source=${paths.policy},target=${PROXY_POLICY_PATH},readonly`,
       '--mount',
       `type=bind,source=${paths.secretsDir},target=${PROXY_SECRETS_DIR},readonly`,
-      PROXY_IMAGE,
+      proxyImage,
       '--policy',
       PROXY_POLICY_PATH,
       '--state-dir',
@@ -1768,6 +1773,8 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
     folderLabel,
     claudeKind: secrets.claude?.kind ?? null,
   });
+  const imageItem = await proxyImageItem(deps, docker, ctx.proxy.id);
+  if (imageItem !== null) items.push(imageItem);
   if (items.length > 0) {
     deps.out('  needs build:');
     for (const i of items) deps.out(`    ${i}`);
@@ -2132,11 +2139,11 @@ export async function policyCmd(
     config = loaded;
     const doc = configPolicy(loaded);
     await docker.assertRunning();
-    await ensureProxyImage(deps, docker);
+    const proxyImage = await ensureProxyImage(deps, docker);
     rs = await proxyRules(deps, [
       'run',
       '--rm',
-      PROXY_IMAGE,
+      proxyImage,
       'rules',
       '--allow-missing-params',
       '--policy-json',
@@ -2193,11 +2200,11 @@ export async function policyCmd(
       rs = fromRunning;
       meta = { sandbox: name, source: 'running' };
     } else {
-      await ensureProxyImage(deps, docker);
+      const proxyImage = await ensureProxyImage(deps, docker);
       rs = await proxyRules(deps, [
         'run',
         '--rm',
-        PROXY_IMAGE,
+        proxyImage,
         'rules',
         '--policy-json',
         doc,
@@ -2497,6 +2504,8 @@ export async function status(
         folderLabel: record?.folder,
       });
     }
+    const imageItem = await proxyImageItem(deps, docker, proxy!.id);
+    if (imageItem !== null) items.push(imageItem);
     if (changes.length > 0) {
       deps.out('  config changed:');
       for (const c of changes) deps.out(`    ${c}`);
@@ -2967,32 +2976,59 @@ export async function initHome(
 }
 
 /**
- * Builds the proxy image from the checkout when it is missing, or when its source label differs
- * from the checkout's source hash (or is absent). Without a checkout, an existing image is used
- * as is. Progress and the build log go to stderr.
+ * Makes the proxy image ({@link proxyImageRef}) present and returns its ref. The checkout's local
+ * image is built from the checkout when it is missing, or when its source label differs from
+ * the checkout's source hash (or is absent); without a checkout, an existing one is used as is.
+ * A released or overridden ref is pulled when missing, never built. Progress, the build log and
+ * the pull's progress go to stderr.
  */
-async function ensureProxyImage(deps: Deps, docker: Docker): Promise<void> {
+async function ensureProxyImage(deps: Deps, docker: Docker): Promise<string> {
+  const ref = proxyImageRef(deps);
+  if (!isLocalProxyImage(deps)) {
+    if (!(await docker.imageExists(ref))) {
+      deps.err(`Pulling the proxy image ${ref}…`);
+      await docker.pull(ref);
+    }
+    return ref;
+  }
   let haveSource = true;
   try {
     await Deno.stat(`${deps.proxySource}/Dockerfile`);
   } catch {
     haveSource = false;
   }
-  const label = await docker.imageLabel(PROXY_IMAGE, LABEL_SOURCE);
+  const label = await docker.imageLabel(ref, LABEL_SOURCE);
   if (!haveSource) {
     if (label === null) {
       throw new SandboxError(
-        `the proxy image ${PROXY_IMAGE} is missing and there is no proxy source at ${deps.proxySource} to build it from`,
+        `the proxy image ${ref} is missing and there is no proxy source at ${deps.proxySource} to build it from`,
       );
     }
-    return;
+    return ref;
   }
   const source = await proxySourceHash(deps.proxySource);
-  if (label === source) return;
+  if (label === source) return ref;
   deps.err(
     label === null
       ? 'Building the proxy image (first run only)…'
       : 'Rebuilding the proxy image (its source changed)…',
   );
-  await docker.build(PROXY_IMAGE, deps.proxySource, { [LABEL_SOURCE]: source });
+  await docker.build(ref, deps.proxySource, { [LABEL_SOURCE]: source });
+  return ref;
+}
+
+/**
+ * The `needs build:` item for a running proxy container created from another image than the
+ * one this devc-sbx uses (after an upgrade): null when they match or the container's is unknown.
+ */
+async function proxyImageItem(
+  deps: Deps,
+  docker: Docker,
+  proxyId: string,
+): Promise<string | null> {
+  const want = proxyImageRef(deps);
+  const runs = await docker.containerImage(proxyId);
+  return runs === null || runs === want
+    ? null
+    : `proxy image is ${want}; the sandbox's proxy runs ${runs}`;
 }

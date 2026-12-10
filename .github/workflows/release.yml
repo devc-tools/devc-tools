@@ -3,14 +3,17 @@ name: Release
 # Builds every binary this repo produces and publishes them as a GitHub release, so
 # nobody needs Deno to *use* these tools.
 #
-# One tag moves both binaries (see .plans/archived/release-and-installer.md decision 8):
-# `vX.Y.Z` gates devc and devc-bridge together, and the tag is the source of truth —
-# nothing here rewrites a VERSION during the build, a tag that disagrees with one just
-# fails before anything is compiled.
+# One tag moves every binary (see .plans/archived/release-and-installer.md decision 8):
+# `vX.Y.Z` gates devc, devc-sbx and devc-bridge together, and the tag is the source of
+# truth — nothing here rewrites a VERSION during the build, a tag that disagrees with one
+# just fails before anything is compiled.
 #
 # NOT the whole repo: the Features under features/ carry their own versions and are
-# published by publish-feature.yml on a push to main. Nothing in this workflow touches
-# ghcr.io. See .plans/archived/feature-independent-versions.md.
+# published by publish-feature.yml on a push to main
+# (.plans/archived/feature-independent-versions.md). The one thing this workflow pushes to
+# ghcr.io is devc-sbx's proxy image, ghcr.io/devc-tools/devc-sbx-proxy:<version>, which a
+# released devc-sbx pulls (jobs sandbox-proxy-image and sandbox-proxy-image-tag; see
+# .plans/archived/devc-sbx-install.md).
 #
 # `workflow_dispatch` with `dry_run` (the default) runs the whole matrix and uploads the
 # assets as workflow artifacts *without* creating a release, so the pipeline can be
@@ -53,7 +56,7 @@ jobs:
           deno-version: ${{ env.DENO_VERSION }}
 
       # A released binary must not disagree with the commit it claims to be, so this
-      # fails rather than stamping a version into the source during the build. All three
+      # fails rather than stamping a version into the source during the build. All four
       # VERSIONs move in lockstep; the tag decides.
       - name: Version guard
         id: guard
@@ -65,24 +68,26 @@ jobs:
           devc="$(read_version devc/help.ts)"
           host="$(read_version devc-bridge/host/version.ts)"
           client="$(read_version devc-bridge/client/version.ts)"
-          echo "devc/help.ts               $devc"
+          sbx="$(read_version devc-sbx/cli/version.ts)"
+          echo "devc/help.ts                  $devc"
           echo "devc-bridge/host/version.ts   $host"
           echo "devc-bridge/client/version.ts $client"
-          for v in "$devc" "$host" "$client"; do
+          echo "devc-sbx/cli/version.ts       $sbx"
+          for v in "$devc" "$host" "$client" "$sbx"; do
             if [ -z "$v" ]; then
               echo "::error::could not read a VERSION — has the const's shape changed?"
               exit 1
             fi
           done
-          if [ "$devc" != "$host" ] || [ "$devc" != "$client" ]; then
-            echo "::error::the three VERSION constants disagree ($devc / $host / $client)"
+          if [ "$devc" != "$host" ] || [ "$devc" != "$client" ] || [ "$devc" != "$sbx" ]; then
+            echo "::error::the four VERSION constants disagree ($devc / $host / $client / $sbx)"
             exit 1
           fi
           if [ "${GITHUB_REF}" != "${GITHUB_REF#refs/tags/v}" ]; then
             tag="${GITHUB_REF#refs/tags/}"
             if [ "$tag" != "v$devc" ]; then
               echo "::error::tag $tag disagrees with VERSION $devc"
-              echo "::error::the tag is the source of truth; bump the three VERSION consts to match it and re-tag"
+              echo "::error::the tag is the source of truth; bump the four VERSION consts to match it and re-tag"
               echo "::error::(a prerelease is no exception — to tag v0.1.0-rc.1, VERSION must be 0.1.0-rc.1, so the binary never claims a version its release does not have)"
               exit 1
             fi
@@ -158,6 +163,16 @@ jobs:
         working-directory: devc-bridge/client
         run: deno task check
 
+      # devc-sbx ships as a binary too. Its unit tests run against a fake Docker and gh; the
+      # end-to-end tests skip themselves without DEVC_SBX_E2E.
+      - name: devc-sbx — fmt + lint + check + test
+        working-directory: devc-sbx/cli
+        run: |
+          deno fmt --check
+          deno lint
+          deno task check
+          deno task test
+
       # The installer is shipped by this workflow, so its harness gates it too.
       - name: install.sh — shell harness
         run: bash tests/install_test.sh install.sh
@@ -167,8 +182,9 @@ jobs:
         run: bash tests/workflow_guards_test.sh
 
   # devc-sbx-proxy (Go, its own module; see .plans/devc-sbx-proxy-git.md). Checked
-  # here so a release is never cut from a tree where it is red; the image is not published yet.
-  # The integration test needs git with git-http-backend, which the runner's git has.
+  # here so a release is never cut from a tree where it is red; sandbox-proxy-image builds and
+  # publishes its image only after this passes. The integration test needs git with
+  # git-http-backend, which the runner's git has.
   sandbox-proxy:
     runs-on: ubuntu-latest
     defaults:
@@ -191,6 +207,112 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test ./...
+
+  # devc-sbx's proxy image, ghcr.io/devc-tools/devc-sbx-proxy:<version>: a released devc-sbx
+  # pulls the image of its own version and never builds it (an image, not a bare binary: the
+  # proxy needs git and CA certificates beside it). Built natively per platform on the same
+  # two runners `build` uses — no QEMU — then joined into one multi-arch tag by
+  # sandbox-proxy-image-tag. Prerelease tags publish `:<version>` too; there is no `latest`.
+  #
+  # The `docker` CLI already on the runners, not third-party actions: fewer third parties
+  # in a publishing path. Each leg pushes a per-platform tag (`:<version>-amd64`,
+  # `:<version>-arm64`), the inputs `imagetools create` needs from the registry. Every push
+  # is gated like `Publish release` (a `v*` tag and not a dry run), so a dry run builds and
+  # smoke-tests both platforms and pushes nothing. Job-level permissions replace the
+  # workflow's: no `contents: write` here.
+  sandbox-proxy-image:
+    needs: [gate, sandbox-proxy]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+      IMAGE: ghcr.io/devc-tools/devc-sbx-proxy
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Build proxy image
+        run: |
+          set -euo pipefail
+          docker build \
+            --build-arg "VERSION=$VERSION" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            -t "$IMAGE:$VERSION-$ARCH" \
+            devc-sbx/proxy
+
+      # The proxy's own version is its build arg: equal to devc-sbx's for a release.
+      - name: Smoke test proxy image
+        run: |
+          set -euo pipefail
+          got="$(docker run --rm "$IMAGE:$VERSION-$ARCH" version)"
+          if [ "$got" != "devc-sbx-proxy $VERSION" ]; then
+            echo "::error::the proxy image printed '$got', expected 'devc-sbx-proxy $VERSION'"
+            exit 1
+          fi
+          arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE:$VERSION-$ARCH")"
+          if [ "$arch" != "$ARCH" ]; then
+            echo "::error::the proxy image is $arch, expected $ARCH"
+            exit 1
+          fi
+          echo "  ok   $IMAGE:$VERSION-$ARCH -> $got ($arch)"
+
+      - name: Log in to ghcr.io (proxy image)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push proxy image (per platform)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run }}
+        run: |
+          docker push "$IMAGE:$VERSION-$ARCH"
+
+  # The multi-arch `:<version>` tag from the two per-platform images. In a dry run there is
+  # nothing in the registry to join, and its steps are skipped (the job still runs, so
+  # `publish`, which needs it, does too).
+  sandbox-proxy-image-tag:
+    needs: [gate, sandbox-proxy-image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+      IMAGE: ghcr.io/devc-tools/devc-sbx-proxy
+    steps:
+      - name: Dry run
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') || inputs.dry_run }}
+        run: |
+          echo "dry run: would tag $IMAGE:$VERSION from $IMAGE:$VERSION-amd64 and $IMAGE:$VERSION-arm64"
+
+      - name: Log in to ghcr.io (proxy image tag)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Tag proxy image (multi-arch)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create \
+            -t "$IMAGE:$VERSION" \
+            "$IMAGE:$VERSION-amd64" \
+            "$IMAGE:$VERSION-arm64"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
 
   # One job per target. The two Linux legs build and *run* what they just built (decision
   # 4 in release-and-installer.md — a native runner can execute what it compiled, so "does
@@ -241,6 +363,12 @@ jobs:
       # compiling the two darwin targets same as the two Linux ones.
       - name: Build devc
         working-directory: devc
+        run: deno task build:release
+
+      # Every target: devc-sbx runs on the host, beside Docker (its proxy is an image,
+      # published by sandbox-proxy-image).
+      - name: Build devc-sbx
+        working-directory: devc-sbx/cli
         run: deno task build:release
 
       # macOS-target only (by $DEVC_TARGET, not runner.os — every leg here runs on Linux
@@ -298,10 +426,12 @@ jobs:
                 aarch64-*) macho='arm64' ;;
               esac
               smoke_file dist/devc/devc "Mach-O 64-bit $macho executable"
+              smoke_file dist/devc-sbx/devc-sbx "Mach-O 64-bit $macho executable"
               smoke_file dist/devc-bridge-host/devc-bridge "Mach-O 64-bit $macho executable"
               ;;
             *)
               smoke dist/devc/devc "devc $VERSION"
+              smoke dist/devc-sbx/devc-sbx "devc-sbx $VERSION"
               smoke dist/devc-bridge-client/devc-bridge "devc-bridge $VERSION"
               ;;
           esac
@@ -321,6 +451,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist/assets
           tar -czf "dist/assets/devc-$VERSION-$DEVC_TARGET.tar.gz" -C dist/devc devc
+          tar -czf "dist/assets/devc-sbx-$VERSION-$DEVC_TARGET.tar.gz" -C dist/devc-sbx devc-sbx
           if [ -d dist/devc-bridge-host ]; then
             tar -czf "dist/assets/devc-bridge-host-$VERSION-$DEVC_TARGET.tar.gz" \
               -C dist/devc-bridge-host devc-bridge
@@ -342,7 +473,13 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: [gate, build, sandbox-proxy]
+    needs: [
+      gate,
+      build,
+      sandbox-proxy,
+      sandbox-proxy-image,
+      sandbox-proxy-image-tag,
+    ]
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.gate.outputs.tag }}
@@ -374,10 +511,14 @@ jobs:
           devc-bridge-client-$VERSION-x86_64-unknown-linux-gnu.tar.gz
           devc-bridge-host-$VERSION-aarch64-apple-darwin.tar.gz
           devc-bridge-host-$VERSION-x86_64-apple-darwin.tar.gz
+          devc-sbx-$VERSION-aarch64-apple-darwin.tar.gz
+          devc-sbx-$VERSION-aarch64-unknown-linux-gnu.tar.gz
+          devc-sbx-$VERSION-x86_64-apple-darwin.tar.gz
+          devc-sbx-$VERSION-x86_64-unknown-linux-gnu.tar.gz
           EOF
           (cd dist/release && ls -1 ./*.tar.gz | sed 's#^\./##' | sort) > /tmp/actual.txt
           if ! diff -u /tmp/expected.txt /tmp/actual.txt; then
-            echo "::error::the collected assets are not the eight this release publishes"
+            echo "::error::the collected assets are not the twelve this release publishes"
             exit 1
           fi
           (cd dist/release && sha256sum ./*.tar.gz | sed 's#\./##' > checksums.txt)
@@ -390,17 +531,32 @@ jobs:
       # releases/latest/download/install.sh is the one that release was built and tested
       # with. Stamping the tag into it means it installs its own release's binaries: no
       # GitHub API call, no rate limit, no drift from the assets beside it.
+      #
+      # install-devc-sbx.sh is the same script with the second stamp line set, so it
+      # installs only devc-sbx unless DEVC_TOOLS says otherwise: one source, two entry points.
       - name: Stamp install.sh
         run: |
           set -euo pipefail
-          sed "s/^DEVC_RELEASE_VERSION=.*/DEVC_RELEASE_VERSION='$TAG'/" install.sh \
-            > dist/release/install.sh
-          grep -q "^DEVC_RELEASE_VERSION='$TAG'\$" dist/release/install.sh || {
-            echo "::error::the devc:stamp fence in install.sh did not take"
+          sed -e "s/^DEVC_RELEASE_VERSION=.*/DEVC_RELEASE_VERSION='$TAG'/" \
+            -e "s/^DEVC_DEFAULT_TOOLS=.*/DEVC_DEFAULT_TOOLS=''/" \
+            install.sh > dist/release/install.sh
+          sed -e "s/^DEVC_RELEASE_VERSION=.*/DEVC_RELEASE_VERSION='$TAG'/" \
+            -e "s/^DEVC_DEFAULT_TOOLS=.*/DEVC_DEFAULT_TOOLS='sbx'/" \
+            install.sh > dist/release/install-devc-sbx.sh
+          for f in install.sh install-devc-sbx.sh; do
+            grep -q "^DEVC_RELEASE_VERSION='$TAG'\$" "dist/release/$f" || {
+              echo "::error::the devc:stamp fence (DEVC_RELEASE_VERSION) in $f did not take"
+              exit 1
+            }
+          done
+          grep -q "^DEVC_DEFAULT_TOOLS=''\$" dist/release/install.sh &&
+            grep -q "^DEVC_DEFAULT_TOOLS='sbx'\$" dist/release/install-devc-sbx.sh || {
+            echo "::error::the devc:stamp fence (DEVC_DEFAULT_TOOLS) did not take"
             exit 1
           }
-          chmod 0755 dist/release/install.sh
+          chmod 0755 dist/release/install.sh dist/release/install-devc-sbx.sh
           sh -n dist/release/install.sh
+          sh -n dist/release/install-devc-sbx.sh
 
       # The dry run stops here: everything above ran, nothing is published.
       #

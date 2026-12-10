@@ -8,7 +8,14 @@
     // `--allow-sys` and `--allow-net` are the embedded devcontainer CLI's (see
     // ../../devcontainer-selfexec/devcontainer_selfexec.ts), which this program re-execs itself
     // to run.
-    "run": "deno run --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net main.ts"
+    "run": "deno run --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net main.ts",
+    // `build` stamps `git describe` into the binary (build_info.json, see version_info.ts) so its
+    // `--version` shows how far it is from the release; `build:release` never embeds it. The
+    // permissions are `run`'s. The proxy is not embedded: a compiled devc-sbx pulls the image
+    // its release published (proxy_image.ts).
+    "build:info": "deno run --allow-run=git --allow-read --allow-write=build_info.json ../../version-info/write_build_info.ts build_info.json",
+    "build": "deno task build:info && deno compile --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net --include build_info.json --output devc-sbx main.ts",
+    "build:release": "deno compile --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net --target $DEVC_TARGET --output ../../dist/devc-sbx/devc-sbx main.ts"
   },
   "fmt": {
     "useTabs": false,

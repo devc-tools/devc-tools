@@ -90,7 +90,7 @@ EOF
   rm -rf "$stage"
 }
 
-# Builds a complete eight-archive release plus checksums.txt, exactly the matrix
+# Builds a complete twelve-archive release plus checksums.txt, exactly the matrix
 # .github/workflows/release.yml publishes.
 make_release() { # make_release <dir> <version-marker>
   local dir="$1" v="$2"
@@ -100,6 +100,7 @@ make_release() { # make_release <dir> <version-marker>
   local t
   for t in "${TRIPLES[@]}"; do
     make_archive "$dir" "devc-$b-$t.tar.gz" devc "devc $v $t"
+    make_archive "$dir" "devc-sbx-$b-$t.tar.gz" devc-sbx "sbx $v $t"
   done
   for t in "${DARWIN[@]}"; do
     make_host_archive "$dir" "devc-bridge-host-$b-$t.tar.gz" "host $v $t"
@@ -153,11 +154,14 @@ installed() { # installed <path-under-HOME>  — echoes what the installed fake 
 
 # --- 1–4: the triple → asset mapping ---------------------------------------------------
 
-echo "case 1: Linux x86_64 — devc + the container client, no host bridge"
+echo "case 1: Linux x86_64 — devc, devc-sbx + the container client, no host bridge"
 run_install linux-x64 Linux x86_64
 check "exit 0" test $? -eq 0
 check "devc is the x86_64 linux build" \
   test "$(installed .local/bin/devc)" = 'devc v9.9.9 x86_64-unknown-linux-gnu'
+check "devc-sbx is the x86_64 linux build" \
+  test "$(installed .local/bin/devc-sbx)" = 'sbx v9.9.9 x86_64-unknown-linux-gnu'
+check "devc-sbx is executable" test -x "$HOME_DIR/.local/bin/devc-sbx"
 check "client is the x86_64 linux build" \
   test "$(installed .config/devc-bridge/client/devc-bridge)" = 'client v9.9.9 x86_64-unknown-linux-gnu'
 check "no host bridge on Linux" test ! -e "$HOME_DIR/.local/bin/devc-bridge"
@@ -171,14 +175,19 @@ run_install linux-arm Linux aarch64
 check "exit 0" test $? -eq 0
 check "devc is the aarch64 linux build" \
   test "$(installed .local/bin/devc)" = 'devc v9.9.9 aarch64-unknown-linux-gnu'
+check "devc-sbx is the aarch64 linux build" \
+  test "$(installed .local/bin/devc-sbx)" = 'sbx v9.9.9 aarch64-unknown-linux-gnu'
 check "client is the aarch64 linux build" \
   test "$(installed .config/devc-bridge/client/devc-bridge)" = 'client v9.9.9 aarch64-unknown-linux-gnu'
 
-echo "case 3: macOS arm64 — three binaries, and the client is LINUX arm64"
+echo "case 3: macOS arm64 — four binaries, and the client is LINUX arm64"
 run_install darwin-arm Darwin arm64
 check "exit 0" test $? -eq 0
 check "devc is the arm64 darwin build" \
   test "$(installed .local/bin/devc)" = 'devc v9.9.9 aarch64-apple-darwin'
+check "devc-sbx is the arm64 darwin build" \
+  test "$(installed .local/bin/devc-sbx)" = 'sbx v9.9.9 aarch64-apple-darwin'
+check_out "lists devc-sbx" "$HOME_DIR/.local/bin/devc-sbx"
 check "host bridge is the arm64 darwin build" \
   test "$(installed .local/bin/devc-bridge)" = 'host v9.9.9 aarch64-apple-darwin'
 check "client is arch-matched to the HOST, i.e. aarch64 LINUX" \
@@ -190,6 +199,8 @@ run_install darwin-x64 Darwin x86_64
 check "exit 0" test $? -eq 0
 check "devc is the x86_64 darwin build" \
   test "$(installed .local/bin/devc)" = 'devc v9.9.9 x86_64-apple-darwin'
+check "devc-sbx is the x86_64 darwin build" \
+  test "$(installed .local/bin/devc-sbx)" = 'sbx v9.9.9 x86_64-apple-darwin'
 check "host bridge is the x86_64 darwin build" \
   test "$(installed .local/bin/devc-bridge)" = 'host v9.9.9 x86_64-apple-darwin'
 check "client is x86_64 LINUX" \
@@ -288,6 +299,7 @@ echo "case 8: DEVC_TOOLS limits what is installed"
 run_install only-devc Linux x86_64 DEVC_TOOLS=devc
 check "exit 0" test $? -eq 0
 check "devc installed" test -x "$HOME_DIR/.local/bin/devc"
+check "devc-sbx skipped" test ! -e "$HOME_DIR/.local/bin/devc-sbx"
 check "client skipped" test ! -e "$HOME_DIR/.config/devc-bridge/client/devc-bridge"
 
 run_install only-client Darwin arm64 DEVC_TOOLS=client
@@ -308,7 +320,52 @@ check_out "says so" 'macOS-only'
 
 run_install unknown-tool Linux x86_64 DEVC_TOOLS=devc,tray
 check "nonzero exit on an unknown tool" test $? -ne 0
-check_out "names the known tools" 'known: devc, bridge, client'
+check_out "names the known tools" 'known: devc, sbx, bridge, client'
+
+echo "case 8b: DEVC_TOOLS=sbx installs only devc-sbx"
+for os_arch in 'Linux x86_64' 'Darwin arm64'; do
+  set -- $os_arch
+  run_install "only-sbx-$1" "$1" "$2" DEVC_TOOLS=sbx
+  check "exit 0 ($1)" test $? -eq 0
+  check "devc-sbx installed ($1)" test -x "$HOME_DIR/.local/bin/devc-sbx"
+  check "devc skipped ($1)" test ! -e "$HOME_DIR/.local/bin/devc"
+  check "host bridge skipped ($1)" test ! -e "$HOME_DIR/.local/bin/devc-bridge"
+  check "client skipped ($1)" test ! -e "$HOME_DIR/.config/devc-bridge/client/devc-bridge"
+  check_out "points at devc-sbx --help ($1)" 'run `devc-sbx --help` to get started'
+  check_no_out "not at devc --help ($1)" 'run `devc --help`'
+done
+
+echo "case 8c: install-devc-sbx.sh — DEVC_DEFAULT_TOOLS='sbx' stamped — installs only devc-sbx by default"
+# The publish job's two seds, as release.yml runs them.
+sed -e "s/^DEVC_RELEASE_VERSION=.*/DEVC_RELEASE_VERSION='v9.9.9'/" \
+  -e "s/^DEVC_DEFAULT_TOOLS=.*/DEVC_DEFAULT_TOOLS='sbx'/" "$SCRIPT" > "$WORK/install-devc-sbx.sh"
+grep -q "^DEVC_DEFAULT_TOOLS='sbx'$" "$WORK/install-devc-sbx.sh" ||
+  { echo "  FAIL the DEVC_DEFAULT_TOOLS stamp does not match what the workflow substitutes"; fails=$((fails + 1)); }
+sbx_only() { # sbx_only <case-name> <os> <arch> [EXTRA_ENV=...]...
+  local name="$1" os="$2" arch="$3"; shift 3
+  HOME_DIR="$WORK/home/$name"; mkdir -p "$HOME_DIR"
+  env -i PATH="$STUB:/usr/local/bin:/usr/bin:/bin" HOME="$HOME_DIR" \
+    FAKE_OS="$os" FAKE_ARCH="$arch" \
+    DEVC_RELEASE_BASE="file://$WORK/release" \
+    DEVC_API_LATEST='file:///nonexistent/must-not-be-read' \
+    "$@" \
+    sh "$WORK/install-devc-sbx.sh" > "$WORK/out.log" 2>&1
+}
+for os_arch in 'Darwin arm64' 'Linux x86_64'; do
+  set -- $os_arch
+  sbx_only "sbx-script-$1" "$1" "$2"
+  check "exit 0 ($1)" test $? -eq 0
+  check "devc-sbx is the $1 build" \
+    test "$(installed .local/bin/devc-sbx)" = "sbx v9.9.9 $( [ "$1" = Darwin ] && echo aarch64-apple-darwin || echo x86_64-unknown-linux-gnu)"
+  check "devc skipped ($1)" test ! -e "$HOME_DIR/.local/bin/devc"
+  check "host bridge skipped ($1)" test ! -e "$HOME_DIR/.local/bin/devc-bridge"
+  check "client skipped ($1)" test ! -e "$HOME_DIR/.config/devc-bridge/client/devc-bridge"
+done
+sbx_only sbx-script-override Darwin arm64 DEVC_TOOLS=devc,sbx
+check "exit 0 — DEVC_TOOLS still wins" test $? -eq 0
+check "devc installed" test -x "$HOME_DIR/.local/bin/devc"
+check "devc-sbx installed" test -x "$HOME_DIR/.local/bin/devc-sbx"
+check "host bridge skipped" test ! -e "$HOME_DIR/.local/bin/devc-bridge"
 
 # --- 9: PATH advice --------------------------------------------------------------------
 
@@ -426,6 +483,8 @@ if [ -f "$WF" ]; then
   for asset in \
     'devc-$VERSION-x86_64-unknown-linux-gnu' 'devc-$VERSION-aarch64-unknown-linux-gnu' \
     'devc-$VERSION-x86_64-apple-darwin' 'devc-$VERSION-aarch64-apple-darwin' \
+    'devc-sbx-$VERSION-x86_64-unknown-linux-gnu' 'devc-sbx-$VERSION-aarch64-unknown-linux-gnu' \
+    'devc-sbx-$VERSION-x86_64-apple-darwin' 'devc-sbx-$VERSION-aarch64-apple-darwin' \
     'devc-bridge-host-$VERSION-x86_64-apple-darwin' \
     'devc-bridge-host-$VERSION-aarch64-apple-darwin' \
     'devc-bridge-client-$VERSION-x86_64-unknown-linux-gnu' \

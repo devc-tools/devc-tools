@@ -15,8 +15,8 @@ import {
   rm,
   status,
   up,
-  VERSION,
 } from './commands.ts';
+import { versionLine } from './version_info.ts';
 import { EXIT, SandboxError, usageError } from './errors.ts';
 import {
   DEVCONTAINER_SUBCOMMAND,
@@ -340,7 +340,7 @@ export async function run(
     return EXIT.ok;
   }
   if (first === '--version') {
-    io.out(`devc-sbx ${VERSION}`);
+    io.out(versionLine());
     return EXIT.ok;
   }
   const p = parseArgs(argv);
@@ -349,7 +349,7 @@ export async function run(
     return EXIT.ok;
   }
   if (p.command === 'version') {
-    io.out(`devc-sbx ${VERSION}`);
+    io.out(versionLine());
     return EXIT.ok;
   }
   const d = deps ?? defaultDeps();

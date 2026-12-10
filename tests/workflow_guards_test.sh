@@ -61,6 +61,14 @@ echo 'publishing steps are gated on the expected ref AND on dry_run'
 check 'release.yml — Publish release' \
   guards_both .github/workflows/release.yml 'Publish release' \
   "startsWith(github.ref, 'refs/tags/v')"
+# devc-sbx's proxy image (.plans/archived/devc-sbx-install.md): a ghcr.io tag cannot be
+# un-pushed either, so its login and every push are gated like the release itself.
+for step in 'Log in to ghcr.io (proxy image)' 'Push proxy image (per platform)' \
+  'Log in to ghcr.io (proxy image tag)' 'Tag proxy image (multi-arch)'; do
+  check "release.yml — $step" \
+    guards_both .github/workflows/release.yml "$step" \
+    "startsWith(github.ref, 'refs/tags/v')"
+done
 check 'publish-feature.yml — Publish Feature' \
   guards_both .github/workflows/publish-feature.yml 'Publish Feature' \
   "github.ref == 'refs/heads/main'"
@@ -96,6 +104,23 @@ publish_invocations_are_all_guarded() {
 }
 check 'publish-feature.yml — no unguarded `features publish`' \
   publish_invocations_are_all_guarded
+
+echo
+echo 'every docker login/push/imagetools create in release.yml is one of the steps checked above'
+# The same crude count as above, for the release workflow's registry writes: a fifth one
+# added under a new step name fails here until it gets a guards_both check.
+GUARDED_RELEASE_REGISTRY_STEPS=4
+release_registry_writes_are_all_guarded() {
+  local n
+  n="$(grep -vE '^[[:space:]]*#' .github/workflows/release.yml \
+       | grep -cE 'docker (login|push)|imagetools create')"
+  [ "$n" -eq "$GUARDED_RELEASE_REGISTRY_STEPS" ] && return 0
+  echo "       ($n registry writes in release.yml, but $GUARDED_RELEASE_REGISTRY_STEPS are guarded above)"
+  echo '       (add a guards_both check for the new step, then bump GUARDED_RELEASE_REGISTRY_STEPS)'
+  return 1
+}
+check 'release.yml — no unguarded docker login/push/imagetools create' \
+  release_registry_writes_are_all_guarded
 
 echo
 echo 'collection-index publishes the allowlisted staging dir, not the raw features/ tree'
