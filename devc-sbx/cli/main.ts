@@ -21,7 +21,7 @@ import { EXIT, SandboxError, usageError } from './errors.ts';
 import {
   DEVCONTAINER_SUBCOMMAND,
   runEmbeddedDevcontainerCli,
-} from '../../devc/devcontainer_selfexec.ts';
+} from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
 
 /** `devc-sbx --help`. */
 export const USAGE =
@@ -399,7 +399,8 @@ export function errorText(err: unknown): { text: string; code: number } {
 }
 
 if (import.meta.main && Deno.args[0] === DEVCONTAINER_SUBCOMMAND) {
-  // The child half of the devcontainer runner (see devc/devcontainer_selfexec.ts): never returns.
+  // The child half of the devcontainer runner (see
+  // devcontainer-selfexec/devcontainer_selfexec.ts): never returns.
   await runEmbeddedDevcontainerCli(Deno.args.slice(1));
 }
 

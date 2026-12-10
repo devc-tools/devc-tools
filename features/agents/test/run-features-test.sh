@@ -37,7 +37,7 @@ ID="$(basename "$FEATURE_DIR")"
 #   4. `devc` on PATH — a compiled install.
 #
 # Rungs 3 and 4 both use `__devcontainer`, the hidden subcommand that turns devc into the
-# devcontainer CLI it embeds (devc/devcontainer_selfexec.ts). devc exists so that "neither
+# devcontainer CLI it embeds (devcontainer-selfexec/devcontainer_selfexec.ts). devc exists so that "neither
 # `devcontainer` nor `node` has to exist on the host"; without these rungs these tests were the
 # one thing in the repo that still demanded a separate global install. The embedded CLI is
 # version-pinned in devc/deno.json, and that pin is the version devc's own users get — so this

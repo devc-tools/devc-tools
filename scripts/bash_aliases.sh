@@ -24,7 +24,8 @@
 # Permissions every tool here runs with. Kept in one variable so the shell functions and
 # the exported $DEVC_BIN invocation below can't drift apart.
 #
-# This set must stay in step with SOURCE_CHILD_PERMISSIONS in devc/devcontainer_selfexec.ts,
+# This set must stay in step with SOURCE_CHILD_PERMISSIONS in
+# devcontainer-selfexec/devcontainer_selfexec.ts,
 # whose own doc comment says so — they are the same permissions for the same code. `--allow-sys`
 # is here for the embedded devcontainer CLI: it calls `os.release()` while starting any real
 # subcommand, and without the permission dies on a bare `Object.release (ext:deno_node/os.ts)`

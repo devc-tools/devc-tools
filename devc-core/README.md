@@ -102,7 +102,7 @@ export interface DevcontainerRunner {
 
 (`devc`'s own CLI binds a different one — a hidden self-exec subcommand, since
 a `deno compile` binary has no `node_modules` a separate process could open.
-See `devc/devcontainer_selfexec.ts`.)
+See `devcontainer-selfexec/devcontainer_selfexec.ts`.)
 
 For the common case — the Node runner, but with the devcontainer CLI's stderr
 as data rather than on the terminal — there is a factory rather than a

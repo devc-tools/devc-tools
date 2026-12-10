@@ -30,7 +30,7 @@ import {
   type ContainerInfo,
   dockerExecArgv,
 } from '@devc-tools/core/container.ts';
-import type { SelfExecRuntime } from './devcontainer_selfexec.ts';
+import type { SelfExecRuntime } from '../devcontainer-selfexec/devcontainer_selfexec.ts';
 
 /**
  * Hidden subcommand that turns a devc process into the sidecar's disposable child — mirrors
@@ -215,7 +215,7 @@ const SIDECAR_PERMISSIONS = ['--allow-env'];
 
 /**
  * Full argv for the self-exec that becomes the sidecar, mirroring `devcontainerArgv` in
- * `devcontainer_selfexec.ts` — same reasoning, same branch shape.
+ * `devcontainer-selfexec/devcontainer_selfexec.ts` — same reasoning, same branch shape.
  *
  * The sidecar body itself (`runHerdrSidecarBody`) needs no permission at all; `--allow-env`
  * alone is required only because reaching its dispatch in `main.ts` means importing the whole

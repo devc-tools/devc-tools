@@ -9,7 +9,10 @@
 
 import type { DevcontainerRunner } from '@devc-tools/core/devcontainer.ts';
 import { downContainer, startContainer, stopContainer } from '../container.ts';
-import { currentRuntime, devcontainerArgv } from '../devcontainer_selfexec.ts';
+import {
+  currentRuntime,
+  devcontainerArgv,
+} from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
 import { splitLines } from './proc.ts';
 
 /** How many trailing output lines a failed start's error message carries. */

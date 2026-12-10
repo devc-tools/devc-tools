@@ -1,8 +1,8 @@
 // The seam between core and its one genuinely host-specific dependency, the devcontainer CLI.
 //
 // `@devcontainers/cli` ships no programmatic API — importing it *runs* the CLI against
-// `process.argv` and finishes with `process.exit()` (see `devc/devcontainer_selfexec.ts` for the
-// full story). So every caller of the CLI needs a child process, and where that child comes from
+// `process.argv` and finishes with `process.exit()` (see
+// `devcontainer-selfexec/devcontainer_selfexec.ts` for the full story). So every caller of the CLI needs a child process, and where that child comes from
 // differs by host:
 //
 // - Under Node, it is an ordinary file in an ordinary interpreter: `process.execPath` plus the
@@ -10,7 +10,7 @@
 //   That is {@link nodeDevcontainerRunner}, the default here.
 // - Under a `deno compile` binary there is no such file to resolve — the package lives in a VFS
 //   with no path a separate process could open — so `devc` binds its own runner that self-execs
-//   with a hidden subcommand instead. See `devc/devcontainer_selfexec.ts`.
+//   with a hidden subcommand instead. See `devcontainer-selfexec/devcontainer_selfexec.ts`.
 
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';

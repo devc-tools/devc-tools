@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert@^1';
-import { devcontainerArgv } from '../devcontainer_selfexec.ts';
+import { devcontainerArgv } from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
 import { fromFileUrl } from 'jsr:@std/path';
 
 /**

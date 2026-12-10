@@ -1,5 +1,6 @@
 // Thin re-export over `@devc-tools/core`'s container lifecycle, pre-bound to the CLI's own
-// `DevcontainerRunner` (the `__devcontainer` self-exec — see `devcontainer_selfexec.ts`) so
+// `DevcontainerRunner` (the `__devcontainer` self-exec — see
+// `devcontainer-selfexec/devcontainer_selfexec.ts`) so
 // `main.ts` and `tui/config_flow.ts` keep importing the same names from the same place and
 // neither learns that a runner exists. `attachToContainer` and `sessionNameForWorkspaceFolder`
 // are re-exported from `attach.ts` for the same reason — nothing outside this module and
@@ -22,7 +23,7 @@ import {
   type StartOptions,
 } from '@devc-tools/core/container.ts';
 import type { DevcontainerRunner } from '@devc-tools/core/devcontainer.ts';
-import { selfExecDevcontainerRunner } from './devcontainer_selfexec.ts';
+import { selfExecDevcontainerRunner } from '../devcontainer-selfexec/devcontainer_selfexec.ts';
 import {
   applyPolicy,
   checkDefaultsBeforeUp,

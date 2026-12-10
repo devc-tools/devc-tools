@@ -19,7 +19,7 @@ source behind it lives in two packages (see
   devcontainer CLI. `devc-core` defaults to spawning it as an ordinary Node
   child process; `devc`'s compiled binary has no such file on disk to spawn, so
   it binds a different `DevcontainerRunner` — a hidden `__devcontainer`
-  subcommand that re-execs itself (`devcontainer_selfexec.ts`).
+  subcommand that re-execs itself (`devcontainer-selfexec/devcontainer_selfexec.ts`).
 
 The split follows the TTY, not a rewrite: `devc` still ships as the same single
 `deno compile` binary via the same `install.sh`, with byte-identical behavior.

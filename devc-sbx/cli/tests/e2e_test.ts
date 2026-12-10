@@ -26,7 +26,7 @@ import {
 import { PROXY_IMAGE, PROXY_PORT, resourceNames } from '../resources.ts';
 import { statePaths } from '../paths.ts';
 import { git, makeRepo, withTemp } from './helpers.ts';
-import { devcontainerArgv } from '../../../devc/devcontainer_selfexec.ts';
+import { devcontainerArgv } from '../../../devcontainer-selfexec/devcontainer_selfexec.ts';
 import type { DevcontainerRunner } from '@devc-tools/core/devcontainer.ts';
 
 /**

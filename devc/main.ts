@@ -40,7 +40,7 @@ import type { BridgeCapability } from '@devc-tools/core/bridge.ts';
 import {
   DEVCONTAINER_SUBCOMMAND,
   runEmbeddedDevcontainerCli,
-} from './devcontainer_selfexec.ts';
+} from '../devcontainer-selfexec/devcontainer_selfexec.ts';
 import {
   HERDR_SIDECAR_SUBCOMMAND,
   type HerdrAttachSpec,

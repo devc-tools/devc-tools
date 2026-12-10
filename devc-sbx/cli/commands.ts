@@ -12,7 +12,7 @@ import {
 import type { DevcontainerRunner } from '@devc-tools/core/devcontainer.ts';
 // devc's own runner: re-execs this program with the hidden `__devcontainer` subcommand, which
 // runs the embedded devcontainer CLI (devc-core's Node runner needs a `node` binary).
-import { selfExecDevcontainerRunner } from '../../devc/devcontainer_selfexec.ts';
+import { selfExecDevcontainerRunner } from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
 import { resolveRemoteEnv } from '@devc-tools/core/default_config.ts';
 import { mountSpecProblems, shellQuote } from '@devc-tools/core/mount_check.ts';
 import { isNotFound } from '@devc-tools/core/errors.ts';

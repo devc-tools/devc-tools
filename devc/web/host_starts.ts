@@ -24,7 +24,7 @@ import { shellQuote } from '@devc-tools/core/mount_check.ts';
 import {
   currentRuntime,
   type SelfExecRuntime,
-} from '../devcontainer_selfexec.ts';
+} from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
 import {
   HostEnvironment,
   hostRun,
@@ -68,7 +68,8 @@ export const FOLLOW_POLL_MS = 300;
 
 /**
  * The permissions the from-source child runs with: `startContainer`'s, the same set as the
- * devcontainer CLI's self-exec (`SOURCE_CHILD_PERMISSIONS` in `devcontainer_selfexec.ts`).
+ * devcontainer CLI's self-exec (`SOURCE_CHILD_PERMISSIONS` in
+ * `devcontainer-selfexec/devcontainer_selfexec.ts`).
  */
 const SOURCE_CHILD_PERMISSIONS = [
   '--allow-read',

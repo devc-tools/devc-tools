@@ -2,7 +2,7 @@ import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert@^1';
 import {
   DEVCONTAINER_SUBCOMMAND,
   devcontainerArgv,
-} from '../devcontainer_selfexec.ts';
+} from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
 import { fromFileUrl } from 'jsr:@std/path';
 
 /**

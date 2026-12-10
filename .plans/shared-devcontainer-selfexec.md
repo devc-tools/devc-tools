@@ -15,20 +15,20 @@ Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decision 3
 
 ## Checklist
 
-- [ ] `git mv devc/devcontainer_selfexec.ts devcontainer-selfexec/devcontainer_selfexec.ts`;
+- [x] `git mv devc/devcontainer_selfexec.ts devcontainer-selfexec/devcontainer_selfexec.ts`;
       contents unchanged except comments that name its old path
-- [ ] devc's importers use the new path: `devc/main.ts`, `devc/container.ts`, `devc/herdr.ts`,
+- [x] devc's importers use the new path: `devc/main.ts`, `devc/container.ts`, `devc/herdr.ts`,
       `devc/web/host_starts.ts`, `devc/web/project_control.ts`,
       `devc/tests/devcontainer_selfexec_test.ts`, `devc/tests/permission_parity_test.ts`
-- [ ] devc-sbx's importers use the new path: `devc-sbx/cli/commands.ts`, `devc-sbx/cli/main.ts`,
+- [x] devc-sbx's importers use the new path: `devc-sbx/cli/commands.ts`, `devc-sbx/cli/main.ts`,
       `devc-sbx/cli/tests/e2e_test.ts`
-- [ ] `devc/deno.json` `check` task: `devcontainer_selfexec.ts` →
+- [x] `devc/deno.json` `check` task: `devcontainer_selfexec.ts` →
       `../devcontainer-selfexec/devcontainer_selfexec.ts`
-- [ ] Comments naming `devc/devcontainer_selfexec.ts` point at the new path:
+- [x] Comments naming `devc/devcontainer_selfexec.ts` point at the new path:
       `devc-core/devcontainer.ts`, `devc-core/README.md`, `scripts/bash_aliases.sh`,
       `devc-sbx/cli/deno.json`, `features/*/test/run-features-test.sh` (12 files, one line each),
       `.plans/design/devc-design.md`
-- [ ] Validation passes
+- [x] Validation passes
 
 ## Existing touchpoints
 
