@@ -15,6 +15,14 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
+- [devc-sbx-home-only](devc-sbx-home-only.md) — **ready.** Every sandbox is a sandbox home made
+  by `devc-sbx init (--host | --volume) [--path P]` (`init --global` is today's `init`), which
+  writes `workspace.mode` into the home's `.devc-sbx/config.jsonc` and makes `mount/`. `mount/`
+  is always mounted: at `/workspaces` (host) or at `/host` beside a volume workspace (volume).
+  `up`/`build` take `--path`/`--name` only; `default`, `up PATH`, records without a home and
+  `workspace.source` are removed (no compatibility). Incomplete homes are exit 2 pointing at
+  `init`; a later mode edit is reported, not applied.
+
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
   only) and a media view with frame playback, tags and layer toggles. Normal blend only at first;
