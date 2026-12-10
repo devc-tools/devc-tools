@@ -42,6 +42,8 @@ export interface RulesetGit {
 
 export interface RulesetRepo {
   repo: string;
+  /** CLI: the profile (`services.github.profiles.<name>`) the repo's entry uses. */
+  profile?: string;
   git: RulesetGit;
   groups: RulesetGroup[];
 }
@@ -129,9 +131,22 @@ export function repoAllowKey(repo: string): string {
 }
 
 /**
+ * The config key that turns a repo's groups on: the repo entry's `allow`, or its profile's when
+ * the entry uses one and does not set its own (an older `applied.json`'s entries have neither).
+ */
+export function repoGroupKey(
+  repo: string,
+  entry: { profile?: string; allowFrom?: 'repo' | 'profile' } | undefined,
+): string {
+  return entry?.profile !== undefined && entry.allowFrom !== 'repo'
+    ? `services.github.profiles.${entry.profile}.allow`
+    : repoAllowKey(repo);
+}
+
+/**
  * Adds what only the CLI knows to the proxy's ruleset, in place: each configured service's
- * credential source (from `config`, the config the policy was applied from) and each group's
- * config key.
+ * credential source (from `config`, the config the policy was applied from), each repo's
+ * profile and each group's config key.
  */
 export function annotate(
   rs: Ruleset,
@@ -146,7 +161,11 @@ export function annotate(
     };
     for (const g of s.account?.groups ?? []) key(g, 'services.github.allow');
     for (const r of s.repos ?? []) {
-      for (const g of r.groups) key(g, repoAllowKey(r.repo));
+      const entry = s.name === 'github'
+        ? config?.services.github.repos[r.repo]
+        : undefined;
+      if (entry?.profile !== undefined) r.profile = entry.profile;
+      for (const g of r.groups) key(g, repoGroupKey(r.repo, entry));
     }
     for (const g of s.groups ?? []) key(g, `services.${s.name}.allow`);
   }
@@ -336,7 +355,12 @@ function githubFull(s: RulesetService): string[] {
     out.push(...groupLines(g, { mark: true, pathOf: plain }));
   }
   for (const r of s.repos ?? []) {
-    out.push('', `${r.repo} (${repoAllowKey(r.repo)})`);
+    out.push(
+      '',
+      r.profile !== undefined
+        ? `${r.repo} (profile ${r.profile})`
+        : `${r.repo} (${repoAllowKey(r.repo)})`,
+    );
     out.push(
       `${INDENT_GROUP}git  ${pushText(r.git)} · web pages without the token`,
     );

@@ -19,19 +19,19 @@ proxy's repo lookup, which is security-sensitive and should be reviewed by itsel
 
 Phase 1 — profiles (CLI only)
 
-- [ ] `services.github.profiles` parsed and validated in `cli/config.ts` (Contracts: Config)
-- [ ] Repo entries as a string (a profile name), as an object with `use` plus overrides, or as
+- [x] `services.github.profiles` parsed and validated in `cli/config.ts` (Contracts: Config)
+- [x] Repo entries as a string (a profile name), as an object with `use` plus overrides, or as
       today's plain object; expanded to a full `RepoEntry` that records its `profile`
-- [ ] `mergeConfigRaw`: each `services.github.profiles.<name>` is replaced whole; profile names
+- [x] `mergeConfigRaw`: each `services.github.profiles.<name>` is replaced whole; profile names
       are resolved after the merge (Contracts: Layering)
-- [ ] `up` and `status` note a profile that a home's config redefines over the global one
-- [ ] The policy view adds the profile beside a repo, and each group's `config` key points
+- [x] `up` and `status` note a profile that a home's config redefines over the global one
+- [x] The policy view adds the profile beside a repo, and each group's `config` key points
       where the group is set (Contracts: Display)
-- [ ] The `init --global` starter text shows a `profiles` block and a repo using it; the
+- [x] The `init --global` starter text shows a `profiles` block and a repo using it; the
       `init --host` starter's comment mentions profiles
-- [ ] Unit tests (Validation)
-- [ ] README (Contracts: Docs; the profiles part)
-- [ ] Commit phase 1
+- [x] Unit tests (Validation)
+- [x] README (Contracts: Docs; the profiles part)
+- [x] Commit phase 1
 
 Phase 2 — wildcard repo keys (proxy and CLI)
 

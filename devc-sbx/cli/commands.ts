@@ -24,8 +24,10 @@ import {
   HOST_FOLDER_TARGET,
   HOST_TARGET,
   initConfig,
+  type LoadedConfig,
   loadSandboxConfig,
   parseConfigText,
+  redefinedProfileLines,
   type SandboxConfig,
   type WorkspaceMode,
   writeNewFile,
@@ -713,7 +715,7 @@ async function sandboxConfig(
   deps: Deps,
   sandboxHome: string | null,
   missing: 'error' | 'defaults' = 'error',
-): Promise<{ config: SandboxConfig; files: string[] }> {
+): Promise<LoadedConfig> {
   if (sandboxHome !== null) await assertHomeTrusted(sandboxHome, deps.home);
   return await loadSandboxConfig(deps.home, sandboxHome, { missing });
 }
@@ -989,9 +991,12 @@ export async function up(
   assertFolderClearOfHomes(folder, homeDirs);
   const profile = DEFAULT_PROFILE;
   const capture = captureRequested(deps);
-  const { config, files: configFiles } = await sandboxConfig(
-    deps,
-    sandboxHome,
+  const loaded = await sandboxConfig(deps, sandboxHome);
+  const { config, files: configFiles } = loaded;
+  // Printed after the services line: a global profile the home's config replaces.
+  const profileLines = redefinedProfileLines(
+    loaded,
+    (p) => tildePath(p, deps.home),
   );
   if (volumeMode && config.workspace.target === HOST_TARGET) {
     throw usageError(
@@ -1104,6 +1109,7 @@ export async function up(
       name,
       record,
       headLines,
+      profileLines,
       config,
       devc,
       plan,
@@ -1118,6 +1124,7 @@ export async function up(
   return await start(deps, {
     record,
     headLines,
+    profileLines,
     userBinds,
     isNew,
     rebuild: opts.rebuild ?? false,
@@ -1141,6 +1148,8 @@ interface StartContext {
   record: SandboxRecord;
   /** Lines printed under the heading (the home, an unapplied `workspace.mode`). */
   headLines: string[];
+  /** `profile "work" redefined by …` lines, printed after the services line. */
+  profileLines: string[];
   /** The user file's writable bind sources (real paths), for `workspace.json`. */
   userBinds: string[];
   isNew: boolean;
@@ -1539,6 +1548,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   if (plan !== null) deps.out(`  ${folderSummary(plan, deps.home)}`);
   for (const m of ctx.userMounts) deps.out(`  ${userMountLine(m, deps.home)}`);
   deps.out(`  services: ${servicesSummary(config)}`);
+  for (const l of ctx.profileLines) deps.out(`  ${l}`);
   if (ctx.capture) {
     deps.out(
       '  capture: GitHub API, log-only (every API request forwarded with your token)',
@@ -1608,6 +1618,8 @@ interface ConvergeContext {
   record: SandboxRecord;
   /** Lines printed under the heading (the home, an unapplied `workspace.mode`). */
   headLines: string[];
+  /** `profile "work" redefined by …` lines, printed after the head lines. */
+  profileLines: string[];
   config: SandboxConfig;
   devc: DevcFile | null;
   plan: FolderPlan | null;
@@ -1736,6 +1748,7 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
   );
   deps.out(`${HEADING.alreadyUp} ${name}`);
   for (const l of ctx.headLines) deps.out(`  ${l}`);
+  for (const l of ctx.profileLines) deps.out(`  ${l}`);
   for (const l of lines) deps.out(l);
   const hints = await herdrAfterUp(deps, name, config.herdr, true);
   const folderLabel = tildePath(record.folder, deps.home);
@@ -2304,6 +2317,12 @@ export async function status(
       deps.out(
         `  ${homeLine(sandboxHome, record!.mode, loaded.files, deps.home)}`,
       );
+      for (
+        const l of redefinedProfileLines(
+          loaded,
+          (p) => tildePath(p, deps.home),
+        )
+      ) deps.out(`  ${l}`);
     } catch (err) {
       configError = err instanceof Error ? err.message : String(err);
       deps.out(`  home: ${tildePath(sandboxHome, deps.home)}`);

@@ -310,6 +310,98 @@ Deno.test('loadSandboxConfig: no global file with a home config is the defaults 
   });
 });
 
+Deno.test('profiles: a home uses a global profile; a profile is replaced whole; a name missing only after the merge names both files', async () => {
+  const work = {
+    push: [{ branch: '*' }, { branch: 'main', default: true }],
+    allow: ['repo.read'],
+  };
+  await withTemp(async (t) => {
+    const { home, proj } = await setup(t, {
+      global: JSON.stringify({
+        services: {
+          github: {
+            profiles: { work, readonly: { allow: ['repo.read'] } },
+            repos: { 'o/global': 'readonly' },
+          },
+        },
+      }),
+      homeConfig: JSON.stringify({
+        workspace: { mode: 'host' },
+        services: { github: { repos: { 'o/proj': 'work' } } },
+      }),
+    });
+    const loaded = await loadSandboxConfig(home, proj);
+    assertEquals(loaded.config.services.github.repos['o/proj'], {
+      ...work,
+      profile: 'work',
+      allowFrom: 'profile',
+    });
+    assertEquals(loaded.redefinedProfiles, []);
+
+    // A home's profile replaces the global one whole (its keys are not merged).
+    assertEquals(
+      mergeConfigRaw(
+        { services: { github: { profiles: { work, b: {} } } } },
+        { services: { github: { profiles: { work: { workflows: true } } } } },
+      ),
+      {
+        services: {
+          github: { profiles: { work: { workflows: true }, b: {} } },
+        },
+      },
+    );
+    await Deno.writeTextFile(
+      `${proj}/.devc-sbx/config.jsonc`,
+      JSON.stringify({
+        workspace: { mode: 'host' },
+        services: {
+          github: {
+            profiles: { work: { allow: ['pr.create'] } },
+            repos: { 'o/proj': 'work' },
+          },
+        },
+      }),
+    );
+    const redefined = await loadSandboxConfig(home, proj);
+    assertEquals(redefined.config.services.github.repos['o/proj'], {
+      allow: ['pr.create'],
+      profile: 'work',
+      allowFrom: 'profile',
+    });
+    assertEquals(redefined.redefinedProfiles, ['work']);
+
+    // A name neither file defines: only the merge can tell, so it names both.
+    await Deno.writeTextFile(
+      `${proj}/.devc-sbx/config.jsonc`,
+      JSON.stringify({
+        workspace: { mode: 'host' },
+        services: { github: { repos: { 'o/proj': 'wrok' } } },
+      }),
+    );
+    assertEquals(
+      await usageMessage(loadSandboxConfig(home, proj)),
+      `config.jsonc + ${proj}/.devc-sbx/config.jsonc: services.github.repos."o/proj": no profile "wrok" (profiles: readonly, work)`,
+    );
+
+    // The home uses a global profile while the merge fails for another reason: that reason is
+    // reported (the home file alone does not fail on the profile name).
+    await Deno.writeTextFile(
+      `${proj}/.devc-sbx/config.jsonc`,
+      JSON.stringify({
+        workspace: { mode: 'host' },
+        agents: ['copilot'],
+        services: {
+          claude: { credential: { source: { env: 'C' } } },
+          github: { repos: { 'o/proj': 'work' } },
+        },
+      }),
+    );
+    const msg = await usageMessage(loadSandboxConfig(home, proj));
+    assertStringIncludes(msg, 'services.claude: no agent uses it');
+    assertEquals(msg.includes('profile'), false, msg);
+  });
+});
+
 // ---- init ----
 
 Deno.test('init --host: makes a missing folder a home: config.jsonc with the mode, devc.jsonc, mount/; never overwrites', async () => {
@@ -702,6 +794,41 @@ Deno.test('up in a home: the home devc.jsonc is layered over the global one; use
       await usageMessage(up(fakeDepsAt(home, proj), undefined, { name: 'p2' })),
       `${proj}/.devc-sbx/devc.jsonc`,
     );
+  });
+});
+
+Deno.test('up and status: a profile the home redefines over the global one is noted', async () => {
+  await withTemp(async (t) => {
+    const { home, proj } = await setup(t, {
+      global: JSON.stringify({
+        services: {
+          github: { profiles: { work: {}, zed: {}, only: {} } },
+        },
+      }),
+      homeConfig: JSON.stringify({
+        workspace: { mode: 'host' },
+        services: {
+          github: {
+            profiles: { zed: { allow: ['repo.read'] }, work: {}, mine: {} },
+            repos: { 'o/proj': 'work' },
+          },
+        },
+      }),
+    });
+    const deps = fakeDepsAt(home, `${proj}/mount/app`);
+    assertEquals(await up(deps, undefined), 0);
+    const services = deps.lines.findIndex((l) => l.startsWith('  services:'));
+    assertEquals(deps.lines.slice(services + 1, services + 3), [
+      `  profile "work" redefined by ${proj}/.devc-sbx/config.jsonc`,
+      `  profile "zed" redefined by ${proj}/.devc-sbx/config.jsonc`,
+    ]);
+    const st = fakeDepsAt(home, `${proj}/mount/app`);
+    assertEquals(await status(st, undefined), 0);
+    const homeAt = st.lines.findIndex((l) => l.startsWith('  home:'));
+    assertEquals(st.lines.slice(homeAt + 1, homeAt + 3), [
+      `  profile "work" redefined by ${proj}/.devc-sbx/config.jsonc`,
+      `  profile "zed" redefined by ${proj}/.devc-sbx/config.jsonc`,
+    ]);
   });
 });
 

@@ -97,7 +97,20 @@ this order.
     "github": {
       "credential": { "source": { "command": ["gh", "auth", "token"] } }, // the default
       "allow": ["user.read"], // GitHub API groups naming no repo; see "GitHub API groups"
+      "profiles": { // named rule sets repo entries use; see "Profiles" below
+        "work": {
+          "push": [
+            { "branch": "*", "force": true },
+            { "branch": "main", "default": true },
+            { "branch": "master", "default": true }
+          ],
+          "allow": ["repo.read", "pr.create", "pr.comment"]
+        },
+        "readonly": { "allow": ["repo.read"] }
+      },
       "repos": {
+        "acme/api": "work", // the profile's rules
+        "acme/infra": { "use": "work", "workflows": true }, // the profile, one key replaced
         "your-name/your-repo": {
           "push": [
             { "branch": "*", "force": true }, // any branch except the default one
@@ -143,6 +156,23 @@ this order.
 - **`services.github`**: where your GitHub token comes from (`"credential"`, below), the GitHub
   repos the sandbox may use, with their rules. A listed repo can always be fetched with your
   token; with no other keys (`{}`) it is fetch only.
+- **Profiles** (`services.github.profiles`): named rule sets, so one set of rules can serve many
+  repos. A profile's name is lower-case letters, digits and `-`; it takes the keys a repo entry
+  does (`push`, `tags`, `workflows`, `allow`). A repo entry is one of:
+  - **a string**, the profile's name: `"acme/api": "work"` gets the profile's rules;
+  - **an object with `"use"`** and some of the keys: `{ "use": "work", "workflows": true }`.
+    Each key given **replaces** the profile's (an `"allow"` here is the repo's whole list, not
+    added to the profile's);
+  - **an object without `"use"`**: the repo's own rules, as above.
+
+  A profile cannot use another profile; a profile no repo uses is fine. A name no profile has
+  is refused (`no profile "wrok" (profiles: readonly, work)`). A profile whose push rules have
+  `"default": true` rules for both `main` and `master` covers repos with either default branch.
+  A repo whose default branch is named by none of them gets no pushes to it (fail closed): the
+  refusal says what rule to add. Profiles never reach the proxy: `up` writes each repo's rules
+  out in full. `devc-sbx policy github` shows a repo's profile beside it
+  (`acme/api (profile work)`), and editing a profile changes every repo that uses it on the next
+  `up`.
 - **Repos not listed follow `egress`.** With `"*"` in `egress.allow`, public ones can be cloned
   and fetched without your token, like any public site (their archives on
   `codeload.github.com` already can be downloaded); with an allowlist they are refused. Private
@@ -1105,8 +1135,12 @@ after it.
   is exit 2 saying what to run or add. `init` never makes a home in `/` or your home folder, inside
   another home, or around a recorded one.
 - **How the home's `config.jsonc` combines with yours.** Settings merge key by key; a list or a
-  single value in the home's file replaces yours. A repo under `services.github.repos` and a
-  service's `credential` are replaced whole, never merged. `devc-sbx policy` shows the result;
+  single value in the home's file replaces yours. A repo under `services.github.repos`, a
+  profile under `services.github.profiles` and a service's `credential` are replaced whole,
+  never merged. A repo in the home's file may name one of your global profiles
+  (`"acme/new": "work"`); a home that defines a profile your global file also defines replaces
+  it for this home's sandboxes, and `up` and `status` say so
+  (`profile "work" redefined by ~/sbx/acme/.devc-sbx/config.jsonc`). `devc-sbx policy` shows the result;
   an error names the file it is in. Either file in `.devc-sbx/` may set nothing more; the global
   config may be left out when the home has one. `workspace.mode` may only be set here.
 - **The config is the sandbox's.** The home is recorded when the sandbox is created, so `status`,

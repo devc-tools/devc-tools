@@ -47,6 +47,16 @@ export interface RepoEntry {
   workflows?: boolean;
   /** The repo's GitHub API groups (`repo.read`, `pr.comment`, …); none: no API access. */
   allow?: string[];
+  /**
+   * CLI only (never in `policy.json`): the profile (`services.github.profiles.<name>`) the entry
+   * was expanded from, by either form (`"work"` or `{ "use": "work", … }`).
+   */
+  profile?: string;
+  /**
+   * CLI only, set with {@link profile}: where `allow` comes from, the repo entry's own override
+   * (`repo`) or the profile (`profile`).
+   */
+  allowFrom?: 'repo' | 'profile';
 }
 
 /** In `egress.allow`, any public host (an open sandbox); a list without it is an allowlist. */
@@ -160,6 +170,12 @@ export interface GitHubService {
   credential: BuiltinCredential;
   /** Account-level GitHub API groups (`user.read`, `search.read`). */
   allow: string[];
+  /**
+   * Named rule sets (`services.github.profiles`) repo entries name; validated like a repo entry.
+   * Missing in an older `applied.json`.
+   */
+  profiles: Record<string, RepoEntry>;
+  /** Every repo entry, expanded: a profile's keys with the entry's overrides. */
   repos: Record<string, RepoEntry>;
 }
 
@@ -210,6 +226,8 @@ export interface SandboxConfig {
 /** `owner/repo`, as the policy schema's `propertyNames` has it. */
 export const REPO_KEY_RE =
   /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
+/** A profile name (`services.github.profiles.<name>`). */
+export const PROFILE_NAME_RE = /^[a-z][a-z0-9-]*$/;
 /** A ref pattern: no character git refuses in a ref name, as the policy schema has it. */
 // deno-lint-ignore no-control-regex
 export const REF_PATTERN_RE = /^[^\x00-\x20\x7f~^:?[\\]+$/;
@@ -318,9 +336,12 @@ function pattern(v: unknown, key: string): string {
   return s;
 }
 
+/** The keys a repo entry (and a profile) may set. */
+const REPO_KEYS = ['push', 'tags', 'workflows', 'allow'] as const;
+
 function readRepo(v: unknown, key: string): RepoEntry {
   const o = obj(v, key);
-  onlyKeys(o, ['push', 'tags', 'workflows', 'allow'], key);
+  onlyKeys(o, REPO_KEYS, key);
   const entry: RepoEntry = {};
   if (o.allow !== undefined) {
     entry.allow = parseGitHubGroups(o.allow, `${key}.allow`, 'repo');
@@ -410,13 +431,86 @@ function identity(v: unknown, key: string): string | undefined {
   return s;
 }
 
+/** A profile name in a key path: as is when valid, quoted otherwise. */
+function profileKey(where: string, name: string): string {
+  return PROFILE_NAME_RE.test(name)
+    ? `${where}.profiles.${name}`
+    : `${where}.profiles.${JSON.stringify(name)}`;
+}
+
 /**
- * The GitHub service block: where the credential comes from, and repos and their rules. Repos
- * not listed follow `egress` (see `resolvePolicy`).
+ * One repo entry: a profile's name (a string), an object with `use` (a profile name) and
+ * overrides, or a plain object. With `profiles` (null: names checked for syntax only, not
+ * resolved), the entry expanded: the profile's keys, each override replacing its key.
  */
-function readGitHub(v: unknown, where: string): GitHubService {
+function readRepoEntry(
+  v: unknown,
+  key: string,
+  profiles: Record<string, RepoEntry> | null,
+): RepoEntry {
+  let name: string;
+  let useKey: string;
+  let overrides: RepoEntry = {};
+  if (typeof v === 'string') {
+    name = v;
+    useKey = key;
+  } else if (isObj(v) && v.use !== undefined) {
+    useKey = `${key}.use`;
+    name = str(v.use, useKey);
+    const { use: _use, ...rest } = v;
+    overrides = readRepo(rest, key);
+  } else {
+    return readRepo(v, key);
+  }
+  if (!PROFILE_NAME_RE.test(name)) {
+    fail(
+      useKey,
+      `"${name}" is not a profile name (lower-case letters, digits and -)`,
+    );
+  }
+  if (profiles === null) {
+    return { ...overrides, profile: name, allowFrom: allowFrom(overrides) };
+  }
+  const profile = profiles[name];
+  if (profile === undefined) {
+    const names = Object.keys(profiles).sort();
+    fail(
+      useKey,
+      `no profile "${name}" (${
+        names.length === 0
+          ? 'no profiles defined'
+          : `profiles: ${names.join(', ')}`
+      })`,
+    );
+  }
+  const entry: RepoEntry = {};
+  for (const k of REPO_KEYS) {
+    const value = overrides[k] ?? profile[k];
+    if (value !== undefined) {
+      (entry as Record<string, unknown>)[k] = structuredClone(value);
+    }
+  }
+  entry.profile = name;
+  entry.allowFrom = allowFrom(overrides);
+  return entry;
+}
+
+function allowFrom(overrides: RepoEntry): 'repo' | 'profile' {
+  return overrides.allow === undefined ? 'profile' : 'repo';
+}
+
+/**
+ * The GitHub service block: where the credential comes from, its profiles, and repos and their
+ * rules. Repos not listed follow `egress` (see `resolvePolicy`). `resolveProfiles` false: a
+ * profile a repo names is checked for syntax only (a home's file alone may use a global one).
+ */
+function readGitHub(
+  v: unknown,
+  where: string,
+  resolveProfiles: boolean,
+): GitHubService {
   const github = obj(v, where);
-  onlyKeys(github, ['credential', 'allow', 'repos'], where);
+  onlyKeys(github, ['credential', 'allow', 'profiles', 'repos'], where);
   const credential = github.credential === undefined
     ? { source: DEFAULT_GITHUB_CREDENTIAL }
     : isObj(github.credential) && github.credential.source === undefined &&
@@ -427,6 +521,15 @@ function readGitHub(v: unknown, where: string): GitHubService {
       `${where}.credential`,
       'github',
     );
+  const profilesRaw = obj(github.profiles, `${where}.profiles`);
+  const profiles: Record<string, RepoEntry> = {};
+  for (const [name, entry] of Object.entries(profilesRaw)) {
+    const key = profileKey(where, name);
+    if (!PROFILE_NAME_RE.test(name)) {
+      fail(key, 'a profile name is lower-case letters, digits and -');
+    }
+    profiles[name] = readRepo(entry, key);
+  }
   const reposRaw = obj(github.repos, `${where}.repos`);
   const repos: Record<string, RepoEntry> = {};
   const seen = new Map<string, string>();
@@ -439,10 +542,14 @@ function readGitHub(v: unknown, where: string): GitHubService {
       fail(key, `listed twice (also as "${other}"); repo names ignore case`);
     }
     seen.set(lower, name);
-    repos[name] = readRepo(entry, key);
+    repos[name] = readRepoEntry(
+      entry,
+      key,
+      resolveProfiles ? profiles : null,
+    );
   }
   const allow = parseGitHubGroups(github.allow, `${where}.allow`, 'account');
-  return { credential, allow, repos };
+  return { credential, allow, profiles, repos };
 }
 
 /** The Claude service block: its credential, required (there is no default). */
@@ -556,15 +663,15 @@ function credentialLabel(name: string): string {
 }
 
 /**
- * Validates parsed config JSON and fills defaults. Every error is exit 2 and names the key.
- */
-/**
- * Validates a config and fills in the defaults. `homeConfig`: the text is (or includes) a sandbox
- * home's config, the only place `workspace.mode` may be set.
+ * Validates a config and fills in the defaults. Every error is exit 2 and names the key.
+ * `homeConfig`: the text is (or includes) a sandbox home's config, the only place
+ * `workspace.mode` may be set. `resolveProfiles` (default true) false: the profile names repo
+ * entries use are checked for syntax only and the entries not expanded, for a home's file on its
+ * own (it may use a profile only the global file defines).
  */
 export function validateConfig(
   raw: unknown,
-  opts: { homeConfig?: boolean } = {},
+  opts: { homeConfig?: boolean; resolveProfiles?: boolean } = {},
 ): SandboxConfig {
   if (!isObj(raw)) fail('(top level)', 'must be an object');
   onlyKeys(
@@ -679,7 +786,11 @@ export function validateConfig(
       );
     }
   }
-  const github = readGitHub(servicesRaw.github, 'services.github');
+  const github = readGitHub(
+    servicesRaw.github,
+    'services.github',
+    opts.resolveProfiles ?? true,
+  );
   const claude = servicesRaw.claude === undefined
     ? undefined
     : readClaude(servicesRaw.claude, 'services.claude');
@@ -838,8 +949,8 @@ async function readIfExists(path: string): Promise<string | null> {
 /**
  * `over` merged over `base`, as a home's config is over the global one: objects merge key by key,
  * arrays and scalars replace. Replaced whole, never merged: each
- * `services.github.repos."<owner/repo>"` entry and each service's `credential` block (merging two
- * would mix their rules, or give two sources). Pure.
+ * `services.github.repos."<owner/repo>"` entry, each `services.github.profiles.<name>` and each
+ * service's `credential` block (merging two would mix their rules, or give two sources). Pure.
  */
 export function mergeConfigRaw(
   base: unknown,
@@ -856,7 +967,7 @@ export function mergeConfigRaw(
 
 function replacedWhole(path: readonly string[]): boolean {
   if (path.length === 4 && path[0] === 'services' && path[1] === 'github') {
-    return path[2] === 'repos';
+    return path[2] === 'repos' || path[2] === 'profiles';
   }
   return path.length === 3 && path[0] === 'services' &&
     path[2] === 'credential';
@@ -878,6 +989,34 @@ function relabel(err: unknown, label: string): unknown {
 export interface LoadedConfig {
   config: SandboxConfig;
   files: string[];
+  /**
+   * The `services.github.profiles` names both the global file and the home's define (the home's
+   * replaces the global one), sorted; [] without a home file.
+   */
+  redefinedProfiles: string[];
+}
+
+/** The `services.github.profiles` names a raw (unvalidated) config defines. */
+function rawProfileNames(raw: unknown): string[] {
+  const services = isObj(raw) ? raw.services : undefined;
+  const github = isObj(services) ? services.github : undefined;
+  const profiles = isObj(github) ? github.profiles : undefined;
+  return isObj(profiles) ? Object.keys(profiles) : [];
+}
+
+/**
+ * `profile "work" redefined by ~/proj/.devc-sbx/config.jsonc`, one per name in
+ * {@link LoadedConfig.redefinedProfiles} (the home file is the last of `files`), the path as
+ * `show` writes it.
+ */
+export function redefinedProfileLines(
+  loaded: Pick<LoadedConfig, 'files' | 'redefinedProfiles'>,
+  show: (path: string) => string,
+): string[] {
+  const file = loaded.files[loaded.files.length - 1];
+  return loaded.redefinedProfiles.map((n) =>
+    `profile "${n}" redefined by ${show(file)}`
+  );
 }
 
 /**
@@ -903,7 +1042,7 @@ export async function loadSandboxConfig(
   if (homeText === null) {
     if (globalText === null) {
       if (opts.missing === 'defaults') {
-        return { config: validateConfig({}), files: [] };
+        return { config: validateConfig({}), files: [], redefinedProfiles: [] };
       }
       throw usageError(
         `no config at ${globalPath}; run "devc-sbx init --global"`,
@@ -912,6 +1051,7 @@ export async function loadSandboxConfig(
     return {
       config: parseConfig(globalText, globalPath),
       files: [globalPath],
+      redefinedProfiles: [],
     };
   }
   const homeLabel = homePath!;
@@ -921,11 +1061,12 @@ export async function loadSandboxConfig(
   const homeRaw = parseConfigText(homeText, homeLabel);
   const files = globalText === null ? [homeLabel] : [globalPath, homeLabel];
   // Each file on its own first, so an error names the file it is in. The home's alone may fail a
-  // rule another key in the global file satisfies: then only the merge counts.
+  // rule another key in the global file satisfies: then only the merge counts. Nor are profile
+  // names resolved in it: it may use a profile only the global file defines.
   if (globalText !== null) validateConfig(globalRaw);
   let homeAlone: unknown = null;
   try {
-    validateConfig(homeRaw, { homeConfig: true });
+    validateConfig(homeRaw, { homeConfig: true, resolveProfiles: false });
   } catch (err) {
     homeAlone = relabel(err, homeLabel);
   }
@@ -946,7 +1087,10 @@ export async function loadSandboxConfig(
       `${homeLabel} does not set workspace.mode; add "workspace": { "mode": "host" } or "volume"`,
     );
   }
-  return { config, files };
+  const globalProfiles = new Set(rawProfileNames(globalRaw));
+  const redefinedProfiles = rawProfileNames(homeRaw)
+    .filter((n) => globalProfiles.has(n)).sort();
+  return { config, files, redefinedProfiles };
 }
 
 /** Exit 2: a `.devc-sbx/` that is not a complete sandbox home, and how to finish it. */
@@ -1018,11 +1162,28 @@ export const STARTER_CONFIG =
       // "devc-sbx policy github" shows them and each repo's with their rules, the allowed
       // ones marked.
       // "allow": ["user.read"],
+      // Named rule sets for many repos: a repo entry names one ("acme/api": "work") or uses
+      // one with its own keys replacing the profile's ({ "use": "work", "workflows": true }).
+      // A profile takes the keys a repo entry does (push, tags, workflows, allow; below).
+      // "profiles": {
+      //   "work": {
+      //     // A default rule for each name a default branch may have: a push to a repo's
+      //     // default branch is refused unless a "default": true rule names it.
+      //     "push": [
+      //       { "branch": "*", "force": true },
+      //       { "branch": "main", "default": true },
+      //       { "branch": "master", "default": true }
+      //     ],
+      //     "allow": ["repo.read", "pr.create", "pr.comment"]
+      //   },
+      //   "readonly": { "allow": ["repo.read"] }
+      // },
       // The GitHub repos the sandbox may use. A listed repo can be fetched with your token.
       // A repo not listed here follows "egress": with "*", public ones can be cloned without
       // your token; with an allowlist, it is refused. Pushes to it are always refused, and it
       // gets no API access.
       "repos": {
+        // "your-name/work-repo": "work",
         // "your-name/your-repo": {
         //   // Push rules. No rules: fetch only, no pushes.
         //   // "*" matches every branch except the default branch, which needs its own
@@ -1127,8 +1288,10 @@ export async function writeNewFile(
 export function homeStarterConfig(mode: WorkspaceMode): string {
   return `// devc-sbx sandbox home config: merged over ~/.config/devc-sbx/config.jsonc for this home's
 // sandboxes. Objects merge key by key; a list or a single value here replaces the global one; a
-// repo under services.github.repos and a service's "credential" are replaced whole. Only what
-// this sandbox needs differently belongs here. "devc-sbx policy --config" shows the result.
+// repo under services.github.repos, a profile under services.github.profiles and a service's
+// "credential" are replaced whole. A repo here may name a global profile ("OWNER/REPO": "work").
+// Only what this sandbox needs differently belongs here. "devc-sbx policy --config" shows the
+// result.
 {
   "workspace": {
     // Fixed when the sandbox is created (a later change is reported, not applied; "devc-sbx rm",

@@ -47,6 +47,7 @@ Deno.test('an empty config takes every default', () => {
       github: {
         credential: { source: { command: ['gh', 'auth', 'token'] } },
         allow: [],
+        profiles: {},
         repos: {},
       },
       custom: {},
