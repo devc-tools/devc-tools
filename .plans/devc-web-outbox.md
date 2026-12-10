@@ -1,6 +1,7 @@
 # devc-web-outbox — placeholder: agents reach devc web from sandboxes
 
-**Status: deferred** (2026-12-10). Not designed; kept so the idea is not lost. Build only if
+**Status: deferred** (2026-12-10). Not designed; kept so the idea is not lost. **Do not
+implement**: an agent given this plan stops and reports that it is a placeholder. Build only if
 `task-add` or `show` turn out to be wanted from sandboxes.
 
 devc containers reach devc web through devc-bridge (`task-add` today, `show` as planned in

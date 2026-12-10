@@ -36,14 +36,17 @@ Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decision 3
   `devcontainerArgv`, `currentRuntime`, `selfExecDevcontainerRunner`,
   `runEmbeddedDevcontainerCli`. Imports `jsr:@std/path`, `@devc-tools/core/devcontainer.ts`
   (type only) and, dynamically, `npm:@devcontainers/cli/devcontainer.js`.
-- `version-info/` — the precedent: a folder of plain `.ts` files with no `deno.json` of its own,
-  imported by relative path from several packages.
+- `version-info/` — the precedent for a top-level folder of plain `.ts` files with no
+  `deno.json`, imported by relative path from several packages (it has no imports of its own).
+- `devc-sbx/cli/deno.json` — already maps this module's specifiers (`jsr:@std/path`,
+  `@devc-tools/core/`, `npm:@devcontainers/cli`) because devc-sbx imports it across packages
+  today: the proof that a module outside a package resolves through the importer's map.
 
 ## Contracts
 
 - Path: `devcontainer-selfexec/devcontainer_selfexec.ts` at the repo root. No `deno.json` in the
   folder: its bare and `jsr:`/`npm:` specifiers resolve through the importing package's import
-  map, as `version-info/`'s do. Both `devc/deno.json` and `devc-sbx/cli/deno.json` already map
+  map, as they do for devc-sbx's import of it today. Both `devc/deno.json` and `devc-sbx/cli/deno.json` already map
   `jsr:@std/path`, `@devc-tools/core/` and `npm:@devcontainers/cli`; keep them.
 - Exports and behavior unchanged (same names, same signatures).
 - After this plan, `grep -rn "\.\./devc/" devc-sbx/` finds nothing.
@@ -58,10 +61,12 @@ Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decision 3
 ## Validation
 
 - In `devc/`: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test`.
+- At the repo root: `deno fmt --check devcontainer-selfexec/` and
+  `deno lint devcontainer-selfexec/`.
 - In `devc-sbx/cli/`: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test`.
 - In `devc-core/`: `deno task check`, `npm run portability-check` (unchanged, still passes).
 - In `devc/`: `deno task build`, then `./devc __devcontainer --version` prints the pinned
-  devcontainer CLI version (`0.88.0`) — the compiled binary still embeds and runs it. Remove the
-  built binary afterwards if the build left it untracked.
+  devcontainer CLI version (`0.88.0`) — the compiled binary still embeds and runs it (the
+  binary is gitignored).
 - `grep -rn "devc/devcontainer_selfexec" --exclude-dir=archived --exclude-dir=node_modules .`
   finds nothing outside `.plans/PLAN.md`'s history entries.

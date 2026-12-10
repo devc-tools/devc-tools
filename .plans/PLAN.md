@@ -45,7 +45,7 @@ devc web:
    leader devc web server also runs `caffeinate` while any agent is working, from herdr-core's
    agent status, covering sandboxes and host projects; the bridge's keep-awake is unchanged.
 6. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready.** `devc-sbx ls --json` and
-   `devc-sbx connection [--name NAME]`, versioned JSON for devc web.
+   `devc-sbx connection [NAME]`, versioned JSON for devc web.
 7. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 2, 4 and 6). The
    `sandbox` environment kind: discovery by label, exec via `devc-sbx connection`, in-sandbox
    git status, PR recipes and `git push` through the proxy.

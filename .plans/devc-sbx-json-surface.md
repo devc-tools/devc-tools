@@ -11,13 +11,13 @@ Nothing in devc changes here; devc-web-sandboxes is the consumer.
 ## Checklist
 
 - [ ] `devc-sbx ls --json` (Contracts)
-- [ ] `devc-sbx connection [--name NAME]` (Contracts)
-- [ ] Both in `main.ts`'s `FLAGS`, usage text and per-command help; `connection` takes no
-      positional argument
+- [ ] `devc-sbx connection [NAME]` (Contracts)
+- [ ] Both in `main.ts`: `FLAGS` (`ls: ['--json']`, `connection: []`), `connection` in
+      `TAKES_NAME` (its one argument is a NAME, as for `exec`), usage text and per-command help
 - [ ] Unit tests through the fake runner: `ls --json` with no sandboxes, a running and a stopped
       sandbox, an older record; `connection` for a running sandbox (fields from `connection.json`,
-      repos from `applied.json`), a stopped one (exit 2), no `applied.json` (`githubRepos: []`),
-      outside every home without `--name` (exit 2)
+      repos from `applied.json`), a stopped one (same exit and message as `exec`), no
+      `applied.json` (`githubRepos: []`), outside every home without a NAME (as `exec`)
 - [ ] README: a short "For programs" section naming both commands, their JSON and the
       `version` rule
 - [ ] Validation passes
@@ -32,7 +32,7 @@ Nothing in devc changes here; devc-web-sandboxes is the consumer.
     `<state>/connection.json` (written at `up`), with defaults; throws `SandboxError` when it is
     not running.
   - `policy(...)` — shows how the applied config is read: `readApplied(paths.applied)?.config`.
-  - `sandboxName(deps, nameArg)` — the sandbox for `--name`, else the home holding the cwd.
+  - `sandboxName(deps, nameArg)` — the sandbox NAME, else the one whose home holds the cwd.
 - `devc-sbx/cli/names.ts` — `SandboxRecord {name, mode, home, folder}`, `listSandboxEntries`
   (records and older records).
 - `devc-sbx/cli/paths.ts` — `statePaths(home, name)`: `connection`, `applied`, ….
@@ -40,8 +40,8 @@ Nothing in devc changes here; devc-web-sandboxes is the consumer.
 ## Contracts
 
 Both print exactly one JSON document and a newline to stdout, nothing else there; warnings and
-errors go to stderr as everywhere in devc-sbx. Exit codes are devc-sbx's own (`EXIT`): 0, 1
-runtime, 2 usage (and "not running"), 3 Docker missing.
+errors go to stderr as everywhere in devc-sbx. Exit codes are devc-sbx's own (`EXIT` in
+`errors.ts`): 0 ok, 1 runtime, 2 usage, 3 Docker missing.
 
 `version` is the contract version, `1`. A consumer refuses a document whose `version` it does
 not know. Adding a field does not change it; removing or changing one does.
@@ -72,10 +72,10 @@ not know. Adding a field does not change it; removing or changing one does.
 - An older record is `{ "name", "older": true }` and nothing else.
 - No sandboxes: `{"version":1,"sandboxes":[]}`, exit 0, no hints.
 
-### `devc-sbx connection [--name NAME]`
+### `devc-sbx connection [NAME]`
 
-The sandbox from `--name`, else the one whose home holds the current folder (as `exec`). Always
-JSON; there is no human form.
+The sandbox NAME, else the one whose home holds the current folder: resolved exactly as `exec`
+resolves it (`sandboxName`). Always JSON; there is no human form.
 
 ```json
 {
@@ -97,7 +97,9 @@ JSON; there is no human form.
   devc-core's `dockerExecArgv` execs as `devc-sbx exec` does.
 - `githubRepos`: the keys of `services.github.repos` in `applied.json`'s config (what the running
   proxy enforces), sorted; `[]` when there is no `applied.json` or no GitHub service.
-- Not running: exit 2 with `sandboxConnection`'s message, nothing on stdout.
+- Not running, unknown, or no NAME outside every home: the error and exit code `exec` gives
+  in the same case (today `sandboxConnection`'s `SandboxError`, exit 1, for not running), and
+  nothing on stdout.
 
 ## Concept boundaries
 
@@ -114,5 +116,5 @@ In `devc-sbx/cli/`: `deno fmt --check`, `deno lint`, `deno task check`, `deno ta
 ## Host checks (add to `.plans/devc-sbx-host-tests.md`)
 
 - [ ] `devc-sbx ls --json | jq .` with a running and a stopped sandbox: states and ids right
-- [ ] `devc-sbx connection --name <n> | jq .`, then
+- [ ] `devc-sbx connection <n> | jq .`, then
       `docker exec -u <remoteUser> -w <remoteWorkspaceFolder> <containerId> pwd` works

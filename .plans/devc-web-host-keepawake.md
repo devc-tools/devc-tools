@@ -20,6 +20,16 @@ below; the user may change any of them before it is built. Its agent status then
 herdr-core, not the Herdr TUI's `pane.agent_status_changed`: re-point the touchpoints below to
 whatever devc-web-hc feeds `onAgentStatus` from before building.
 
+> **Implementing agent:** check that devc-web-hc is done (`.plans/archived/devc-web-hc.md`). If
+> not, stop and report. If it is, update this plan's touchpoints to the agent-status source it
+> built, then build.
+
+**Working on devc web:** load the `devc-web` skill first (a user-level skill; ask the user if it is not offered): the
+user may be running `devc web --live` from this checkout, and the skill says which edits reach
+their tab and in what order to make them. Server → page messages are specified in
+[archived/devc-web.md](archived/devc-web.md) § "Browser ⇄ server WebSocket protocol"; add new
+ones there. `devc/web/protocol.ts` validates only browser → server messages.
+
 ## Decisions (defaults, 2026-12-10)
 
 - **D1. Awake while an agent is `working`**, in any pane of any environment devc web is
@@ -48,7 +58,8 @@ whatever devc-web-hc feeds `onAgentStatus` from before building.
 - [ ] `server.ts`: `onAgentStatus` feeds it; a pane or environment that goes away is no longer
       working; it is started and stopped with leadership (where the task queues are)
 - [ ] The leader writes `keepawake.json`; every server watches it (Contracts)
-- [ ] Protocol: a `keepawake` message (Contracts), sent on change and to each new client
+- [ ] A `keepawake` server → page message (Contracts), sent on change and to each new client,
+      as `bridge_status` is (`server.ts`), and added to the protocol spec
 - [ ] The page shows devc web's own keep-awake state beside the bridge's `caffeinate` marker
       (`static/lib/host_status.js`, `static/host-status.js`, `static/client.js`): awake when
       either holds it, with which one in the tooltip
@@ -66,7 +77,8 @@ whatever devc-web-hc feeds `onAgentStatus` from before building.
 - `devc/web/leader.ts` — the lock that picks one server.
 - `devc/web/bridge_status.ts` — reads devc-bridge's pidfile and state markers; keeps reporting
   whether the bridge runs (`running`).
-- `devc/web/protocol.ts` — server → page message types.
+- `.plans/archived/devc-web.md` § "Browser ⇄ server WebSocket protocol" — where server → page
+  messages (like `bridge_status`) are specified; `keepawake` is added there.
 - `devc-bridge/host/keepawake.ts` — the bridge's state machine, unchanged; its `-dims` reasoning
   is the reference for `devc/web/keepawake.ts`.
 

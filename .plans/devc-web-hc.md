@@ -5,8 +5,19 @@ per-environment server to the Mac's own herdr-core, with every environment an `h
 Design decision 5 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md).
 
 **Status: not ready** — after [herdr-core-api-survey](herdr-core-api-survey.md), whose
-`.plans/design/herdr-core-api.md` supplies the contracts this plan lacks. Rewrite this plan from
-it before building.
+`.plans/design/herdr-core-api.md` supplies the contracts this plan lacks.
+
+> **Implementing agent: do not build from this outline.** If `.plans/design/herdr-core-api.md`
+> does not exist, stop and report that the survey must run first. If it does, your task is to
+> rewrite this plan into a ready one (Checklist, Existing touchpoints, Contracts, Concept
+> boundaries, Validation, as the other plans here have), take its open questions to the user,
+> and stop; building is a separate run.
+
+**Working on devc web:** load the `devc-web` skill first (a user-level skill; ask the user if it is not offered): the
+user may be running `devc web --live` from this checkout, and the skill says which edits reach
+their tab and in what order to make them. Server → page messages are specified in
+[archived/devc-web.md](archived/devc-web.md) § "Browser ⇄ server WebSocket protocol"; add new
+ones there. `devc/web/protocol.ts` validates only browser → server messages.
 
 ## Goal
 

@@ -14,9 +14,20 @@ reads), [devc-sbx-install](devc-sbx-install.md) (a `devc-sbx` on `PATH`) and [de
 side waits for devc-web-hc. Re-check the Environment interface against devc-web-hc's result
 before building.
 
+> **Implementing agent:** before building, check that devc-sbx-json-surface, devc-sbx-install
+> and devc-web-hc are done (`.plans/archived/`). If any is not, stop and report. If they are,
+> first update this plan's Touchpoints and the terminal side to what devc-web-hc built, and
+> bring open question 1 to the user.
+
+**Working on devc web:** load the `devc-web` skill first (a user-level skill; ask the user if it is not offered): the
+user may be running `devc web --live` from this checkout, and the skill says which edits reach
+their tab and in what order to make them. Server → page messages are specified in
+[archived/devc-web.md](archived/devc-web.md) § "Browser ⇄ server WebSocket protocol"; add new
+ones there. `devc/web/protocol.ts` validates only browser → server messages.
+
 ## Decided (2026-12-10)
 
-1. **devc-sbx as a program.** devc web runs `devc-sbx ls --json`, `devc-sbx connection --name N`,
+1. **devc-sbx as a program.** devc web runs `devc-sbx ls --json`, `devc-sbx connection N`,
    `devc-sbx up --path HOME`, `devc-sbx down N`, `devc-sbx build --path HOME`; it imports nothing
    from `devc-sbx/`. A `version` it does not know: the sandbox kind is off, with one error line.
 2. **Discovery by label:** `docker ps` / `docker events` on `label=devc-sbx.role=sandbox`; a

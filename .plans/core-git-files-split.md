@@ -62,7 +62,7 @@ updated.
 ## Validation
 
 - In `devc-core/`: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test`,
-  `npm run portability-check`, `npm run build` (the npm bundle still builds; remove `dist/`
-  changes if `dist/` is tracked and was not before).
+  `npm run portability-check`, `npm run build` (the npm bundle still builds; `dist/` is not
+  tracked).
 - In `devc/`: `deno task check`, `deno task test`.
 - In `devc-bridge/host/`: `deno task check` (it imports core's bridge module).

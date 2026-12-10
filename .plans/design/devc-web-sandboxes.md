@@ -57,7 +57,7 @@ All through the `devc-sbx` program:
 | Need                                                          | How                                                                           |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | The sandboxes: name, mode, home, folder, state, container id  | `devc-sbx ls --json`                                                          |
-| How to exec into a running one, and the GitHub repos it lists | `devc-sbx connection [--name NAME]` (JSON)                                    |
+| How to exec into a running one, and the GitHub repos it lists | `devc-sbx connection [NAME]` (JSON)                                           |
 | Start, stop, rebuild                                          | `devc-sbx up --path HOME`, `devc-sbx down NAME`, `devc-sbx build --path HOME` |
 | Terminals                                                     | herdr-core machine `devc-sbx-<name>` (devc-sbx already adds it)               |
 

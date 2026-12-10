@@ -20,6 +20,19 @@ session behind [devc-sbx-login-env](archived/devc-sbx-login-env.md) did. Read he
 published source and docs (`crates/herdr-core/`, `docs/machines.md`, `docs/commands.md`) rather
 than guessing from `--help`.
 
+Where things are (2026-12-10; confirm, they are not checked here):
+
+- Installer: `https://releases.herdr.dev/core/install.sh` (devc-sbx's README names it). Download
+  it to the session's scratch dir and read it before running it; it must install into
+  `~/.local/bin` only (no `sudo`, nothing system-wide).
+- Source and docs: the `herdrdev/herdr-core` repository on GitHub (named by context7 and
+  skillsmp listings; herdr.dev's own "Connecting machines" pages are the Herdr **TUI**'s, a
+  different product). Clone it shallowly into the scratch dir; treat it as reference only.
+  Nothing from it is copied into this repo.
+- The README says `hc connect` carries the core's protocol over stdin/stdout: the protocol a
+  `--via` command relays. Whether a local client uses the same protocol over a socket is
+  question "Client access" below.
+
 Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md).
 
 **Status: ready** (2026-12-10).
@@ -120,4 +133,4 @@ The output is `.plans/design/herdr-core-api.md` with these sections:
 ## Validation
 
 The design doc exists with every section filled, every inventory row mapped, and the user has
-read the gaps and decisions.
+been shown the gaps and decisions (the implementing agent ends by listing them for the user; it does not answer them itself).
