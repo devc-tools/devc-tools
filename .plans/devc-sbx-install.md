@@ -223,6 +223,11 @@ In this devcontainer (no Docker: image pulls are covered by the fake-runner test
 - The `needs build:` item reads `proxy image is <ref>; the sandbox's proxy runs <ref>`, from the
   proxy container's `.Config.Image` (unknown or equal: no item). A checkout always resolves to
   `devc-sbx-proxy:dev`, so a source rebuild never produces it (as before).
+- Beyond the checklist, for D3's lockstep to survive the next release: `scripts/bump-version.sh`
+  and `scripts/preflight-core-publish.sh` handle the fourth VERSION (`devc-sbx/cli/version.ts`),
+  and `docs/maintainers/releasing.md` says four binaries, twelve archives, `install-devc-sbx.sh`
+  and the proxy image (make the package public once). The bump script was run on a scratch copy
+  (0.13.0 → 0.14.0 moved all four consts).
 - `docs/install.md` also lists devc-sbx and `install-devc-sbx.sh`. The from-source shell
   function is `sbx2` (scripts/bash_aliases.sh); its header and devc-sbx/README.md said
   `devc-sbx2`, now corrected.

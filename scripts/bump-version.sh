@@ -3,8 +3,8 @@
 # release stops being "grep for 0.1.1 and hope you got all four files."
 #
 # Touches exactly the files release.yml's Version guard and preflight-core-publish.sh's release
-# preconditions check: the three binary VERSION consts (devc/help.ts, devc-bridge/host/version.ts,
-# devc-bridge/client/version.ts) and devc/deno.json's "version" field. It does NOT touch
+# preconditions check: the four binary VERSION consts (devc/help.ts, devc-bridge/host/version.ts,
+# devc-bridge/client/version.ts, devc-sbx/cli/version.ts) and devc/deno.json's "version" field. It does NOT touch
 # devc-core/package.json or devc-core/deno.json — @devc-tools/core is versioned and published on
 # its own schedule (see docs/maintainers/releasing.md) — and it does not touch anything under
 # features/, which also move independently.
@@ -73,7 +73,7 @@ fi
 
 echo "bumping $current -> $new"
 
-files_const="devc/help.ts devc-bridge/host/version.ts devc-bridge/client/version.ts"
+files_const="devc/help.ts devc-bridge/host/version.ts devc-bridge/client/version.ts devc-sbx/cli/version.ts"
 for f in $files_const; do
   before="$(read_const "$f")"
   if [ "$before" != "$current" ]; then
@@ -94,13 +94,12 @@ fi
 sed -i.bak "s/\"version\": \"$current\"/\"version\": \"$new\"/" devc/deno.json
 rm -f devc/deno.json.bak
 
-deno fmt devc/help.ts devc-bridge/host/version.ts devc-bridge/client/version.ts devc/deno.json \
+deno fmt $files_const devc/deno.json \
   > /dev/null 2>&1 || true
 
 echo
 echo 'updated:'
-git diff --stat -- devc/help.ts devc-bridge/host/version.ts devc-bridge/client/version.ts \
-  devc/deno.json
+git diff --stat -- $files_const devc/deno.json
 # @devc-tools/core is reported, never bumped — it publishes on its own cadence, and a binary
 # release never needs it (devc compiles devc-core from source). Only mention it when devc-core/
 # actually changed since the last release tag, ignoring its own version files: otherwise every

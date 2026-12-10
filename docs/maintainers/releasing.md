@@ -18,8 +18,8 @@ The rest of this page explains each step and why it is ordered this way.
 
 ## Details
 
-**One version for both binaries, moving in lockstep.** A single `vX.Y.Z` tag
-gates `devc` and `devc-bridge` together, because the installer fetches all eight
+**One version for every binary, moving in lockstep.** A single `vX.Y.Z` tag
+gates `devc`, `devc-sbx` and `devc-bridge` together, because the installer fetches all twelve
 tarballs from one release and must not reason about compatible pairs. The tag is
 the source of truth and nothing rewrites a version during the build — a tag that
 disagrees with any hand-maintained version fails the workflow before anything is
@@ -90,11 +90,12 @@ To cut a release — these steps, in this order, are the whole process; a
 script's closing "Next" lines and [Quick steps](#quick-steps) summarize them and
 never add to them:
 
-1. Bump the version in **all three binaries** — `VERSION` in `devc/help.ts`,
-   `devc-bridge/host/version.ts` and `devc-bridge/client/version.ts`, plus
-   `devc/deno.json`'s `"version"` — guarded by `release.yml` (the three `VERSION`
-   consts) and by `preflight-core-publish.sh` (`devc/deno.json` matching them).
-   [`scripts/bump-version.sh`](../../scripts/bump-version.sh) does all four in one
+1. Bump the version in **all four binaries** — `VERSION` in `devc/help.ts`,
+   `devc-bridge/host/version.ts`, `devc-bridge/client/version.ts` and
+   `devc-sbx/cli/version.ts`, plus `devc/deno.json`'s `"version"` — guarded by
+   `release.yml` (the four `VERSION` consts) and by `preflight-core-publish.sh`
+   (`devc/deno.json` matching them).
+   [`scripts/bump-version.sh`](../../scripts/bump-version.sh) does all five in one
    step: `bash scripts/bump-version.sh 0.2.0`. Prereleases are no exception: to
    tag `v0.1.0-rc.1`, every one of those versions must be `0.1.0-rc.1`, so
    nothing claims a version its release does not have. Nothing under
@@ -107,9 +108,13 @@ never add to them:
    already on npm.
 3. Commit and push, then on the host: `bash scripts/preflight-core-publish.sh`.
 4. `git tag v0.1.0 && git push origin v0.1.0`.
-5. [`release.yml`](../../.github/workflows/release.yml) builds each of the eight
+5. [`release.yml`](../../.github/workflows/release.yml) builds each of the twelve
    archives on a runner of its own architecture, runs `--version` on what it
-   built, writes `checksums.txt`, stamps the tag into `install.sh` and publishes.
+   built, writes `checksums.txt`, stamps the tag into `install.sh` (and into
+   `install-devc-sbx.sh`, the same script defaulting to devc-sbx alone) and
+   publishes. It also pushes devc-sbx's proxy image,
+   `ghcr.io/devc-tools/devc-sbx-proxy:<version>` (amd64 and arm64); after the
+   first release, make that package public on ghcr.io once.
    Assets are named `<tool>-<version>-<triple>.tar.gz` — the version sits in the
    middle so the assets group by tool on the release page (digits sort before
    letters, so `devc-bridge-*` cannot wedge into the middle of `devc-*`) and a

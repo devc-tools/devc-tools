@@ -119,10 +119,11 @@ read_json() {
 devc_v="$(read_const devc/help.ts)"
 host_v="$(read_const devc-bridge/host/version.ts)"
 client_v="$(read_const devc-bridge/client/version.ts)"
+sbx_v="$(read_const devc-sbx/cli/version.ts)"
 devc_json_v="$(read_json devc/deno.json)"
 core_pkg_v="$(read_json devc-core/package.json)"
 
-echo "       binaries    devc=$devc_v host=$host_v client=$client_v (devc/deno.json=$devc_json_v)"
+echo "       binaries    devc=$devc_v host=$host_v client=$client_v sbx=$sbx_v (devc/deno.json=$devc_json_v)"
 echo "       devc-core   package.json=$core_pkg_v"
 
 # Each value is checked on its own, never concatenated: one unreadable version among several
@@ -134,7 +135,8 @@ echo "       devc-core   package.json=$core_pkg_v"
 # /dev/null to keep the test-suite lines clean — and the diagnostic is the entire value here.
 unreadable=0
 for pair in "devc/help.ts=$devc_v" "devc-bridge/host/version.ts=$host_v" \
-  "devc-bridge/client/version.ts=$client_v" "devc/deno.json=$devc_json_v" \
+  "devc-bridge/client/version.ts=$client_v" "devc-sbx/cli/version.ts=$sbx_v" \
+  "devc/deno.json=$devc_json_v" \
   "devc-core/package.json=$core_pkg_v"; do
   if [ -n "${pair#*=}" ]; then continue; fi
   echo "  FAIL read a version from ${pair%%=*}"
@@ -144,9 +146,11 @@ for pair in "devc/help.ts=$devc_v" "devc-bridge/host/version.ts=$host_v" \
 done
 [ "$unreadable" -eq 1 ] || echo '  ok   every version string was readable'
 
-binaries_agree() { [ "$devc_v" = "$host_v" ] && [ "$devc_v" = "$client_v" ]; }
+binaries_agree() {
+  [ "$devc_v" = "$host_v" ] && [ "$devc_v" = "$client_v" ] && [ "$devc_v" = "$sbx_v" ]
+}
 devc_json_agrees() { [ -n "$devc_json_v" ] && [ "$devc_json_v" = "$devc_v" ]; }
-check 'the three binary VERSION consts agree (release.yml requires this of a tag)' binaries_agree
+check 'the four binary VERSION consts agree (release.yml requires this of a tag)' binaries_agree
 check 'devc/deno.json matches devc/help.ts' devc_json_agrees
 # No check that devc-core's version matches the binaries': the library publishes on its own
 # cadence. This used to require devc-core/deno.json's "version" to match package.json, but that
