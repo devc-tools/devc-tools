@@ -15,8 +15,10 @@ Both may hold `caffeinate` at once; that is harmless.
 Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decision 6).
 [keepawake-ping-telemetry](keepawake-ping-telemetry.md) (the bridge's idle timeout) is unaffected.
 
-**Status: ready** (2026-12-10), with the defaults below; the user may change any of them before
-it is built.
+**Status: after [devc-web-hc](devc-web-hc.md)** (order decided 2026-12-10), with the defaults
+below; the user may change any of them before it is built. Its agent status then comes from
+herdr-core, not the Herdr TUI's `pane.agent_status_changed`: re-point the touchpoints below to
+whatever devc-web-hc feeds `onAgentStatus` from before building.
 
 ## Decisions (defaults, 2026-12-10)
 

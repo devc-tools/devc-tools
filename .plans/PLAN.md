@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc web on devc-sbx" below in order. 1–6 are ready (5 after 1); 6 (herdr-core-api-survey) runs in the devcontainer. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
+Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc-sbx installable, then devc web on devc-sbx" below in order: devc-sbx-install (after shared-devcontainer-selfexec) first, devc web work after. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -15,38 +15,44 @@ Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-w
 
 ### Pending
 
-#### devc web on devc-sbx
+#### devc-sbx installable, then devc web on devc-sbx
 
-Decided with the user on 2026-12-10, in this order; see
+Decided with the user on 2026-12-10; see
 [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md). devc-sbx stays standalone and
 installable; devc web uses it as a program; Herdr moves to herdr-core everywhere; devc-bridge
-stays as it is for devc containers.
+stays as it is for devc containers. **Order (2026-12-10): first what makes devc-sbx
+installable on its own; devc web work after.**
+
+devc-sbx standalone:
 
 1. [shared-devcontainer-selfexec](shared-devcontainer-selfexec.md) — **ready.** The embedded
    devcontainer CLI runner moves from `devc/` to a top-level `devcontainer-selfexec/` module
    (Deno-only, so not devc-core); devc-sbx stops importing from `devc/`.
-2. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready.** `devc-sbx ls --json` and
-   `devc-sbx connection [--name NAME]` (exec fields and the GitHub repos the proxy has rules
-   for), versioned JSON for devc web.
-3. [core-git-files-split](core-git-files-split.md) — **ready.** The git-as-data helpers
-   (`gitHubRepoOf`, `parseOriginUrl`, …) move out of `devc-core/bridge.ts` into
-   `devc-core/git_files.ts`.
-4. [devc-web-host-keepawake](devc-web-host-keepawake.md) — **ready (defaults D1–D5).** The
-   leader devc web server also runs `caffeinate` while any agent is working (Herdr agent status,
-   5 min grace), covering sandboxes and host projects; the bridge's keep-awake is unchanged.
-5. [devc-sbx-install](devc-sbx-install.md) — **ready (defaults D2–D3), after 1.** devc-sbx as a
+2. [devc-sbx-install](devc-sbx-install.md) — **ready (defaults D2–D3), after 1.** devc-sbx as a
    compiled, released binary; the release publishes the proxy image
-   (`ghcr.io/devc-tools/devc-sbx-proxy:<version>`, amd64 and arm64), which it pulls; `install.sh` gains
-   `sbx` (default on) and the release publishes `install-devc-sbx.sh`.
-6. [herdr-core-api-survey](herdr-core-api-survey.md) — **ready** (in the devcontainer, with a
+   (`ghcr.io/devc-tools/devc-sbx-proxy:<version>`, amd64 and arm64), which it pulls;
+   `install.sh` gains `sbx` (default on) and the release publishes `install-devc-sbx.sh`.
+
+devc web:
+
+3. [herdr-core-api-survey](herdr-core-api-survey.md) — **ready** (in the devcontainer, with a
    loopback machine). Machines are settled by the devc-sbx work; this answers the client side
    (access, events, terminal I/O, agent status) and maps devc web's and devc-desktop's Herdr use
    onto it; writes `design/herdr-core-api.md`.
-7. [devc-web-hc](devc-web-hc.md) — **not ready** (after 6). devc web and devc-desktop on the
+4. [devc-web-hc](devc-web-hc.md) — **not ready** (after 3). devc web and devc-desktop on the
    Mac's herdr-core, every environment an `hc` machine.
-8. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 2, 5 and 7). The `sandbox`
-   environment kind: discovery by label, exec via `devc-sbx connection`, in-sandbox git status,
-   PR recipes and `git push` through the proxy.
+5. [devc-web-host-keepawake](devc-web-host-keepawake.md) — **after 4** (defaults D1–D5). The
+   leader devc web server also runs `caffeinate` while any agent is working, from herdr-core's
+   agent status, covering sandboxes and host projects; the bridge's keep-awake is unchanged.
+6. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready.** `devc-sbx ls --json` and
+   `devc-sbx connection [--name NAME]`, versioned JSON for devc web.
+7. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 2, 4 and 6). The
+   `sandbox` environment kind: discovery by label, exec via `devc-sbx connection`, in-sandbox
+   git status, PR recipes and `git push` through the proxy.
+
+Any time (devc only, nothing waits on it): [core-git-files-split](core-git-files-split.md) — the
+git-as-data helpers move out of `devc-core/bridge.ts` into `devc-core/git_files.ts`.
+
 Deferred: [devc-web-outbox](devc-web-outbox.md) — placeholder, not designed: `task-add` and
 `show` from sandboxes through an outbox in the environment. devc containers keep the bridge's.
 
