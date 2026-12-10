@@ -20,8 +20,8 @@ exists at creation, else a volume. Design: `.plans/design/devc-sbx.md`; config c
 `.plans/design/devc-sbx-config.md` (updated with this plan's keys and the amended "host-only"
 principle; its Gaps section lists this plan until done).
 
-**Status: ready** (decided with the user 2026-12-09). Nothing here runs against Docker; "Host
-checks" are the user's.
+**Status: implemented** (2026-12-09). Nothing here ran against Docker; "Host checks" are the
+user's, gathered in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md).
 
 ## Decided with the user (2026-12-09)
 
@@ -60,22 +60,22 @@ only for something that would weaken the threat model (decision 8).
 
 ## Checklist
 
-- [ ] Home discovery and trust checks (`home.ts`)
-- [ ] Config: `workspace.source` (home config only), home layering of `config.jsonc`
-- [ ] `devc.jsonc`: global + home layered; the home's file found by the same four names
-- [ ] Record: `home` in `sandbox.json`; `up` target resolution (Contracts, "`up`")
-- [ ] Every config reader goes through one per-sandbox resolver (`up`, `build`, `status`,
+- [x] Home discovery and trust checks (`home.ts`)
+- [x] Config: `workspace.source` (home config only), home layering of `config.jsonc`
+- [x] `devc.jsonc`: global + home layered; the home's file found by the same four names
+- [x] Record: `home` in `sandbox.json`; `up` target resolution (Contracts, "`up`")
+- [x] Every config reader goes through one per-sandbox resolver (`up`, `build`, `status`,
       `policy` with and without `--config`, `reload`-like convergence)
-- [ ] Refusals: PATH at or in a home; a workspace folder or mount reaching a known home's
+- [x] Refusals: PATH at or in a home; a workspace folder or mount reaching a known home's
       `.devc-sbx/`; a home inside a writable mount
-- [ ] Writable user bind sources recorded in `workspace.json` (for the trust check)
-- [ ] `resolveName` (other commands' current-folder lookup) knows homes
-- [ ] Output: `up`, `status`, `ls` show the home; `workspace.source` drift reported
-- [ ] Container label `devc-sbx.home`
-- [ ] Docs: `devc-sbx/README.md`, `.plans/design/devc-sbx.md`, `.plans/design/devc-sbx-config.md`
+- [x] Writable user bind sources recorded in `workspace.json` (for the trust check)
+- [x] `resolveName` (other commands' current-folder lookup) knows homes
+- [x] Output: `up`, `status`, `ls` show the home; `workspace.source` drift reported
+- [x] Container label `devc-sbx.home`
+- [x] Docs: `devc-sbx/README.md`, `.plans/design/devc-sbx.md`, `.plans/design/devc-sbx-config.md`
       (clear its Gaps entry), `.plans/devc-sbx-host-tests.md` (host checks below)
-- [ ] Tests
-- [ ] `.plans/PLAN.md` Completed entry
+- [x] Tests
+- [x] `.plans/PLAN.md` Completed entry
 
 ## Existing touchpoints
 
@@ -254,4 +254,25 @@ whose `home` holds the cwd (compared by the home's path). Deepest path wins; tie
 
 ## Implementation notes
 
-(Filled in during implementation.)
+Implemented 2026-12-09 (new `devc-sbx/cli/home.ts`, `tests/home_test.ts`; 257 tests pass).
+Choices the plan left open:
+
+- **Error labels.** The validator's `config.jsonc: ` prefix is restated with the file's path
+  (`relabel` in `config.ts`) rather than threading a label through every validator. The home
+  file alone is validated too, but its error is reported only when the merge also fails, so a
+  home file relying on a global key (e.g. `services.claude` with the global `agents`) is fine.
+- **`devc.jsonc`.** With two files, each is guarded on its own first (a refusal names its file),
+  then the merged layer (what the sandbox gets; devc's `mergeConfigs`, so a home mount on the
+  same target replaces the global one). Messages about the merged layer name `a + b`.
+  `applied.json`'s `devc` for two files is one entry: path `a + b`, a hash over both
+  (`devcFiles`); one file is recorded as before, so existing sandboxes see no change.
+- **Output.** `up` (start and converge) prints the `home:` line and a `workspace.source` drift
+  note under the heading; `status` prints them after the containers. `ls` shows
+  `<folder> (home <H>)` or `<volume> (home <H>)`.
+- **Trust checks run on every config read of a home** (`sandboxConfig` in `commands.ts`): `up`,
+  `status`, `policy` (with and without `--config`). `policy --config --name N` uses N's home;
+  without `--name`, the home holding the current folder.
+- **`workspace.json` `userBinds`** is written at start only; adding a `devc.jsonc` bind takes a
+  build anyway, so a running sandbox's list is current.
+- **Hints** for a home sandbox keep the existing `--name` forms (`devc-sbx up --name proj`),
+  which work from anywhere.

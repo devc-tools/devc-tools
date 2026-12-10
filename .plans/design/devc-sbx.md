@@ -34,6 +34,7 @@ devc-bridge keeps `ping`/caffeinate, `task-add` and `show`.
 | —     | [devc-sbx-jira](../archived/devc-sbx-jira.md)                  | `services.jira`: Atlassian's `acli` in the sandbox with a placeholder API token; the proxy swaps it inside Basic auth on `api.atlassian.com`, the site's Jira paths only; `write: false` (default) lets only reads through                           |
 | —     | [devc-sbx-services](../archived/devc-sbx-services.md)          | The service model ([devc-sbx-services.md](devc-sbx-services.md)): `credential.source`/`target`, custom services, group catalogs, one credentials handler (policy `credentials`, version 1); Jira `write` → `allow: ["issue.read"]` (done 2026-12-08) |
 | —     | [devc-sbx-jira-groups](../archived/devc-sbx-jira-groups.md)    | Jira groups beyond `issue.read` from an acli capture pass (built on a machine with Jira access)                                                                                                                                                      |
+| —     | [devc-sbx-homes](../archived/devc-sbx-homes.md)                | Sandbox homes: a folder with `.devc-sbx/` (config layered over the global files) and `mount/` (`workspace.source`; absent: volume); bare `up` anywhere under it; `up PATH` at or in a home refused; trust checks (done 2026-12-09)                    |
 | later | (not written)                                                  | GitHub App tokens, release publishing of the image                                                                                                                                                                                                   |
 
 ## Threat model
@@ -81,7 +82,8 @@ craft any HTTP request.
 ```
 host
  ├─ devc-sbx up [PATH] [--name N] reads ~/.config/devc-sbx/config.jsonc and the user
- │    devcontainer file (devc.jsonc; guarded), and nothing else
+ │    devcontainer file (devc.jsonc; guarded), and for a sandbox from a sandbox home its
+ │    .devc-sbx/ files layered over them; nothing a sandbox can write
  │    writes the resolved policy + credential file, starts the two containers
  │    sandbox config = devc-sbx defaults → user devcontainer → sandbox layer
  │
@@ -296,6 +298,20 @@ where this section differs. Built in full (`services.claude` by devc-sbx-claude-
 
 Plan 3 adds `"api"` per repo (under `services.github.repos`). The resolved form the proxy reads is in devc-sbx-proxy-git; the
 rest is in devc-sbx-cli.
+
+## Sandbox homes — `<folder>/.devc-sbx/`
+
+Built by [devc-sbx-homes](../archived/devc-sbx-homes.md) (2026-12-09); the contract is
+[devc-sbx-config.md § Sandbox homes](devc-sbx-config.md#sandbox-homes). A folder holding
+`.devc-sbx/` is a home: bare `up` anywhere under it makes (or restarts) the sandbox named after
+it, mounting the home's `workspace.source` (default `mount/`) at `workspace.target`, or a volume
+when that folder is absent at creation. The home's `config.jsonc` is merged over the global one,
+its user devcontainer file layered over the global one with devc's merge. The home is in the
+record; every command on that sandbox reads the same layered config wherever it runs. A home owns
+its tree: `up PATH` at or in one is refused. Trust: a home inside a folder any sandbox mounts
+writable (a bind folder, or a user bind recorded in `workspace.json`) is refused, and no mount of
+any sandbox may reach a recorded home's `.devc-sbx/`. An unrecorded `.devc-sbx/` inside a mounted
+folder is ignored, so an agent cannot block `up` by making one.
 
 ## User devcontainer — `~/.config/devc-sbx/devc.jsonc`
 

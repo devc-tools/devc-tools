@@ -15,9 +15,10 @@ folder's). The agent can edit the files there, run commands and use git and GitH
   folder (bind mode) every repo's `.git/config` and `.git/hooks` are read-only inside the
   sandbox; what it creates or writes in the folder is on your computer, so look before you run
   git or project code there (see [Bind mode](#bind-mode)).
-- **Nothing in the folder configures it.** Settings live only in `~/.config/devc-sbx/` on your
-  computer (`config.jsonc`, and optionally your own devcontainer settings in `devc.jsonc`), which
-  the sandbox cannot see.
+- **Nothing it can write configures it.** Settings live in `~/.config/devc-sbx/` on your
+  computer (`config.jsonc`, and optionally your own devcontainer settings in `devc.jsonc`), and
+  for a [sandbox home](#sandbox-homes) in that folder's `.devc-sbx/`, beside the folder the
+  sandbox mounts, never in it. The sandbox cannot see or change any of them.
 
 You do not need to know Docker or devcontainers to use it.
 
@@ -64,7 +65,7 @@ devc-sbx ls            # every sandbox: name, mode, state, workspace
 
 `~/.config/devc-sbx/config.jsonc` holds devc-sbx's settings; your own devcontainer settings go in
 [the user devcontainer file](#your-own-devcontainer-settings-devcjsonc) beside it. Both apply to
-every sandbox. Comments are allowed.
+every sandbox; a [sandbox home](#sandbox-homes) can add its own on top. Comments are allowed.
 
 The file has two parts: the **sandbox** settings first (alphabetical), then **`services`**, one block per service
 whose credential the proxy holds (`github` first; see [Services](#services)). `devc-sbx init` writes a commented starter in
@@ -177,7 +178,8 @@ this order.
 - **`workspace`**: where the workspace is in the sandbox (`target`), and the most repos and
   worktrees `up PATH` freezes in a folder (`maxRepos`, default 500); see
   [the workspace](#the-workspace-bind-or-volume). Whether a sandbox mounts a folder is not a
-  setting: `up PATH` does, `up` alone does not.
+  setting: `up PATH` does, `up` alone does not (in a [sandbox home](#sandbox-homes), its
+  `workspace.source` folder decides; only a home's config may set `source`).
 - **`git`**: the name and email for commits made in the sandbox. Without it, your own git config's
   `user.name` and `user.email` are used.
 
@@ -817,7 +819,8 @@ the error, the usage line and where the help is, on stderr (exit 2).
 
 **Names.** A sandbox is its name: its containers, network and volumes are `devc-sbx-<name>-…`,
 its state `~/.cache/devc-sbx/<name>/`, its hostname `<name>` and its Herdr machine
-`devc-sbx-<name>`. `up` without PATH is the volume sandbox `default`; `up PATH` is a sandbox on
+`devc-sbx-<name>`. `up` without PATH is the volume sandbox `default` (in a
+[sandbox home](#sandbox-homes): the home's sandbox, named after the home); `up PATH` is a sandbox on
 that folder named after it (lowercased, characters other than `a-z0-9.-` as `-`, leading ones
 that are not a letter or digit dropped, at most 23); `--name NAME` picks another (`a-z`, `0-9`,
 `.` and `-`, starting with a letter or digit, at most 23). Two sandboxes may mount the same
@@ -1049,18 +1052,60 @@ version 0, makes git refuse the repo):
 git config core.repositoryformatversion 1 && git config extensions.relativeWorktrees true
 ```
 
+## Sandbox homes
+
+A sandbox home is a folder that holds a sandbox's own settings beside the files it works on:
+
+```
+~/some-sbx
+  .devc-sbx/
+    config.jsonc      ← merged over ~/.config/devc-sbx/config.jsonc
+    devc.jsonc        ← layered over ~/.config/devc-sbx/devc.jsonc
+  mount/              ← workspace.source: mounted at workspace.target (/workspaces)
+    aaa/
+    aaa.worktrees/
+    bbb/
+```
+
+`devc-sbx up` (no PATH) anywhere under `~/some-sbx` starts the sandbox `some-sbx`. It mounts
+`mount/` as in [bind mode](#bind-mode) (repos frozen, worktrees beside their repo), and nothing
+else of the home: `.devc-sbx/` is never in a sandbox. Without `mount/` when the sandbox is first
+created, it uses a volume as in [volume mode](#volume-mode). Either file in `.devc-sbx/` may be
+left out; so may the global config, when the home has one.
+
+- **How the home's `config.jsonc` combines with yours.** Settings merge key by key; a list or a
+  single value in the home's file replaces yours. A repo under `services.github.repos` and a
+  service's `credential` are replaced whole, never merged. `devc-sbx policy` shows the result;
+  an error names the file it is in.
+- **`workspace.source`** (home config only): the folder to mount, relative to the home; default
+  `"mount"`. It is fixed when the sandbox is created: a change is reported by `up` and `status`,
+  not applied (`devc-sbx rm`, then `up`).
+- **The config is the sandbox's.** The home is recorded when the sandbox is created, so `status`,
+  `policy`, `exec` and `up --name some-sbx` read the same layered config from anywhere, and
+  `status` / `exec` without a name find it from anywhere in the home. `up` and `status` print
+  `home: ~/some-sbx (config: config.jsonc + .devc-sbx/config.jsonc)`.
+- **A home owns its whole tree.** `up PATH` with PATH the home or anything inside it is refused
+  (exit 2). A second sandbox from the same home is `devc-sbx up --name NAME` there. In a home,
+  an existing `--name` is used as it was created; a new one is made from the home.
+- **What protects the settings.** A home inside a folder some sandbox mounts writable (its bind
+  folder, or a `devc.jsonc` bind) is refused: a sandbox could have written its `.devc-sbx/`. No
+  sandbox may mount a known home's `.devc-sbx/`, read-only included. A `.devc-sbx/` an agent
+  makes inside its folder is not a home and is ignored.
+
 ## What is where
 
 - `~/.config/devc-sbx/config.jsonc` — your settings; `devc.jsonc` — your devcontainer settings.
+- `<home>/.devc-sbx/` — a [sandbox home](#sandbox-homes)'s own `config.jsonc` and `devc.jsonc`.
 - `~/.cache/devc-sbx/<name>/` — one sandbox's state: its record (`sandbox.json`: its name, mode
-  and, in bind mode, its folder; written once, when `up` creates it), the resolved rules
+  and, in bind mode, its folder; for a sandbox from a home, the home; written once, when `up`
+  creates it), the resolved rules
   (`policy.json`), your
   token (`secrets/github-token`, readable only by you, seen only by the proxy), every other
   service's credential (`secrets/services/<name>`, the same), their stand-ins
   (`services/<name>`, mounted read-only in the sandbox at `/run/devc-sbx/services`), the proxy's
   certificate, the risky settings found at the last `up` (`warnings.json`), what the running
   sandbox was built and last brought in line with (`applied.json`, no secrets),
-  the workspace it mounted (`workspace.json`), the repos whose relative-worktree question you
+  the workspace it mounted and the folders its `devc.jsonc` binds write to (`workspace.json`), the repos whose relative-worktree question you
   answered no (`relative-worktrees-declined.json`), the sandbox's environment for login shells
   (`login-env.sh`) and the generated container config (`devcontainer/`, also a volume sandbox's
   `${localWorkspaceFolder}`).
@@ -1070,7 +1115,7 @@ git config core.repositoryformatversion 1 && git config extensions.relativeWorkt
   `devc-sbx-proxy-cache` (the proxy's certificate and its own copies of your repos, used to
   check pushes), in volume mode `devc-sbx-<name>-workspace`, and
   `devc-sbx-<name>-herdr-core` (Herdr's state). Each carries the label `devc-sbx.name=<name>`
-  (containers also `devc-sbx.mode`, and in bind mode `devc-sbx.folder`). `down` removes containers and the
+  (containers also `devc-sbx.mode`, in bind mode `devc-sbx.folder`, and from a home `devc-sbx.home`). `down` removes containers and the
   network, never volumes; `devc-sbx rm` also removes the sandbox's labelled volumes and state.
 
 ## Tests

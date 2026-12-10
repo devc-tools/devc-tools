@@ -30,6 +30,41 @@ export function configPathForProfile(profile: string, home: string): string {
   return `${configDir(home)}/config.jsonc`;
 }
 
+/**
+ * A sandbox home's config dir: a folder holding it is a sandbox home (`home.ts`). Its
+ * `config.jsonc` is layered over the global one, its user devcontainer file over the global one.
+ */
+export const HOME_CONFIG_DIR = '.devc-sbx';
+
+/** `<sandboxHome>/.devc-sbx`. */
+export function homeConfigDir(sandboxHome: string): string {
+  return `${sandboxHome}/${HOME_CONFIG_DIR}`;
+}
+
+/** `<sandboxHome>/.devc-sbx/config.jsonc`. */
+export function homeConfigPath(sandboxHome: string): string {
+  return `${homeConfigDir(sandboxHome)}/config.jsonc`;
+}
+
+/**
+ * The home's user devcontainer file, or null when there is none; more than one candidate is
+ * exit 2, as for the global one.
+ */
+export async function homeDevcontainerPath(
+  sandboxHome: string,
+): Promise<string | null> {
+  const dir = homeConfigDir(sandboxHome);
+  const found = await userDevcontainerCandidates(dir);
+  if (found.length > 1) {
+    throw usageError(
+      `more than one user devcontainer file in ${dir}: ${
+        found.map((p) => p.slice(dir.length + 1)).join(', ')
+      }; keep one`,
+    );
+  }
+  return found[0] ?? null;
+}
+
 /** The user devcontainer file's names in `configDir`, in the order they are looked for. */
 export const USER_DEVCONTAINER_NAMES = [
   'devc.jsonc',
@@ -91,7 +126,7 @@ export async function userDevcontainerPathForProfile(
 /** Where one sandbox's host state lives. */
 export interface StatePaths {
   dir: string;
-  /** The sandbox's identity, written once at creation: `{ name, mode, folder? }` (0644). */
+  /** The sandbox's identity, written once at creation: `{ name, mode, folder?, home? }` (0644). */
   record: string;
   /** The resolved policy the proxy reads (0644). */
   policy: string;
@@ -119,7 +154,7 @@ export interface StatePaths {
   agentNote: string;
   /** The risky settings found at the last `up`, for its warning in `status` and "already up". */
   warnings: string;
-  /** The workspace the last `up` mounted: `{ target, volume? }`. */
+  /** The workspace the last `up` mounted: `{ target, volume?, userBinds? }`. */
   workspace: string;
   /** The git dirs whose relative-worktree offer was declined (a JSON list); not asked again. */
   relativeDeclined: string;

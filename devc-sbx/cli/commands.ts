@@ -22,8 +22,7 @@ import {
   type HerdrMode,
   HOST_TARGET,
   initConfig,
-  loadConfig,
-  loadConfigOrDefaults,
+  loadSandboxConfig,
   type SandboxConfig,
   writeNewFile,
 } from './config.ts';
@@ -33,7 +32,7 @@ import {
   buildItems,
   checkoutsOf,
   type DevcFile,
-  devcFile,
+  devcFiles,
   type FolderNow,
   liveChanges,
   readApplied,
@@ -69,6 +68,9 @@ import {
   cacheRoot,
   configDir,
   DEFAULT_PROFILE,
+  HOME_CONFIG_DIR as HOME_CONFIG_DIR_NAME,
+  homeConfigDir,
+  homeDevcontainerPath,
   type StatePaths,
   statePaths,
   userDevcontainerCandidates,
@@ -86,7 +88,14 @@ import {
   riskWarning,
   STARTER_USER_DEVCONTAINER,
 } from './user_devcontainer.ts';
-import type { ConfigObject } from '@devc-tools/core/merge.ts';
+import { type ConfigObject, mergeConfigs } from '@devc-tools/core/merge.ts';
+import {
+  assertFolderClearOfHomes,
+  assertHomeAllowed,
+  assertHomeTrusted,
+  findSandboxHome,
+  knownHomeConfigDirs,
+} from './home.ts';
 import {
   assertValidPolicy,
   credentialEntries,
@@ -602,6 +611,24 @@ export interface WorkspaceState {
   target: string;
   /** A volume sandbox's workspace volume. */
   volume?: string;
+  /**
+   * The user file's writable bind sources (real paths): folders this sandbox can write, inside
+   * which a sandbox home is refused (`home.ts`).
+   */
+  userBinds?: string[];
+}
+
+/** Each path's real path (as given when it cannot be resolved), sorted, once each. */
+async function realPaths(paths: readonly string[]): Promise<string[]> {
+  const out = new Set<string>();
+  for (const p of paths) {
+    try {
+      out.add(await Deno.realPath(p));
+    } catch {
+      out.add(p);
+    }
+  }
+  return [...out].sort();
 }
 
 async function readWorkspaceState(
@@ -620,16 +647,103 @@ function volumeLine(volume: string, target: string): string {
   return `volume ${volume} at ${target} (nothing written to this machine)`;
 }
 
-/** The user devcontainer file and its layer (`{}` when there is none). */
+/**
+ * The user devcontainer layer: the global file, and for a sandbox made from a home the home's
+ * file layered over it (devc's merge). `path` names it in messages: the one file's path, both
+ * joined by ` + `, or null when there is none (`layer` then `{}`). `layers` are each file on its
+ * own, for refusals that name the file a setting is in.
+ */
+interface UserDevcontainer {
+  path: string | null;
+  layer: ConfigObject;
+  files: string[];
+  layers: { path: string; layer: ConfigObject }[];
+}
+
 async function userDevcontainer(
   home: string,
   profile: string,
-): Promise<{ path: string | null; layer: ConfigObject }> {
-  const path = await userDevcontainerPathForProfile(profile, home);
+  sandboxHome: string | null = null,
+): Promise<UserDevcontainer> {
+  const files = [
+    await userDevcontainerPathForProfile(profile, home),
+    sandboxHome === null ? null : await homeDevcontainerPath(sandboxHome),
+  ].filter((p): p is string => p !== null);
+  const layers = [];
+  for (const path of files) {
+    layers.push({ path, layer: await loadUserDevcontainer(path) });
+  }
   return {
-    path,
-    layer: path === null ? {} : await loadUserDevcontainer(path),
+    path: files.length === 0 ? null : files.join(' + '),
+    layer: layers.length === 1
+      ? layers[0].layer
+      : mergeConfigs(layers.map((l) => l.layer)),
+    files,
+    layers,
   };
+}
+
+/**
+ * Guards the user devcontainer layer: with two files, each on its own first (a refusal names the
+ * file it is in), then the merged layer, which is what the sandbox gets.
+ */
+async function guardUserDevcontainer(
+  user: UserDevcontainer,
+  ctx: GuardContext,
+): Promise<Awaited<ReturnType<typeof guardUserLayer>>> {
+  if (user.layers.length > 1) {
+    for (const l of user.layers) await guardUserLayer(l.layer, l.path, ctx);
+  }
+  return await guardUserLayer(user.layer, user.path!, ctx);
+}
+
+/**
+ * The config of a sandbox made from `sandboxHome` (null: the global config alone), after the
+ * home is checked to be one no sandbox can have written.
+ */
+async function sandboxConfig(
+  deps: Deps,
+  sandboxHome: string | null,
+  missing: 'error' | 'defaults' = 'error',
+): Promise<{ config: SandboxConfig; files: string[] }> {
+  if (sandboxHome !== null) await assertHomeTrusted(sandboxHome, deps.home);
+  return await loadSandboxConfig(deps.home, sandboxHome, { missing });
+}
+
+/** `home: ~/some-sbx (config: config.jsonc + .devc-sbx/config.jsonc)`. */
+function homeLine(sandboxHome: string, files: string[], home: string): string {
+  const shown = files.map((f) =>
+    f.startsWith(`${sandboxHome}/`)
+      ? f.slice(sandboxHome.length + 1)
+      : basename(f)
+  );
+  return `home: ${tildePath(sandboxHome, home)} (config: ${
+    shown.length === 0 ? 'defaults' : shown.join(' + ')
+  })`;
+}
+
+/**
+ * A home sandbox's `workspace.source` that no longer names what it was created with (it is fixed
+ * then): the note `up` and `status` print, or null.
+ */
+async function sourceDrift(
+  record: SandboxRecord,
+  config: SandboxConfig,
+): Promise<string | null> {
+  if (record.home === undefined) return null;
+  const source = config.workspace.source;
+  const now = `${record.home}/${source}`;
+  let real: string | null = null;
+  try {
+    real = await Deno.realPath(now);
+    if (!(await Deno.stat(real)).isDirectory) real = null;
+  } catch { /* none */ }
+  if (record.mode === 'bind') {
+    if (real === record.folder) return null;
+    return `workspace.source: "${source}" is not applied; the sandbox mounts ${record.folder} (fixed when created; devc-sbx rm then up)`;
+  }
+  if (real === null) return null;
+  return `workspace.source: "${source}" is not applied; the sandbox uses a volume (fixed when created; devc-sbx rm then up)`;
 }
 
 /** {@link LABEL_CAPTURE}'s value on a proxy in the GitHub API capture mode. */
@@ -708,10 +822,82 @@ function unknownSandbox(name: string): SandboxError {
   return usageError(`no sandbox named ${name}; "devc-sbx ls" lists them`);
 }
 
+/** Exit 2: PATH is a sandbox home, or inside one (a home owns its whole tree). */
+async function refusePathInHome(
+  deps: Deps,
+  path: string,
+  sandboxHome: string,
+): Promise<never> {
+  if (path === sandboxHome) {
+    let using = `which mounts ${sandboxHome}/…`;
+    try {
+      const { config } = await sandboxConfig(deps, sandboxHome);
+      const src = `${sandboxHome}/${config.workspace.source}`;
+      using = (await isDirectory(src))
+        ? `which mounts ${src}`
+        : `which uses a volume (no ${src})`;
+    } catch { /* the plain wording */ }
+    throw usageError(
+      `${path} is a sandbox home (${HOME_CONFIG_DIR_NAME}/); run "devc-sbx up" there, ${using}`,
+    );
+  }
+  throw usageError(
+    `${path} is inside the sandbox home ${sandboxHome}; run "devc-sbx up" there (or "devc-sbx up --name NAME" for another sandbox from that home)`,
+  );
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+  try {
+    return (await Deno.stat(path)).isDirectory;
+  } catch {
+    return false;
+  }
+}
+
+/** An existing record `up` restarts: its bind folder and its home must still be there. */
+async function assertRecordUsable(record: SandboxRecord): Promise<void> {
+  const name = record.name;
+  if (
+    record.home !== undefined &&
+    !(await isDirectory(homeConfigDir(record.home)))
+  ) {
+    throw usageError(
+      `sandbox "${name}" comes from the home ${record.home}, which is gone; "devc-sbx rm ${name}" removes the sandbox`,
+    );
+  }
+  if (record.mode === 'bind' && !(await isDirectory(record.folder!))) {
+    throw usageError(
+      `sandbox "${name}" mounts ${record.folder}, which no longer exists; "devc-sbx rm ${name}" removes the sandbox`,
+    );
+  }
+}
+
+/** The record named `name`; `build` treats a damaged one as none. */
+async function existingRecord(
+  deps: Deps,
+  name: string,
+  rebuild: boolean | undefined,
+): Promise<SandboxRecord | null> {
+  try {
+    return await readSandboxRecord(deps.home, name);
+  } catch (err) {
+    if (!rebuild || !(err instanceof SandboxError)) throw err;
+    return null;
+  }
+}
+
+/** Where a record's workspace is, for the "name taken" refusal. */
+function recordWhere(r: SandboxRecord): string {
+  if (r.home !== undefined) return `from the home ${r.home}`;
+  return r.mode === 'bind' ? `on ${r.folder}` : 'a volume sandbox';
+}
+
 /**
  * Which sandbox `up [PATH] [--name NAME]` is about, before Docker is touched: its record (the
  * existing one, or the one a new sandbox gets) and whether it is new. Refuses a PATH that does
- * not match the record and a bind folder that is gone. `build` treats a damaged record as none.
+ * not match the record, a PATH at or inside a sandbox home, and a bind folder or home that is
+ * gone. Without PATH, a sandbox home holding the current folder makes (or names) the sandbox from
+ * that home. `build` treats a damaged record as none.
  */
 async function upTarget(
   deps: Deps,
@@ -721,18 +907,20 @@ async function upTarget(
   const real = pathArg === undefined
     ? null
     : await resolveFolder(pathArg, deps.cwd);
+  if (real !== null) {
+    const inHome = await findSandboxHome(real);
+    if (inHome !== null) await refusePathInHome(deps, real, inHome);
+  }
+  const sandboxHome = real === null ? await findSandboxHome(deps.cwd) : null;
+  if (sandboxHome !== null) {
+    return await homeUpTarget(deps, sandboxHome, opts);
+  }
   const name = opts.name !== undefined
     ? checkName(opts.name)
     : real !== null
     ? nameFromFolder(real)
     : DEFAULT_NAME;
-  let existing: SandboxRecord | null;
-  try {
-    existing = await readSandboxRecord(deps.home, name);
-  } catch (err) {
-    if (!opts.rebuild || !(err instanceof SandboxError)) throw err;
-    existing = null;
-  }
+  const existing = await existingRecord(deps, name, opts.rebuild);
   if (existing === null) {
     return {
       isNew: true,
@@ -747,6 +935,7 @@ async function upTarget(
         `sandbox "${name}" is a volume sandbox; "devc-sbx rm ${name}" first, or pick another name`,
       );
     }
+    await assertRecordUsable(existing);
     return { isNew: false, record: existing };
   }
   const folder = existing.folder!;
@@ -755,16 +944,63 @@ async function upTarget(
       `sandbox "${name}" mounts ${folder}; use --name for another sandbox`,
     );
   }
-  let isDir = false;
+  await assertRecordUsable(existing);
+  return { isNew: false, record: existing };
+}
+
+/**
+ * `up` without PATH in the sandbox home `sandboxHome`: the sandbox named after the home (or
+ * `--name`). An existing `--name` is used as its record says; without `--name`, the name's record
+ * must be this home's. A new sandbox mounts the home's `workspace.source` when it is a folder,
+ * else uses a volume.
+ */
+async function homeUpTarget(
+  deps: Deps,
+  sandboxHome: string,
+  opts: UpOptions,
+): Promise<{ record: SandboxRecord; isNew: boolean }> {
+  assertHomeAllowed(sandboxHome, deps.home);
+  const name = opts.name !== undefined
+    ? checkName(opts.name)
+    : nameFromFolder(sandboxHome);
+  const existing = await existingRecord(deps, name, opts.rebuild);
+  if (existing !== null) {
+    if (opts.name === undefined && existing.home !== sandboxHome) {
+      throw usageError(
+        `sandbox "${name}" is not this home's (${
+          recordWhere(existing)
+        }); use --name for a sandbox from ${sandboxHome}`,
+      );
+    }
+    await assertRecordUsable(existing);
+    return { isNew: false, record: existing };
+  }
+  const { config } = await sandboxConfig(deps, sandboxHome);
+  const source = `${sandboxHome}/${config.workspace.source}`;
+  let info: Deno.FileInfo | null = null;
   try {
-    isDir = (await Deno.stat(folder)).isDirectory;
-  } catch { /* gone */ }
-  if (!isDir) {
+    info = await Deno.stat(source);
+  } catch { /* absent: a volume */ }
+  if (info === null) {
+    return {
+      isNew: true,
+      record: { name, mode: 'volume', home: sandboxHome },
+    };
+  }
+  if (!info.isDirectory) {
     throw usageError(
-      `sandbox "${name}" mounts ${folder}, which no longer exists; "devc-sbx rm ${name}" removes the sandbox`,
+      `${source} (workspace.source) is not a folder; make it one, or remove it for a volume sandbox`,
     );
   }
-  return { isNew: false, record: existing };
+  return {
+    isNew: true,
+    record: {
+      name,
+      mode: 'bind',
+      folder: await Deno.realPath(source),
+      home: sandboxHome,
+    },
+  };
 }
 
 /**
@@ -782,17 +1018,33 @@ export async function up(
   const name = record.name;
   const volumeMode = record.mode === 'volume';
   const folder = record.folder ?? null;
-  if (folder !== null) assertFolderAllowed(folder, deps.home);
+  const sandboxHome = record.home ?? null;
+  // No sandbox may mount a known home's .devc-sbx/ (nor the one this sandbox comes from).
+  const homeDirs = await knownHomeConfigDirs(deps.home, sandboxHome);
+  if (folder !== null) {
+    assertFolderAllowed(folder, deps.home);
+    assertFolderClearOfHomes(folder, homeDirs);
+  }
   const profile = DEFAULT_PROFILE;
   const capture = captureRequested(deps);
-  const { config } = await loadConfig(deps.home, profile);
+  const { config, files: configFiles } = await sandboxConfig(
+    deps,
+    sandboxHome,
+  );
   if (volumeMode && config.workspace.target === HOST_TARGET) {
     throw usageError(
       `${CONFIG_FILE}: workspace.target: "${HOST_TARGET}" is for a sandbox on a folder (devc-sbx up PATH); a volume sandbox needs a path such as ${DEFAULT_TARGET}`,
     );
   }
-  const userFile = await userDevcontainer(deps.home, profile);
-  const devc = await devcFile(userFile.path);
+  const userFile = await userDevcontainer(deps.home, profile, sandboxHome);
+  const devc = await devcFiles(userFile.files);
+  // Printed under the heading: where the config comes from, and what of it is not applied.
+  const headLines: string[] = [];
+  if (sandboxHome !== null) {
+    headLines.push(homeLine(sandboxHome, configFiles, deps.home));
+  }
+  const drift = await sourceDrift(record, config);
+  if (drift !== null) headLines.push(drift);
 
   const paths = statePaths(deps.home, name);
   // A volume sandbox never walks, mounts or reads any folder of this machine; the devcontainer
@@ -821,21 +1073,21 @@ export async function up(
     : bindWorkspace(plan);
 
   // The user file's guards and missing bind sources, before Docker is touched.
-  const guardCtx = workspace === null ? null : {
+  const guardCtx: GuardContext | null = workspace === null ? null : {
     home: deps.home,
     folder: localFolder,
     containerFolder: workspace.workspaceFolder,
     ...ownedTargetsFor(plan, volumeMode ? config.workspace.target : null),
+    homeConfigDirs: homeDirs,
   };
   let risks: Risk[] = [];
   let userMounts: UserMountPlan[] = [];
+  let userBinds: string[] = [];
   if (userFile.path !== null && guardCtx !== null) {
-    const guarded = await guardUserLayer(
-      userFile.layer,
-      userFile.path,
-      guardCtx,
-    );
+    const guarded = await guardUserDevcontainer(userFile, guardCtx);
     await assertBindSourcesExist(userFile.path, guarded.binds);
+    // Recorded at start (workspace.json): a sandbox home inside one is refused.
+    userBinds = await realPaths(guarded.writable.map((b) => b.source));
     risks = guarded.risks;
     // The git repos the user file's writable binds reach: frozen like the folder's.
     userMounts = await planUserMounts(userFile.path, guarded, {
@@ -891,6 +1143,7 @@ export async function up(
     return await converge(deps, {
       name,
       record,
+      headLines,
       config,
       devc,
       plan,
@@ -904,6 +1157,8 @@ export async function up(
   if (planError !== null) throw planError;
   return await start(deps, {
     record,
+    headLines,
+    userBinds,
     isNew,
     rebuild: opts.rebuild ?? false,
     config,
@@ -924,6 +1179,10 @@ export async function up(
 /** What {@link up} found, for a start. */
 interface StartContext {
   record: SandboxRecord;
+  /** Lines printed under the heading (the home, an unapplied `workspace.source`). */
+  headLines: string[];
+  /** The user file's writable bind sources (real paths), for `workspace.json`. */
+  userBinds: string[];
   isNew: boolean;
   rebuild: boolean;
   /** Start the proxy in the GitHub API capture mode ({@link CAPTURE_ENV}). */
@@ -953,8 +1212,16 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   const localFolder = folder ?? paths.devcontainerDir;
   const profile = DEFAULT_PROFILE;
   const names = resourceNames(name);
+  const sandboxHome = record.home ?? null;
   const proxyLabels = {
-    ...containerLabels(name, 'proxy', record.mode, folder, profile),
+    ...containerLabels(
+      name,
+      'proxy',
+      record.mode,
+      folder,
+      profile,
+      sandboxHome,
+    ),
     ...(ctx.capture ? { [LABEL_CAPTURE]: CAPTURE_GITHUB_API } : {}),
   };
   const sandboxLabels = containerLabels(
@@ -963,6 +1230,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     record.mode,
     folder,
     profile,
+    sandboxHome,
   );
   let risks = ctx.risks;
 
@@ -1221,6 +1489,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   const state: WorkspaceState = {
     target: workspace.workspaceFolder,
     ...(volumeMode ? { volume: workspaceVolumeName(name) } : {}),
+    ...(ctx.userBinds.length > 0 ? { userBinds: ctx.userBinds } : {}),
   };
   await writeInPlace(
     paths.workspace,
@@ -1299,6 +1568,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   const fromCwd = await cwdName(deps);
   const replaced = ctx.rebuild && ctx.existing.length > 0;
   deps.out(`${replaced ? HEADING.rebuilt : HEADING.up} ${name}`);
+  for (const l of ctx.headLines) deps.out(`  ${l}`);
   deps.out(
     `  ${
       plan === null
@@ -1377,6 +1647,8 @@ export function servicesSummary(config: SandboxConfig): string {
 interface ConvergeContext {
   name: string;
   record: SandboxRecord;
+  /** Lines printed under the heading (the home, an unapplied `workspace.source`). */
+  headLines: string[];
   config: SandboxConfig;
   devc: DevcFile | null;
   plan: FolderPlan | null;
@@ -1504,6 +1776,7 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
     paths,
   );
   deps.out(`${HEADING.alreadyUp} ${name}`);
+  for (const l of ctx.headLines) deps.out(`  ${l}`);
   for (const l of lines) deps.out(l);
   const hints = await herdrAfterUp(deps, name, config.herdr, true);
   const folderLabel = record.folder === undefined
@@ -1735,7 +2008,11 @@ export async function ls(deps: Deps): Promise<number> {
       r.name,
       r.mode,
       running ? 'running' : 'stopped',
-      r.folder ?? workspaceVolumeName(r.name),
+      r.home !== undefined && r.mode === 'volume'
+        ? `${workspaceVolumeName(r.name)} (home ${r.home})`
+        : r.home !== undefined
+        ? `${r.folder} (home ${r.home})`
+        : r.folder ?? workspaceVolumeName(r.name),
     ]);
   }
   const widths = [10, 8, 10].map((min, i) =>
@@ -1846,8 +2123,20 @@ export async function policyCmd(
   let meta: Pick<Ruleset, 'sandbox' | 'source' | 'applied_at'>;
   let applied: Date | null = null;
   if (opts.config) {
-    config = await loadConfigOrDefaults(deps.home, DEFAULT_PROFILE);
-    const doc = configPolicy(config);
+    // The config of the sandbox --name names, else of the sandbox home holding the current
+    // folder, else the global one.
+    let sandboxHome: string | null = null;
+    if (opts.name !== undefined) {
+      const r = isValidName(opts.name)
+        ? await readSandboxRecord(deps.home, opts.name).catch(() => null)
+        : null;
+      sandboxHome = r?.home ?? null;
+    } else {
+      sandboxHome = await findSandboxHome(deps.cwd);
+    }
+    const loaded = (await sandboxConfig(deps, sandboxHome, 'defaults')).config;
+    config = loaded;
+    const doc = configPolicy(loaded);
     await docker.assertRunning();
     await ensureProxyImage(deps, docker);
     rs = await proxyRules(deps, [
@@ -1863,7 +2152,7 @@ export async function policyCmd(
   } else {
     const name = await sandboxName(deps, opts.name);
     await docker.assertRunning();
-    await knownSandbox(deps, docker, name);
+    const record = await knownSandbox(deps, docker, name);
     const paths = statePaths(deps.home, name);
     let doc: string;
     try {
@@ -1878,7 +2167,9 @@ export async function policyCmd(
       );
     }
     config = (await readApplied(paths.applied))?.config ??
-      await loadConfigOrDefaults(deps.home, DEFAULT_PROFILE).catch(() => null);
+      (await sandboxConfig(deps, record?.home ?? null, 'defaults').catch(
+        () => null,
+      ))?.config ?? null;
     const proxy = byRole(await docker.containers(name), 'proxy');
     let fromRunning: Ruleset | null = null;
     if (proxy?.state === 'running') {
@@ -2032,11 +2323,22 @@ export async function status(
 
   let config: SandboxConfig | null = null;
   let configError: string | null = null;
+  const sandboxHome = record?.home ?? null;
   try {
-    config = (await loadConfig(deps.home, proxy?.profile || DEFAULT_PROFILE))
-      .config;
+    const loaded = await sandboxConfig(deps, sandboxHome);
+    config = loaded.config;
+    if (sandboxHome !== null) {
+      deps.out(`  ${homeLine(sandboxHome, loaded.files, deps.home)}`);
+    }
   } catch (err) {
     configError = err instanceof Error ? err.message : String(err);
+    if (sandboxHome !== null) {
+      deps.out(`  home: ${tildePath(sandboxHome, deps.home)}`);
+    }
+  }
+  if (record !== null && config !== null) {
+    const drift = await sourceDrift(record, config);
+    if (drift !== null) deps.out(`  ${drift}`);
   }
 
   const saved = await readWorkspaceState(paths);
@@ -2096,18 +2398,23 @@ export async function status(
   const userLines: string[] = [];
   if (config !== null) {
     try {
-      const user = await userDevcontainer(deps.home, DEFAULT_PROFILE);
+      const user = await userDevcontainer(
+        deps.home,
+        DEFAULT_PROFILE,
+        sandboxHome,
+      );
       userPath = user.path;
-      devc = await devcFile(user.path);
+      devc = await devcFiles(user.files);
       userLines.push(`  devc.jsonc: ${user.path ?? 'none'}`);
       if (user.path !== null) {
         const localFolder = record?.folder ?? paths.devcontainerDir;
-        const guarded = await guardUserLayer(user.layer, user.path, {
+        const guarded = await guardUserDevcontainer(user, {
           home: deps.home,
           folder: localFolder,
           containerFolder: volumeTarget ?? plan?.workspaceFolder ??
             localFolder,
           ...ownedTargetsFor(plan, volumeTarget),
+          homeConfigDirs: await knownHomeConfigDirs(deps.home, sandboxHome),
         });
         userRisks = guarded.risks;
         for (

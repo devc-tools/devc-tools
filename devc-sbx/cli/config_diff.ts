@@ -26,6 +26,25 @@ export interface Applied {
   jiraLoginPending?: boolean;
 }
 
+/**
+ * The user devcontainer files a sandbox is built with (the global one and a sandbox home's, in
+ * layering order), by content: one file as {@link devcFile} gives it; two as one entry whose path
+ * names both (`a + b`) and whose hash covers both. None: null.
+ */
+export async function devcFiles(
+  paths: readonly string[],
+): Promise<DevcFile | null> {
+  if (paths.length <= 1) return await devcFile(paths[0] ?? null);
+  const each = await Promise.all(paths.map((p) => devcFile(p)));
+  const joined = new TextEncoder().encode(
+    each.map((f) => `${f!.path}\0${f!.sha256}`).join('\n'),
+  );
+  const sum = await crypto.subtle.digest('SHA-256', joined);
+  const hex = [...new Uint8Array(sum)]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+  return { path: paths.join(' + '), sha256: hex };
+}
+
 /** A user devcontainer file by its path and content. */
 export interface DevcFile {
   path: string;

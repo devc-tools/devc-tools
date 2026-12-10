@@ -15,13 +15,6 @@ Next (devc-sbx): design devc-web-sandboxes with the user (devc web on sbx; share
 
 ### Pending
 
-- [devc-sbx-homes](devc-sbx-homes.md) — a sandbox home: a folder holding `.devc-sbx/`
-  (`config.jsonc`/`devc.jsonc` merged over the global ones) and `mount/` (`workspace.source`;
-  absent at creation → volume). Bare `up` anywhere under it starts that sandbox; the home is
-  recorded in `sandbox.json`, so every command on it reads the same layered config. `up PATH` at
-  or inside a home is refused. Config is never read from anywhere a sandbox can write (trust
-  checks). Decided with the user 2026-12-09; ready.
-
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
   only) and a media view with frame playback, tags and layer toggles. Normal blend only at first;
@@ -247,6 +240,21 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-homes](archived/devc-sbx-homes.md) (2026-12-09): sandbox homes. A folder holding
+  `.devc-sbx/` is a home: bare `devc-sbx up` anywhere under it starts the sandbox named after it,
+  mounting its `mount/` (`workspace.source`, home config only) at `workspace.target`, or a volume
+  when that is absent at creation. The home's `config.jsonc` is merged over the global one
+  (objects key by key, lists and values replace, a GitHub repo entry and a `credential` replaced
+  whole; errors name their file), its `devc.jsonc` layered with devc's merge. The home is in
+  `sandbox.json` (and label `devc-sbx.home`), so every command on that sandbox reads the same
+  config; `status`/`exec` find it from anywhere in the home. `up PATH` at or in a home is exit 2.
+  Trust: a home inside a folder any sandbox mounts writable (bind folders, `devc.jsonc` binds now
+  recorded in `workspace.json`) is refused, and no mount may reach a recorded home's `.devc-sbx/`.
+  New `devc-sbx/cli/home.ts`. README § Sandbox homes; config contract and design updated.
+  Verified: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` (257 passed,
+  5 ignored) in `devc-sbx/cli`. Not run: the host checks, in
+  [devc-sbx-host-tests.md](devc-sbx-host-tests.md).
 
 - [devc-sbx-user-mount-freezes](archived/devc-sbx-user-mount-freezes.md) (2026-12-09): a
   writable bind mount in devc-sbx's `devc.jsonc` (`mounts`, `-v`, `--mount`) whose source is (or

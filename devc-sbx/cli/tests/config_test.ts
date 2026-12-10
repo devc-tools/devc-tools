@@ -40,7 +40,7 @@ Deno.test('an empty config takes every default', () => {
     git: {},
     herdr: 'prompt',
     image: DEFAULT_IMAGE,
-    workspace: { target: '/workspaces', maxRepos: 500 },
+    workspace: { target: '/workspaces', maxRepos: 500, source: 'mount' },
     services: {
       github: {
         credential: { source: { command: ['gh', 'auth', 'token'] } },
@@ -148,7 +148,7 @@ Deno.test('a full config is kept as written', () => {
   assertEquals(c.agents, ['claude', 'pi']);
   assertEquals(c.git, { name: 'A B', email: 'a@b.c' });
   assertEquals(c.image, 'ubuntu:24.04');
-  assertEquals(c.workspace, { target: 'host', maxRepos: 20 });
+  assertEquals(c.workspace, { target: 'host', maxRepos: 20, source: 'mount' });
 });
 
 Deno.test('each config error names its key', () => {
@@ -342,6 +342,7 @@ Deno.test('workspace.target: /workspaces by default; "host" or a plain absolute 
   assertEquals(validateConfig({ workspace: {} }).workspace, {
     target: '/workspaces',
     maxRepos: 500,
+    source: 'mount',
   });
   assertEquals(
     validateConfig({ workspace: { target: 'host' } }).workspace.target,

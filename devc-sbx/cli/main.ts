@@ -83,14 +83,20 @@ Starts a sandbox. Without PATH, its workspace is a Docker volume of its own and 
 on this machine is mounted. With PATH, that folder is mounted read-write as the
 workspace; the git settings of its repos are made read-only.
 
+In a sandbox home (a folder holding .devc-sbx/, here or above), without PATH: the
+home's sandbox, named after it, with .devc-sbx/config.jsonc and devc.jsonc layered over
+the global ones; it mounts the home's mount/ folder (workspace.source), or uses a
+volume when there is none. PATH may not be a home or inside one.
+
 If the sandbox is already running, brings it in line with the config: service rules
 and credentials are applied to the running proxy, and its Herdr machine is added again
 if it is missing. Changes that need a new container are listed; "devc-sbx build"
 applies them.
 
 Options:
-  --name NAME      the sandbox's name (default: the folder's name with PATH,
-                   "default" without); its Herdr machine is devc-sbx-NAME
+  --name NAME      the sandbox's name (default: the folder's name with PATH, the
+                   home's in a sandbox home, "default" otherwise); its Herdr
+                   machine is devc-sbx-NAME
 
 Needs Docker running, and "gh auth login" for GitHub.`,
   build: `${USAGE_LINE.build}

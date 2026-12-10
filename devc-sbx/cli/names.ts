@@ -66,6 +66,12 @@ export interface SandboxRecord {
   mode: SandboxMode;
   /** Bind only: the folder's real path. */
   folder?: string;
+  /**
+   * A sandbox made from a sandbox home: the home's real path (`home.ts`). Its config is the
+   * global one with the home's layered over it; a bind one's `folder` is the home's
+   * `workspace.source` as of creation.
+   */
+  home?: string;
 }
 
 /** The damaged-state refusal (exit 1). */
@@ -88,12 +94,17 @@ function parseRecord(text: string, name: string): SandboxRecord | null {
   }
   const r = raw as Record<string, unknown>;
   if (r.name !== name) return null;
-  if (r.mode === 'volume') return { name, mode: 'volume' };
+  let from: { home?: string } = {};
+  if (r.home !== undefined) {
+    if (typeof r.home !== 'string' || !r.home.startsWith('/')) return null;
+    from = { home: r.home };
+  }
+  if (r.mode === 'volume') return { name, mode: 'volume', ...from };
   if (
     r.mode === 'bind' && typeof r.folder === 'string' &&
     r.folder.startsWith('/')
   ) {
-    return { name, mode: 'bind', folder: r.folder };
+    return { name, mode: 'bind', folder: r.folder, ...from };
   }
   return null;
 }
@@ -122,9 +133,10 @@ export async function writeSandboxRecord(
 ): Promise<void> {
   const paths = statePaths(home, record.name);
   await Deno.mkdir(paths.dir, { recursive: true });
+  const from = record.home === undefined ? {} : { home: record.home };
   const body: SandboxRecord = record.mode === 'bind'
-    ? { name: record.name, mode: 'bind', folder: record.folder }
-    : { name: record.name, mode: 'volume' };
+    ? { name: record.name, mode: 'bind', folder: record.folder, ...from }
+    : { name: record.name, mode: 'volume', ...from };
   await Deno.writeTextFile(paths.record, JSON.stringify(body) + '\n', {
     mode: 0o644,
   });
@@ -156,8 +168,9 @@ function andList(items: string[]): string {
 }
 
 /**
- * `arg` as given; else the bind sandbox whose folder holds `cwd` (real path; the deepest folder
- * wins); else DEFAULT_NAME. Two sandboxes on that same folder: exit 2.
+ * `arg` as given; else the sandbox whose bind folder or home holds `cwd` (real path; the deepest
+ * such path wins); else DEFAULT_NAME. Two sandboxes at that same depth (two on one folder, or
+ * two from one home): exit 2.
  */
 export async function resolveName(
   home: string,
@@ -169,12 +182,22 @@ export async function resolveName(
   try {
     here = await Deno.realPath(cwd);
   } catch { /* a cwd that is gone: compared as given */ }
-  const holding = (await listSandboxes(home)).filter((r) =>
-    r.mode === 'bind' && r.folder !== undefined && isWithin(r.folder, here)
-  );
+  const holding: { name: string; depth: number }[] = [];
+  for (const r of await listSandboxes(home)) {
+    const paths = [
+      r.mode === 'bind' ? r.folder : undefined,
+      r.home,
+    ].filter((p): p is string => p !== undefined && isWithin(p, here));
+    if (paths.length > 0) {
+      holding.push({
+        name: r.name,
+        depth: Math.max(...paths.map((p) => p.length)),
+      });
+    }
+  }
   if (holding.length === 0) return DEFAULT_NAME;
-  const deepest = Math.max(...holding.map((r) => r.folder!.length));
-  const at = holding.filter((r) => r.folder!.length === deepest);
+  const deepest = Math.max(...holding.map((r) => r.depth));
+  const at = holding.filter((r) => r.depth === deepest);
   if (at.length > 1) {
     throw usageError(
       `the current folder is in the sandboxes ${

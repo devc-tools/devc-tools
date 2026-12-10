@@ -142,3 +142,22 @@ names the method and path). `up` applies a changed `allow` to a running sandbox.
 - [ ] `link.delete`: `workitem link delete --id <id>`
 - [ ] A company site (the capture ran on a free personal site): the same paths, no other
       request refused
+
+## Sandbox homes (devc-sbx-homes)
+
+- [ ] `/tmp/h/.devc-sbx/config.jsonc` adding one repo, `/tmp/h/mount/aaa` a repo:
+      `cd /tmp/h/mount/aaa && devc-sbx up` → sandbox `h`, `home: /tmp/h (config: config.jsonc +
+      .devc-sbx/config.jsonc)`, bind on `/tmp/h/mount` at `/workspaces`; `/workspaces/aaa` in
+      the sandbox; `devc-sbx policy` lists both files' repos; `status` from `/tmp/h` shows the
+      `home:` line; `ls` shows `(home /tmp/h)`
+- [ ] `devc-sbx up .` in `/tmp/h` and in `/tmp/h/mount/aaa`: both exit 2 naming the home
+- [ ] A home with no `mount/`: `up` there makes a volume sandbox named after it
+- [ ] `up --name h2` in `/tmp/h`: a second sandbox with the same config; bare `status` there
+      asks for a name
+- [ ] `/tmp/h/.devc-sbx/devc.jsonc` with a `containerEnv` value: it is in the sandbox, over the
+      global file's
+- [ ] In a sandbox on `~/code-sbx`, `mkdir -p /workspaces/x/.devc-sbx`; on the host
+      `cd ~/code-sbx/x && devc-sbx up` → refused (inside a folder the sandbox mounts);
+      `devc-sbx up ~/code-sbx` still works
+- [ ] With the home `/tmp/h` recorded, `devc-sbx up /tmp` → refused (reaches `/tmp/h/.devc-sbx`)
+- [ ] `devc-sbx policy --config` in `/tmp/h`: the layered config's rules

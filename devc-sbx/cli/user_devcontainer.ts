@@ -122,6 +122,11 @@ export interface GuardContext {
   ownedTargets: string[];
   /** Targets a user mount may not be at or inside: git metadata and devc-sbx's files. */
   ownedTrees: string[];
+  /**
+   * Known sandbox homes' config dirs (`home.ts`): no mount source may be, hold, or be inside one,
+   * read-only included. Absent: none.
+   */
+  homeConfigDirs?: readonly string[];
 }
 
 /**
@@ -533,9 +538,18 @@ function checkSource(
   setting: string,
   forms: string[],
   ownDirs: string[][],
+  homeConfigDirs: readonly string[] = [],
 ): void {
   const [configDirs, cacheDirs] = ownDirs;
   for (const p of forms) {
+    for (const c of homeConfigDirs) {
+      if (isWithin(p, c) || isWithin(c, p)) {
+        r.refuse(
+          setting,
+          `the source ${p} reaches ${c}, a sandbox home's config, which the sandbox must never reach`,
+        );
+      }
+    }
     for (const c of [...configDirs, ...cacheDirs]) {
       if (isWithin(p, c)) {
         r.refuse(
@@ -674,6 +688,7 @@ async function guardMounts(
         u.setting,
         real === null || real === p ? [p] : [p, real],
         ownDirs,
+        ctx.homeConfigDirs,
       );
       if (repos.mode === 'refuse' && !readonly) {
         const touch = await gitRepoTouched(real ?? p);

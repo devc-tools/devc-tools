@@ -1,11 +1,16 @@
-// The one global config, `~/.config/devc-sbx/config.jsonc`: read, validated, defaulted.
-// Nothing in the sandbox's folder is ever read as configuration.
+// The config: the global `~/.config/devc-sbx/config.jsonc`, and for a sandbox made from a sandbox
+// home (`home.ts`) that home's `.devc-sbx/config.jsonc` merged over it. Read, validated,
+// defaulted. Nothing a sandbox can write is ever read as configuration.
 
 import { basename } from '@std/path';
 import { parse, type ParseError } from 'jsonc-parser';
 import { isNotFound } from '@devc-tools/core/errors.ts';
-import { configPathForProfile, DEFAULT_PROFILE } from './paths.ts';
-import { usageError } from './errors.ts';
+import {
+  configPathForProfile,
+  DEFAULT_PROFILE,
+  homeConfigPath,
+} from './paths.ts';
+import { SandboxError, usageError } from './errors.ts';
 import { DEFAULT_MAX_REPOS } from './folder.ts';
 import type { CredentialSource } from './credential.ts';
 import {
@@ -91,6 +96,8 @@ export const DEFAULT_IMAGE = 'mcr.microsoft.com/devcontainers/base:ubuntu';
 export const HOST_TARGET = 'host';
 /** `workspace.target`'s default: where devc mounts projects. */
 export const DEFAULT_TARGET = '/workspaces';
+/** `workspace.source`'s default: the sandbox home's folder to mount. */
+export const DEFAULT_SOURCE = 'mount';
 
 /** `services.github.credential`'s default: the host's `gh` login. */
 export const DEFAULT_GITHUB_CREDENTIAL: CredentialSource = {
@@ -172,8 +179,10 @@ export interface SandboxConfig {
    * volume sandbox's volume there; default `/workspaces`) or {@link HOST_TARGET} (a bind
    * sandbox's folder and everything in it at their own host paths; refused at `up` for a volume
    * sandbox). `maxRepos`: how many repos and worktrees `up PATH` freezes in a folder at most.
+   * `source`: a sandbox home's folder to mount, relative to the home (set only in a home's
+   * config; default {@link DEFAULT_SOURCE}); absent when the sandbox is created: a volume.
    */
-  workspace: { target: string; maxRepos: number };
+  workspace: { target: string; maxRepos: number; source: string };
   /**
    * The services the proxy holds credentials for: the built-ins, and the custom services (any
    * other name under `services`) by name.
@@ -371,6 +380,29 @@ function mountTarget(v: unknown, key: string): string {
   return s;
 }
 
+/**
+ * `workspace.source`: a relative folder path inside the home (one or more plain segments), never
+ * the home's config dir.
+ */
+function sourcePath(v: unknown, key: string): string {
+  const s = str(v, key);
+  if (s.startsWith('/')) {
+    fail(key, `"${s}" must be relative to the sandbox home`);
+  }
+  const parts = s.replace(/\/$/, '').split('/');
+  if (parts.some((p) => p === '' || p === '.' || p === '..')) {
+    fail(key, `"${s}" must be a plain relative path (no //, . or ..)`);
+  }
+  // deno-lint-ignore no-control-regex
+  if (/[,"\x00-\x1f\x7f]/.test(s)) {
+    fail(key, `"${s}" must not contain a comma, quote or control character`);
+  }
+  if (parts[0] === '.devc-sbx') {
+    fail(key, `"${s}" is the sandbox home's config dir`);
+  }
+  return parts.join('/');
+}
+
 /** One git identity value: a single line. */
 function identity(v: unknown, key: string): string | undefined {
   if (v === undefined) return undefined;
@@ -528,7 +560,14 @@ function credentialLabel(name: string): string {
 /**
  * Validates parsed config JSON and fills defaults. Every error is exit 2 and names the key.
  */
-export function validateConfig(raw: unknown): SandboxConfig {
+/**
+ * Validates a config and fills in the defaults. `homeConfig`: the text is (or includes) a sandbox
+ * home's config, the only place `workspace.source` may be set.
+ */
+export function validateConfig(
+  raw: unknown,
+  opts: { homeConfig?: boolean } = {},
+): SandboxConfig {
   if (!isObj(raw)) fail('(top level)', 'must be an object');
   onlyKeys(
     raw,
@@ -606,7 +645,16 @@ export function validateConfig(raw: unknown): SandboxConfig {
   if (/\s/.test(image)) fail('image', 'must not contain whitespace');
 
   const workspaceRaw = obj(raw.workspace, 'workspace');
-  onlyKeys(workspaceRaw, ['target', 'maxRepos'], 'workspace');
+  onlyKeys(workspaceRaw, ['target', 'maxRepos', 'source'], 'workspace');
+  if (workspaceRaw.source !== undefined && !opts.homeConfig) {
+    fail(
+      'workspace.source',
+      "only a sandbox home's .devc-sbx/config.jsonc may set it",
+    );
+  }
+  const source = workspaceRaw.source === undefined
+    ? DEFAULT_SOURCE
+    : sourcePath(workspaceRaw.source, 'workspace.source');
   const target = workspaceRaw.target === undefined
     ? DEFAULT_TARGET
     : mountTarget(workspaceRaw.target, 'workspace.target');
@@ -707,13 +755,18 @@ export function validateConfig(raw: unknown): SandboxConfig {
     git,
     herdr: herdr as HerdrMode,
     image,
-    workspace: { target, maxRepos },
+    workspace: { target, maxRepos, source },
     services,
   };
 }
 
 /** Parses JSONC text (comments and trailing commas allowed) and validates it. */
 export function parseConfig(text: string, where: string): SandboxConfig {
+  return validateConfig(parseConfigText(text, basename(where)));
+}
+
+/** JSONC text (comments and trailing commas allowed) parsed; exit 2 naming `label` and the line. */
+function parseConfigText(text: string, label: string): unknown {
   const errors: ParseError[] = [];
   const raw = parse(text, errors, {
     allowTrailingComma: true,
@@ -724,12 +777,12 @@ export function parseConfig(text: string, where: string): SandboxConfig {
     const line = text.slice(0, e.offset).split('\n').length;
     const at = text[e.offset];
     throw usageError(
-      `${basename(where)} line ${line}: ${
+      `${label} line ${line}: ${
         at === undefined ? 'unexpected end of file' : `unexpected "${at}"`
       }`,
     );
   }
-  return validateConfig(raw);
+  return raw;
 }
 
 /** Loads the config for `profile`. Missing file → exit 2 pointing at `devc-sbx init`. */
@@ -767,6 +820,120 @@ export async function loadConfigOrDefaults(
     throw err;
   }
   return parseConfig(text, path);
+}
+
+/** A file's text, or null when it does not exist. */
+async function readIfExists(path: string): Promise<string | null> {
+  try {
+    return await Deno.readTextFile(path);
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
+}
+
+/**
+ * `over` merged over `base`, as a home's config is over the global one: objects merge key by key,
+ * arrays and scalars replace. Replaced whole, never merged: each
+ * `services.github.repos."<owner/repo>"` entry and each service's `credential` block (merging two
+ * would mix their rules, or give two sources). Pure.
+ */
+export function mergeConfigRaw(
+  base: unknown,
+  over: unknown,
+  path: readonly string[] = [],
+): unknown {
+  if (!isObj(base) || !isObj(over) || replacedWhole(path)) return over;
+  const out: Obj = { ...base };
+  for (const [k, v] of Object.entries(over)) {
+    out[k] = k in base ? mergeConfigRaw(base[k], v, [...path, k]) : v;
+  }
+  return out;
+}
+
+function replacedWhole(path: readonly string[]): boolean {
+  if (path.length === 4 && path[0] === 'services' && path[1] === 'github') {
+    return path[2] === 'repos';
+  }
+  return path.length === 3 && path[0] === 'services' &&
+    path[2] === 'credential';
+}
+
+/** A usage error about `config.jsonc` (the validator's prefix) restated about `label`. */
+function relabel(err: unknown, label: string): unknown {
+  const prefix = `${CONFIG_FILE}: `;
+  if (
+    err instanceof SandboxError && label !== CONFIG_FILE &&
+    err.message.startsWith(prefix)
+  ) {
+    return usageError(`${label}: ${err.message.slice(prefix.length)}`);
+  }
+  return err;
+}
+
+/** The config a sandbox runs with, and the files it was read from (in layering order). */
+export interface LoadedConfig {
+  config: SandboxConfig;
+  files: string[];
+}
+
+/**
+ * The config of a sandbox made from the home `sandboxHome` (null: none): the global file, with
+ * the home's `.devc-sbx/config.jsonc` merged over it ({@link mergeConfigRaw}). An error names the
+ * file it is in; one only the merge gives names both (`config.jsonc + <home file>`). With no file
+ * at all: `missing: 'error'` is the `devc-sbx init` refusal, `'defaults'` the defaults. Does not
+ * check that the home can be trusted (`home.ts`'s `assertHomeTrusted`).
+ */
+export async function loadSandboxConfig(
+  home: string,
+  sandboxHome: string | null,
+  opts: { missing?: 'error' | 'defaults' } = {},
+): Promise<LoadedConfig> {
+  const globalPath = configPathForProfile(DEFAULT_PROFILE, home);
+  const homePath = sandboxHome === null ? null : homeConfigPath(sandboxHome);
+  const globalText = await readIfExists(globalPath);
+  const homeText = homePath === null ? null : await readIfExists(homePath);
+  if (homeText === null) {
+    if (globalText === null) {
+      if (opts.missing === 'defaults') {
+        return { config: validateConfig({}), files: [] };
+      }
+      throw usageError(`no config at ${globalPath}; run "devc-sbx init"`);
+    }
+    return {
+      config: parseConfig(globalText, globalPath),
+      files: [globalPath],
+    };
+  }
+  const homeLabel = homePath!;
+  const globalRaw = globalText === null
+    ? {}
+    : parseConfigText(globalText, CONFIG_FILE);
+  const homeRaw = parseConfigText(homeText, homeLabel);
+  const files = globalText === null ? [homeLabel] : [globalPath, homeLabel];
+  // Each file on its own first, so an error names the file it is in. The home's alone may fail a
+  // rule another key in the global file satisfies: then only the merge counts.
+  if (globalText !== null) validateConfig(globalRaw);
+  let homeAlone: unknown = null;
+  try {
+    validateConfig(homeRaw, { homeConfig: true });
+  } catch (err) {
+    homeAlone = relabel(err, homeLabel);
+  }
+  try {
+    return {
+      config: validateConfig(mergeConfigRaw(globalRaw, homeRaw), {
+        homeConfig: true,
+      }),
+      files,
+    };
+  } catch (err) {
+    throw homeAlone ??
+      relabel(
+        err,
+        globalText === null ? homeLabel : `${CONFIG_FILE} + ${homeLabel}`,
+      );
+  }
 }
 
 /** The commented starter `devc-sbx init` writes. It validates as is and equals the defaults. */

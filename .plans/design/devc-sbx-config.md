@@ -137,7 +137,7 @@ own, filled by cloning inside, and nothing the agent writes reaches your machine
 
 ## Sandbox homes
 
-A folder holding `.devc-sbx/` is a sandbox home ([devc-sbx-homes](../devc-sbx-homes.md)).
+A folder holding `.devc-sbx/` is a sandbox home ([devc-sbx-homes](../archived/devc-sbx-homes.md)).
 `devc-sbx up` without PATH anywhere under it starts the sandbox named after it, which mounts
 `workspace.source` (or uses a volume) at `workspace.target`. The home's `config.jsonc` is merged
 over the global file: objects key by key, arrays and scalars replaced, and each
@@ -294,8 +294,10 @@ parse is `config.jsonc line <N>: unexpected "<character>"` (`unexpected end of f
 
 ## Gaps (today's code vs this contract)
 
-- Sandbox homes, `workspace.source` and the amended host-only principle (agreed 2026-12-09):
-  [devc-sbx-homes](../devc-sbx-homes.md), not built yet.
+None.
+
+Earlier: devc-sbx-homes (2026-12-09) built sandbox homes, `workspace.source` and the amended
+host-only principle ([archived/devc-sbx-homes.md](../archived/devc-sbx-homes.md)).
 
 Earlier: devc-sbx-policy-cmd (2026-12-09) replaced `devc-sbx service` with `devc-sbx policy`
 (above). devc-sbx-service-cmd (2026-12-08) had added `devc-sbx service [NAME]`, a read-only
