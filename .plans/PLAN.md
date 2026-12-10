@@ -58,6 +58,12 @@ Deferred: [devc-web-outbox](devc-web-outbox.md) — placeholder, not designed: `
 
 #### Other
 
+- [devc-sbx-github-profiles](devc-sbx-github-profiles.md) — **ready** (designed with the user
+  2026-12-10). Named rule sets under `services.github.profiles` that repo entries name (`"acme/api":
+  "work"`, or `{ "use": "work", …overrides }`), expanded in the CLI (phase 1); then repo keys
+  ending in `*` (`acme/*`, `acme/svc-*`: exact name first, then longest prefix), which the
+  proxy's `Policy.Repo()` matches at request time (phase 2). One commit per phase.
+
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
   only) and a media view with frame playback, tags and layer toggles. Normal blend only at first;
