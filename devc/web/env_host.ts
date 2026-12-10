@@ -607,7 +607,7 @@ export class HostSource implements EnvironmentSource {
     const tick = () =>
       this.refresh().catch((e) =>
         hooks.onError(e instanceof Error ? e.message : String(e))
-      );
+      ).finally(() => hooks.onListed?.());
     void tick();
     this.#timer = setInterval(tick, this.#opts.pollMs);
   }

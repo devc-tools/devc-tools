@@ -154,6 +154,8 @@ export interface DiscoveryHooks {
   /** Something may have started environment `id`'s Herdr server (`devc herdr`, say). */
   onLaunch(id: string): void;
   onError(message: string): void;
+  /** A listing finished, or failed: the running and stopped sets reflect it. */
+  onListed?(): void;
 }
 
 export interface EnvironmentSource {

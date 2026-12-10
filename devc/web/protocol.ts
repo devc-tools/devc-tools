@@ -1756,6 +1756,17 @@ function parseFields(m: Obj): ClientMessage {
         root: absolute(m, 'root'),
       };
     case 'pr_diff':
+      if (m.kept !== undefined && typeof m.kept !== 'boolean') {
+        throw new Invalid(`'kept' must be a boolean`);
+      }
+      return {
+        type: 'pr_diff',
+        id: str(m, 'id'),
+        localFolder: folder(m),
+        root: absolute(m, 'root'),
+        path: str(m, 'path'),
+        ...(m.kept === true ? { kept: true } : {}),
+      };
     case 'pr_threads':
       return {
         type: m.type,

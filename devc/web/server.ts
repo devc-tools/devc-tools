@@ -969,6 +969,7 @@ export async function startWeb(
       { containers: containerFolders(), available },
       changesByFolder(),
       pushRouteMap,
+      reposLoading,
     ),
   });
   const broadcastProjects = () => broadcast(projectsMessage());
@@ -1116,6 +1117,14 @@ export async function startWeb(
   // a host project's worktrees), read once per environment: a container's mounts are fixed when
   // it is created.
   const containerRepos = new Map<string, MountedRepo[]>();
+  // Environments whose repos are being read the first time, by id: their project's folder.
+  const reposPending = new Map<string, string>();
+  // The sources that have listed their environments once (or failed to): until all have, any
+  // project may yet turn out to run in one whose repos are not read.
+  const sourcesListed = new Set<EnvironmentSource>();
+  const reposLoading = (localFolder: string) =>
+    sources().some((src) => !sourcesListed.has(src)) ||
+    [...reposPending.values()].includes(localFolder);
   const reposByFolder = () => {
     const byFolder = new Map<string, MountedRepo[]>();
     // A running environment's repos win over a stopped one's for the same folder.
@@ -1145,17 +1154,26 @@ export async function startWeb(
         containerFolder: null,
         primaryFolder: null,
       }]);
+      reposPending.set(record.id, record.localFolder);
     }
-    const binds = (await record.mounts()).filter((m) => m.type === 'bind');
-    const repos = await mountedRepos(
-      record.localFolder,
-      await record.repoSources(),
-    );
-    const listed = await Promise.all(repos.map(async (r) => ({
-      ...r,
-      containerFolder: hostToContainerPath(r.folder, binds),
-      ...await worktreesStateOf(r.folder, binds),
-    })));
+    let listed;
+    try {
+      const binds = (await record.mounts()).filter((m) => m.type === 'bind');
+      const repos = await mountedRepos(
+        record.localFolder,
+        await record.repoSources(),
+      );
+      listed = await Promise.all(repos.map(async (r) => ({
+        ...r,
+        containerFolder: hostToContainerPath(r.folder, binds),
+        ...await worktreesStateOf(r.folder, binds),
+      })));
+    } catch (e) {
+      // Its project keeps the folder alone: tiles waiting on it stop waiting.
+      if (reposPending.delete(record.id)) broadcastProjects();
+      throw e;
+    }
+    reposPending.delete(record.id);
     // Dropped while it was read (its environment went): don't bring it back.
     if (reload && !containerRepos.has(record.id)) return;
     containerRepos.set(record.id, listed);
@@ -1552,11 +1570,12 @@ export async function startWeb(
       onTeardown: (reason) => void controllers.closeContainer(id, reason),
     });
     sessions.set(id, session);
+    // First, so the projects told next say its repos are being read.
+    void loadRepos(env);
     broadcast(containersMessage());
     broadcastProjects();
     void gitWatch.refresh();
     changesWatch.sync();
-    void loadRepos(env);
     void session.run();
     // A container now carries the folder: it no longer runs on this machine.
     if (env.kind === 'container') void hostSource?.refresh().catch(() => {});
@@ -1611,11 +1630,12 @@ export async function startWeb(
     onAdd: addContainer,
     onRemove: removeContainer,
     onStoppedChange: () => {
-      broadcastProjects();
-      void gitWatch.refresh();
+      // First, so the projects told next say their repos are being read.
       for (const r of source.stopped().values()) {
         void loadRepos(source.environment(r));
       }
+      broadcastProjects();
+      void gitWatch.refresh();
       // A stopped container carries its folder too (rule 1).
       if (source.kind === 'container') {
         void hostSource?.refresh().catch(() => {});
@@ -1623,6 +1643,11 @@ export async function startWeb(
     },
     onLaunch: (id: string) => void sessions.get(id)?.herdrLaunched(),
     onError: (m: string) => console.error(`devc web: ${m}`),
+    onListed: () => {
+      if (sourcesListed.has(source)) return;
+      sourcesListed.add(source);
+      broadcastProjects();
+    },
   });
   /** The source that runs project `folder`: its effective environment's, if this server has it. */
   const projectSource = (folder: string) => {

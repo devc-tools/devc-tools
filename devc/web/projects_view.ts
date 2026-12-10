@@ -26,6 +26,12 @@ export interface ProjectView {
    * followed by its worktrees, also by `name`.
    */
   repos: RepoView[];
+  /**
+   * Whether `repos` is final: false while this server is still listing its environments or
+   * reading the repos one of them mounts (`repos` is then the folder alone). A tile in a repo not
+   * listed yet waits for this rather than failing.
+   */
+  reposLoaded: boolean;
 }
 
 /** One repo in a project, and its push/pull state. */
@@ -98,6 +104,7 @@ export function buildProjects(
     string,
     Pick<RepoView, 'push' | 'pushUnavailable'>
   > = new Map(),
+  reposLoading: (localFolder: string) => boolean = () => false,
 ): ProjectView[] {
   const runningSet = new Set(running);
   const stoppedSet = new Set(stopped);
@@ -144,6 +151,7 @@ export function buildProjects(
           ...pushRoutes.get(r.folder),
         })),
     ),
+    reposLoaded: !reposLoading(e.localFolder),
   })).sort((a, b) =>
     a.name.localeCompare(b.name) || a.localFolder.localeCompare(b.localFolder)
   );

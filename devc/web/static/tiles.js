@@ -173,6 +173,7 @@ import {
   projectStarts,
   refLabel,
   refTooltip,
+  reposLoaded,
   resolveRef,
   send,
   snapshots,
@@ -416,6 +417,7 @@ const views = new Map();
  * @property {'loading' | 'ok' | 'error'} state
  * @property {string} error          the message shown while `state` is 'error'
  * @property {boolean} [noContainer] the error is that a container file's container isn't running
+ * @property {boolean} [waitingRepos] loading until its project's repos are read (`waitsForRepos`)
  * @property {number} seq
  * @property {string | null} hash
  * @property {boolean} dirty         edited since the last read or save
@@ -802,10 +804,17 @@ async function loadFile(view) {
     return;
   }
   let result;
+  view.waitingRepos = false;
   try {
     result = await call(fileReadRequest(file, c));
   } catch (e) {
     if (seq !== view.seq || !fileViews.has(view.tile.id)) return;
+    if (waitsForRepos(e, file.localFolder)) {
+      view.waitingRepos = true;
+      view.state = 'loading';
+      updateFileOverlay(view);
+      return;
+    }
     view.state = 'error';
     view.error = String(e?.message ?? e);
     detachTile(view.tile.id);
@@ -2038,6 +2047,7 @@ function saveFlag(key, on) {
  * @property {'loading' | 'ok' | 'error'} state
  * @property {string} error
  * @property {any} data
+ * @property {boolean} [waitingRepos] loading until its project's repos are read (`waitsForRepos`)
  * @property {import('./lib/diff.js').ParsedPatch | null} parsed
  * @property {ShownPatch | null} shown  `parsed` as drawn, made again when it or
  *   **Hide whitespace** changes
@@ -2331,7 +2341,8 @@ function mountDiffTile(tile) {
       tile.setActions(askButton(tile));
     }
   });
-  if (tile.diff) void loadDiff(view);
+  // Opening, it draws from the listing the server keeps, then rechecks it (`loadDiff`'s `kept`).
+  if (tile.diff) void loadDiff(view, { kept: true });
   else {
     view.state = 'error';
     view.error = 'This tile names no file.';
@@ -3409,6 +3420,33 @@ for (const type of ['mousedown', 'mouseup', 'auxclick']) {
 }
 
 /**
+ * Whether a read refused because its repo (or project) isn't listed may yet work: the server is
+ * still reading the project's repos, as after a restart. The tile then shows it loading, and
+ * reads again once they are read (`reloadWaitingOnRepos`).
+ *
+ * @param {unknown} e @param {string | null | undefined} localFolder
+ */
+function waitsForRepos(e, localFolder) {
+  const message = String(/** @type {any} */ (e)?.message ?? e);
+  return (message === 'unknown repo' || message === 'unknown project') &&
+    !reposLoaded(localFolder);
+}
+
+/** Reads again each file and diff tile waiting for its project's repos, once they are read. */
+function reloadWaitingOnRepos() {
+  for (const view of fileViews.values()) {
+    if (view.waitingRepos && reposLoaded(view.tile.file?.localFolder)) {
+      void loadFile(view);
+    }
+  }
+  for (const view of diffViews.values()) {
+    if (view.waitingRepos && reposLoaded(view.tile.diff?.localFolder)) {
+      void loadDiff(view);
+    }
+  }
+}
+
+/**
  * Reads (or re-reads) a diff tile's file (`pr_diff`), then its threads. What it shows stays up
  * while the new read is on its way. Asked while disconnected, the read waits for the next
  * `hello`.
@@ -3416,13 +3454,17 @@ for (const type of ['mousedown', 'mouseup', 'auxclick']) {
  * `quiet` is a recheck nobody asked for (`lib/pr_recheck.js`): it draws only a changed answer,
  * never an error over what is shown, and yields to any other read made meanwhile.
  *
+ * `kept` is a tile opening: a PR file is drawn from the listing the server keeps, when it has
+ * the file, then read fresh at once (quietly).
+ *
  * @param {DiffView} view
- * @param {{quiet?: boolean}} [opts]
+ * @param {{quiet?: boolean, kept?: boolean}} [opts]
  */
 async function loadDiff(view, opts = {}) {
   const ref = view.tile.diff;
   if (!ref) return;
   const quiet = opts.quiet === true;
+  if (!quiet) view.waitingRepos = false;
   let seq = quiet ? view.seq : ++view.seq;
   if (view.state !== 'ok') {
     view.state = 'loading';
@@ -3441,12 +3483,20 @@ async function loadDiff(view, opts = {}) {
           path: ref.path,
           ...(ref.stage === undefined ? {} : { stage: ref.stage }),
         }
-        : { type: source === 'commit' ? 'commit_diff' : 'pr_diff', ...ref },
+        : source === 'commit'
+        ? { type: 'commit_diff', ...ref }
+        : { type: 'pr_diff', ...ref, ...(opts.kept ? { kept: true } : {}) },
     );
   } catch (e) {
     error = String(e?.message ?? e);
   }
   if (seq !== view.seq || diffViews.get(view.tile.id) !== view) return;
+  if (!quiet && error !== null && waitsForRepos(error, ref.localFolder)) {
+    view.waitingRepos = true;
+    view.state = 'loading';
+    renderDiff(view);
+    return;
+  }
   if (quiet) {
     if (
       error !== null || result?.available !== true || view.state !== 'ok' ||
@@ -3502,6 +3552,8 @@ async function loadDiff(view, opts = {}) {
   if (source !== 'pr') return;
   void loadThreads(view);
   void loadPending(view);
+  // Drawn from a kept listing: read it fresh now, redrawn only if it changed.
+  if (opts.kept) void loadDiff(view, { quiet: true });
 }
 
 /** The viewer's pending review (`pr_pending_show`), when the grants offer reviews. */
@@ -7020,6 +7072,7 @@ function onTilesMessage(msg) {
     case 'projects':
       prRecheck.projects(msg.projects);
       reconcileTiles();
+      reloadWaitingOnRepos();
       break;
     case 'snapshot':
       reconcileTiles();

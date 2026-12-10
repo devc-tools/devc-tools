@@ -216,6 +216,8 @@ export interface ContainerHooks {
   /** A `docker exec` started in a known devcontainer. */
   onExec(id: string, command: string): void;
   onError(message: string): void;
+  /** A listing (`docker ps`) finished, or failed: the sets reflect it. */
+  onListed?(): void;
 }
 
 const EVENTS_RESTART_MS = 2000;
@@ -274,6 +276,8 @@ export class Discovery {
       await this.refresh();
     } catch (e) {
       this.hooks.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.hooks.onListed?.();
     }
   }
 
@@ -703,6 +707,7 @@ export class ContainerSource implements EnvironmentSource {
         if (isHerdrLaunch(command)) hooks.onLaunch(id);
       },
       onError: hooks.onError,
+      onListed: () => hooks.onListed?.(),
     });
     this.#discovery.start();
   }

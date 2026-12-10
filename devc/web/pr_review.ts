@@ -44,7 +44,8 @@ export const MAX_LISTINGS = 32;
 /**
  * How long a listing answers `pr_files` and `pr_diff` without asking the bridge again: the
  * page's PR row and its open diff tiles re-read together (a push, a recheck), so they share one
- * `gh-pr-files` run. Older than this, both list again, so a pushed head shows.
+ * `gh-pr-files` run. Older than this, both list again, so a pushed head shows. A `pr_diff` with
+ * `kept` (a tile opening) takes the kept listing of any age that has its file.
  */
 export const LISTING_FRESH_MS = 5_000;
 /** How long a Viewed mark made here overrides a listing that may predate it. */
@@ -610,7 +611,17 @@ export type PrAnswer =
 
 export type PrMessage =
   | { type: 'pr_files'; localFolder: string; root: string }
-  | { type: 'pr_diff'; localFolder: string; root: string; path: string }
+  | {
+    type: 'pr_diff';
+    localFolder: string;
+    root: string;
+    path: string;
+    /**
+     * Answer from the listing kept, of any age, when it has the file (a tile opening: its
+     * page rechecks it at once, so a newer listing redraws it); else list as usual.
+     */
+    kept?: boolean;
+  }
   | { type: 'pr_threads'; localFolder: string; root: string; path: string }
   | {
     type: 'pr_viewed';
@@ -801,7 +812,7 @@ export class PrReview {
       case 'pr_files':
         return await this.#files(ctx);
       case 'pr_diff':
-        return await this.#diff(ctx, msg.path);
+        return await this.#diff(ctx, msg.path, msg.kept === true);
       case 'pr_threads':
         return await this.#threads(ctx, msg.path);
       case 'pr_viewed':
@@ -938,8 +949,11 @@ export class PrReview {
     };
   }
 
-  async #diff(ctx: Ctx, path: string): Promise<PrAnswer> {
-    const got = await this.#fresh(ctx);
+  async #diff(ctx: Ctx, path: string, kept = false): Promise<PrAnswer> {
+    const keptListing = kept ? this.#stored.get(ctx.key) : undefined;
+    const got: Listed = keptListing?.files.files.some((f) => f.path === path)
+      ? { ok: true, stored: keptListing }
+      : await this.#fresh(ctx);
     if (!got.ok) return got.answer;
     const { pr, files } = got.stored.files;
     const file = files.find((f) => f.path === path);

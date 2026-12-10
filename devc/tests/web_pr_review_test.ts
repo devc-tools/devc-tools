@@ -802,6 +802,44 @@ Deno.test('pr_diff: lists again once the listing is older than LISTING_FRESH_MS,
   }
 });
 
+Deno.test('pr_diff kept: answers from the kept listing of any age that has the file, else lists', async () => {
+  const t = await setup();
+  try {
+    await t.policy('gh-pr-read');
+    let clock = 1_000_000;
+    const review = t.review({ now: () => clock });
+    const kept = (path = 'src/a.ts'): PrMessage => ({
+      type: 'pr_diff',
+      localFolder: LOCAL,
+      root: ROOT,
+      path,
+      kept: true,
+    });
+    // None kept yet: it lists.
+    result(await review.handle(kept()));
+    assertEquals((await t.calls()).length, 1);
+    const head = 'b'.repeat(40);
+    await t.write(
+      'gh-pr-files.out',
+      filesOut({
+        pr: { ...pr, headSha: head },
+        files: [file('src/a.ts'), file('b.md'), file('new.ts')],
+      }),
+    );
+    clock += LISTING_FRESH_MS * 100;
+    // Old, but it has the file: no run.
+    const old = result(await review.handle(kept()));
+    assertEquals((old.pr as { headSha: string }).headSha, SHA);
+    assertEquals((await t.calls()).length, 1);
+    // A file the kept listing lacks: it lists.
+    const added = result(await review.handle(kept('new.ts')));
+    assertEquals((added.pr as { headSha: string }).headSha, head);
+    assertEquals((await t.calls()).length, 2);
+  } finally {
+    await t.done();
+  }
+});
+
 Deno.test('pr lookup: grants are per line — each repo is offered what its own line grants', async () => {
   const t = await setup();
   try {

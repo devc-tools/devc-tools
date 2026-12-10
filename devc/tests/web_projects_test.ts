@@ -30,6 +30,7 @@ Deno.test('buildProjects merges the list with running and stopped containers', (
       container: 'running',
       starting: false,
       environment: 'container',
+      reposLoaded: true,
     },
     {
       localFolder: '/src/blog',
@@ -37,6 +38,7 @@ Deno.test('buildProjects merges the list with running and stopped containers', (
       container: 'missing',
       starting: true,
       environment: 'container',
+      reposLoaded: true,
     },
     {
       localFolder: '/src/old',
@@ -44,6 +46,7 @@ Deno.test('buildProjects merges the list with running and stopped containers', (
       container: 'stopped',
       starting: false,
       environment: 'container',
+      reposLoaded: true,
     },
     {
       localFolder: '/src/web',
@@ -51,8 +54,28 @@ Deno.test('buildProjects merges the list with running and stopped containers', (
       container: 'running',
       starting: false,
       environment: 'container',
+      reposLoaded: true,
     },
   ]);
+});
+
+Deno.test('buildProjects says which projects still have their repos to read', () => {
+  const views = buildProjects(
+    [{ localFolder: '/src/api' }, { localFolder: '/src/blog' }],
+    ['/src/api'],
+    [],
+    new Set(),
+    new Map(),
+    new Map(),
+    undefined,
+    new Map(),
+    new Map(),
+    (folder) => folder === '/src/api',
+  );
+  assertEquals(
+    views.map((v) => [v.localFolder, v.reposLoaded, v.repos.length]),
+    [['/src/api', false, 1], ['/src/blog', true, 1]],
+  );
 });
 
 Deno.test("buildProjects lists each project's repos with their git state", () => {

@@ -91,10 +91,25 @@ export const paneSessions = new Map();
 /**
  * @typedef {{localFolder: string, name: string,
  *   container: 'running' | 'stopped' | 'missing', starting: boolean,
- *   environment?: 'container' | 'host'}} ProjectInfo
+ *   environment?: 'container' | 'host', reposLoaded?: boolean}} ProjectInfo
  */
 /** @type {Map<string, ProjectInfo>} devc's projects (the `projects` message), by local folder */
 export const projects = new Map();
+/** Whether the server connected to has told its projects yet. */
+let projectsTold = false;
+
+/**
+ * Whether project `localFolder`'s repos are final (its `reposLoaded`): the server has told its
+ * projects and has read the repos of the environments it runs in. A project the server doesn't
+ * list is final once the projects are told: it has just its folder. Until then, a tile in a repo
+ * not listed waits rather than failing.
+ *
+ * @param {string | null | undefined} localFolder
+ */
+export function reposLoaded(localFolder) {
+  if (!projectsTold) return false;
+  return projects.get(localFolder ?? '')?.reposLoaded !== false;
+}
 /** Each project's container-start output, its last {@link OUTPUT_LINES} lines. Memory only. */
 export const projectOutput = new Map();
 const OUTPUT_LINES = 500;
@@ -652,6 +667,8 @@ function onMessage(msg) {
 function applyMessage(msg) {
   switch (msg.type) {
     case 'hello':
+      // A server just connected to (a restart, say) tells its own projects next.
+      projectsTold = false;
       onHello(msg);
       sentVisibleRepos = '';
       sendVisibleRepos();
@@ -673,6 +690,7 @@ function applyMessage(msg) {
       break;
     }
     case 'projects':
+      projectsTold = true;
       projects.clear();
       for (const p of msg.projects) projects.set(p.localFolder, p);
       if (Array.isArray(msg.environments)) environments = msg.environments;

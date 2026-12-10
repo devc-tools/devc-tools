@@ -1,9 +1,10 @@
 // Repo colors as this browser keeps them (see `lib/repo_colors.js`): read, marked, and followed,
 // here and in every other devc web page of the browser (`/main`, `/sidebar`, a tile window),
 // which a `storage` event tells. A tile's color is its repo's (`tileRepoColor`), a host tile's
-// the repo its shell's folder is in. A repo with an open tile and no mark is given one, and a
-// color so given is taken back once no page has a tile in its repo (`autoColorRepos`). A repo's
-// card shows its color only while some page has a tile in it (`repoCardColor`).
+// the repo its shell's folder is in. A repo in use (an open tile in some page, or a terminal its
+// card lists: a running container's pane) with no mark is given one, and a color so given is
+// taken back once it is in use no more (`autoColorRepos`). A repo's card shows its color only
+// while it is in use (`repoCardColor`).
 
 import {
   autoMark,
@@ -20,13 +21,18 @@ import {
 import { PRIMARY_MAIN } from './lib/view.js';
 import { hostRepoAt, repoCardKey } from './lib/sidebar.js';
 import {
+  containers,
   hostTileFacts,
   MAIN_ID,
+  paneRepo,
   projectRepos,
   projects,
+  reposLoaded,
   resolveRef,
+  snapshots,
   tileRepo,
 } from './client.js';
+import { isOrchestratorPane } from './lib/orchestrator.js';
 
 /** @typedef {import('./lib/repo_colors.js').RepoColor} RepoColor */
 /** @typedef {import('./lib/repo_colors.js').RepoMark} RepoMark */
@@ -68,8 +74,9 @@ export function repoColor(key) {
 }
 
 /**
- * The color repo card `key` shows, null for none: its color while some page has a tile in its
- * repo, else none, even when one was chosen (it comes back with a tile).
+ * The color repo card `key` shows, null for none: its color while its repo is in use (some page
+ * has a tile in it, or its card lists a terminal), else none, even when one was chosen (it comes
+ * back with a tile or terminal).
  *
  * @param {string} key @returns {RepoColor | null}
  */
@@ -117,15 +124,13 @@ function tileRepoKeys(tile, resolvedOnly = false) {
 
 /**
  * Whether a tile in no repo of project `localFolder` is known to be outside them all, not just
- * waiting for its data: the project's repos are listed with their container folders and, for a
- * terminal, its pane with its folder.
+ * waiting for its data: the project's repos are read (`reposLoaded`) and, for a terminal, its
+ * pane is listed with its folder.
  *
  * @param {TileLike} tile @param {string | null} localFolder
  */
 function outsideEveryRepo(tile, localFolder) {
-  if (!localFolder) return false;
-  const repos = projectRepos(localFolder);
-  if (!repos.length || !repos.some((r) => r.containerFolder)) return false;
+  if (!localFolder || !reposLoaded(localFolder)) return false;
   if (tile.kind !== 'pane') return true;
   const { pane } = resolveRef(tile.ref);
   return Boolean(pane && (pane.foreground_cwd || pane.cwd));
@@ -175,13 +180,40 @@ function tileRepoKnown(tile) {
 }
 
 /**
- * Auto, for this page's `tiles`: gives each repo they are in that has no mark the color fewest
- * repos have (`autoRepoColor`), and takes back a color it gave a repo no page has a tile in any
- * more, over the marks saved now. Each page claims the repos its tiles are in
- * (`REPO_TILES_KEY`); a tile window's claim goes with its layout, which devc-desktop removes when
- * it closes. While a tile's repo isn't known yet this page keeps what it claimed before, so a
- * reload doesn't take a color back and give another. Whether it changed any mark: their change
- * has been told.
+ * The repo card keys of the repos the running containers' terminals are in, as their cards list
+ * them (the orchestrator's aside), each as a list of one; and whether each is known yet: its
+ * project's repos read and its folder told.
+ *
+ * @returns {{keys: string[], known: boolean}[]}
+ */
+function paneRepoKeys() {
+  /** @type {{keys: string[], known: boolean}[]} */
+  const out = [];
+  for (const c of containers.values()) {
+    if (c.state !== 'connected') continue;
+    for (const pane of snapshots.get(c.id)?.panes ?? []) {
+      if (isOrchestratorPane(pane)) continue;
+      const known = reposLoaded(c.localFolder) &&
+        Boolean(pane.foreground_cwd || pane.cwd);
+      out.push({
+        keys: known
+          ? [repoCardKey(c.localFolder, paneRepo(c.localFolder, pane)?.folder)]
+          : [],
+        known,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Auto, for this page's `tiles` and the terminals the repo cards list: gives each repo they are
+ * in that has no mark the color fewest repos have (`autoRepoColor`), and takes back a color it
+ * gave a repo no longer in use, over the marks saved now. Each page claims the repos its tiles
+ * and the listed terminals are in (`REPO_TILES_KEY`); a tile window's claim goes with its layout,
+ * which devc-desktop removes when it closes. While a tile's or terminal's repo isn't known yet
+ * this page keeps what it claimed before, so a reload doesn't take a color back and give another.
+ * Whether it changed any mark: their change has been told.
  *
  * @param {Iterable<TileLike>} tiles @returns {boolean}
  */
@@ -193,9 +225,15 @@ export function autoColorRepos(tiles) {
   let allKnown = true;
   /** @type {Map<string, RepoMark | null>} */
   const marks = new Map();
-  for (const tile of tiles) {
-    if (!tileRepoKnown(tile)) allKnown = false;
-    const keys = tileRepoKeys(tile, true);
+  const inUse = [
+    ...[...tiles].map((tile) => ({
+      keys: tileRepoKeys(tile, true),
+      known: tileRepoKnown(tile),
+    })),
+    ...paneRepoKeys(),
+  ];
+  for (const { keys, known } of inUse) {
+    if (!known) allKnown = false;
     for (const k of keys) mine.add(k);
     if (
       !keys.length ||
