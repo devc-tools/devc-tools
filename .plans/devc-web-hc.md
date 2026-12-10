@@ -6,7 +6,7 @@ Design decision 5 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md
 
 **Status: not ready** — the survey ([herdr-core-api-survey](archived/herdr-core-api-survey.md)) is
 done (2026-12-10); its `.plans/design/herdr-core-api.md` supplies the contracts this plan lacks.
-Next: rewrite this plan into a ready one from it.
+Next: rewrite this plan into a ready one from it and its § 8 decisions.
 
 > **Implementing agent: do not build from this outline.** If `.plans/design/herdr-core-api.md`
 > does not exist, stop and report that the survey must run first. If it does, your task is to
@@ -42,8 +42,10 @@ ones there. `devc/web/protocol.ts` validates only browser → server messages.
 
 ## Open questions
 
-The survey's answers are in [design/herdr-core-api.md](design/herdr-core-api.md) (§ 7 lists the
-gaps G1–G14 with recommendations, for the user to decide). Per question:
+The survey's answers are in [design/herdr-core-api.md](design/herdr-core-api.md); **the user
+decided every gap (G1–G14) on 2026-12-10: § 8 there is authoritative** and overrides the
+notes below where they differ (notably: sessions map one to one, devc-desktop moves in this
+plan, the host-tiles relay stays, `devc herdr` stays). Per question:
 
 1. The `--via` relay for a devc container: a hidden `devc` subcommand (`devc __hc-via <id>`)
    built on devc-core's `dockerExecArgv` and `connectionFor`, so it is the single connection path.

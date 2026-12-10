@@ -29,9 +29,10 @@ Completed).
 devc web:
 
 1. [devc-web-hc](devc-web-hc.md) — **not ready**: rewrite it into a ready plan from
-   [design/herdr-core-api.md](design/herdr-core-api.md) (the survey's result; take its gaps
-   G1–G14 to the user). devc web and devc-desktop on the Mac's herdr-core, every environment an
-   `hc` machine.
+   [design/herdr-core-api.md](design/herdr-core-api.md) (the survey's result; the user
+   decided its gaps G1–G14 on 2026-12-10, § 8). devc web and devc-desktop on herdr-core:
+   today's Herdr TUI sessions become herdr-core sessions one to one, containers are machines
+   on the Mac's default core.
 2. [devc-web-host-keepawake](devc-web-host-keepawake.md) — **after 1** (defaults D1–D5). The
    leader devc web server also runs `caffeinate` while any agent is working, from herdr-core's
    agent status, covering sandboxes and host projects; the bridge's keep-awake is unchanged.

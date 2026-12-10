@@ -262,7 +262,7 @@ When the move is done (devc-web-hc decides the order):
 
 ## 7. Gaps and decisions
 
-For the user; recommendations only.
+Recommendations as surveyed; the user's decisions are in § 8.
 
 1. **G1: which core on the Mac.** devc web, devc-desktop and the Herdr app should share the
    user's default core (session `default`) so every terminal is visible in all three. Check on
@@ -314,3 +314,45 @@ For the user; recommendations only.
 14. **G14: preview protocol.** Generation 1 is growth-only but "preview". _Recommendation:_
     check `hello.generation === 1` and required `features` at connect; fail with a clear message
     naming the herdr-core version otherwise.
+
+## 8. Decisions (with the user, 2026-12-10)
+
+These supersede §7's recommendations where they differ.
+
+1. **G1 cores: today's session layout, one to one.** Each Herdr TUI session becomes the
+   herdr-core session (`HC_SESSION`) of the same name on the Mac: host projects
+   `devc-<slug>-<hash>`, starts `devcd`, devc-desktop `devc-desktop-<hash>` (the app's private
+   state, invisible to the Herdr app and `hc ls`, as today). Only container machines register on
+   the Mac's **default** core, beside devc-sbx's sandboxes (a registry and relay entry: their
+   terminals run in the container's own core; no host terminals). devc web connects to each
+   session it uses. Host check: where the default core listens on the Mac.
+2. **G2 renderer:** rewrite `renderer.js` as an xterm.js emulator on the raw attach stream;
+   scroll, mouse and selection move into the page; `renderer.js` stays the only xterm.js
+   importer.
+3. **G3 rename:** a free-text `devc.title` label; `name` only for stable ids devc picks.
+4. **G4 grouping:** labels (`devc.repo=<card>`, `devc.env=<id>`), grouped in devc web only; the
+   Herdr app shows them ungrouped.
+5. **G5 agents:** the agent is the terminal's own program (its argv), no wrapping shell (the
+   shell today was a side effect, not a feature). When it exits the terminal is `finished` but
+   kept (no `rm`): the tile shows its last screen (`terminal.read`) and exit code, with close
+   and resume; devc removes it on close.
+6. **G6 environment:** profile hooks in devc containers (`/etc/profile.d`, `zshenv`), as
+   devc-sbx does, so every login-shell terminal gets the container's environment.
+7. **G7 focus:** devc web tracks focus/seen itself (`done` → `idle` once seen) and sends FOCUS
+   frames on the attach.
+8. **G8 session ids:** keep the running-process scripts, reading `HC_TERMINAL_ID` and prefixing
+   the machine name.
+9. **G9 devc-desktop:** moves in the **same plan** as devc web (its host terminals draw with devc
+   web's `renderer.js`, so the renderer change ships once). The `POST /desktop/host-tiles` relay
+   **stays**: devc-desktop posts host-tile facts read from its own core; devc web never touches
+   the app's session.
+10. **G10 `devc herdr` and the sidecar:** kept for now (the user still uses the TUI); removed in
+    a later cleanup.
+11. **G11 machine state:** poll `machine.list` every few seconds while a page is open and at once
+    when a call fails with `unavailable`; ask Herdr upstream for machine events.
+12. **G12 agents without 7501:** test Copilot, Codex and OpenCode in the Mac host checks; for any
+    that don't report, show "running" from `foreground.name`, with no state.
+13. **G13 rebuilds:** herdr-core state on a per-container volume (as devc-sbx), and devc removes
+    and re-adds the machine when `why` says a different core answers there.
+14. **G14 protocol:** require `generation` 1 and the features devc uses (`framed`, `attach`,
+    `events`, `status`) from `hello`; otherwise a clear error naming the herdr-core version.
