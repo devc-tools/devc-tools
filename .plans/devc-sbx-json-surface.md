@@ -1,0 +1,118 @@
+# devc-sbx-json-surface — `ls --json` and `connection`, for programs that drive devc-sbx
+
+devc web uses devc-sbx as a program, never as a library
+([design/devc-web-sandboxes.md](design/devc-web-sandboxes.md), decision 1). It needs two things
+it cannot get from today's human-readable output: the list of sandboxes, and how to exec into a
+running one plus which GitHub repos it lists. This plan adds both as versioned JSON on stdout.
+Nothing in devc changes here; devc-web-sandboxes is the consumer.
+
+**Status: ready** (2026-12-10).
+
+## Checklist
+
+- [ ] `devc-sbx ls --json` (Contracts)
+- [ ] `devc-sbx connection [--name NAME]` (Contracts)
+- [ ] Both in `main.ts`'s `FLAGS`, usage text and per-command help; `connection` takes no
+      positional argument
+- [ ] Unit tests through the fake runner: `ls --json` with no sandboxes, a running and a stopped
+      sandbox, an older record; `connection` for a running sandbox (fields from `connection.json`,
+      repos from `applied.json`), a stopped one (exit 2), no `applied.json` (`githubRepos: []`),
+      outside every home without `--name` (exit 2)
+- [ ] README: a short "For programs" section naming both commands, their JSON and the
+      `version` rule
+- [ ] Validation passes
+
+## Existing touchpoints
+
+- `devc-sbx/cli/main.ts` — `FLAGS` (per-command flags), `TAKES_NAME`, dispatch, help text.
+- `devc-sbx/cli/commands.ts`
+  - `ls(deps)` — today's table (`NAME MODE STATE HOME`): records from `listSandboxEntries`,
+    state from `docker.containers(name)` (both `proxy` and `sandbox` roles running = running).
+  - `sandboxConnection(deps, name)` — the running sandbox's `ContainerInfo` from
+    `<state>/connection.json` (written at `up`), with defaults; throws `SandboxError` when it is
+    not running.
+  - `policy(...)` — shows how the applied config is read: `readApplied(paths.applied)?.config`.
+  - `sandboxName(deps, nameArg)` — the sandbox for `--name`, else the home holding the cwd.
+- `devc-sbx/cli/names.ts` — `SandboxRecord {name, mode, home, folder}`, `listSandboxEntries`
+  (records and older records).
+- `devc-sbx/cli/paths.ts` — `statePaths(home, name)`: `connection`, `applied`, ….
+
+## Contracts
+
+Both print exactly one JSON document and a newline to stdout, nothing else there; warnings and
+errors go to stderr as everywhere in devc-sbx. Exit codes are devc-sbx's own (`EXIT`): 0, 1
+runtime, 2 usage (and "not running"), 3 Docker missing.
+
+`version` is the contract version, `1`. A consumer refuses a document whose `version` it does
+not know. Adding a field does not change it; removing or changing one does.
+
+### `devc-sbx ls --json`
+
+```json
+{
+  "version": 1,
+  "sandboxes": [
+    {
+      "name": "acme",
+      "mode": "host",
+      "home": "/Users/me/sbx/acme",
+      "folder": "/Users/me/sbx/acme/mount",
+      "state": "running",
+      "containerId": "<full id of the sandbox-role container, or null>"
+    },
+    { "name": "old", "older": true }
+  ]
+}
+```
+
+- `mode` is `"host"` or `"volume"`; `home` and `folder` are absolute real paths (never `~`).
+- `state` is `"running"` when both the proxy and sandbox containers run, else `"stopped"` (as
+  the table says today).
+- `containerId` is the sandbox-role container's full Docker id when one exists, else `null`.
+- An older record is `{ "name", "older": true }` and nothing else.
+- No sandboxes: `{"version":1,"sandboxes":[]}`, exit 0, no hints.
+
+### `devc-sbx connection [--name NAME]`
+
+The sandbox from `--name`, else the one whose home holds the current folder (as `exec`). Always
+JSON; there is no human form.
+
+```json
+{
+  "version": 1,
+  "name": "acme",
+  "mode": "host",
+  "home": "/Users/me/sbx/acme",
+  "folder": "/Users/me/sbx/acme/mount",
+  "containerId": "<full id>",
+  "remoteUser": "vscode",
+  "remoteWorkspaceFolder": "/workspaces",
+  "remoteEnv": { "KEY": "value" },
+  "githubRepos": ["emeraldwalk/devc-tools"]
+}
+```
+
+- `containerId`, `remoteUser`, `remoteWorkspaceFolder`, `remoteEnv` are exactly what
+  `sandboxConnection` returns (devc-core's `ContainerInfo`), so a consumer passing them to
+  devc-core's `dockerExecArgv` execs as `devc-sbx exec` does.
+- `githubRepos`: the keys of `services.github.repos` in `applied.json`'s config (what the running
+  proxy enforces), sorted; `[]` when there is no `applied.json` or no GitHub service.
+- Not running: exit 2 with `sandboxConnection`'s message, nothing on stdout.
+
+## Concept boundaries
+
+- `connection` is not `exec`: it runs nothing in the sandbox and needs no terminal.
+- `githubRepos` lists the repos the proxy has rules for; it is not the repos cloned in the
+  workspace, and not the `allow` groups (consumers that need groups can use `policy --json`).
+- `<state>/connection.json` is a private state file; `devc-sbx connection` is the public form of
+  it. Consumers never read state files.
+
+## Validation
+
+In `devc-sbx/cli/`: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test`.
+
+## Host checks (add to `.plans/devc-sbx-host-tests.md`)
+
+- [ ] `devc-sbx ls --json | jq .` with a running and a stopped sandbox: states and ids right
+- [ ] `devc-sbx connection --name <n> | jq .`, then
+      `docker exec -u <remoteUser> -w <remoteWorkspaceFolder> <containerId> pwd` works
