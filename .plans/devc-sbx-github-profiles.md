@@ -60,30 +60,42 @@ Phase 2 — wildcard repo keys (proxy and CLI)
   - `GitHubService`, `RepoEntry`: the validated shapes.
   - `mergeConfigRaw` / `replacedWhole`: how a home's config is merged over the global one.
     Today each `services.github.repos.<key>` and each service's `credential` is replaced whole.
-  - `loadConfig` (around line 885): an error that only appears after the merge is labeled
-    `config.jsonc + <home file>`.
+  - `loadSandboxConfig` (around line 889) returns `LoadedConfig {config, files}`. It validates
+    each file alone first, then the merge. A home file's own error is thrown only when the merge
+    also fails (`throw homeAlone ?? …`), and an error that only appears after the merge is
+    labeled `config.jsonc + <home file>`.
   - The starter texts written by `init --global` (around line 963) and `init --host` (around
     line 1128).
 - `devc-sbx/cli/policy.ts`: `resolvePolicy` turns `RepoEntry`s into `policy.json` repos and
   sets `unlisted`.
-- `devc-sbx/cli/policy_view.ts`: renders `devc-sbx-proxy rules` output, plus what the CLI adds
-  (each group's `config` key, e.g. `services.github.repos."acme/api".allow`).
+- `devc-sbx/cli/policy_view.ts`: renders `devc-sbx-proxy rules` output. `annotate()` adds what
+  only the CLI knows, such as each group's `config` key from `repoAllowKey(repo)`
+  (`services.github.repos."acme/api".allow`). `RulesetRepo {repo, git, groups}` is the per-repo
+  row.
 - `devc-sbx/cli/commands.ts`
-  - `servicesSummary`: `github (2 repos, 5 groups)`.
+  - `servicesSummary`: `github (2 repos, 5 groups)`, printed by `up` (around line 1541).
+  - `status` prints `homeLine(…, loaded.files, …)` (around line 2305) after
+    `sandboxConfig(deps, sandboxHome)`.
   - `policyChanges`: the per-repo change lines printed by `up` on a running sandbox.
   - The volume-mode `git clone` hint, which uses the first repo key.
-- `devc-sbx/cli/config_diff.ts`: compares `gw.repos` with `gn.repos` by key. This works on
-  expanded entries, so editing a profile reports every repo that uses it, which is the intended
-  behavior.
+- `devc-sbx/cli/config_diff.ts`: `Applied.config` (a `SandboxConfig` stored in
+  `<state>/applied.json` at `up`) and `liveChanges`, which compares `gw.repos` with `gn.repos` by
+  key and only on `push`, `tags`, `workflows` and `allow`. This works on expanded entries, so
+  editing a profile reports every repo that uses it, which is the intended behavior. The new
+  `profile` field is not compared, so moving an inline entry into an identical profile is not a
+  change.
 - `devc-sbx/proxy/internal/policy/policy.go`
   - `Repo` struct (`Name` is the key as written).
   - `repoKeyRe`; the loading loop that fills `p.repos` (a map keyed by the lowercased name).
-  - `(*Policy).Repo(ownerRepo)`: the **only** place an entry is looked up by name. Its callers
+  - `(*Policy).Repo(ownerRepo)`: the **only** place an entry is looked up by name. `repo.Name`
+    is used two ways (about 56 uses): in refusal text, and functionally (`s.clones.warm(repo.Name, …)`
+    and `pushChecker{repo: repo.Name}` in `proxy/github.go` and `proxy/push.go`). Its callers
     are `proxy/github.go` (git), `ghapi/ghapi.go` (REST), `ghapi/graphql.go` (GraphQL and node
     ids) and `ghapi/search.go` (`repo:` qualifiers).
 - `devc-sbx/proxy/internal/policy/rules.go`: `MatchBranch` / `matchScore`. Unchanged; listed
   for reference on how patterns are scored.
 - `devc-sbx/proxy/internal/ghapi/graphql.go`: `anyRepoGroup` loops over `p.GitHub.Repos`.
+- `devc-sbx/proxy/internal/proxy/log.go`: the log `entry` (`Repo string`, `Reason string`, …).
 - `devc-sbx/proxy/internal/ruleset/ruleset.go`: builds the `rules` view per repo key, filling
   `{owner}` and `{repo}` into group paths.
 - `devc-sbx/schema/policy.schema.json`: `github.repos` `propertyNames.pattern`.
@@ -147,20 +159,33 @@ Phase 2 — wildcard repo keys (proxy and CLI)
 - Profile names are resolved on the **merged** config. A home's `"acme/new": "work"` can use
   the global `work` profile. A missing name that is only missing after the merge is labeled
   `config.jsonc + <home file>`, like the other errors that appear only after the merge.
+- **Validating the home file alone** (`validateConfig(homeRaw, { homeConfig: true })`) must
+  **not** fail on a profile name the home file doesn't define. Otherwise, when the merge fails
+  for some unrelated reason, `throw homeAlone ?? …` would report the wrong error ("no profile
+  work") instead of the real one. When validating the home file alone, check names only for
+  syntax; resolve them only for the global file alone and for the merge. Pass this as an option
+  to `validateConfig`, or some equivalent.
 - When a home's config defines a profile name that the global config also defines, `up` and
   `status` print one line for each such name:
   `profile "work" redefined by <home>/.devc-sbx/config.jsonc` (with the path shortened to `~`
   as other lines do). It is not a warning: overriding a profile per home is a legitimate thing
-  to do.
+  to do. `LoadedConfig` gains `redefinedProfiles: string[]` (sorted; `[]` without a home file),
+  filled by `loadSandboxConfig` from the two raw objects. `up` prints the lines after its
+  `services:` line; `status` prints them after its `homeLine`, with the same indentation.
+- **Older `applied.json`** files have no `services.github.profiles` and no `profile` on repos.
+  Code that reads `Applied.config` must accept that (treat missing as `{}` / absent).
 
 ### Display (phase 1)
 
-- The policy view (`devc-sbx policy github`, and `--json`) adds `profile` to a repo when it has
-  one: shown as `acme/api (profile work)` in text, and `"profile": "work"` in the CLI-added JSON
-  fields.
-- A group's `config` key names the place that turns it on: the repo's own `allow` when the repo
-  entry sets `allow` (or has no profile), otherwise
-  `services.github.profiles.work.allow`.
+- `RulesetRepo` gains `profile?: string`, documented as CLI-added like `config`. `annotate()`
+  sets it from `config.services.github.repos[r.repo].profile` (`config` may be null: then
+  nothing is added). The policy view text (`devc-sbx policy github`) shows the repo heading as
+  `acme/api (profile work)`; `--json` carries `"profile": "work"`.
+- A group's `config` key names the place that turns it on: `repoAllowKey(repo)` when the repo
+  entry has no profile or sets its own `allow` override, otherwise
+  `services.github.profiles.<name>.allow`. Telling those apart needs the raw entry's form, so
+  `RepoEntry` also records `allowFrom: 'repo' | 'profile'` when `profile` is set (CLI-only, like
+  `profile`; it doesn't go into `policy.json` and `liveChanges` doesn't compare it).
 - `servicesSummary` is unchanged in phase 1 (it counts expanded repos).
 
 ### Wildcard keys (phase 2)
@@ -187,9 +212,11 @@ Phase 2 — wildcard repo keys (proxy and CLI)
   entry with `Name` set to `ownerRepo` as it was requested and `Pattern` set to the key. It
   never modifies the shared entry. Per-repo work the proxy already does by name (the
   default-branch lookup, clone mirrors) keys on that real name, so each matched repo gets its own.
-- **Messages**: wherever a refusal or log line names `repo.Name`, a matched repo shows as
-  `acme/foo (via acme/*)`. The log `entry`'s `Repo` stays the real name; add the pattern if the
-  log has room for it, otherwise leave it out.
+- **Messages**: add `func (r *Repo) Label() string`, which returns `Name` for an exact match
+  and `"acme/foo (via acme/*)"` for a pattern match. Change uses of `repo.Name` in **refusal and
+  reason text** to `repo.Label()`. **Keep `repo.Name`** wherever it identifies the repo:
+  `clones.warm`, `pushChecker.repo`, API calls, default-branch lookups, and the log `entry.Repo`.
+  The log `entry` gains a `Via` string (JSON `via`, omitted when empty) holding the pattern.
 - **Code that lists every repo**:
   - `anyRepoGroup` includes pattern entries.
   - `ruleset.go` gives a pattern key its own row with `Repo: "acme/*"`. `{repo}` in group paths
@@ -240,8 +267,8 @@ Phase 2 — wildcard repo keys (proxy and CLI)
 
 ## Validation
 
-- `deno task test` in `devc-sbx/cli` and `go test ./...` in `devc-sbx/proxy` pass. `deno check`
-  and `deno lint` are clean.
+- In `devc-sbx/cli/`: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test`.
+- In `devc-sbx/proxy/`: `gofmt -l .` prints nothing, `go vet ./...`, `go test ./...`.
 - Phase 1 unit tests (`cli/tests`):
   - each of the three entry forms
   - an override replacing `allow`
@@ -251,13 +278,17 @@ Phase 2 — wildcard repo keys (proxy and CLI)
   - a home config using a global profile
   - a home redefining one (the merged result, and the `up` / `status` line)
   - a name missing only after the merge (`config.jsonc + …` label)
+  - a home file using a global profile while the merge fails for another reason: the error
+    reported is the real one, not "no profile"
+  - `liveChanges` with an older `applied.json` (no `profiles`, no `profile`): no spurious change
+  - the group `config` key: from the repo with an `allow` override, from the profile without one
   - `resolvePolicy` output identical for a profile-based config and the same config written
     out in full
   - the policy view's `profile` and `config` keys
 - Phase 2 unit tests:
   - Go `policy`: key syntax accepted and refused; exact over pattern; longest prefix wins;
     case-insensitive matching; the duplicate check on pattern keys; the returned copy carries
-    `Name` and `Pattern`; the shared entry is unchanged after a lookup.
+    `Name` and `Pattern`; the shared entry is unchanged after a lookup; `Label()`.
   - Go `proxy`/`ghapi`: a push, REST call, GraphQL repo read and `repo:` search on a repo that
     only a pattern covers are judged by the pattern's entry; a repo no pattern matches follows
     `unlisted`; refusal text shows `(via acme/*)`.
