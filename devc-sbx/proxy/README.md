@@ -190,17 +190,17 @@ below; a trailing slash counts. Methods are upper-case, `*` for any.
 
 On an entry's hosts (CONNECT to port 443, intercepted), in this order:
 
-| Request                                                                              | Handling                    |
-| ------------------------------------------------------------------------------------ | --------------------------- |
-| a `Host` header naming another host                                                  | 400                         |
-| every other placeholder (GitHub's, the other entries'), in any header                | stripped                    |
-| a path with `..`, `.` or empty segments, `%2F`, `%5C` or `\`, credential or not       | 403                         |
-| the entry's placeholder anywhere but its auth form (another header, a second value, another Basic user, the path or the query) | 403 |
-| method and path matched by no group or rule, credential or not (catalog `public` aside) | 403                      |
-| matched only by a catalog `public` rule, with the placeholder                        | 403; without it, forwarded  |
-| allowed, the placeholder in its auth form, no real value                             | 503                         |
-| allowed, the placeholder in its auth form                                            | the real value injected     |
-| allowed, no placeholder                                                              | forwarded unchanged         |
+| Request                                                                                                                        | Handling                   |
+| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| a `Host` header naming another host                                                                                            | 400                        |
+| every other placeholder (GitHub's, the other entries'), in any header                                                          | stripped                   |
+| a path with `..`, `.` or empty segments, `%2F`, `%5C` or `\`, credential or not                                                | 403                        |
+| the entry's placeholder anywhere but its auth form (another header, a second value, another Basic user, the path or the query) | 403                        |
+| method and path matched by no group or rule, credential or not (catalog `public` aside)                                        | 403                        |
+| matched only by a catalog `public` rule, with the placeholder                                                                  | 403; without it, forwarded |
+| allowed, the placeholder in its auth form, no real value                                                                       | 503                        |
+| allowed, the placeholder in its auth form                                                                                      | the real value injected    |
+| allowed, no placeholder                                                                                                        | forwarded unchanged        |
 
 Basic is parsed with the scheme case-insensitive, the credential base64 (padded, else unpadded),
 split at the first `:` (no `:`: the whole value is the user); a value that does not decode is

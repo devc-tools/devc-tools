@@ -150,7 +150,7 @@ private address is refused: DNS rebinding cannot bypass it.
 
 CONNECT and plain HTTP: **403**, body `devc-sbx: <reason>\n` (the existing `refuse`). A refusal
 from the dial-time hook is a 403 with its reason, not today's 502; a dial failure for any other
-reason stays 502 `could not connect to <addr>`. Reasons, after `devc-sbx: `:
+reason stays 502 `could not connect to <addr>`. Reasons, after `devc-sbx:`:
 
 - `<host> is in egress.deny`
 - `<host> is not in the sandbox's egress allowlist` (unchanged)
@@ -178,10 +178,10 @@ file under `proxy/` (sorted paths, path and content), and the schema; record the
 
 `policySummary` adds, after "other sites":
 
-- `  this machine and local network: refused` / `… : allowed (egress.private is "allow")`
-- `  exceptions: host.docker.internal:5432, …` when `private` is `"deny"` and `allow` has
+- `this machine and local network: refused` / `… : allowed (egress.private is "allow")`
+- `exceptions: host.docker.internal:5432, …` when `private` is `"deny"` and `allow` has
   exact-host-with-port entries (only those are listed)
-- `  always refused: *.example.net, …` when `deny` is non-empty
+- `always refused: *.example.net, …` when `deny` is non-empty
 
 ## Concept boundaries
 
@@ -252,7 +252,6 @@ All answered by the user; nothing is open.
 
 ## Implementation notes
 
-
 Implemented unattended (no Docker, no `gh`). Choices made where the plan left one open:
 
 - **Seam names.** The decision is `(*Policy).DecideEgress(host, port)` (a method named `Egress`
@@ -292,7 +291,7 @@ Implemented unattended (no Docker, no `gh`). Choices made where the plan left on
 - **Attached subnets** are read at start (a failure there is a start error) and re-read at most
   every 2 s at dial time (a failed re-read keeps the last list), not only once: the CLI connects
   the proxy to the bridge network after it starts.
-- **Logging.** Refusal lines carry the full reason (without `devc-sbx: `) and `ip` when decided on
+- **Logging.** Refusal lines carry the full reason (without `devc-sbx:`) and `ip` when decided on
   an address. The allowed plain-HTTP line is now written when the upstream answers (it used to be
   written before forwarding, which would have put an allow line before a dial-time refusal); a
   plain-HTTP upstream failure now logs a refuse line `upstream request failed` (still 502).
@@ -307,7 +306,7 @@ Implemented unattended (no Docker, no `gh`). Choices made where the plan left on
   name starts `egress` to the egress runner. Case shape: `{"name", "host", "port", "ip"?,
   "attached"?: [cidr], "want": "allow"|"refuse", "reason_prefix"?}`; `ip` is the address the host
   resolves to (absent: steps 1–3 must settle it, and an `allow` case must give one);
-  `reason_prefix` includes `devc-sbx: `. Extra invalid policies beyond the plan's four:
+  `reason_prefix` includes `devc-sbx:`. Extra invalid policies beyond the plan's four:
   `egress-port-too-big`, `egress-cidr`, `egress-star-port`.
 - **Proxy image.** `--label devc-sbx.source=<hash>`; `up` reads the label with `docker image
   inspect --format '{{index .Config.Labels "devc-sbx.source"}}'`. Hash rule

@@ -207,13 +207,20 @@ Snapshot `~/.cache/devc-sbx/<id>/git-audit.json`, written at `up` before the san
 
 ```json
 {
-  "version": 1, "folder": "<F>", "taken": "<RFC3339>",
+  "version": 1,
+  "folder": "<F>",
+  "taken": "<RFC3339>",
   "entries": [
-    { "path": "<abs>", "kind": "gitdir|gitfile",
-      "config": "<sha256|null>", "configWorktree": "<sha256|null>",
+    {
+      "path": "<abs>",
+      "kind": "gitdir|gitfile",
+      "config": "<sha256|null>",
+      "configWorktree": "<sha256|null>",
       "hooks": { "<name>": "<sha256>" },
-      "gitdirPointer": "<text|null>", "commondir": "<text|null>",
-      "worktrees": { "<name>": { "gitdir": "<text>", "commondir": "<text>" } } }
+      "gitdirPointer": "<text|null>",
+      "commondir": "<text|null>",
+      "worktrees": { "<name>": { "gitdir": "<text>", "commondir": "<text>" } }
+    }
   ]
 }
 ```
@@ -280,6 +287,7 @@ Nothing new (state lives in `~/.cache/devc-sbx/`).
 ## Validation
 
 - `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` in `devc-sbx/cli/`.
+
 ## Host checks (the user, on the host, after the plan)
 
 - `DEVC_SBX_E2E=1 deno task test` in `devc-sbx/cli/`.

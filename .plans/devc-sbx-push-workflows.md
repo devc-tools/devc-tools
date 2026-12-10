@@ -80,10 +80,10 @@ is checked, not intermediate commits: GitHub runs workflows from the tip.
 ### Refusals
 
 Reported like the other push refusals (report-status `ng`, all or nothing). Reasons, after
-`devc-sbx: `:
+`devc-sbx:`:
 
 - `<ref> changes <path> (workflow files are not allowed in <owner/repo>)` — first path only, plus
-  ` and <n> more` when there are others.
+  `and <n> more` when there are others.
 - `could not check workflow files in <ref>: <short error>` — any failure of the check refuses.
 
 Log line: the ref entry's `reason` carries the same text; a new top-level `"workflows": ["<path>",

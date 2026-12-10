@@ -177,8 +177,13 @@ The devc-sbx-services catalog format, plus, per group, an optional `graphql` mem
   "groups": {
     "user.read": { "rest": [{ "methods": ["GET"], "paths": ["/", "/user"] }] },
     "pr.comment": {
-      "graphql": { "mutation": { "addComment": ["PullRequest"], "updateIssueComment": ["PullRequest"],
-                                 "addPullRequestReviewThreadReply": ["PullRequest"] } }
+      "graphql": {
+        "mutation": {
+          "addComment": ["PullRequest"],
+          "updateIssueComment": ["PullRequest"],
+          "addPullRequestReviewThreadReply": ["PullRequest"]
+        }
+      }
     }
   }
 }
@@ -201,34 +206,34 @@ The devc-sbx-services catalog format, plus, per group, an optional `graphql` mem
 
 Account-level (`services.github.allow`):
 
-| Group         | Covers                                                                                 |
-| ------------- | -------------------------------------------------------------------------------------- |
+| Group         | Covers                                                                                                |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
 | `user.read`   | `GET /`, `GET /user`, GraphQL `viewer` (identity fields only, below): `gh auth status`, `gh api user` |
-| `search.read` | search not scoped to listed repos (Search): everything the token can see, private repos included |
+| `search.read` | search not scoped to listed repos (Search): everything the token can see, private repos included      |
 
 Per repo (`services.github.repos.<repo>.allow`):
 
-| Group              | `gh` commands (../captured)                                                       | Also needs              |
-| ------------------ | ------------------------------------------------------------------------------- | ----------------------- |
-| `repo.read`        | every REST `GET`/`HEAD` under `/repos/{owner}/{repo}/` and every GraphQL query scoped to the repo: `repo view`, `pr list/view/diff/checks/status`, review threads, `issue list/view/status`, `run list/view` and logs, `workflow list/view`, `release list/view/download`, labels | |
-| `pr.create`        | `pr create` (also `--draft`)                                                     |                         |
-| `pr.edit`          | `pr edit` (title, body, base, labels), `pr ready` and `--undo`                   |                         |
-| `pr.comment`       | `pr comment` (and `--edit-last`), review-thread replies                         |                         |
-| `pr.review`        | `pr review`, pending reviews, threads, submit, delete pending, resolve/unresolve, mark files viewed | |
-| `pr.merge`         | `pr merge` (also `--auto`, `--delete-branch`)                                    | Ref changes             |
-| `pr.close`         | `pr close` (also `--comment`, `--delete-branch`), `pr reopen`                    | Ref changes (branch delete) |
-| `issue.create`     | `issue create`                                                                   |                         |
-| `issue.edit`       | `issue edit` (title, body, labels, assignees)                                    |                         |
-| `issue.comment`    | `issue comment` (and `--edit-last`)                                              |                         |
-| `issue.close`      | `issue close` (also `--comment`, `--reason "not planned"`), `issue reopen`      |                         |
-| `issue.delete`     | `issue delete`                                                                   |                         |
-| `actions.rerun`    | `run rerun`                                                                      |                         |
-| `actions.cancel`   | `run cancel`                                                                     |                         |
-| `actions.dispatch` | `workflow run`                                                                   |                         |
-| `actions.delete`   | `run delete`                                                                     |                         |
-| `release.create`   | `release create`, `release upload` (`uploads.github.com`)                         | Ref changes (tag)       |
-| `release.edit`     | `release edit`                                                                   | Ref changes (tag rename) |
-| `release.delete`   | `release delete` (also `--cleanup-tag`), `release delete-asset`                  | Ref changes (tag delete) |
+| Group              | `gh` commands (../captured)                                                                                                                                                                                                                                                       | Also needs                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `repo.read`        | every REST `GET`/`HEAD` under `/repos/{owner}/{repo}/` and every GraphQL query scoped to the repo: `repo view`, `pr list/view/diff/checks/status`, review threads, `issue list/view/status`, `run list/view` and logs, `workflow list/view`, `release list/view/download`, labels |                             |
+| `pr.create`        | `pr create` (also `--draft`)                                                                                                                                                                                                                                                      |                             |
+| `pr.edit`          | `pr edit` (title, body, base, labels), `pr ready` and `--undo`                                                                                                                                                                                                                    |                             |
+| `pr.comment`       | `pr comment` (and `--edit-last`), review-thread replies                                                                                                                                                                                                                           |                             |
+| `pr.review`        | `pr review`, pending reviews, threads, submit, delete pending, resolve/unresolve, mark files viewed                                                                                                                                                                               |                             |
+| `pr.merge`         | `pr merge` (also `--auto`, `--delete-branch`)                                                                                                                                                                                                                                     | Ref changes                 |
+| `pr.close`         | `pr close` (also `--comment`, `--delete-branch`), `pr reopen`                                                                                                                                                                                                                     | Ref changes (branch delete) |
+| `issue.create`     | `issue create`                                                                                                                                                                                                                                                                    |                             |
+| `issue.edit`       | `issue edit` (title, body, labels, assignees)                                                                                                                                                                                                                                     |                             |
+| `issue.comment`    | `issue comment` (and `--edit-last`)                                                                                                                                                                                                                                               |                             |
+| `issue.close`      | `issue close` (also `--comment`, `--reason "not planned"`), `issue reopen`                                                                                                                                                                                                        |                             |
+| `issue.delete`     | `issue delete`                                                                                                                                                                                                                                                                    |                             |
+| `actions.rerun`    | `run rerun`                                                                                                                                                                                                                                                                       |                             |
+| `actions.cancel`   | `run cancel`                                                                                                                                                                                                                                                                      |                             |
+| `actions.dispatch` | `workflow run`                                                                                                                                                                                                                                                                    |                             |
+| `actions.delete`   | `run delete`                                                                                                                                                                                                                                                                      |                             |
+| `release.create`   | `release create`, `release upload` (`uploads.github.com`)                                                                                                                                                                                                                         | Ref changes (tag)           |
+| `release.edit`     | `release edit`                                                                                                                                                                                                                                                                    | Ref changes (tag rename)    |
+| `release.delete`   | `release delete` (also `--cleanup-tag`), `release delete-asset`                                                                                                                                                                                                                   | Ref changes (tag delete)    |
 
 A write group does not imply `repo.read`; `gh` reads before most writes, so in practice a repo
 lists `repo.read` with them (README says so; `up` does not add it).
@@ -275,12 +280,12 @@ there is no `org:`/`user:`; otherwise it needs account-level `search.read`.
 
 API operations that change a ref pass only if the git rules would allow the same change by push:
 
-| Operation                                                    | Checked as                                                           |
-| ------------------------------------------------------------ | -------------------------------------------------------------------- |
-| `mergePullRequest`, `enablePullRequestAutoMerge` (any base)   | a push to the base branch: a matching `push` rule (`"default": true` for the default branch); with `workflows: false`, refused if the PR brings new versions under `.github/workflows/` or `.github/actions/` (the push check's definition, on the PR's head vs base in the check clone) |
-| `DELETE git/refs/heads/{name}` (`--delete-branch`)            | a branch delete: a rule matching `{name}` with `"delete": true`; part of `pr.merge` and `pr.close` only |
-| `POST releases` / `PATCH releases/{n}` naming a tag that does not exist | creating a tag: a matching `tags` rule (the JSON body's `tag_name`, and `target_commitish` if a branch) |
-| `DELETE git/refs/tags/{name}` (`--cleanup-tag`)               | a tag delete: a matching rule with `"delete": true`; part of `release.delete` only |
+| Operation                                                               | Checked as                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mergePullRequest`, `enablePullRequestAutoMerge` (any base)             | a push to the base branch: a matching `push` rule (`"default": true` for the default branch); with `workflows: false`, refused if the PR brings new versions under `.github/workflows/` or `.github/actions/` (the push check's definition, on the PR's head vs base in the check clone) |
+| `DELETE git/refs/heads/{name}` (`--delete-branch`)                      | a branch delete: a rule matching `{name}` with `"delete": true`; part of `pr.merge` and `pr.close` only                                                                                                                                                                                  |
+| `POST releases` / `PATCH releases/{n}` naming a tag that does not exist | creating a tag: a matching `tags` rule (the JSON body's `tag_name`, and `target_commitish` if a branch)                                                                                                                                                                                  |
+| `DELETE git/refs/tags/{name}` (`--cleanup-tag`)                         | a tag delete: a matching rule with `"delete": true`; part of `release.delete` only                                                                                                                                                                                                       |
 
 The base, head and PR state come from a proxy-side lookup of the PR (number or node id), not
 from the request. No other ref-writing API (`PUT contents`, `POST git/refs`, `PATCH git/refs`,
@@ -350,9 +355,9 @@ so keeping it costs nothing at run time. `capture/github/` stays with it.
      `color`, …) and the edges `owner`, `repository`, `author`, `user`, `organization`,
      `project`, `column`, `fieldValueByName`, `nodes`/`edges`/`node`/`pageInfo`.
    - A fragment on an account, repository or project type below the top switches to foreign.
-   So `gh pr view` can still show a linked issue's or a parent issue's title and state from
-   another repo, as GitHub shows them on the listed repo's pages, but never a body, comments or
-   anything listed below it. Every captured `gh` document fits.
+     So `gh pr view` can still show a linked issue's or a parent issue's title and state from
+     another repo, as GitHub shows them on the listed repo's pages, but never a body, comments or
+     anything listed below it. Every captured `gh` document fits.
 2. **The node cache** keeps an id's repo and type for 10 minutes, not for the proxy's life. An
    issue can be transferred to another repo, so the repo of an id is not immutable.
 3. **`createPullRequest`'s `headRepositoryId`** is an id like any other: it must resolve to the
@@ -401,6 +406,7 @@ so keeping it costs nothing at run time. `capture/github/` stays with it.
     groups: `github (2 repos, 5 groups)`, without the count when there are none.
 
 **Fixtures.**
+
 - `schema/fixtures/github-api/capture.json` is every request shape of the capture, keyed by
   capture command and tested against each group alone (`TestCapturedRequests`).
 - `proxy.log` records shapes, not documents. The GraphQL documents were therefore rebuilt from
@@ -412,6 +418,7 @@ so keeping it costs nothing at run time. `capture/github/` stays with it.
   the bad group lists.
 
 **Not verified here** (no Docker or `gh` in this environment):
+
 - The Validation host checks: real `gh` in a sandbox, `gh auth status` with and without
   `user.read`, `gh pr merge` refused then allowed, `--delete-branch`.
 - The gated e2e tests.

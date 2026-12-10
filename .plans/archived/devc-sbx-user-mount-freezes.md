@@ -126,7 +126,7 @@ user bind that holds repos, after the workspace line, in the format of
 `.plans/design/devc-sbx-cli-surface.md`:
 
 ```
-  mount ~/work/web at /workspaces/web · 1 repo frozen
+mount ~/work/web at /workspaces/web · 1 repo frozen
 ```
 
 ## Concept boundaries

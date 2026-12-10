@@ -3,7 +3,7 @@
 The Herdr desktop app (`herdr-app`, on the Mac) draws its whole interface from files in
 `~/.config/herdr-app/`: layouts, mods (panels written in JavaScript), keys and settings. It
 reloads them within a second of a change. Agents in devc-sbx sandboxes can't reach that folder
-today. The host core connects *into* the sandbox (`hc machine ls` on the host shows
+today. The host core connects _into_ the sandbox (`hc machine ls` on the host shows
 `devc-sbx-default`, reached with `devc-sbx exec default -- sh -c`), and the sandbox has no route
 back to the Mac.
 
@@ -46,7 +46,7 @@ everything below about the app), `herdr.d.ts` and `gpui-kit.d.ts` beside it.
 - `devc-sbx/README.md` and `.plans/design/devc-sbx.md`: describe the user file and its mounts.
 - `features/agents/README.md`: owns the sandbox's `~/.config/herdr` (the Herdr **TUI**'s
   directory, see Concept boundaries), and explains why that directory is never a mount.
-- `.plans/git-protect-live-check.md`: a host program that rewrites a bind-mounted *file* can detach
+- `.plans/git-protect-live-check.md`: a host program that rewrites a bind-mounted _file_ can detach
   it from a running container on Docker Desktop. The same risk applies here (see Contracts).
 - Host, `~/.config/herdr-app/mods/files/main.js`: the shipped Files panel already uses
   `EditorState`/`Editor` read-only for its preview (`readTextFile(..., { on })`, the syntax color

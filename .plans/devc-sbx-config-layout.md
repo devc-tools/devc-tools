@@ -104,8 +104,8 @@ written out; still validates and equals the defaults (tested, with the key order
 
 ### Summary lines
 
-- `up`: `  workspace: the folder is <target> in the sandbox` or
-  `  workspace: host (the folder is at its own path)` (was `  paths: …`).
+- `up`: `workspace: the folder is <target> in the sandbox` or
+  `workspace: host (the folder is at its own path)` (was `paths: …`).
 - `status`: `workspace: …` the same, with the running-sandbox suffix as before.
 - `reload`: `Changes to agents, clones, git, herdr, image, workspace, unsafe or the user devcontainer take "down" and "up".`
 

@@ -15,12 +15,12 @@ init`"). It is off by default.
 - [x] Step 0 — confirm three CLI behaviors against the embedded `@devcontainers/cli` (0.88.0) and
       record the results in this plan under "Step 0 results". If any one differs, stop and report:
       1. With both `workspaceMount` and `workspaceFolder` set, the CLI adds **no**
-         `--mount-git-worktree-common-dir` mount for a linked-worktree project (as
-         `worktreeCommonDirRow`'s doc comment in `devc-core/overlay.ts` claims).
+      `--mount-git-worktree-common-dir` mount for a linked-worktree project (as
+      `worktreeCommonDirRow`'s doc comment in `devc-core/overlay.ts` claims).
       2. With `workspaceMount` set and `workspaceFolder` unset, `workspaceFolder` does **not**
-         follow the mount's target. This is why the layer always sets both.
+      follow the mount's target. This is why the layer always sets both.
       3. A `workspaceMount` string of the form `type=bind,source=<abs>,target=<abs>` is accepted
-         (no `consistency=`).
+      (no `consistency=`).
 - [x] `devc-core/config.ts`: `mirrorCodeRootsFromConfig` (see Contracts)
 - [x] `devc-core/workspace_mirror.ts` (new): `WorkspaceMirror`, `workspaceMirror`,
       `workspaceMirrorLayer`, `dropRedundantWorkspaceRows` (see Contracts)

@@ -102,7 +102,7 @@ resolves it (`sandboxName`). Always JSON; there is no human form.
   devc-sbx-github-profiles). Profiles are already expanded in `applied.json` and never appear.
   **A consumer asking "does the proxy have rules for `owner/repo`?"** answers yes when some entry,
   compared case-insensitively, equals the name, or ends in `*` and the name starts with the part
-  before the `*`. Which entry wins (exact, then longest prefix) only matters for *what* the rules
+  before the `*`. Which entry wins (exact, then longest prefix) only matters for _what_ the rules
   are, which this field does not carry, so a consumer needs only that yes/no test.
 - Not running, unknown, or no NAME outside every home: the error and exit code `exec` gives
   in the same case (today `sandboxConnection`'s `SandboxError`, exit 1, for not running), and

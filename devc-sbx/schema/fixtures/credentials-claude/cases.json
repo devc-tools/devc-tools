@@ -9,8 +9,18 @@
       { "method": "POST", "path": "/v1/messages", "want": "allow" },
       { "method": "GET", "path": "/", "want": "allow" },
       { "method": "DELETE", "path": "/v1/files/f?x=1", "want": "allow" },
-      { "method": "POST", "path": "/v1/../messages", "want": "refuse", "reason_prefix": "services.claude: a path with a .. segment" },
-      { "method": "POST", "path": "/v1%2Fmessages", "want": "refuse", "reason_prefix": "services.claude: a path with an encoded slash" }
+      {
+        "method": "POST",
+        "path": "/v1/../messages",
+        "want": "refuse",
+        "reason_prefix": "services.claude: a path with a .. segment"
+      },
+      {
+        "method": "POST",
+        "path": "/v1%2Fmessages",
+        "want": "refuse",
+        "reason_prefix": "services.claude: a path with an encoded slash"
+      }
     ]
   },
   {

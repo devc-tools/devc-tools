@@ -173,14 +173,14 @@ only for something that would weaken the threat model (decision 8).
 
 Let `H = findHome(cwd)`.
 
-| PATH | `--name` | Result |
-|---|---|---|
-| given, `findHome(PATH) !== null` | any | exit 2 (below) |
-| given | any | as today (bind on PATH, global config) |
-| none, `H === null` | any | as today |
-| none, `H !== null` | none | name `nameFromFolder(H)`; existing record with `home === H`: it; no record: new from `H`; a record without that home: exit 2 (below) |
-| none, `H !== null` | NAME exists | that record, as it says (decision 7) |
-| none, `H !== null` | NAME new | new sandbox from `H` named NAME |
+| PATH                             | `--name`    | Result                                                                                                                               |
+| -------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| given, `findHome(PATH) !== null` | any         | exit 2 (below)                                                                                                                       |
+| given                            | any         | as today (bind on PATH, global config)                                                                                               |
+| none, `H === null`               | any         | as today                                                                                                                             |
+| none, `H !== null`               | none        | name `nameFromFolder(H)`; existing record with `home === H`: it; no record: new from `H`; a record without that home: exit 2 (below) |
+| none, `H !== null`               | NAME exists | that record, as it says (decision 7)                                                                                                 |
+| none, `H !== null`               | NAME new    | new sandbox from `H` named NAME                                                                                                      |
 
 A new sandbox from `H`: config from `H`; `<H>/<workspace.source>` a directory → `mode: 'bind'`,
 `folder` its real path; absent → `mode: 'volume'`; present but not a directory → exit 2.
@@ -195,7 +195,7 @@ Messages (exit 2):
 
 On an existing home sandbox, a merged `workspace.source` that no longer names the recorded folder
 is not applied: `up` and `status` print
-`  workspace.source: "<new>" is not applied; the sandbox mounts <folder> (fixed when created; devc-sbx rm then up)`
+`workspace.source: "<new>" is not applied; the sandbox mounts <folder> (fixed when created; devc-sbx rm then up)`
 (volume sandbox: `… the sandbox uses a volume …`). A recorded home that is gone or no longer holds
 `.devc-sbx/`: exit 2,
 `sandbox "<name>" comes from the home <H>, which is gone; "devc-sbx rm <name>" removes the sandbox`.
@@ -257,7 +257,7 @@ whose `home` holds the cwd (compared by the home's path). Deepest path wins; tie
 Implemented 2026-12-09 (new `devc-sbx/cli/home.ts`, `tests/home_test.ts`; 257 tests pass).
 Choices the plan left open:
 
-- **Error labels.** The validator's `config.jsonc: ` prefix is restated with the file's path
+- **Error labels.** The validator's `config.jsonc:` prefix is restated with the file's path
   (`relabel` in `config.ts`) rather than threading a label through every validator. The home
   file alone is validated too, but its error is reported only when the merge also fails, so a
   home file relying on a global key (e.g. `services.claude` with the global `agents`) is fine.

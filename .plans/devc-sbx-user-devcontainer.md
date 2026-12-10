@@ -125,11 +125,11 @@ that lifts it when there is one.
 
 **Overridable** (lifted by the matching `unsafe` value):
 
-| Refused                                                                                   | `unsafe` value  |
-| ----------------------------------------------------------------------------------------- | --------------- |
-| `runArgs` `--network` / `--net` in any form (`--network=x`, `--network x`, `--net=x`, `--net x`) | `network`       |
-| `runArgs` `--privileged`; `"privileged": true`                                             | `privileged`    |
-| `runArgs` `--cap-add` naming `SYS_ADMIN` or `ALL` (any case, with or without `CAP_`, `=` or separate); `capAdd` containing them | `sys-admin`     |
+| Refused                                                                                                                                                                                                                                                                     | `unsafe` value  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `runArgs` `--network` / `--net` in any form (`--network=x`, `--network x`, `--net=x`, `--net x`)                                                                                                                                                                            | `network`       |
+| `runArgs` `--privileged`; `"privileged": true`                                                                                                                                                                                                                              | `privileged`    |
+| `runArgs` `--cap-add` naming `SYS_ADMIN` or `ALL` (any case, with or without `CAP_`, `=` or separate); `capAdd` containing them                                                                                                                                             | `sys-admin`     |
 | A mount (in `mounts`, or `runArgs` `-v`/`--volume`/`--mount`) whose source is a Docker or Podman socket (basename `docker.sock`, `docker.sock.raw`, `podman.sock`) or a directory containing `/var/run/docker.sock` or `/run/docker.sock` (`/`, `/var`, `/var/run`, `/run`) | `docker-socket` |
 
 **Never overridable** (devc-sbx's own secrets, config and settings):
@@ -169,16 +169,16 @@ they pass, and `up` (including the "already up" path) and `status` print a warni
 naming each one found, in the same style as the `unsafe` warning (below). They are detected on the
 user file and on the merged configuration (a Feature that declares one is named by its id):
 
-| Setting                                                                                   | Meaning printed                                         |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `runArgs` `--pid=host` (any form: `--pid host`)                                            | the sandbox sees and can signal this machine's processes |
-| `runArgs` `--userns=host`                                                                  | the sandbox's users are this machine's users             |
-| `runArgs` `--ipc=host`                                                                     | the sandbox shares this machine's IPC and shared memory  |
-| `runArgs` `--uts=host`                                                                     | the sandbox can change this machine's hostname           |
-| `runArgs` `--cgroupns=host`                                                                | the sandbox sees this machine's cgroups                  |
-| `runArgs` `--volumes-from` (any value)                                                     | the sandbox mounts another container's volumes           |
-| `runArgs` `--device` (any form) other than `/dev/net/tun` and `/dev/fuse`; Features' `devices` likewise | the sandbox has a host device                 |
-| A user mount (any form) whose resolved source is inside a git work tree (it or an ancestor holds `.git`) or holds one (devc-sbx-cli's `walkGit`, stopped at the first repo; an unreadable directory counts as none) | that repo's git metadata is writable: no freezes |
+| Setting                                                                                                                                                                                                             | Meaning printed                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `runArgs` `--pid=host` (any form: `--pid host`)                                                                                                                                                                     | the sandbox sees and can signal this machine's processes |
+| `runArgs` `--userns=host`                                                                                                                                                                                           | the sandbox's users are this machine's users             |
+| `runArgs` `--ipc=host`                                                                                                                                                                                              | the sandbox shares this machine's IPC and shared memory  |
+| `runArgs` `--uts=host`                                                                                                                                                                                              | the sandbox can change this machine's hostname           |
+| `runArgs` `--cgroupns=host`                                                                                                                                                                                         | the sandbox sees this machine's cgroups                  |
+| `runArgs` `--volumes-from` (any value)                                                                                                                                                                              | the sandbox mounts another container's volumes           |
+| `runArgs` `--device` (any form) other than `/dev/net/tun` and `/dev/fuse`; Features' `devices` likewise                                                                                                             | the sandbox has a host device                            |
+| A user mount (any form) whose resolved source is inside a git work tree (it or an ancestor holds `.git`) or holds one (devc-sbx-cli's `walkGit`, stopped at the first repo; an unreadable directory counts as none) | that repo's git metadata is writable: no freezes         |
 
 Message, to stderr, once per run, one line after the `unsafe` line when both apply:
 `devc-sbx: WARNING: the user devcontainer weakens the sandbox: <setting> (<meaning>), …` where
@@ -348,7 +348,6 @@ All answered by the user; nothing is open.
   `~/.config/devc-sbx/`, since `${localWorkspaceFolder}` is the agent-writable sandboxed folder.
 
 ## Implementation notes
-
 
 Implemented unattended (no Docker, no `gh`). Choices made where the plan left one open:
 

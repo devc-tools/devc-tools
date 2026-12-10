@@ -152,8 +152,14 @@ export interface SandboxRecord {
   folder?: string;
 }
 /** null when there is no `sandbox.json`; a damaged one is exit 1 (message below). */
-export function readSandboxRecord(home: string, name: string): Promise<SandboxRecord | null>;
-export function writeSandboxRecord(home: string, record: SandboxRecord): Promise<void>;
+export function readSandboxRecord(
+  home: string,
+  name: string,
+): Promise<SandboxRecord | null>;
+export function writeSandboxRecord(
+  home: string,
+  record: SandboxRecord,
+): Promise<void>;
 /** Every directory under cacheRoot with a readable record, sorted by name; others skipped. */
 export function listSandboxes(home: string): Promise<SandboxRecord[]>;
 ```
@@ -214,7 +220,11 @@ directory) with the same meaning for the devcontainer CLI.
  * `arg` as given; else the bind sandbox whose folder holds `cwd` (real path; the deepest folder
  * wins); else DEFAULT_NAME. Two sandboxes on that same folder: exit 2.
  */
-export function resolveName(home: string, cwd: string, arg?: string): Promise<string>;
+export function resolveName(
+  home: string,
+  cwd: string,
+  arg?: string,
+): Promise<string>;
 ```
 
 - Ambiguous: exit 2,
@@ -228,19 +238,23 @@ export function resolveName(home: string, cwd: string, arg?: string): Promise<st
 
 ### Resources and labels (`resources.ts`)
 
-| Before                          | After                                                        |
-| ------------------------------- | ------------------------------------------------------------ |
-| `LABEL_ID = 'devc-sbx.id'`      | `LABEL_NAME = 'devc-sbx.name'` (value: the name)             |
-| —                               | `LABEL_MODE = 'devc-sbx.mode'` (`bind` / `volume`)           |
-| `LABEL_FOLDER` on every sandbox | bind sandboxes only                                          |
-| `sandboxId(realPath)`           | removed                                                      |
+| Before                          | After                                                              |
+| ------------------------------- | ------------------------------------------------------------------ |
+| `LABEL_ID = 'devc-sbx.id'`      | `LABEL_NAME = 'devc-sbx.name'` (value: the name)                   |
+| —                               | `LABEL_MODE = 'devc-sbx.mode'` (`bind` / `volume`)                 |
+| `LABEL_FOLDER` on every sandbox | bind sandboxes only                                                |
+| `sandboxId(realPath)`           | removed                                                            |
 | `resourceNames(id)`             | `resourceNames(name)`: `devc-sbx-<name>-int`, `-proxy`, `-sandbox` |
-| `workspaceVolumeName(id)`       | `workspaceVolumeName(name)`: `devc-sbx-<name>-workspace`      |
-| `herdrVolumeName(id)`           | `herdrVolumeName(name)`: `devc-sbx-<name>-herdr-core`         |
+| `workspaceVolumeName(id)`       | `workspaceVolumeName(name)`: `devc-sbx-<name>-workspace`           |
+| `herdrVolumeName(id)`           | `herdrVolumeName(name)`: `devc-sbx-<name>-herdr-core`              |
 
 ```ts
 export function containerLabels(
-  name: string, role: Role, mode: SandboxMode, folder: string | null, profile: string,
+  name: string,
+  role: Role,
+  mode: SandboxMode,
+  folder: string | null,
+  profile: string,
 ): Record<string, string>;
 ```
 
@@ -255,7 +269,7 @@ export function containerLabels(
   (so `exec` shows `vscode@default:/workspaces$`, as in the doc).
 - Herdr: `herdrMachineName(name)` returns `devc-sbx-<name>`; `herdrLines(self, name)` and
   `herdrStatus(runner, self, name)` take the name, and the `--via` command is
-  `<self> exec <name> -- sh -c` (matched in `hc machine ls --json` by its ` exec <name> -- sh -c`
+  `<self> exec <name> -- sh -c` (matched in `hc machine ls --json` by its `exec <name> -- sh -c`
   tail). Today's `herdr:` line texts stay; devc-sbx-cli-output replaces them.
 
 ### `ls`
@@ -288,7 +302,10 @@ uses the same helper for every command.
 ### Config (`config.ts`)
 
 ```ts
-workspace: { target: string; maxRepos: number };
+workspace: {
+  target: string;
+  maxRepos: number;
+}
 ```
 
 - `workspace.mode`: removed (an unknown key, exit 2, like any other). `WorkspaceMode` leaves

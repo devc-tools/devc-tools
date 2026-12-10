@@ -98,7 +98,7 @@ devc-sbx-proxy rules --policy <file> [--allow-missing-params]
   (`{"cloudId": {"pattern": "^…$"}}`) instead of a value. Used only by `--config`.
 - Add it to the usage comment at the top of `proxy/cmd/devc-sbx-proxy/main.go`.
 
-The ruleset JSON (the proxy writes everything except the fields marked *CLI*):
+The ruleset JSON (the proxy writes everything except the fields marked _CLI_):
 
 ```json
 {

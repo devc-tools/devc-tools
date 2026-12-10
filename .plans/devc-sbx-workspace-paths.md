@@ -137,8 +137,8 @@ Go, git and deno here; no Docker, no `gh`. Choices the plan leaves open: decide,
 
 ### Summary lines
 
-- `up`, after the `repos:` line: `  paths: host (the folder is at its own path in the sandbox)` or
-  `  paths: the folder is <target> in the sandbox`.
+- `up`, after the `repos:` line: `paths: host (the folder is at its own path in the sandbox)` or
+  `paths: the folder is <target> in the sandbox`.
 - `status`, after `repos:`: `paths: …` the same text (from the config); when the running
   sandbox's saved `remoteWorkspaceFolder` differs: `… — the running sandbox has it at <path>;
   "devc-sbx down" and "up" to apply`. A config or planning error prints the reason instead.
@@ -250,7 +250,7 @@ Implemented unattended (no Docker, no `gh`). Choices made where the plan left on
   the root: a bug, never user input); `layoutLine(plan)` for the summaries;
   `resolveCodeRoots(codeRoots, home)` in `config.ts`. Host-mode plans are unchanged (a test
   compares a `host` plan with code roots to the old call).
-- **Summaries.** `up` prints `  paths: <layoutLine>` after the repos line; `status` prints
+- **Summaries.** `up` prints `paths: <layoutLine>` after the repos line; `status` prints
   `paths: …` after `repos:`, and when the sandbox is running and its saved
   `remoteWorkspaceFolder` (connection.json) differs, `— the running sandbox has it at <path>;
   "devc-sbx down" and "up" to apply`. `status` now loads the config before planning (a config

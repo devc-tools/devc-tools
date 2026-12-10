@@ -3375,4 +3375,4 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 | devc-sbx GitHub API — `gh` through the proxy under account-level and per-repo `allow` groups                        | [devc-sbx-gh-api](archived/devc-sbx-gh-api.md)                                     | complete    |
 | devc-sbx Jira groups — the rest of Jira's `allow` groups as `catalog/jira.json` data                                | [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md)                           | complete    |
 | devc-sbx `service` command — a service's settings and the groups it may be allowed                                  | [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md)                           | complete    |
-| devc-sbx `policy` command — the rules the proxy enforces, every group with its rules (replaces `service`)            | [devc-sbx-policy-cmd](archived/devc-sbx-policy-cmd.md)                             | complete    |
+| devc-sbx `policy` command — the rules the proxy enforces, every group with its rules (replaces `service`)           | [devc-sbx-policy-cmd](archived/devc-sbx-policy-cmd.md)                             | complete    |

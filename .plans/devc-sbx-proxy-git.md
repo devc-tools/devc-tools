@@ -139,11 +139,11 @@ github.com paths that name a repo (`/<owner>/<repo>/…`: release downloads, arc
 follow the same listed/unlisted rule but never get a credential; github.com paths that name no
 repo are forwarded without a credential.
 
-| Request                          | Listed, `read: true`        | Listed, `read: false` | Unlisted            |
-| -------------------------------- | --------------------------- | --------------------- | ------------------- |
-| upload-pack (`info/refs` + POST) | inject                      | 403                   | 403, or strip and forward under `"anonymous"` |
-| receive-pack `info/refs`         | inject if any `push` rule   | 403                   | 403                 |
-| receive-pack POST                | ref rules (below)           | 403                   | 403                 |
+| Request                          | Listed, `read: true`      | Listed, `read: false` | Unlisted                                      |
+| -------------------------------- | ------------------------- | --------------------- | --------------------------------------------- |
+| upload-pack (`info/refs` + POST) | inject                    | 403                   | 403, or strip and forward under `"anonymous"` |
+| receive-pack `info/refs`         | inject if any `push` rule | 403                   | 403                                           |
+| receive-pack POST                | ref rules (below)         | 403                   | 403                                           |
 
 - Request bodies may be `Content-Encoding: gzip`; decode for inspection, forward the original.
 - The receive-pack POST body is: pkt-line commands `<old> <new> <ref>` (the first carrying
@@ -207,8 +207,8 @@ Old not present after the fetch → refuse ("<b> moved on GitHub; fetch and retr
   for every command (the refused ones with their reason, the rest with
   `devc-sbx: push refused (another ref was refused)`), in side-band channel 1 when the client
   asked for `side-band-64k`, and the reasons also on channel 2. Every reason starts
-  `devc-sbx: `. git then prints `! [remote rejected] <ref> (devc-sbx: …)`.
-  Reasons (exact prefixes after `devc-sbx: `):
+  `devc-sbx:`. git then prints `! [remote rejected] <ref> (devc-sbx: …)`.
+  Reasons (exact prefixes after `devc-sbx:`):
   - `no push rule for <b> in <owner/repo>`
   - `<b> is the default branch of <owner/repo>; a rule needs "default": true`
   - `not a fast-forward and the rule for <b> does not allow force`
@@ -274,7 +274,6 @@ No headers, no bodies, no tokens.
   `docker run --rm devc-sbx-proxy:dev version` prints a version.
 
 ## Implementation notes
-
 
 Implemented unattended (no Docker, no `gh`). Choices made where the plan left one open:
 

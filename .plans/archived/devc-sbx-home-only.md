@@ -18,9 +18,9 @@ where it appears in the container.
 ```
 
 | `workspace.mode` | `<home>/mount/` appears at | `workspace.target` (`/workspaces`) is |
-|---|---|---|
-| `"host"`   | `workspace.target` | `mount/` itself |
-| `"volume"` | `/host` (fixed)    | a Docker volume |
+| ---------------- | -------------------------- | ------------------------------------- |
+| `"host"`         | `workspace.target`         | `mount/` itself                       |
+| `"volume"`       | `/host` (fixed)            | a Docker volume                       |
 
 Design: `.plans/design/devc-sbx.md`; config contract: `.plans/design/devc-sbx-config.md` (both
 updated by this plan). Predecessor: [devc-sbx-homes](devc-sbx-homes.md), whose rules
@@ -152,11 +152,11 @@ devc-sbx ls     version                                                         
    followed by hints: `clone repos into mount/`, `edit .devc-sbx/config.jsonc`, `devc-sbx up`
    (with `--path <H>` when H is not the current folder).
 5. An existing `config.jsonc` is not edited. If its `workspace.mode` is missing or differs from
-   the flag, print `  config.jsonc sets workspace.mode "<m>"; --<flag> was not applied` or
-   `  config.jsonc does not set workspace.mode; add "workspace": { "mode": "<flag>" }`.
+   the flag, print `config.jsonc sets workspace.mode "<m>"; --<flag> was not applied` or
+   `config.jsonc does not set workspace.mode; add "workspace": { "mode": "<flag>" }`.
 6. Nothing written or made: exit 2, `<H> is already a sandbox home; edit <H>/.devc-sbx/ instead`.
 7. If a sandbox named `nameFromFolder(H)` exists from another home, add a warning line:
-   `  a sandbox named <name> already exists (from <its home>); start this one with up --name NAME`.
+   `a sandbox named <name> already exists (from <its home>); start this one with up --name NAME`.
 
 **Home starter `config.jsonc`:** valid as written; its only setting is
 `"workspace": { "mode": "<host|volume>" }`. Everything else is commented and explains: it is
@@ -192,7 +192,7 @@ type SandboxMode = 'host' | 'volume';
 interface SandboxRecord {
   name: string;
   mode: SandboxMode;
-  home: string;   // the home's real path
+  home: string; // the home's real path
   folder: string; // realPath(<home>/mount) at creation, both modes
 }
 ```
@@ -207,12 +207,12 @@ interface SandboxRecord {
 
 Let `H = findSandboxHome(P ?? cwd)`.
 
-| `H` | `--name` | Result |
-|---|---|---|
-| null | any | exit 2: `<P or cwd> is not in a sandbox home; run "devc-sbx init --host" or "--volume" there to make one` (with `--name` of an existing sandbox: that sandbox, as below) |
-| H | none | name `nameFromFolder(H)`; existing record with `home === H`: it; none: new from `H`; a record from another home: the existing "not this home's" exit 2 |
-| H | NAME exists | that record, whatever its home (devc-sbx-homes decision 7) |
-| H | NAME new | new sandbox from `H` named NAME |
+| `H`  | `--name`    | Result                                                                                                                                                                   |
+| ---- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| null | any         | exit 2: `<P or cwd> is not in a sandbox home; run "devc-sbx init --host" or "--volume" there to make one` (with `--name` of an existing sandbox: that sandbox, as below) |
+| H    | none        | name `nameFromFolder(H)`; existing record with `home === H`: it; none: new from `H`; a record from another home: the existing "not this home's" exit 2                   |
+| H    | NAME exists | that record, whatever its home (devc-sbx-homes decision 7)                                                                                                               |
+| H    | NAME new    | new sandbox from `H` named NAME                                                                                                                                          |
 
 `--name` of an existing sandbox outside any home is allowed (start it by name from anywhere).
 `--name` of a new sandbox outside a home is the "not in a sandbox home" exit 2.
@@ -224,7 +224,7 @@ An existing sandbox whose `folder` is gone: today's `assertRecordUsable` exit 2.
 
 **Mode drift**: on an existing sandbox, when the merged `workspace.mode` differs from the record,
 `up` and `status` print
-`  workspace.mode: "<new>" is not applied; the sandbox is <host|volume> (fixed when created; devc-sbx rm then up)`
+`workspace.mode: "<new>" is not applied; the sandbox is <host|volume> (fixed when created; devc-sbx rm then up)`
 and carry on with the recorded mode. Replaces the `workspace.source` drift line.
 
 ### The workspace mounts

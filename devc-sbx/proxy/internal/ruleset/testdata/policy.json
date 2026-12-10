@@ -1,8 +1,68 @@
-{"version":1,"placeholder":"DEVCSBX_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
- "github":{"allow":["user.read"],"repos":{"acme/api":{"read":true,"push":[{"branch":"main","default":true,"force":false,"delete":false},{"branch":"feature/*","default":false,"force":true,"delete":false}],"tags":[{"tag":"v*","force":false,"delete":false}],"workflows":false,"allow":["repo.read","pr.create","pr.comment"]},"acme/web":{"read":true,"push":[],"tags":[],"workflows":false,"allow":["repo.read"]}},"unlisted":"refuse"},
- "egress":{"mode":"allowlist","private":"deny","allow":["pypi.org","db.local:5432"],"deny":["evil.example"]},
- "credentials":[
-  {"service":"claude","placeholder":"sk-ant-oat01-DEVCSBX_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","hosts":["api.anthropic.com"],"auth":"bearer","rules":[{"methods":["*"],"paths":["/**"]}]},
-  {"service":"jira","placeholder":"DEVCSBX_cccccccccccccccccccccccccccccccccccccccc","hosts":["yourco.atlassian.net","api.atlassian.com"],"auth":{"basic":"you@example.com"},"catalog":"jira","params":{"cloudId":"3f2a0000-0000-0000-0000-000000000000"},"groups":["issue.read","comment.add"]},
-  {"service":"sentry","placeholder":"DEVCSBX_dddddddddddddddddddddddddddddddddddddddd","hosts":["sentry.io"],"auth":"bearer","rules":[{"methods":["GET"],"paths":["/api/0/projects/acme/**"]}]}
- ]}
+{
+  "version": 1,
+  "placeholder": "DEVCSBX_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "github": {
+    "allow": ["user.read"],
+    "repos": {
+      "acme/api": {
+        "read": true,
+        "push": [
+          {
+            "branch": "main",
+            "default": true,
+            "force": false,
+            "delete": false
+          },
+          {
+            "branch": "feature/*",
+            "default": false,
+            "force": true,
+            "delete": false
+          }
+        ],
+        "tags": [{ "tag": "v*", "force": false, "delete": false }],
+        "workflows": false,
+        "allow": ["repo.read", "pr.create", "pr.comment"]
+      },
+      "acme/web": {
+        "read": true,
+        "push": [],
+        "tags": [],
+        "workflows": false,
+        "allow": ["repo.read"]
+      }
+    },
+    "unlisted": "refuse"
+  },
+  "egress": {
+    "mode": "allowlist",
+    "private": "deny",
+    "allow": ["pypi.org", "db.local:5432"],
+    "deny": ["evil.example"]
+  },
+  "credentials": [
+    {
+      "service": "claude",
+      "placeholder": "sk-ant-oat01-DEVCSBX_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "hosts": ["api.anthropic.com"],
+      "auth": "bearer",
+      "rules": [{ "methods": ["*"], "paths": ["/**"] }]
+    },
+    {
+      "service": "jira",
+      "placeholder": "DEVCSBX_cccccccccccccccccccccccccccccccccccccccc",
+      "hosts": ["yourco.atlassian.net", "api.atlassian.com"],
+      "auth": { "basic": "you@example.com" },
+      "catalog": "jira",
+      "params": { "cloudId": "3f2a0000-0000-0000-0000-000000000000" },
+      "groups": ["issue.read", "comment.add"]
+    },
+    {
+      "service": "sentry",
+      "placeholder": "DEVCSBX_dddddddddddddddddddddddddddddddddddddddd",
+      "hosts": ["sentry.io"],
+      "auth": "bearer",
+      "rules": [{ "methods": ["GET"], "paths": ["/api/0/projects/acme/**"] }]
+    }
+  ]
+}

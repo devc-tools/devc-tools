@@ -92,14 +92,19 @@ As the contract. Errors (exit 2):
 ### Credential module (`devc-sbx/cli/credential.ts`)
 
 ```ts
-export type CredentialSource = { env: string } | { file: string } | { command: string[] };
+export type CredentialSource = { env: string } | { file: string } | {
+  command: string[];
+};
 export interface CredentialHost {
   runner: Runner;
   home: string;
   env(name: string): string | undefined;
 }
 /** Config validation; exit 2 naming `key` (e.g. "services.claude.credential"). Runs nothing. */
-export function parseCredentialSource(v: unknown, key: string): CredentialSource;
+export function parseCredentialSource(
+  v: unknown,
+  key: string,
+): CredentialSource;
 /** Reads it on the host; errors name `key`, never the value. */
 export function readCredential(
   source: CredentialSource,
@@ -115,13 +120,13 @@ export function expandHome(path: string, home: string): string;
 
 ### Policy (unchanged schema, version 1)
 
-| Config                                   | Policy                                               |
-| ---------------------------------------- | ---------------------------------------------------- |
-| `egress.allow` holds `"*"`               | `egress.mode: "open"`, `allow` = the rest            |
-| `egress.allow` without `"*"` (or `[]`)   | `egress.mode: "allowlist"`, `allow` = the list       |
-| —                                        | `egress.private: "deny"` always                      |
-| `egress.deny`                            | `egress.deny`                                        |
-| a listed repo                            | `read: true`                                         |
+| Config                                 | Policy                                         |
+| -------------------------------------- | ---------------------------------------------- |
+| `egress.allow` holds `"*"`             | `egress.mode: "open"`, `allow` = the rest      |
+| `egress.allow` without `"*"` (or `[]`) | `egress.mode: "allowlist"`, `allow` = the list |
+| —                                      | `egress.private: "deny"` always                |
+| `egress.deny`                          | `egress.deny`                                  |
+| a listed repo                          | `read: true`                                   |
 
 ## Concept boundaries
 

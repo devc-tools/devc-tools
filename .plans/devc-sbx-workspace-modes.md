@@ -322,7 +322,7 @@ The other bullets are unchanged.
   - sandbox running: the unpushed-work lines (above), or `no unpushed work found`;
   - sandbox not running: `the sandbox is not running, so unpushed work cannot be listed; run devc-sbx up to see it first`.
 - Bind mode: runs the `down` audit (findings printed) before removing the snapshot.
-- Confirmation: `Remove these? [y/N] ` on a TTY; only `y`/`yes` proceeds. `--yes` skips it.
+- Confirmation: `Remove these? [y/N]` on a TTY; only `y`/`yes` proceeds. `--yes` skips it.
   Not a TTY and no `--yes`: `devc-sbx: rm needs --yes when not run from a terminal`, exit 2.
 - Exit: 0 removed (or nothing to remove: `devc-sbx: no sandbox for <folder>`); 1 declined
   (`devc-sbx: nothing removed`); 2 usage.
@@ -338,9 +338,9 @@ The other bullets are unchanged.
 ### Summary lines
 
 - `up`: the `workspace:` line (devc-sbx-config-layout) names the mode:
-  `  workspace: bind, the folder is <target> in the sandbox (agent-written files land in <folder>)`,
-  `  workspace: bind, host (the folder is at its own path; agent-written files land in it)`, or
-  `  workspace: volume <name> at <target> (nothing written to this machine)`. The
+  `workspace: bind, the folder is <target> in the sandbox (agent-written files land in <folder>)`,
+  `workspace: bind, host (the folder is at its own path; agent-written files land in it)`, or
+  `workspace: volume <name> at <target> (nothing written to this machine)`. The
   `, clones: …` suffix goes.
 - `status`: `workspace: …` the same (bind mode keeps the running-sandbox suffix); bind mode keeps
   `repos:`/`git audit:`; volume mode
@@ -590,7 +590,7 @@ web's code.
   2.48+, else one `devc-sbx: host git is X (…)` / `host git not found` line and nothing is
   written. A repo with both keys is not touched; a write failure is one
   `devc-sbx: could not enable relative worktrees in <repo>: <why>` line and `up` goes on. The
-  `up` summary gets `  relative worktrees: enabled in N repo(s) (<names>)` when any changed;
+  `up` summary gets `relative worktrees: enabled in N repo(s) (<names>)` when any changed;
   names are paths in the folder (the folder's own name for the folder itself).
 - **Ordering**: it runs inside `auditAtUp`, after a stored snapshot is compared and before the
   fresh snapshot is taken (and before any container starts). When a stored snapshot with

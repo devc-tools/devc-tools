@@ -84,24 +84,24 @@ it).
 As [design/devc-sbx-config.md](../design/devc-sbx-config.md) § Services, which wins on any detail.
 Refusals (exit 2, `config.jsonc: <key path>: <why>`):
 
-| Case                                                                  | Message (`<why>`)                                                        |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `credential.env` / `file` / `command` (flat)                          | `unknown key` (the generic message; greenfield)                          |
-| `credential` without `source` (Claude, Jira, custom)                  | `missing source`                                                         |
-| `source` with none or more than one of `env`, `file`, `command`       | `exactly one of env, file, command`                                      |
-| `target` on a built-in                                                | `devc-sbx sets how the <name> credential is sent; remove target`         |
-| custom service without `target`                                       | `a custom service needs target` (with `auth` defaulting, `{}` is enough) |
-| custom service without `hosts`                                        | `not a built-in service (github, claude, jira); a custom service needs hosts` |
-| service name not `^[a-z][a-z0-9-]{0,31}$`                             | `service names are lower-case letters, digits and -`                     |
-| `target.env` invalid, duplicated across services, or reserved         | `<NAME> is set by devc-sbx` / `… changes how processes run` / `… used by services.<other>` |
-| `auth` not `"bearer"`, `{ "header": <token name> }`, `{ "basic": <no colon, no whitespace> }` | `auth is "bearer", { "header" } or { "basic" }`   |
-| `auth.header` naming `Authorization`, `Proxy-Authorization`, `Cookie`, `Host` or a hop-by-hop header | `<Header> cannot carry a credential here` (bearer/basic cover Authorization) |
-| a host not an exact lower-case name, with a port or wildcard          | `hosts are exact names (port 443)`                                       |
-| a host a built-in intercepts (`github.com`, `api.github.com`, `uploads.github.com`, `api.anthropic.com`, `api.atlassian.com`), configured or not, or another service's | `<host> belongs to services.<name>` |
-| a host covered by `egress.deny`                                       | as the built-ins' message today                                          |
-| custom `allow` rule: unknown key, empty `methods`/`paths`, a method not upper-case letters or `"*"`, a path not starting `/`, `*`/`**` inside a segment, `**` not last, `.`/`..`/empty segments | `bad rule: <what>` |
-| Jira `allow` entry not a group in `catalog/jira.json`                 | `unknown group <g> (groups: issue.read, …)`                              |
-| Jira `write`                                                          | `unknown key`                                                            |
+| Case                                                                                                                                                                                            | Message (`<why>`)                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `credential.env` / `file` / `command` (flat)                                                                                                                                                    | `unknown key` (the generic message; greenfield)                                            |
+| `credential` without `source` (Claude, Jira, custom)                                                                                                                                            | `missing source`                                                                           |
+| `source` with none or more than one of `env`, `file`, `command`                                                                                                                                 | `exactly one of env, file, command`                                                        |
+| `target` on a built-in                                                                                                                                                                          | `devc-sbx sets how the <name> credential is sent; remove target`                           |
+| custom service without `target`                                                                                                                                                                 | `a custom service needs target` (with `auth` defaulting, `{}` is enough)                   |
+| custom service without `hosts`                                                                                                                                                                  | `not a built-in service (github, claude, jira); a custom service needs hosts`              |
+| service name not `^[a-z][a-z0-9-]{0,31}$`                                                                                                                                                       | `service names are lower-case letters, digits and -`                                       |
+| `target.env` invalid, duplicated across services, or reserved                                                                                                                                   | `<NAME> is set by devc-sbx` / `… changes how processes run` / `… used by services.<other>` |
+| `auth` not `"bearer"`, `{ "header": <token name> }`, `{ "basic": <no colon, no whitespace> }`                                                                                                   | `auth is "bearer", { "header" } or { "basic" }`                                            |
+| `auth.header` naming `Authorization`, `Proxy-Authorization`, `Cookie`, `Host` or a hop-by-hop header                                                                                            | `<Header> cannot carry a credential here` (bearer/basic cover Authorization)               |
+| a host not an exact lower-case name, with a port or wildcard                                                                                                                                    | `hosts are exact names (port 443)`                                                         |
+| a host a built-in intercepts (`github.com`, `api.github.com`, `uploads.github.com`, `api.anthropic.com`, `api.atlassian.com`), configured or not, or another service's                          | `<host> belongs to services.<name>`                                                        |
+| a host covered by `egress.deny`                                                                                                                                                                 | as the built-ins' message today                                                            |
+| custom `allow` rule: unknown key, empty `methods`/`paths`, a method not upper-case letters or `"*"`, a path not starting `/`, `*`/`**` inside a segment, `**` not last, `.`/`..`/empty segments | `bad rule: <what>`                                                                         |
+| Jira `allow` entry not a group in `catalog/jira.json`                                                                                                                                           | `unknown group <g> (groups: issue.read, …)`                                                |
+| Jira `write`                                                                                                                                                                                    | `unknown key`                                                                              |
 
 Reserved `target.env` names: `GH_TOKEN`, `GITHUB_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`,
 `ANTHROPIC_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `HTTP_PROXY`, `HTTPS_PROXY`,
@@ -118,16 +118,24 @@ file; the Go loader checks it, and a test loads every catalog.
 
 ```json
 {
-  "params": { "cloudId": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+  "params": {
+    "cloudId": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+  },
   "public": [{ "methods": ["GET"], "paths": ["/acli/api/v1/version"] }],
   "groups": {
     "issue.read": [
-      { "methods": ["GET", "HEAD", "OPTIONS"],
-        "paths": ["/ex/jira/{cloudId}/**", "/cli/{cloudId}/api/v1/jira/**"] },
-      { "methods": ["POST"],
-        "paths": ["/ex/jira/{cloudId}/rest/api/3/jql/parse",
-                  "/cli/{cloudId}/api/v1/jira/issue/search/jql",
-                  "/cli/{cloudId}/api/v1/jira/issue/search/approximate-count"] }
+      {
+        "methods": ["GET", "HEAD", "OPTIONS"],
+        "paths": ["/ex/jira/{cloudId}/**", "/cli/{cloudId}/api/v1/jira/**"]
+      },
+      {
+        "methods": ["POST"],
+        "paths": [
+          "/ex/jira/{cloudId}/rest/api/3/jql/parse",
+          "/cli/{cloudId}/api/v1/jira/issue/search/jql",
+          "/cli/{cloudId}/api/v1/jira/issue/search/approximate-count"
+        ]
+      }
     ]
   }
 }
@@ -179,16 +187,16 @@ literal; a trailing `/` counts. Methods: upper-case, `"*"` any.
 
 ### On a credential's hosts
 
-| Request                                                    | Result                                     |
-| ---------------------------------------------------------- | ------------------------------------------ |
-| `Host` header names another host                           | 400                                        |
-| unsafe path                                                | 403                                        |
-| placeholder in a form other than `auth` (or another Basic user) | 403                                   |
-| matches a group or rule, carries the placeholder           | swapped in its `auth` form; sent           |
-| matches a group, rule or `public`, no placeholder          | sent untouched                             |
-| matches only `public`, carries the placeholder             | 403                                        |
-| matches nothing                                            | 403 `devc-sbx: services.<service>: <METHOD> <path> is not allowed` |
-| no secret loaded for the entry                             | 503 (as today)                             |
+| Request                                                         | Result                                                             |
+| --------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `Host` header names another host                                | 400                                                                |
+| unsafe path                                                     | 403                                                                |
+| placeholder in a form other than `auth` (or another Basic user) | 403                                                                |
+| matches a group or rule, carries the placeholder                | swapped in its `auth` form; sent                                   |
+| matches a group, rule or `public`, no placeholder               | sent untouched                                                     |
+| matches only `public`, carries the placeholder                  | 403                                                                |
+| matches nothing                                                 | 403 `devc-sbx: services.<service>: <METHOD> <path> is not allowed` |
+| no secret loaded for the entry                                  | 503 (as today)                                                     |
 
 Every placeholder of every other entry and GitHub's is stripped first. Refusal bodies: JSON
 `{"message":"devc-sbx: …"}` (what `gh` and most clients print).
@@ -206,8 +214,8 @@ Every placeholder of every other entry and GitHub's is stripped first. Refusal b
 ### Output
 
 ```
-  services: github (2 repos), claude, jira (issue.read), sentry (2 rules)
-  services: github (2 repos), jira (no access), sentry (no access)
+services: github (2 repos), claude, jira (issue.read), sentry (2 rules)
+services: github (2 repos), jira (no access), sentry (no access)
 ```
 
 `status` lists, per service: hosts, `auth` form (never a value), `target.env` names, groups or
@@ -303,4 +311,3 @@ Deviations and choices (the design doc's "As built" section has the user-facing 
 - **The CLI checks catalog params by hand** (an unknown or missing param, Jira's `cloudId` not a
   UUID) as well as group names, mirroring the proxy.
 - `schema.ts` gained `oneOf` and `dependentRequired` for the new schema.
-

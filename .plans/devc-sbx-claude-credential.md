@@ -203,6 +203,7 @@ update` were not run (they need a real token or a TTY): those are host checks be
      auth file); no `sk-ant-` check. **Confirmed: opencode gets `ANTHROPIC_API_KEY` for the
      API-key kind; nothing for the OAuth kind** (it keeps its own login, as today).
    - Hosts and headers seen in their own runs: not run (source only); a host check.
+
 - **TLS trust**: Claude Code's native build reads `NODE_EXTRA_CA_CERTS` ("CA certs: Appended extra
   certificates from NODE_EXTRA_CA_CERTS") and the system store paths, both of which the sandbox
   already has for the proxy CA.
@@ -278,7 +279,7 @@ As the contract (design/devc-sbx-config.md § `services.claude`):
 - `services.claude` optional (`SandboxConfig.services.claude?: { credential }`). Absent: each
   sandbox keeps its own login; when `agents` includes `"claude"`, `"pi"` or `"opencode"`, `up`
   (only) prints
-  `  claude: not configured (services.claude); each sandbox keeps its own Claude login (see "Claude without a login" in the README)`.
+  `claude: not configured (services.claude); each sandbox keeps its own Claude login (see "Claude without a login" in the README)`.
 - `credential` is the block's only key and required (`config: services.claude.credential:
   missing; …`); validated by `parseCredentialSource(v, "services.claude.credential")`; any other
   key: `config: services.claude.<key>: unknown key` (exit 2). A top-level `claude` is an unknown
@@ -295,12 +296,19 @@ As the contract (design/devc-sbx-config.md § `services.claude`):
 export type ClaudeKind = 'oauth' | 'api-key';
 export const CLAUDE_KEY = 'services.claude.credential';
 export function claudeKind(value: string): ClaudeKind; // exit 2, value never echoed
-export function readClaudeCredential(source: CredentialSource, agents: readonly string[],
-  host: CredentialHost): Promise<{ value: string; kind: ClaudeKind }>;
+export function readClaudeCredential(
+  source: CredentialSource,
+  agents: readonly string[],
+  host: CredentialHost,
+): Promise<{ value: string; kind: ClaudeKind }>;
 export function generateClaudePlaceholder(kind: ClaudeKind): string;
 export function placeholderKind(placeholder: string): ClaudeKind;
 export function anthropicPolicy(placeholder: string): PolicyAnthropic;
-export function claudeEnv(kind: ClaudeKind, placeholder: string, agents: readonly string[]): Record<string, string>;
+export function claudeEnv(
+  kind: ClaudeKind,
+  placeholder: string,
+  agents: readonly string[],
+): Record<string, string>;
 ```
 
 - `readCredential(source, "services.claude.credential", deps)`, with the module's errors as they
