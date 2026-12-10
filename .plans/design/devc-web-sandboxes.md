@@ -36,14 +36,12 @@ at the end, in the order to build them.
    (finding `herdr` in a container, starting `herdr server` there, relaying its API over
    `docker exec`) and gives sandboxes terminals for free. A survey of herdr-core's API comes first.
 6. **devc-bridge stays for devc containers, as it is.** Nothing is removed from it. Where it
-   cannot reach (sandboxes; host projects have no bridge either), devc web provides the same
-   feature its own way:
+   cannot reach (sandboxes; host projects have no bridge either):
    - keep-awake: devc web runs `caffeinate` on the Mac from the agent status it already
      receives (for every kind; a second `caffeinate` beside the bridge's is harmless). The
      bridge's keep-awake stays because it works without devc web running.
-   - `task-add` and `show`: an outbox inside the environment that devc web reads over its exec
-     path (no network, no token; works in volume mode). Whether devc containers also move to it
-     is devc-web-outbox's D0.
+   - `task-add` and `show`: not available in sandboxes for now (deferred; placeholder
+     [devc-web-outbox](../devc-web-outbox.md)).
      Removing the bridge is not planned.
 7. **Sandboxes get GitHub through the proxy only.** PR review runs the same `gh-pr-*` recipes in
    the sandbox with its own `gh` (placeholder token; the proxy's `allow` groups decide); Push is
@@ -75,8 +73,7 @@ devc web (on the Mac)
  └─ SandboxSource    (devc-sbx.role=sandbox label; devc-sbx ls/connection)
                                                        → in-sandbox gh PrBackend / git push
  ├─ terminals: the Mac's herdr-core, one machine per environment
- ├─ keep-awake: caffeinate while any agent works (leader server only)
- └─ outbox: task-add / show requests read from each environment over exec
+ └─ keep-awake: caffeinate while any agent works (leader server only)
 ```
 
 ## Build order
@@ -91,7 +88,7 @@ devc web (on the Mac)
 | 6 | [herdr-core-api-survey](../herdr-core-api-survey.md)               | on the Mac, with the user     |
 | 7 | [devc-web-hc](../devc-web-hc.md)                                   | after 6                       |
 | 8 | [devc-web-sandboxes](../devc-web-sandboxes.md)                     | after 2, 5 and 7              |
-| 9 | [devc-web-outbox](../devc-web-outbox.md)                           | decisions open                |
 
-1–5 do not depend on the survey, so they can be built while it waits for the Mac (5 after 1,
+Deferred, not designed: [devc-web-outbox](../devc-web-outbox.md) (`task-add` and `show` from
+sandboxes). 1–5 do not depend on the survey, so they can be built while it waits for the Mac (5 after 1,
 whose module it compiles).

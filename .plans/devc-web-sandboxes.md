@@ -53,7 +53,8 @@ before building.
 
 1. Starting a sandbox that has no record yet (a home made by `init` but never `up`): offered from
    the page (needs a list of homes devc web can see), or only after a first `devc-sbx up`.
-2. `show` and `task-add` from sandboxes wait for [devc-web-outbox](devc-web-outbox.md).
+2. `show` and `task-add` are not offered in sandboxes (deferred:
+   [devc-web-outbox](devc-web-outbox.md)).
 
 ## Touchpoints
 

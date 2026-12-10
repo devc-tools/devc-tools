@@ -34,8 +34,9 @@ stays as it is for devc containers.
 4. [devc-web-host-keepawake](devc-web-host-keepawake.md) — **ready (defaults D1–D5).** The
    leader devc web server also runs `caffeinate` while any agent is working (Herdr agent status,
    5 min grace), covering sandboxes and host projects; the bridge's keep-awake is unchanged.
-5. [devc-sbx-install](devc-sbx-install.md) — **ready (defaults D1–D3), after 1.** devc-sbx as a
-   compiled, released binary (proxy source embedded, image built locally); `install.sh` gains
+5. [devc-sbx-install](devc-sbx-install.md) — **ready (defaults D2–D3), after 1.** devc-sbx as a
+   compiled, released binary; the release publishes the proxy image
+   (`ghcr.io/devc-tools/devc-sbx-proxy:<version>`, amd64 and arm64), which it pulls; `install.sh` gains
    `sbx` (default on) and the release publishes `install-devc-sbx.sh`.
 6. [herdr-core-api-survey](herdr-core-api-survey.md) — **on the Mac, with the user.** Maps every
    Herdr TUI API use in devc web and devc-desktop to herdr-core; writes
@@ -45,8 +46,8 @@ stays as it is for devc containers.
 8. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 2, 5 and 7). The `sandbox`
    environment kind: discovery by label, exec via `devc-sbx connection`, in-sandbox git status,
    PR recipes and `git push` through the proxy.
-9. [devc-web-outbox](devc-web-outbox.md) — **not ready** (D0–D4 open). `task-add` and `show`
-   through an outbox in the environment that devc web reads over exec; devc-show is built on it.
+Deferred: [devc-web-outbox](devc-web-outbox.md) — placeholder, not designed: `task-add` and
+`show` from sandboxes through an outbox in the environment. devc containers keep the bridge's.
 
 #### Other
 
@@ -106,8 +107,7 @@ stays as it is for devc containers.
   through a `PrBackend` running the same `gh-pr-*` recipes with the host's `gh`. After
   devc-web-pr-review-depth. SSH is designed for, not built.
 
-- [devc-show](devc-show.md) — **transport to change: build on devc-web-outbox, not the
-  bridge** (decided 2026-12-10). Agents show the person a file, or its PR diff, at a line range in
+- [devc-show](devc-show.md) — agents show the person a file, or its PR diff, at a line range in
   devc web: `devc-bridge show [--diff] <path>[:<line>[-<end>]]` in a container (an ungated native
   built-in; a per-container token is enough), `devc show` on the host. Requests go through
   `~/.config/devc/show/`; the servers claim, and the one whose page shows the agent's pane

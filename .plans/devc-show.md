@@ -1,10 +1,5 @@
 # devc-show — agents show you a file or a PR diff in devc web
 
-> **Transport to change (2026-12-10):** requests will travel through the in-environment outbox of
-> [devc-web-outbox](devc-web-outbox.md), not a devc-bridge built-in, so they work from sandboxes
-> too. Revise this plan's transport sections after devc-web-outbox's decisions; the page side
-> (the preview tile, ranges, `pr:` links) stands.
-
 An agent running in a devc web terminal shows the person a file, or the file's diff in the branch's
 open pull request, scrolled to and highlighting a line range. It is meant for walkthroughs: "step
 me through these and show me each one". The file opens in the devc web page where the person is
