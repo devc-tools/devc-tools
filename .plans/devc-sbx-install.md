@@ -10,8 +10,8 @@ the checkout's `devc-sbx/proxy/`. After this plan:
   devc-sbx) and by **devc-tools' installer** (`install.sh`), which installs it by default.
 
 Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decision 1). **After
-[shared-devcontainer-selfexec](shared-devcontainer-selfexec.md)**: check that
-`grep -rn "\.\./devc/" devc-sbx/` finds nothing before starting; if it finds anything, stop.
+[shared-devcontainer-selfexec](archived/shared-devcontainer-selfexec.md)** (done, 2026-12-10):
+check that `grep -rn "\.\./devc/" devc-sbx/` finds nothing before starting; if it finds anything, stop.
 
 **Status: ready** (2026-12-10). D1 decided with the user; D2–D3 are defaults the user may
 change before it is built.

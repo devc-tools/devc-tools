@@ -9,7 +9,7 @@ It does not go into devc-core: core is runtime-neutral and published to npm, and
 `portability-check` (`devc-core/package.json`) refuses `Deno.` and `jsr:`, which this module is
 made of.
 
-Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decision 3).
+Design: [design/devc-web-sandboxes.md](../design/devc-web-sandboxes.md) (decision 3).
 
 **Status: ready** (2026-12-10).
 
