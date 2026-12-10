@@ -44,9 +44,9 @@ devc web:
 5. [devc-web-host-keepawake](devc-web-host-keepawake.md) — **after 4** (defaults D1–D5). The
    leader devc web server also runs `caffeinate` while any agent is working, from herdr-core's
    agent status, covering sandboxes and host projects; the bridge's keep-awake is unchanged.
-6. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready, after
-   [devc-sbx-github-profiles](devc-sbx-github-profiles.md)** (its `githubRepos` may hold
-   `owner/<prefix>*` patterns). `devc-sbx ls --json` and
+6. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready** (its prerequisite
+   [devc-sbx-github-profiles](archived/devc-sbx-github-profiles.md) is done, 2026-12-10: its
+   `githubRepos` may hold `owner/<prefix>*` patterns). `devc-sbx ls --json` and
    `devc-sbx connection [NAME]`, versioned JSON for devc web.
 7. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 2, 4 and 6). The
    `sandbox` environment kind: discovery by label, exec via `devc-sbx connection`, in-sandbox
@@ -59,12 +59,6 @@ Deferred: [devc-web-outbox](devc-web-outbox.md) — placeholder, not designed: `
 `show` from sandboxes through an outbox in the environment. devc containers keep the bridge's.
 
 #### Other
-
-- [devc-sbx-github-profiles](devc-sbx-github-profiles.md) — **ready** (designed with the user
-  2026-12-10). Named rule sets under `services.github.profiles` that repo entries name (`"acme/api":
-  "work"`, or `{ "use": "work", …overrides }`), expanded in the CLI (phase 1); then repo keys
-  ending in `*` (`acme/*`, `acme/svc-*`: exact name first, then longest prefix), which the
-  proxy's `Policy.Repo()` matches at request time (phase 2). One commit per phase.
 
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) — after devc-web-media-tiles: a
   clean-room `.aseprite` decoder and compositor (`static/lib/aseprite.js`, from the public spec
@@ -291,6 +285,19 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-sbx-github-profiles](archived/devc-sbx-github-profiles.md) (2026-12-10): named repo rule
+  sets under `services.github.profiles`; a repo entry names one (`"acme/api": "work"`) or uses one
+  with overrides that replace its keys (`{ "use": "work", "workflows": true }`), expanded in the
+  CLI so `policy.json` never sees them. Names resolve on the merged config (a home may use a
+  global profile; a home file alone is checked for syntax only); a home's profile replaces the
+  global one whole and `up`/`status` print `profile "work" redefined by …`. The policy view shows
+  `acme/api (profile work)` and points group `config` keys at the profile's `allow`. Then repo
+  keys ending in `*` (`acme/*`, `acme/svc-*`): the proxy's `Policy.Repo()` takes the exact key,
+  else the longest matching prefix, returning a copy named for the requested repo; refusals say
+  `(via acme/*)`, log lines and API verdicts carry `via`. CLI `matchRepo` runs the same shared
+  `repo-keys` fixture; `servicesSummary` counts patterns. README covers profiles and the cost of
+  a wildcard; host checks added to devc-sbx-host-tests.md (none run).
 
 - [devc-sbx-home-only](archived/devc-sbx-home-only.md) (2026-12-10): every sandbox is a sandbox
   home made by `devc-sbx init (--host | --volume) [--path P]` (`init --global` writes the global

@@ -6,8 +6,8 @@ it cannot get from today's human-readable output: the list of sandboxes, and how
 running one plus which GitHub repos it lists. This plan adds both as versioned JSON on stdout.
 Nothing in devc changes here; devc-web-sandboxes is the consumer.
 
-**Status: ready** (2026-12-10), **after [devc-sbx-github-profiles](devc-sbx-github-profiles.md)**:
-that plan lets a `services.github.repos` key end in `*` (`acme/*`), which `githubRepos` reports.
+**Status: ready** (2026-12-10). Its prerequisite
+[devc-sbx-github-profiles](archived/devc-sbx-github-profiles.md) is done (2026-12-10): that plan lets a `services.github.repos` key end in `*` (`acme/*`), which `githubRepos` reports.
 
 ## Checklist
 
