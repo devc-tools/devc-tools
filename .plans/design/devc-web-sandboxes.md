@@ -81,15 +81,15 @@ devc web (on the Mac)
 First what makes devc-sbx installable on its own, then devc web (decided with the user
 2026-12-10).
 
-| # | Plan                                                                        | Ready                         |
-| - | --------------------------------------------------------------------------- | ----------------------------- |
-| 1 | [shared-devcontainer-selfexec](../archived/shared-devcontainer-selfexec.md) | done (2026-12-10)             |
-| 2 | [devc-sbx-install](../devc-sbx-install.md)                                  | yes (defaults D2–D3), after 1 |
-| 3 | [herdr-core-api-survey](../herdr-core-api-survey.md)                        | yes                           |
-| 4 | [devc-web-hc](../devc-web-hc.md)                                            | after 3                       |
-| 5 | [devc-web-host-keepawake](../devc-web-host-keepawake.md)                    | after 4                       |
-| 6 | [devc-sbx-json-surface](../devc-sbx-json-surface.md)                        | yes                           |
-| 7 | [devc-web-sandboxes](../devc-web-sandboxes.md)                              | after 2, 4 and 6              |
+| # | Plan                                                                        | Ready             |
+| - | --------------------------------------------------------------------------- | ----------------- |
+| 1 | [shared-devcontainer-selfexec](../archived/shared-devcontainer-selfexec.md) | done (2026-12-10) |
+| 2 | [devc-sbx-install](../archived/devc-sbx-install.md)                         | done (2026-12-10) |
+| 3 | [herdr-core-api-survey](../herdr-core-api-survey.md)                        | yes               |
+| 4 | [devc-web-hc](../devc-web-hc.md)                                            | after 3           |
+| 5 | [devc-web-host-keepawake](../devc-web-host-keepawake.md)                    | after 4           |
+| 6 | [devc-sbx-json-surface](../devc-sbx-json-surface.md)                        | yes               |
+| 7 | [devc-web-sandboxes](../devc-web-sandboxes.md)                              | after 2, 4 and 6  |
 
 Any time: [core-git-files-split](../core-git-files-split.md) (devc only). Deferred, not
 designed: [devc-web-outbox](../devc-web-outbox.md) (`task-add` and `show` from sandboxes).

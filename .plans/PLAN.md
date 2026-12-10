@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc-sbx installable, then devc web on devc-sbx" below in order: devc-sbx-install first (its prerequisite [shared-devcontainer-selfexec](archived/shared-devcontainer-selfexec.md) is done, 2026-12-10), devc web work after. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
+Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc-sbx installable, then devc web on devc-sbx" below in order: devc-sbx is installable ([devc-sbx-install](archived/devc-sbx-install.md) done, 2026-12-10; its release-side checks wait for the first release), devc web work next. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -23,31 +23,26 @@ installable; devc web uses it as a program; Herdr moves to herdr-core everywhere
 stays as it is for devc containers. **Order (2026-12-10): first what makes devc-sbx
 installable on its own; devc web work after.**
 
-devc-sbx standalone:
-
-1. [devc-sbx-install](devc-sbx-install.md) — **ready (defaults D2–D3)** (its prerequisite
-   [shared-devcontainer-selfexec](archived/shared-devcontainer-selfexec.md) is done,
-   2026-12-10: devc-sbx no longer imports from `devc/`). devc-sbx as a
-   compiled, released binary; the release publishes the proxy image
-   (`ghcr.io/devc-tools/devc-sbx-proxy:<version>`, amd64 and arm64), which it pulls;
-   `install.sh` gains `sbx` (default on) and the release publishes `install-devc-sbx.sh`.
+devc-sbx standalone: done — [devc-sbx-install](archived/devc-sbx-install.md) (2026-12-10; see
+Completed).
 
 devc web:
 
-2. [herdr-core-api-survey](herdr-core-api-survey.md) — **ready** (in the devcontainer, with a
+1. [herdr-core-api-survey](herdr-core-api-survey.md) — **ready** (in the devcontainer, with a
    loopback machine). Machines are settled by the devc-sbx work; this answers the client side
    (access, events, terminal I/O, agent status) and maps devc web's and devc-desktop's Herdr use
    onto it; writes `design/herdr-core-api.md`.
-3. [devc-web-hc](devc-web-hc.md) — **not ready** (after 2). devc web and devc-desktop on the
+2. [devc-web-hc](devc-web-hc.md) — **not ready** (after 1). devc web and devc-desktop on the
    Mac's herdr-core, every environment an `hc` machine.
-4. [devc-web-host-keepawake](devc-web-host-keepawake.md) — **after 3** (defaults D1–D5). The
+3. [devc-web-host-keepawake](devc-web-host-keepawake.md) — **after 2** (defaults D1–D5). The
    leader devc web server also runs `caffeinate` while any agent is working, from herdr-core's
    agent status, covering sandboxes and host projects; the bridge's keep-awake is unchanged.
-5. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready** (its prerequisite
+4. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready** (its prerequisite
    [devc-sbx-github-profiles](archived/devc-sbx-github-profiles.md) is done, 2026-12-10: its
    `githubRepos` may hold `owner/<prefix>*` patterns). `devc-sbx ls --json` and
    `devc-sbx connection [NAME]`, versioned JSON for devc web.
-6. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 1, 3 and 5). The
+5. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 2 and 4; its third
+   prerequisite, devc-sbx-install, is done). The
    `sandbox` environment kind: discovery by label, exec via `devc-sbx connection`, in-sandbox
    git status, PR recipes and `git push` through the proxy.
 
@@ -285,6 +280,14 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 
 ### Completed
 
+- [devc-sbx-install](archived/devc-sbx-install.md) (2026-12-10): devc-sbx as a `deno compile`
+  binary released with devc-tools for the four targets (VERSION in lockstep, `--version` with
+  build info); `install.sh` installs it by default (`sbx`) and the release publishes
+  `install-devc-sbx.sh` (the same script stamped `DEVC_DEFAULT_TOOLS='sbx'`). The release
+  builds and pushes `ghcr.io/devc-tools/devc-sbx-proxy:<version>` (amd64 and arm64, jobs
+  `sandbox-proxy-image` and `sandbox-proxy-image-tag`), which a compiled devc-sbx pulls and
+  never builds (`DEVC_SBX_PROXY_IMAGE` overrides); a running proxy on another image is a
+  `needs build:` item. Release-side checks in [devc-sbx-host-tests.md](devc-sbx-host-tests.md).
 - [shared-devcontainer-selfexec](archived/shared-devcontainer-selfexec.md) (2026-12-10): the
   embedded devcontainer CLI runner (`DevcontainerRunner` re-execing the binary with
   `__devcontainer`) moved from `devc/devcontainer_selfexec.ts` to a top-level

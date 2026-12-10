@@ -186,7 +186,7 @@ names the method and path). `up` applies a changed `allow` to a running sandbox.
       the same push to another org repo is refused `(via acme/*)`
 - [ ] A repo of another owner under `"acme/*"`: unlisted (`egress` decides), as before
 
-## Installable devc-sbx and the released proxy image (devc-sbx-install)
+## Installable devc-sbx and the released proxy image ([devc-sbx-install](archived/devc-sbx-install.md))
 
 - [ ] Release dry run (`workflow_dispatch`, `dry_run`): the `release-<tag>` artifact holds the
       four `devc-sbx-<version>-<target>.tar.gz` assets and `install-devc-sbx.sh` (its stamp
