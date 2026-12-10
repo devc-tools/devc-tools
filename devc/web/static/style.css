@@ -4349,8 +4349,10 @@ button.primary.danger {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
-/* A hunk's header spans both sides: drawn over the separator, not cut by it. */
-.diff-table[data-layout='split'] .diff-hunk {
+/* A hunk's header and a row's review threads span both sides: drawn over the separator, not cut
+   by it. */
+.diff-table[data-layout='split'] .diff-hunk,
+.diff-table[data-layout='split'] .diff-threads {
   position: relative;
   z-index: 2;
 }
