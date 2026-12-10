@@ -325,7 +325,10 @@ These supersede §7's recommendations where they differ.
    state, invisible to the Herdr app and `hc ls`, as today). Only container machines register on
    the Mac's **default** core, beside devc-sbx's sandboxes (a registry and relay entry: their
    terminals run in the container's own core; no host terminals). devc web connects to each
-   session it uses. Host check: where the default core listens on the Mac.
+   session it uses. Host check: where the default core listens on the Mac. Reconfirmed with
+   the user: the Herdr app connects to a single core (`hc connect`, `HC_SESSION` from its own
+   environment, no in-app choice; herdr-app `src/hc.rs`), so a dedicated `devc` session for
+   machines would hide them from it.
 2. **G2 renderer:** rewrite `renderer.js` as an xterm.js emulator on the raw attach stream;
    scroll, mouse and selection move into the page; `renderer.js` stays the only xterm.js
    importer.

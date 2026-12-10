@@ -7,8 +7,7 @@ from the survey, [design/herdr-core-api.md](design/herdr-core-api.md) (read it f
 access, § 4 attach and events, § 5 status), and the user's decisions in its **§ 8**, which this
 plan builds and does not reopen.
 
-**Status: ready** (2026-12-10), with defaults D1–D5 below; the user may change any of them before
-it is built.
+**Status: ready** (2026-12-10). D1–D5 below were decided with the user the same day.
 
 > **Implementing agent:**
 >
@@ -40,20 +39,28 @@ it is built.
 - Kept: `devc herdr` and its sidecar (they serve the Herdr TUI, G10); the agents Feature's
   `installHerdr` option (no longer required by devc web).
 
-## Defaults (for the user to confirm or change)
+## Decisions (with the user, 2026-12-10)
 
 - **D1 — who adds machines.** devc web's **leader** (`leader.ts`) only: when a container is
   discovered running and after each container start. The devc CLI does not add machines. Only
   one process adds because herdr-core renames a taken name with a suffix (`-2`) rather than
   failing, so two adders would make two machines.
-- **D2 — `down`.** `devc down` and devc web's `downProject` remove the project's machine
-  (`herdr-core machine rm`) and its herdr-core state volume. `stop` leaves both (the machine
-  shows `unreachable` until the container runs again).
+- **D2 — `down` keeps, `prune` sweeps** (as Docker keeps named volumes on `docker rm`, and as
+  devc-sbx's `down` keeps its machine and volume). `devc down`, `stop` and devc web's
+  `downProject` leave the project's herdr-core machine and state volume: the machine shows
+  `unreachable`, and the next `up` gets its terminals back. `devc prune` (which already removes
+  devc-bridge keys no container maps to) also removes devc's herdr-core state volumes and
+  machines (`devc-…` with a `__hc-via` target) whose project folder has no container, running
+  or stopped; `--dry-run` lists them.
 - **D3 — no migration.** Agents running in Herdr TUI panes when the user switches are not shown
   in devc web; they stay reachable with `devc herdr`. New terminals are herdr-core terminals.
 - **D4 — short session names** (forced: herdr-core refuses a session whose socket path exceeds
   the OS limit, 103 bytes on macOS; today's `devc-<slug24>-<hex8>` and `devc-desktop-<hex12>`
   do not fit under `~/.local/state/herdr-core/<s>/<s>.holder.<8hex>.sock`). Names in C2.
+- **Machines on the default core** (confirmed after checking the Herdr app: it connects to one
+  core only, through `hc connect`, choosing it by `HC_SESSION` in the app's own environment,
+  with no in-app choice; a dedicated `devc` session would hide containers and sandboxes from
+  it).
 - **D5 — herdr-core on the Mac is a prerequisite**, installed by the user (README hint:
   `curl -fsSL https://releases.herdr.dev/core/install.sh | sh`); devc never installs it on the
   host. In containers it is installed by `machine add --install` / `machine update`.
@@ -69,8 +76,8 @@ it is built.
 - [ ] Container contributions (C5): login-env file and state volume mounts in
       `devcContributions`; the login-env writer; devc-config Feature 0.2.0 (state dir, link,
       zshenv hook); `DEVC_CONFIG_FEATURE` pin bumped (the workflow guard keeps them in step)
-- [ ] Machine lifecycle (C4): the pure decision function and its runner, tested; `devc down`
-      removes machine and volume (D2)
+- [ ] Machine lifecycle (C4): the pure decision function and its runner, tested; `devc prune`
+      sweeps orphaned machines and volumes (D2), with `--dry-run` and its help text
 
 ### Phase B — devc web (tell the user first; commit)
 
@@ -142,7 +149,8 @@ devc web (`devc/web/`):
 
 devc CLI and core:
 
-- `devc/main.ts` — hidden subcommands (`WEB_START_SUBCOMMAND` pattern) → `__hc-via` (C3); `down`.
+- `devc/main.ts` — hidden subcommands (`WEB_START_SUBCOMMAND` pattern) → `__hc-via` (C3); `prune`
+  (D2), `help.ts`'s `prune` text.
 - `devc-core/container.ts` — `connectionFor`, `dockerExecArgv`, `startContainer`'s `afterUp`.
 - `devc-core/overlay.ts` — `devcContributions`, `BASELINE_FEATURES`, `DEVC_CONFIG_FEATURE`,
   `bridgeMount` (the pattern for C5's mounts); `merged_config.ts` `projectKey`.
@@ -337,14 +345,14 @@ Machine names never start `devc-sbx-` (a slug `sbx` alone is fine: the hex follo
 A pure decision over `herdr-core machine ls --json` for one project, then `herdr-core` CLI calls
 (add and update need the CLI: `--install` is not in the API):
 
-| Machine for the project (name `N`, `via: true`, `target` ends with `__hc-via <quoted folder>`) | When                                                                        | Action                                                                  |
-| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| absent                                                                                         | container discovered running                                                | `machine add --name N --install --via V`                                |
-| present                                                                                        | after a container **start** (docker `start` event, or devc web's own start) | `machine update N` (a new container lacks the binary in `~/.local/bin`) |
-| `needs_update`                                                                                 | any listing                                                                 | `machine update N`                                                      |
-| `unreachable`, `why` contains `a different core answers there`                                 | any listing                                                                 | `machine rm N`, then add (G13)                                          |
-| name `N` taken by a machine whose target differs                                               | any                                                                         | no action; environment state `error` naming the conflict                |
-| project `down` (D2)                                                                            |                                                                             | `machine rm N`; remove the state volume                                 |
+| Machine for the project (name `N`, `via: true`, `target` ends with `__hc-via <quoted folder>`) | When                                                                        | Action                                                                                    |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| absent                                                                                         | container discovered running                                                | `machine add --name N --install --via V`                                                  |
+| present                                                                                        | after a container **start** (docker `start` event, or devc web's own start) | `machine update N` (a new container lacks the binary in `~/.local/bin`)                   |
+| `needs_update`                                                                                 | any listing                                                                 | `machine update N`                                                                        |
+| `unreachable`, `why` contains `a different core answers there`                                 | any listing                                                                 | `machine rm N`, then add (G13)                                                            |
+| name `N` taken by a machine whose target differs                                               | any                                                                         | no action; environment state `error` naming the conflict                                  |
+| project `down` / `stop` (D2)                                                                   |                                                                             | nothing; `devc prune` later removes the machine and volume of a project with no container |
 
 Machine state for the page is polled with `machine.list` (API) every 5 s while any client is
 connected, and at once after a call fails with `unavailable` (G11). Non-leaders only poll.
@@ -545,7 +553,9 @@ No `.gitignore` changes (nothing generated in the repo).
    container shows in the Herdr app with the same terminals.
 3. Rebuild the container: machine updated, **terminals' state kept** (volume); a container
    without baseline Features: `unreachable` → automatic rm + add.
-4. `devc down`: machine and volume gone. `stop` → `unreachable`; start → connected again.
+4. `devc down` / `stop` → `unreachable`; `up` / start → connected again with the terminals kept;
+   after `down`, `devc prune --dry-run` lists the machine and volume and `devc prune` removes
+   them.
 5. Agents: Claude Code and pi status in a container and a host project; Copilot, Codex,
    OpenCode: record which report OSC 7501 (G12).
 6. Terminal environment in a container terminal (`echo $CLAUDE_CONFIG_DIR`, in zsh and bash).

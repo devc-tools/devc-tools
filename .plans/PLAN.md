@@ -28,7 +28,7 @@ Completed).
 
 devc web:
 
-1. [devc-web-hc](devc-web-hc.md) — **ready** (2026-12-10; defaults D1–D5 for the user). devc web
+1. [devc-web-hc](devc-web-hc.md) — **ready** (2026-12-10; D1–D5 decided). devc web
    and devc-desktop on herdr-core, from [design/herdr-core-api.md](design/herdr-core-api.md)
    § 8: containers as machines on the Mac's default core through `devc __hc-via`, today's
    Herdr TUI sessions as herdr-core sessions one to one (short names), the page's renderer an
