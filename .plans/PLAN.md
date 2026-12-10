@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc web on devc-sbx" below in order. 1–6 are ready (5 after 1); 6 (herdr-core-api-survey) runs in the devcontainer, with a short last part on the Mac with the user. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
+Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc web on devc-sbx" below in order. 1–6 are ready (5 after 1); 6 (herdr-core-api-survey) runs in the devcontainer. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -39,9 +39,9 @@ stays as it is for devc containers.
    (`ghcr.io/devc-tools/devc-sbx-proxy:<version>`, amd64 and arm64), which it pulls; `install.sh` gains
    `sbx` (default on) and the release publishes `install-devc-sbx.sh`.
 6. [herdr-core-api-survey](herdr-core-api-survey.md) — **ready** (in the devcontainer, with a
-   loopback machine; a short last section on the Mac with the user). Maps every
-   Herdr TUI API use in devc web and devc-desktop to herdr-core; writes
-   `design/herdr-core-api.md`.
+   loopback machine). Machines are settled by the devc-sbx work; this answers the client side
+   (access, events, terminal I/O, agent status) and maps devc web's and devc-desktop's Herdr use
+   onto it; writes `design/herdr-core-api.md`.
 7. [devc-web-hc](devc-web-hc.md) — **not ready** (after 6). devc web and devc-desktop on the
    Mac's herdr-core, every environment an `hc` machine.
 8. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 2, 5 and 7). The `sandbox`

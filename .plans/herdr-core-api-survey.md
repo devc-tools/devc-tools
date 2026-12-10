@@ -1,84 +1,119 @@
-# herdr-core-api-survey — can devc web and devc-desktop run on herdr-core (`hc`)?
+# herdr-core-api-survey — what herdr-core offers a program like devc web
 
 devc web and devc-desktop drive the **Herdr TUI's server** today: devc web finds `herdr` in each
 environment, starts `herdr server` there and speaks its JSON API through
 `herdr remote-api-bridge` over `docker exec` (`devc/web/herdr_bridge.ts`); devc-desktop drives
 host terminals the same way (`devc-desktop/src/main/herdr.ts`). The decision (design decision 5)
 is to move everything to **herdr-core**: the Mac's own core, with every environment added as an
-`hc` machine (`--via` a command that execs into it), as devc-sbx already does for sandboxes.
+`hc` machine, as devc-sbx already does for sandboxes.
 
-This plan is a survey, not a build: it maps every Herdr API use in devc web and devc-desktop to
-herdr-core, finds the gaps, and writes the result down so [devc-web-hc](devc-web-hc.md) can be
-planned. Most of it runs in the devcontainer: install herdr-core's Linux build there (into
-`~/.local/bin`, never system-wide) and use a loopback machine (`hc machine add --via` a local
-command, as [archived/devc-sbx-herdr-core.md](archived/devc-sbx-herdr-core.md) did). The
-devcontainer has no Docker, so the few checks that need a real container, the Herdr app or
-devc-desktop are left for the Mac (last checklist section).
+**Machines are settled** (see "Already established"): how the Mac's core reaches a container,
+installs itself there and keeps its state, and that the Herdr app works with such machines. What
+is not known is the **client side**: what herdr-core offers a program other than the Herdr app
+(devc web's Deno server, devc-desktop) for listing, watching, reading, typing into and starting
+terminals, and for agent status. This survey answers that, maps every Herdr use in devc web and
+devc-desktop onto it, and writes the result down so [devc-web-hc](devc-web-hc.md) can be planned.
+
+It runs in the devcontainer: install herdr-core's Linux build into `~/.local/bin` (never
+system-wide) and add a loopback machine (`--via` a local command passing bytes both ways), as the
+session behind [devc-sbx-login-env](archived/devc-sbx-login-env.md) did. Read herdr-core's
+published source and docs (`crates/herdr-core/`, `docs/machines.md`, `docs/commands.md`) rather
+than guessing from `--help`.
 
 Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md).
-Background: [archived/devc-sbx-herdr-core.md](archived/devc-sbx-herdr-core.md) (what was
-established about herdr-core 0.1.23: `machine add --via`, `--install`, state, call-backs).
 
-**Status: ready** (2026-12-10); the Mac section needs the user.
+**Status: ready** (2026-12-10).
+
+## Already established (do not re-test)
+
+From [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md),
+[devc-sbx-herdr-auto-update](archived/devc-sbx-herdr-auto-update.md),
+[devc-sbx-login-env](archived/devc-sbx-login-env.md),
+[herdr-app-file-editor](herdr-app-file-editor.md), devc-sbx's README § Herdr, and the user's own
+use (herdr-core 0.1.23, Herdr app 0.1.20, 2026-12-07..10):
+
+- **Connecting machines:** `hc machine add --name N --install --via '<cmd>'`; the core runs
+  `<cmd> '<line>'` locally and the line runs on the machine (`… exec "$p" connect`). The command
+  must pass bytes both ways unchanged, write nothing of its own to stdout, ask nothing and take no
+  PTY. devc-sbx's is `'<devc-sbx> exec <name> -- sh -c'`; `up` adds (`herdr: auto`) or prints
+  it. Tested by the user: the Mac's core connected into a sandbox and the Herdr app used its
+  terminals.
+- **Install and update:** `--install` / `hc machine update N` copy or download the core into
+  `~/.local/bin/herdr-core` on the machine. A rebuilt container is `unreachable` until
+  `update`, which prints `<N> now runs hc <v>; its terminals kept running` (exit 0). devc-sbx's
+  `up` runs `update` itself on a listed machine.
+- **`hc machine ls --json`:** `{"machines":[{name, via, target, state, why, host, id, version,
+  …}]}`; usage errors are exit 2 with `{"error":…}` on stdout.
+- **State:** `${XDG_STATE_HOME:-~/.local/state}/herdr-core/<session>/`; sockets fall back into
+  it. devc-sbx keeps it on a per-sandbox volume. Terminals survive the local core stopping;
+  programs do not survive a container recreate; `--keep` terminals come back as a fresh shell in
+  their folder.
+- **Terminal environment:** programs start with only the core's own map (`env_clear`): the login
+  shell's exports, not `containerEnv`. devc-sbx fixes this with `/etc/profile.d` and `zshenv`
+  hooks.
+- **CLI verbs seen:** `hc run [--bg] --on M [--keep] [--name W] <cmd>`, `hc read M/W`,
+  `hc file edit --on M <path> --old … --new …`, `hc machine ls|add|update|rm`. Call-backs: a
+  machine may call `terminal.send|get|read|wait` only on local terminals that started work on it.
+- **The Herdr app:** spaces, tabs and splits are stored in each machine's core; its mods read
+  machine files with `readTextFile(path, { on })`; its API is described in
+  `~/.config/herdr-app/herdr.d.ts` and `AGENTS.md` on the Mac.
 
 ## Checklist
 
-### In the devcontainer
-
-- [ ] Install herdr-core's current Linux release into `~/.local/bin` (record the version); start
-      a local core; add a loopback machine
-- [ ] Inventory: every Herdr API method, event and CLI
-      call devc web and devc-desktop use, with the file and what it is for. Sources:
-      `devc/web/herdr_bridge.ts` (events, requests), `controllers.ts` (pane I/O),
-      `herdr_workspaces.ts`, `pane_sessions.ts`, `sessions.ts` (`RUNNING_SCRIPT`), `agents.ts`,
-      `server.ts` (`onAgentStatus`, snapshot use), `host_starts.ts` (the `devcd` session),
-      `devc/herdr.ts` (`devc herdr`), `devc-desktop/src/main/herdr.ts`, `pty.ts`
-- [ ] herdr-core's API surface — how a local program talks to the local core (socket, protocol,
-      auth), its methods and events. Sources: `hc --help` and subcommands, herdr-core's docs and
-      source if published, a captured session against the loopback machine
+- [ ] Install herdr-core's current Linux release into `~/.local/bin` (record the version and
+      what changed since 0.1.23); start a local core; add a loopback machine
+- [ ] Inventory: every Herdr TUI method, event and CLI call devc web and devc-desktop use, with
+      the file and what it is for. Sources: `devc/web/herdr_bridge.ts` (events, requests),
+      `controllers.ts` (pane I/O), `herdr_workspaces.ts`, `pane_sessions.ts`, `sessions.ts`
+      (`RUNNING_SCRIPT`), `agents.ts`, `server.ts` (`onAgentStatus`, snapshot use),
+      `host_starts.ts` (the `devcd` session), `devc/herdr.ts` (`devc herdr`),
+      `devc-desktop/src/main/herdr.ts`, `pty.ts`
+- [ ] **Client access.** How a local program talks to the local core: `hc` subcommands with
+      `--json` (one process per call), or the core's own socket and protocol (what `hc` itself
+      uses). Is either documented or meant for outside clients, and how stable is it? Any auth?
+- [ ] **Events.** Can a client subscribe to terminals being created, closed and changed (title,
+      folder, agent), on remote machines too, or must it poll?
+- [ ] **Terminal I/O for xterm.js.** Follow a terminal's output as it happens, send input,
+      resize, get the current screen and scrollback on attach, several viewers at once. Whether
+      `hc read` / `terminal.read|wait` cover it or a streaming attach exists
+- [ ] **Agent status.** Does herdr-core detect the agent in a terminal (`claude`, `pi`, …) and
+      report working / blocked / idle / done, for remote machines too? Test with Claude Code in a
+      loopback terminal. Which devc web code would it replace (`sessions.ts`'s process scan for
+      Claude session ids, `onAgentStatus`'s source)?
+- [ ] **Actions devc web takes.** Start a terminal with a command in a folder (the new-agent
+      button), type text into one (sending a task), close one, and group terminals the way devc
+      web's per-repo Herdr workspaces do (spaces? tabs?)
+- [ ] **Lifecycle as a client sees it**, simulated with the loopback machine (relay killed, state
+      removed): what a client is told when a machine goes unreachable, comes back, or needs an
+      update
+- [ ] **Host projects:** terminals on the local machine itself (no `--via`), replacing the
+      `devcd` session and devc-desktop's host terminals
 - [ ] For each inventory row: the herdr-core equivalent, or "gap", with a note
-- [ ] Agent status: does herdr-core report per-terminal agent (`claude`, `pi`, …) and status
-      (working / blocked / idle / done) for terminals on remote machines? Which of devc web's own
-      agent code would it replace (`sessions.ts`'s process scan for Claude session ids, say)?
-      Test with Claude Code running in a loopback machine's terminal
-- [ ] Terminal I/O for xterm.js: attach to a terminal's output stream, send input, resize,
-      scrollback/screen on attach, many viewers on one terminal
-- [ ] Machines: `hc machine add --via` for a devc container — what command (a non-interactive
-      `devc exec`-style relay that passes bytes unchanged and asks nothing), and for a host
-      project (the local machine itself); how a machine's terminals are grouped (spaces? per
-      project?) versus devc web's Herdr sessions and per-repo workspaces
-- [ ] Lifecycle, simulated with the loopback machine (its relay killed, its state removed):
-      what devc web would see when a container stops, is rebuilt or is removed; `needs_update`;
-      whether devc web or devc should run `hc machine update`
-- [ ] Write `.plans/design/herdr-core-api.md`: the mapping table, the gaps (each with a proposed
-      workaround or "ask Herdr upstream"), what code in devc web and devc-desktop goes away, and
-      the decisions [devc-web-hc](devc-web-hc.md) needs from the user
+- [ ] Write `.plans/design/herdr-core-api.md` (Contracts)
 - [ ] Update `devc-web-hc.md`'s open questions from the findings
 
-### On the Mac, with the user
-
-- [ ] A devc container and a sandbox as machines (`--via` through `docker exec`): bytes pass
-      unchanged, `--install` works, lifecycle as simulated
-- [ ] Concurrency: devc web, devc-desktop and the Herdr app all using the one local core
-- [ ] Add anything that differs to `.plans/design/herdr-core-api.md`
+Left for devc-web-hc's host checks, not this survey: a devc container as a machine (its `--via`
+relay is devc-web-hc's to build; the mechanics are the sandbox's), and devc web, devc-desktop and
+the Herdr app sharing one core.
 
 ## Contracts
 
 The output is `.plans/design/herdr-core-api.md` with these sections:
 
-1. **Versions** — herdr-core, Herdr app, Herdr TUI versions surveyed.
-2. **How to talk to the local core** — transport, framing, auth, one request vs. streams.
+1. **Versions** — herdr-core surveyed; what changed since 0.1.23.
+2. **Client access** — transport, framing, auth, stability; the recommended way for devc web.
 3. **Mapping** — a table: `devc use (file) | TUI API today | herdr-core equivalent | gap? | note`.
-4. **Agent status** — what herdr-core reports and what devc code it replaces.
-5. **Machines** — the `--via` command per environment kind, grouping, lifecycle.
+4. **Terminal I/O and events** — what a browser terminal can be built on.
+5. **Agent status** — what herdr-core reports and what devc code it replaces.
 6. **Removable code** — files and functions that go when the move is done.
-7. **Gaps and decisions** — numbered, each with a recommendation.
+7. **Gaps and decisions** — numbered, each with a recommendation (a workaround, or "ask Herdr
+   upstream").
 
 ## Concept boundaries
 
 - **Herdr TUI** (`herdr`, `herdr server`, sessions, workspaces, `remote-api-bridge`) vs.
-  **herdr-core** (`herdr-core`, `hc`, machines, the Herdr app). The survey keeps the two
-  vocabularies apart in its table.
+  **herdr-core** (`herdr-core`, `hc`, machines, spaces) vs. **the Herdr app** (`herdr-app`, the
+  Mac GUI and its mods). The survey keeps the three vocabularies apart.
 - devc-sbx's `herdr` config key (`prompt`/`auto`/`off`) is about adding the herdr-core machine;
   it is already herdr-core.
 
