@@ -85,8 +85,8 @@ First what makes devc-sbx installable on its own, then devc web (decided with th
 | - | --------------------------------------------------------------------------- | ----------------- |
 | 1 | [shared-devcontainer-selfexec](../archived/shared-devcontainer-selfexec.md) | done (2026-12-10) |
 | 2 | [devc-sbx-install](../archived/devc-sbx-install.md)                         | done (2026-12-10) |
-| 3 | [herdr-core-api-survey](../herdr-core-api-survey.md)                        | yes               |
-| 4 | [devc-web-hc](../devc-web-hc.md)                                            | after 3           |
+| 3 | [herdr-core-api-survey](../archived/herdr-core-api-survey.md)               | done (2026-12-10) |
+| 4 | [devc-web-hc](../devc-web-hc.md)                                            | to be rewritten   |
 | 5 | [devc-web-host-keepawake](../devc-web-host-keepawake.md)                    | after 4           |
 | 6 | [devc-sbx-json-surface](../devc-sbx-json-surface.md)                        | yes               |
 | 7 | [devc-web-sandboxes](../devc-web-sandboxes.md)                              | after 2, 4 and 6  |

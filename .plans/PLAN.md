@@ -28,20 +28,18 @@ Completed).
 
 devc web:
 
-1. [herdr-core-api-survey](herdr-core-api-survey.md) — **ready** (in the devcontainer, with a
-   loopback machine). Machines are settled by the devc-sbx work; this answers the client side
-   (access, events, terminal I/O, agent status) and maps devc web's and devc-desktop's Herdr use
-   onto it; writes `design/herdr-core-api.md`.
-2. [devc-web-hc](devc-web-hc.md) — **not ready** (after 1). devc web and devc-desktop on the
-   Mac's herdr-core, every environment an `hc` machine.
-3. [devc-web-host-keepawake](devc-web-host-keepawake.md) — **after 2** (defaults D1–D5). The
+1. [devc-web-hc](devc-web-hc.md) — **not ready**: rewrite it into a ready plan from
+   [design/herdr-core-api.md](design/herdr-core-api.md) (the survey's result; take its gaps
+   G1–G14 to the user). devc web and devc-desktop on the Mac's herdr-core, every environment an
+   `hc` machine.
+2. [devc-web-host-keepawake](devc-web-host-keepawake.md) — **after 1** (defaults D1–D5). The
    leader devc web server also runs `caffeinate` while any agent is working, from herdr-core's
    agent status, covering sandboxes and host projects; the bridge's keep-awake is unchanged.
-4. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready** (its prerequisite
+3. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready** (its prerequisite
    [devc-sbx-github-profiles](archived/devc-sbx-github-profiles.md) is done, 2026-12-10: its
    `githubRepos` may hold `owner/<prefix>*` patterns). `devc-sbx ls --json` and
    `devc-sbx connection [NAME]`, versioned JSON for devc web.
-5. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 2 and 4; its third
+4. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 1 and 3; its third
    prerequisite, devc-sbx-install, is done). The
    `sandbox` environment kind: discovery by label, exec via `devc-sbx connection`, in-sandbox
    git status, PR recipes and `git push` through the proxy.
@@ -280,6 +278,15 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 
 ### Completed
 
+- [herdr-core-api-survey](archived/herdr-core-api-survey.md) (2026-12-10): what herdr-core
+  (0.1.23, unchanged since the devc-sbx plans) offers devc web and devc-desktop, measured in the
+  devcontainer with a loopback machine and written up in
+  [design/herdr-core-api.md](design/herdr-core-api.md): a documented, growth-only JSON-RPC API on
+  the user's Unix socket (no auth; framed mode for attach); events for terminals on every machine
+  but none for machine state; raw-output attach with many viewers; agent status only from OSC
+  7501 (Claude Code and pi report it: idle, working, done, blocked with kind). Every Herdr TUI use
+  in devc web and devc-desktop mapped; gaps G1–G14 (no rename, no workspaces, no focus, renderer
+  rewrite, terminal environment, …) with recommendations, for the user. No host checks.
 - [devc-sbx-install](archived/devc-sbx-install.md) (2026-12-10): devc-sbx as a `deno compile`
   binary released with devc-tools for the four targets (VERSION in lockstep, `--version` with
   build info); `install.sh` installs it by default (`sbx`) and the release publishes
