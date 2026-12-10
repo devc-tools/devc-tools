@@ -9,7 +9,7 @@ no sandbox kind and nothing else changes.
 Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decisions 1, 2, 7, 8).
 
 **Status: not ready** — after [devc-sbx-json-surface](devc-sbx-json-surface.md) (the JSON it
-reads) and [devc-web-hc](devc-web-hc.md) (terminals through herdr-core; the sandbox's machine is
+reads), [devc-sbx-install](devc-sbx-install.md) (a `devc-sbx` on `PATH`) and [devc-web-hc](devc-web-hc.md) (terminals through herdr-core; the sandbox's machine is
 `devc-sbx-<name>`, which devc-sbx already adds). The contracts below are settled; the terminal
 side waits for devc-web-hc. Re-check the Environment interface against devc-web-hc's result
 before building.
@@ -44,18 +44,16 @@ before building.
    (`host_starts.ts`, or its devc-web-hc successor), so a start outlives a devc web restart.
    `caps`: `stop: true` (`devc-sbx down`), `down: false` (`devc-sbx rm` asks and lists unpushed
    work; it stays in the terminal), `containerPaths: true`.
-10. **Finding devc-sbx:** `$DEVC_SBX` if set (an argv prefix, e.g.
-    `deno run -A /path/devc-sbx/cli/main.ts`), else `devc-sbx` on `PATH`. (Today devc-sbx is a
-    shell function from `scripts/bash_aliases.sh`, which devc web cannot see; the user sets
-    `DEVC_SBX` or installs a compiled `devc-sbx` — see open question 1.)
+10. **Finding devc-sbx:** `devc-sbx` on `PATH` (installed by
+    [devc-sbx-install](devc-sbx-install.md); devc web also tries the login shell's `PATH`, as
+    devc-desktop does for `devc`). `$DEVC_SBX`, when set, overrides it with an argv prefix (e.g.
+    `deno run -A /path/devc-sbx/cli/main.ts`) for running devc-sbx from a checkout.
 
 ## Open questions
 
-1. A compiled `devc-sbx` binary and `install.sh` installing it next to `devc`, so no `DEVC_SBX`
-   is needed — in this plan or its own.
-2. Starting a sandbox that has no record yet (a home made by `init` but never `up`): offered from
+1. Starting a sandbox that has no record yet (a home made by `init` but never `up`): offered from
    the page (needs a list of homes devc web can see), or only after a first `devc-sbx up`.
-3. `show` and `task-add` from sandboxes wait for [devc-web-outbox](devc-web-outbox.md).
+2. `show` and `task-add` from sandboxes wait for [devc-web-outbox](devc-web-outbox.md).
 
 ## Touchpoints
 

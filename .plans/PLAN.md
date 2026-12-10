@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc web on devc-sbx" below in order. 1–4 are ready and independent; 5 (herdr-core-api-survey) runs on the Mac with the user. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
+Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc web on devc-sbx" below in order. 1–5 are ready (5 after 1); 6 (herdr-core-api-survey) runs on the Mac with the user. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -18,9 +18,9 @@ Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-w
 #### devc web on devc-sbx
 
 Decided with the user on 2026-12-10, in this order; see
-[design/devc-web-sandboxes.md](design/devc-web-sandboxes.md). devc-sbx stays standalone; devc web
-uses it as a program; Herdr moves to herdr-core everywhere; devc-bridge keeps only devc
-containers' GitHub commands.
+[design/devc-web-sandboxes.md](design/devc-web-sandboxes.md). devc-sbx stays standalone and
+installable; devc web uses it as a program; Herdr moves to herdr-core everywhere; devc-bridge
+stays as it is for devc containers.
 
 1. [shared-devcontainer-selfexec](shared-devcontainer-selfexec.md) — **ready.** The embedded
    devcontainer CLI runner moves from `devc/` to a top-level `devcontainer-selfexec/` module
@@ -30,21 +30,23 @@ containers' GitHub commands.
    for), versioned JSON for devc web.
 3. [core-git-files-split](core-git-files-split.md) — **ready.** The git-as-data helpers
    (`gitHubRepoOf`, `parseOriginUrl`, …) move out of `devc-core/bridge.ts` into
-   `devc-core/git_files.ts`, so the bridge module can later go with the bridge.
+   `devc-core/git_files.ts`.
 4. [devc-web-host-keepawake](devc-web-host-keepawake.md) — **ready (defaults D1–D5).** The
-   leader devc web server runs `caffeinate` while any agent is working (Herdr agent status, 5 min
-   grace); devc-bridge's `ping`/`caffeinate` are removed. Supersedes keepawake-ping-telemetry.
-5. [herdr-core-api-survey](herdr-core-api-survey.md) — **on the Mac, with the user.** Maps every
+   leader devc web server also runs `caffeinate` while any agent is working (Herdr agent status,
+   5 min grace), covering sandboxes and host projects; the bridge's keep-awake is unchanged.
+5. [devc-sbx-install](devc-sbx-install.md) — **ready (defaults D1–D3), after 1.** devc-sbx as a
+   compiled, released binary (proxy source embedded, image built locally); `install.sh` gains
+   `sbx` (default on) and the release publishes `install-devc-sbx.sh`.
+6. [herdr-core-api-survey](herdr-core-api-survey.md) — **on the Mac, with the user.** Maps every
    Herdr TUI API use in devc web and devc-desktop to herdr-core; writes
    `design/herdr-core-api.md`.
-6. [devc-web-hc](devc-web-hc.md) — **not ready** (after 5). devc web and devc-desktop on the
+7. [devc-web-hc](devc-web-hc.md) — **not ready** (after 6). devc web and devc-desktop on the
    Mac's herdr-core, every environment an `hc` machine.
-7. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 2 and 6). The `sandbox`
+8. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 2, 5 and 7). The `sandbox`
    environment kind: discovery by label, exec via `devc-sbx connection`, in-sandbox git status,
    PR recipes and `git push` through the proxy.
-8. [devc-web-outbox](devc-web-outbox.md) — **not ready** (D1–D4 open). `task-add` and `show`
-   through an outbox in the environment that devc web reads over exec; `task-add` leaves the
-   bridge, and devc-show is built on it.
+9. [devc-web-outbox](devc-web-outbox.md) — **not ready** (D0–D4 open). `task-add` and `show`
+   through an outbox in the environment that devc web reads over exec; devc-show is built on it.
 
 #### Other
 
@@ -61,8 +63,7 @@ containers' GitHub commands.
   `devc status` reports `MISMATCH`, and the bridge refuses grants. Step 0 measures the
   mechanism on a host first. Surviving the rewrite is left to a later plan.
 
-- [keepawake-ping-telemetry](keepawake-ping-telemetry.md) — **to be superseded by
-  devc-web-host-keepawake** (no pings left to measure); do not build. Record every keepawake ping
+- [keepawake-ping-telemetry](keepawake-ping-telemetry.md) — record every keepawake ping
   and report the distribution of gaps between them, so
   `DEVC_BRIDGE_KEEPAWAKE_IDLE_MS` can be set from measurement rather than the
   inherited 300 000. Opt-in via `DEVC_BRIDGE_PING_LOG`; unset means no file is

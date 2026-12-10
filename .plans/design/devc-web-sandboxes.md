@@ -6,7 +6,8 @@ at the end, in the order to build them.
 
 ## Decisions
 
-1. **devc-sbx stays standalone.** It never needs devc, devc web or devc-desktop installed, and
+1. **devc-sbx stays standalone, and is installable.** It ships as a compiled binary with its own
+   installer, and devc-tools' installer includes it (devc-sbx-install). It never needs devc, devc web or devc-desktop installed, and
    never imports from `devc/`. devc web uses devc-sbx **as a program** (`devc-sbx …` and its
    JSON output), never as a library: devc never requires devc-sbx. devc web shows sandboxes when
    devc-sbx can be found and shows none, without an error, when it can't.
@@ -34,15 +35,16 @@ at the end, in the order to build them.
    (`--via` a command that execs into it). This removes the per-environment Herdr plumbing
    (finding `herdr` in a container, starting `herdr server` there, relaying its API over
    `docker exec`) and gives sandboxes terminals for free. A survey of herdr-core's API comes first.
-6. **devc-bridge is kept for devc containers' GitHub commands only** (`gh-push`, `gh-doctor`,
-   `gh-pr-*`), behind the existing `PrBackend` seam. Every other bridge feature gets one new
-   mechanism that serves every environment kind, and leaves the bridge:
-   - keep-awake (`ping`, `caffeinate`): devc web runs `caffeinate` on the Mac from the agent
-     status it already receives;
+6. **devc-bridge stays for devc containers, as it is.** Nothing is removed from it. Where it
+   cannot reach (sandboxes; host projects have no bridge either), devc web provides the same
+   feature its own way:
+   - keep-awake: devc web runs `caffeinate` on the Mac from the agent status it already
+     receives (for every kind; a second `caffeinate` beside the bridge's is harmless). The
+     bridge's keep-awake stays because it works without devc web running.
    - `task-add` and `show`: an outbox inside the environment that devc web reads over its exec
-     path (no network, no token; works in volume mode).
-     The bridge can then be deleted whenever agent work stops happening in devc containers. That
-     is not scheduled.
+     path (no network, no token; works in volume mode). Whether devc containers also move to it
+     is devc-web-outbox's D0.
+     Removing the bridge is not planned.
 7. **Sandboxes get GitHub through the proxy only.** PR review runs the same `gh-pr-*` recipes in
    the sandbox with its own `gh` (placeholder token; the proxy's `allow` groups decide); Push is
    `git push` in the sandbox (the proxy's push, tag and workflow rules decide). devc web adds no
@@ -79,17 +81,17 @@ devc web (on the Mac)
 
 ## Build order
 
-| # | Plan                                                               | Ready                     |
-| - | ------------------------------------------------------------------ | ------------------------- |
-| 1 | [shared-devcontainer-selfexec](../shared-devcontainer-selfexec.md) | yes                       |
-| 2 | [devc-sbx-json-surface](../devc-sbx-json-surface.md)               | yes                       |
-| 3 | [core-git-files-split](../core-git-files-split.md)                 | yes                       |
-| 4 | [devc-web-host-keepawake](../devc-web-host-keepawake.md)           | yes                       |
-| 5 | [herdr-core-api-survey](../herdr-core-api-survey.md)               | on the Mac, with the user |
-| 6 | [devc-web-hc](../devc-web-hc.md)                                   | after 5                   |
-| 7 | [devc-web-sandboxes](../devc-web-sandboxes.md)                     | after 2 and 6             |
-| 8 | [devc-web-outbox](../devc-web-outbox.md)                           | decisions open            |
+| # | Plan                                                               | Ready                         |
+| - | ------------------------------------------------------------------ | ----------------------------- |
+| 1 | [shared-devcontainer-selfexec](../shared-devcontainer-selfexec.md) | yes                           |
+| 2 | [devc-sbx-json-surface](../devc-sbx-json-surface.md)               | yes                           |
+| 3 | [core-git-files-split](../core-git-files-split.md)                 | yes                           |
+| 4 | [devc-web-host-keepawake](../devc-web-host-keepawake.md)           | yes                           |
+| 5 | [devc-sbx-install](../devc-sbx-install.md)                         | yes (defaults D1–D3), after 1 |
+| 6 | [herdr-core-api-survey](../herdr-core-api-survey.md)               | on the Mac, with the user     |
+| 7 | [devc-web-hc](../devc-web-hc.md)                                   | after 6                       |
+| 8 | [devc-web-sandboxes](../devc-web-sandboxes.md)                     | after 2, 5 and 7              |
+| 9 | [devc-web-outbox](../devc-web-outbox.md)                           | decisions open                |
 
-1–4 have no dependencies on each other or on the survey, so they can be built while the survey
-waits for the Mac. Later, not written: removing devc-bridge (after 4 and 8, once devc containers
-no longer need its GitHub commands).
+1–5 do not depend on the survey, so they can be built while it waits for the Mac (5 after 1,
+whose module it compiles).

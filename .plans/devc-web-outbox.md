@@ -3,8 +3,8 @@
 An agent asks devc web for two things today, both through devc-bridge over TCP to the Mac:
 `task-add` (add a task to devc web's list; built, see [bridge-task-add](bridge-task-add.md)) and
 `show` (open a file or diff at lines in devc web; planned, see [devc-show](devc-show.md)).
-Sandboxes cannot reach the bridge, and the bridge is to be left with GitHub commands only
-(design decision 6).
+Sandboxes cannot reach the bridge. devc-bridge stays as it is for devc containers (design
+decision 6).
 
 Replacement: **an outbox inside the environment.** The agent runs a small command that writes a
 request file into a folder in its own environment; devc web, which already execs into every
@@ -14,12 +14,19 @@ project.
 
 Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md).
 
-**Status: not ready** — decisions D1–D4 are the user's. After them, it can be built before or
+**Status: not ready** — decisions D0–D4 are the user's. After them, it can be built before or
 after devc-web-sandboxes (it covers devc containers and host projects on its own). devc-show
 should be built on this transport rather than on the bridge: update devc-show before building
 either.
 
 ## Decisions for the user (recommendations first)
+
+- **D0. Which environments use the outbox.** Recommended: **every kind** (devc containers,
+  sandboxes, host projects), so agents have one command for `task-add` and `show` wherever they
+  run, and devc-show is built once. The bridge's `task-add` then stays only until the user's
+  agent instructions name the new command, and is removed after. Alternative: sandboxes and host
+  projects only, devc containers keep `devc-bridge task-add` and get `devc-bridge show` (two
+  commands for the same thing, chosen by where the agent runs).
 
 - **D1. The command agents run, and how it gets there.** Recommended: one small POSIX `sh`
   script, `devc-outbox` (`devc-outbox task-add [--repo PATH] TEXT`,
@@ -53,8 +60,9 @@ either.
 
 ## devc-bridge afterwards
 
-`task-add` leaves the bridge (host `task_add.ts`, the capability, the client's help) once the
-outbox has shipped; `show` is never added to it. The bridge is then GitHub commands only.
+With D0 as recommended: `task-add` leaves the bridge (host `task_add.ts`, the capability, the
+client's help) once the outbox has shipped, and `show` is never added to it. Keep-awake and the
+GitHub commands stay.
 
 ## Touchpoints
 

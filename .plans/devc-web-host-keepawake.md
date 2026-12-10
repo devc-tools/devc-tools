@@ -6,12 +6,14 @@ Today the Mac stays awake through devc-bridge: Claude Code hooks in each contain
 `host.docker.internal`), and the hooks are wiring the user must maintain per agent.
 
 devc web already receives every pane's agent status from Herdr (`pane.agent_status_changed` →
-`onAgentStatus` in `server.ts`), for every environment kind. After this plan **devc web runs
-`caffeinate` itself while any agent anywhere is working**, and devc-bridge's keep-awake
-(`ping`, `caffeinate`, the keepawake state machine) is removed.
+`onAgentStatus` in `server.ts`), for every environment kind. After this plan **devc web also
+runs `caffeinate` while any agent anywhere is working**. That covers sandboxes and host
+projects, which have no bridge. devc-bridge's keep-awake stays as it is for devc containers: it
+works without devc web running, which devc web's cannot (decided with the user 2026-12-10).
+Both may hold `caffeinate` at once; that is harmless.
 
-Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decision 6). Supersedes
-[keepawake-ping-telemetry](keepawake-ping-telemetry.md) (there are no pings left to measure).
+Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decision 6).
+[keepawake-ping-telemetry](keepawake-ping-telemetry.md) (the bridge's idle timeout) is unaffected.
 
 **Status: ready** (2026-12-10), with the defaults below; the user may change any of them before
 it is built.
@@ -28,10 +30,11 @@ it is built.
 - **D3. macOS only:** `caffeinate -dims` (the flags devc-bridge uses; its README explains them),
   run as a child of the server and killed when the period ends, the server stops leading, or the
   server exits. On other platforms nothing runs and the state is reported as unavailable.
-- **D4. No devc web, no keep-awake.** The Mac is kept awake only while a devc web server runs
-  (the CLI's or devc-desktop's). Accepted: devc web is how agents are run.
-- **D5. devc-bridge's keep-awake is removed outright**, not kept beside: one mechanism per
-  feature. The user removes the `devc-bridge ping` hooks from their Claude settings (host check).
+- **D4. No devc web, no keep-awake for sandboxes and host projects.** Accepted: sandboxes are
+  run from devc web. devc containers keep the bridge's keep-awake, which needs no devc web.
+- **D5. devc-bridge's keep-awake is kept** (decided with the user 2026-12-10). devc web does not
+  skip devc containers: its rule is the same for every kind, and a second `caffeinate` changes
+  nothing.
 
 ## Checklist
 
@@ -44,27 +47,12 @@ it is built.
       working; it is started and stopped with leadership (where the task queues are)
 - [ ] The leader writes `keepawake.json`; every server watches it (Contracts)
 - [ ] Protocol: a `keepawake` message (Contracts), sent on change and to each new client
-- [ ] The page shows devc web's own keep-awake state where it showed the bridge's `caffeinate`
-      marker (`static/lib/host_status.js`, `static/host-status.js`, `static/client.js`); the
-      bridge's `active` markers are no longer shown
+- [ ] The page shows devc web's own keep-awake state beside the bridge's `caffeinate` marker
+      (`static/lib/host_status.js`, `static/host-status.js`, `static/client.js`): awake when
+      either holds it, with which one in the tooltip
 - [ ] Tests: working starts it; idle after working stops it only after the grace period; a new
       working pane during the grace period cancels the stop; a removed environment counts as not
       working; losing leadership stops it; non-darwin never spawns
-
-### devc-bridge
-
-- [ ] Remove the reserved `ping` command and the `caffeinate` built-in: host
-      (`devc-bridge/host/core.ts`, `keepawake.ts`, `config.ts`, `main.ts`, `tray.ts` as they use
-      them) and client (`devc-bridge/client/devc-bridge.ts` help text)
-- [ ] Remove `DEVC_BRIDGE_KEEPAWAKE_*` settings and the README sections on keep-awake and on
-      wiring `ping` into Claude Code hooks; say keep-awake is devc web's
-- [ ] Remove or update the tests that cover them (`devc-bridge/host/tests/`, `devc-bridge/tests/`)
-- [ ] `features/devc-bridge/README.md`: drop `ping` from its examples (use `echo`)
-
-### Plans
-
-- [ ] `keepawake-ping-telemetry.md`: status line says superseded by this plan; `PLAN.md` moves it
-      out of Pending into Completed as superseded
 
 - [ ] Validation passes
 
@@ -77,8 +65,8 @@ it is built.
 - `devc/web/bridge_status.ts` — reads devc-bridge's pidfile and state markers; keeps reporting
   whether the bridge runs (`running`).
 - `devc/web/protocol.ts` — server → page message types.
-- `devc-bridge/host/keepawake.ts` — the state machine being removed; its `-dims` reasoning moves
-  into `devc/web/keepawake.ts`'s header.
+- `devc-bridge/host/keepawake.ts` — the bridge's state machine, unchanged; its `-dims` reasoning
+  is the reference for `devc/web/keepawake.ts`.
 
 ## Contracts
 
@@ -95,18 +83,14 @@ it is built.
 
 - `keepawake.ts` (devc web) is not `activity.ts` (the time log) nor `usage.ts` (rate limits). It
   reads the same agent status events; it does not write the activity log.
-- `bridge_status.ts` keeps meaning "is devc-bridge running"; it no longer implies keep-awake.
+- `bridge_status.ts` keeps reporting the bridge (running, its `caffeinate` marker); devc web's
+  own state is a separate message.
 
 ## Validation
 
 - In `devc/`: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test`.
-- In `devc-bridge/host/` and `devc-bridge/client/`: `deno task check` and their tests
-  (`deno task test` where defined).
-- `grep -rn "devc-bridge ping\|KEEPAWAKE" --exclude-dir=archived --exclude-dir=node_modules .`
-  finds nothing outside `.plans/` history.
 
 ## Host checks
 
-- [ ] Remove `devc-bridge ping` from Claude Code hooks (user settings and any project settings)
-- [ ] With devc web running on the Mac, start an agent turn: `pmset -g assertions` lists
+- [ ] With devc web running on the Mac, start an agent turn in a sandbox (or a host project): `pmset -g assertions` lists
       `caffeinate`; 5 minutes after the turn ends it is gone; the page shows on, then off
