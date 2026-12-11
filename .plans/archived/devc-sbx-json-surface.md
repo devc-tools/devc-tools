@@ -1,13 +1,19 @@
 # devc-sbx-json-surface — `ls --json` and `connection`, for programs that drive devc-sbx
 
 devc web uses devc-sbx as a program, never as a library
-([design/devc-web-sandboxes.md](design/devc-web-sandboxes.md), decision 1). It needs two things
+([design/devc-web-sandboxes.md](../design/devc-web-sandboxes.md), decision 1). It needs two things
 it cannot get from today's human-readable output: the list of sandboxes, and how to exec into a
 running one plus which GitHub repos it lists. This plan adds both as versioned JSON on stdout.
 Nothing in devc changes here; devc-web-sandboxes is the consumer.
 
-**Status: ready** (2026-12-10). Its prerequisite
-[devc-sbx-github-profiles](archived/devc-sbx-github-profiles.md) is done (2026-12-10): that plan lets a `services.github.repos` key end in `*` (`acme/*`), which `githubRepos` reports.
+**Status: done** (2026-12-11). Its prerequisite
+[devc-sbx-github-profiles](devc-sbx-github-profiles.md) was done (2026-12-10): that plan lets a `services.github.repos` key end in `*` (`acme/*`), which `githubRepos` reports.
+
+**As built:** both documents are compact one-line JSON. `docker ps` now passes `--no-trunc`, so
+every container id devc-sbx uses (also `exec`'s) is the full one. `connection`'s `mode`, `home`
+and `folder` are `null` in the one case the contract left open: a running sandbox whose record
+is damaged (its containers exist, `exec` works). Host checks are in
+[devc-sbx-host-tests.md](../devc-sbx-host-tests.md).
 
 ## Checklist
 
@@ -120,7 +126,7 @@ resolves it (`sandboxName`). Always JSON; there is no human form.
 
 In `devc-sbx/cli/`: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test`.
 
-## Host checks (add to `.plans/devc-sbx-host-tests.md`)
+## Host checks (added to `.plans/devc-sbx-host-tests.md`)
 
 - [ ] `devc-sbx ls --json | jq .` with a running and a stopped sandbox: states and ids right
 - [ ] `devc-sbx connection <n> | jq .`, then

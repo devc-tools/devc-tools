@@ -211,3 +211,10 @@ names the method and path). `up` applies a changed `allow` to a running sandbox.
       `devc-sbx-proxy:dev`, then the released binary): `devc-sbx status` and `up` list
       `proxy image is …; the sandbox's proxy runs …` under `needs build:`; `devc-sbx build` moves
       the proxy to the new image and the item is gone
+
+## JSON for programs ([devc-sbx-json-surface](archived/devc-sbx-json-surface.md))
+
+- [ ] `devc-sbx ls --json | jq .` with a running and a stopped sandbox: states and ids right
+      (`containerId` the full id `docker ps --no-trunc` shows)
+- [ ] `devc-sbx connection <n> | jq .`, then
+      `docker exec -u <remoteUser> -w <remoteWorkspaceFolder> <containerId> pwd` works

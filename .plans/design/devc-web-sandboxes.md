@@ -88,8 +88,8 @@ First what makes devc-sbx installable on its own, then devc web (decided with th
 | 3 | [herdr-core-api-survey](../archived/herdr-core-api-survey.md)               | done (2026-12-10) |
 | 4 | [devc-web-hc](../archived/devc-web-hc.md)                                   | yes               |
 | 5 | [devc-web-host-keepawake](../archived/devc-web-host-keepawake.md)           | after 4           |
-| 6 | [devc-sbx-json-surface](../devc-sbx-json-surface.md)                        | yes               |
-| 7 | [devc-web-sandboxes](../devc-web-sandboxes.md)                              | after 2, 4 and 6  |
+| 6 | [devc-sbx-json-surface](../archived/devc-sbx-json-surface.md)               | done (2026-12-11) |
+| 7 | [devc-web-sandboxes](../devc-web-sandboxes.md)                              | yes               |
 
 Any time: [core-git-files-split](../core-git-files-split.md) (devc only). Deferred, not
 designed: [devc-web-outbox](../devc-web-outbox.md) (`task-add` and `show` from sandboxes).

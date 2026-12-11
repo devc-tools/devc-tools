@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc-sbx installable, then devc web on devc-sbx" below in order: devc-sbx is installable ([devc-sbx-install](archived/devc-sbx-install.md) done, 2026-12-10; its release-side checks wait for the first release), and devc web runs on herdr-core ([devc-web-hc](archived/devc-web-hc.md) done, 2026-12-10; its host checks are the user's), and devc web keeps the Mac awake while agents work ([devc-web-host-keepawake](archived/devc-web-host-keepawake.md) done, 2026-12-10; its host check is the user's); devc-sbx-json-surface next. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
+Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc-sbx installable, then devc web on devc-sbx" below in order: devc-sbx is installable ([devc-sbx-install](archived/devc-sbx-install.md) done, 2026-12-10; its release-side checks wait for the first release), and devc web runs on herdr-core ([devc-web-hc](archived/devc-web-hc.md) done, 2026-12-10; its host checks are the user's), and devc web keeps the Mac awake while agents work ([devc-web-host-keepawake](archived/devc-web-host-keepawake.md) done, 2026-12-10; its host check is the user's); devc-sbx ls --json and connection exist ([devc-sbx-json-surface](archived/devc-sbx-json-surface.md) done, 2026-12-11; its host checks are the user's); [devc-web-sandboxes](devc-web-sandboxes.md) next, now ready. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -32,12 +32,10 @@ Completed).
 
 devc web:
 
-1. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready** (its prerequisite
-   [devc-sbx-github-profiles](archived/devc-sbx-github-profiles.md) is done, 2026-12-10: its
-   `githubRepos` may hold `owner/<prefix>*` patterns). `devc-sbx ls --json` and
-   `devc-sbx connection [NAME]`, versioned JSON for devc web.
-2. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 1; its other
-   prerequisites, devc-web-hc and devc-sbx-install, are done). The
+1. devc-sbx-json-surface: done — [devc-sbx-json-surface](archived/devc-sbx-json-surface.md)
+   (2026-12-11; see Completed).
+2. [devc-web-sandboxes](devc-web-sandboxes.md) — **ready** (2026-12-11; its prerequisites
+   devc-sbx-json-surface, devc-web-hc and devc-sbx-install are done). The
    `sandbox` environment kind: discovery by label, exec via `devc-sbx connection`, in-sandbox
    git status, PR recipes and `git push` through the proxy.
 
@@ -275,6 +273,12 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 
 ### Completed
 
+- [devc-sbx-json-surface](archived/devc-sbx-json-surface.md) (2026-12-11): `devc-sbx ls --json`
+  and `devc-sbx connection [NAME]` print one versioned JSON document (`version: 1`) for programs
+  such as devc web: the sandboxes with state and full container id, and how to exec into a
+  running one plus its `githubRepos` (the applied `services.github.repos` keys, patterns as
+  written). `docker ps` ids are now untruncated; README has a "For programs" section. Host
+  checks for the user are in [devc-sbx-host-tests.md](devc-sbx-host-tests.md).
 - [devc-web-host-keepawake](archived/devc-web-host-keepawake.md) (2026-12-10): devc web keeps
   the Mac awake while agents work, for every environment kind (sandboxes and host projects have
   no devc-bridge). New `devc/web/keepawake.ts` (`HostKeepawake`, injected clock and spawn) tracks

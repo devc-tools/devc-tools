@@ -8,8 +8,8 @@ no sandbox kind and nothing else changes.
 
 Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decisions 1, 2, 7, 8).
 
-**Status: not ready** — after [devc-sbx-json-surface](devc-sbx-json-surface.md) (the JSON it
-reads), [devc-sbx-install](archived/devc-sbx-install.md) (a `devc-sbx` on `PATH`; done
+**Status: ready** (2026-12-11) — its prerequisites are done: [devc-sbx-json-surface](archived/devc-sbx-json-surface.md) (the JSON it
+reads; done 2026-12-11), [devc-sbx-install](archived/devc-sbx-install.md) (a `devc-sbx` on `PATH`; done
 2026-12-10) and [devc-web-hc](archived/devc-web-hc.md) (terminals through herdr-core; the sandbox's machine is
 `devc-sbx-<name>`, which devc-sbx already adds). The contracts below are settled; the terminal
 side waits for devc-web-hc. Re-check the Environment interface against devc-web-hc's result
