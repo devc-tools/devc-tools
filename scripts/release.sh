@@ -601,7 +601,7 @@ handle_failed_run() {
       confirm "Delete tag $tag here and on $REMOTE?" || die "stopped"
       git push --quiet "$REMOTE" ":refs/tags/$tag" || die "deleting $tag on $REMOTE failed"
       if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then git tag -d "$tag" > /dev/null; fi
-      ok "deleted $tag. Commit the fix, then 'release.sh run' tags the new HEAD."
+      ok "deleted $tag. Commit a fix if one is needed; 'release.sh run' then tags HEAD."
       exit 0
       ;;
     *) die "stopped. 'release.sh run' picks it back up." ;;
