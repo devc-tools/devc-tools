@@ -67,7 +67,7 @@ const SUBJECT_MAX = 500;
 const AUTHOR_MAX = 200;
 
 // `%s` and `%an` hold no NUL or newline: git folds a subject's lines and cleans a name.
-const LOG_ARGS = [
+export const LOG_ARGS = [
   'log',
   '--no-show-signature',
   '--no-color',

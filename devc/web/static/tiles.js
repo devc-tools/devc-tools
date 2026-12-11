@@ -6259,11 +6259,18 @@ function updateOverlay(tileId) {
     else if (!c) {
       const p = projects.get(ref.localFolder);
       const host = p?.environment === 'host';
+      const sandbox = p?.environment === 'sandbox';
       if (p?.starting) {
-        message = host ? 'Starting session…' : 'Starting container…';
+        message = host
+          ? 'Starting session…'
+          : sandbox
+          ? 'Starting sandbox…'
+          : 'Starting container…';
       } else if (p && p.container !== 'running') {
         message = host
           ? 'Session stopped'
+          : sandbox
+          ? 'Sandbox stopped'
           : p.container === 'stopped'
           ? 'Container stopped'
           : 'Container not created';

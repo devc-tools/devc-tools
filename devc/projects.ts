@@ -16,17 +16,18 @@ export interface ProjectEntry {
   /** Absolute host path, exactly as the start path got it (the `devcontainer.local_folder` label). */
   localFolder: string;
   /**
-   * Where `devc web` runs it when no devcontainer carries it: a container, or on this machine
-   * (`web/projects_view.ts`'s `effectiveEnvironment`). Absent means unset.
+   * Where `devc web` runs it when no devcontainer carries it: a container, a devc-sbx sandbox
+   * (the folder is the sandbox's home), or on this machine (`web/projects_view.ts`'s
+   * `effectiveEnvironment`). Absent means unset.
    */
   environment?: ProjectEnvironment;
 }
 
 /** A project entry's `environment`. */
-export type ProjectEnvironment = 'host' | 'container';
+export type ProjectEnvironment = 'host' | 'container' | 'sandbox';
 
 function isEnvironment(v: unknown): v is ProjectEnvironment {
-  return v === 'host' || v === 'container';
+  return v === 'host' || v === 'container' || v === 'sandbox';
 }
 
 function isEntry(v: unknown): v is ProjectEntry {

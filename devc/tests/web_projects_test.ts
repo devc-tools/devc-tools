@@ -539,3 +539,23 @@ Deno.test("buildProjects spreads each repo's push route", () => {
   assertEquals('push' in b.repos[0], false);
   assertEquals('push' in c.repos[0] || 'pushUnavailable' in c.repos[0], false);
 });
+
+Deno.test("effectiveEnvironment: a sandbox's home runs in its sandbox, when this server has sandboxes", () => {
+  const all = ['container', 'sandbox', 'host'] as const;
+  assertEquals(effectiveEnvironment({}, false, all, true), 'sandbox');
+  assertEquals(
+    effectiveEnvironment({ environment: 'host' }, false, all, true),
+    'sandbox',
+  );
+  // A devcontainer still wins; no devc-sbx here, and the home is an ordinary folder.
+  assertEquals(effectiveEnvironment({}, true, all, true), 'container');
+  assertEquals(
+    effectiveEnvironment({}, false, ['container', 'host'], true),
+    'container',
+  );
+  // An entry saying `sandbox` for a folder with no sandbox falls back.
+  assertEquals(
+    effectiveEnvironment({ environment: 'sandbox' }, false, all),
+    'container',
+  );
+});

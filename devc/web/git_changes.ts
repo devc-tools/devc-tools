@@ -104,7 +104,8 @@ export async function readChanges(
   env: Pick<Environment, 'runLimited'> & { kind?: Environment['kind'] },
   path: string,
 ): Promise<GitChanges | { problem: string }> {
-  const container = env.kind === 'container';
+  // A sandbox is a container too: its git runs under the same `timeout`.
+  const container = env.kind === 'container' || env.kind === 'sandbox';
   try {
     const r = await env.runLimited({
       cmd: container ? CHANGES_CONTAINER_ARGV : CHANGES_ARGV,

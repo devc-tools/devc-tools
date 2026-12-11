@@ -4289,7 +4289,11 @@ function newShellIn(fr, path) {
     toast(
       c
         ? `Start Herdr ${
-          c.kind === 'host' ? 'on this machine' : 'in this container'
+          c.kind === 'host'
+            ? 'on this machine'
+            : c.kind === 'sandbox'
+            ? 'in this sandbox'
+            : 'in this container'
         } first`
         : projectActions(projects.get(fr.localFolder)?.environment).notRunning,
     );

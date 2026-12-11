@@ -561,6 +561,8 @@ export class EnvTerminals {
   async #runC4(trigger: MachineTrigger): Promise<void> {
     const folder = this.env.localFolder;
     if (!this.hub.deps.leading()) return;
+    // A sandbox's machine (`devc-sbx-<name>`) is devc-sbx's: its `up` adds and updates it.
+    if (this.env.kind === 'sandbox') return;
     // One in flight: a listing's is enough for another listing, but a listing never adds a
     // missing machine, so a discovery or start waits for it and then runs its own.
     while (this.#c4 !== null) {

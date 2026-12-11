@@ -4,7 +4,8 @@
 //
 // The terminal runs devc itself with the hidden `__web-start` subcommand ({@link
 // WEB_START_SUBCOMMAND}), which is `project_control.ts`'s `startProject` — the same start as
-// before — writing into a run folder per project ({@link startRunDir}):
+// before — or, given a command after `--`, that command (a sandbox's `devc-sbx up`, `env_sbx.ts`),
+// writing into a run folder per project ({@link startRunDir}):
 //
 //   folder        the project's folder, written by devc web before the start begins
 //   output.log    every output line, appended as it comes
@@ -34,8 +35,9 @@ export const DEVCD_SESSION = HC_STARTS_SESSION;
 
 /**
  * Hidden subcommand that turns a devc process into one start of a project's container, its
- * output and outcome in a run folder: `devc __web-start <localFolder> <runDir>`. Dispatched in
- * `main.ts` with the other self-execs, and absent from `COMMANDS`.
+ * output and outcome in a run folder: `devc __web-start <localFolder> <runDir> [-- <argv…>]`
+ * (with an argv, that command is the start). Dispatched in `main.ts` with the other self-execs,
+ * and absent from `COMMANDS`.
  */
 export const WEB_START_SUBCOMMAND = '__web-start';
 
@@ -97,11 +99,65 @@ export function webStartArgv(
   localFolder: string,
   runDir: string,
   runtime: SelfExecRuntime,
+  command?: readonly string[],
 ): string[] {
   const self = runtime.standalone
     ? []
     : ['run', ...SOURCE_CHILD_PERMISSIONS, fromFileUrl(runtime.mainModule)];
-  return [...self, WEB_START_SUBCOMMAND, localFolder, runDir];
+  return [
+    ...self,
+    WEB_START_SUBCOMMAND,
+    localFolder,
+    runDir,
+    ...(command !== undefined ? ['--', ...command] : []),
+  ];
+}
+
+/**
+ * Runs `argv` to its end, every line of its stdout and stderr to `onLine` as it comes; throws
+ * with its last stderr line (or its exit) when it fails. A start given as a command.
+ */
+export async function runCommandLines(
+  argv: readonly string[],
+  onLine: (line: string) => void,
+  env?: Record<string, string>,
+): Promise<void> {
+  const child = new Deno.Command(argv[0], {
+    args: argv.slice(1),
+    ...(env !== undefined ? { env } : {}),
+    stdin: 'null',
+    stdout: 'piped',
+    stderr: 'piped',
+  }).spawn();
+  let lastErr = '';
+  const pump = async (
+    stream: ReadableStream<Uint8Array>,
+    err: boolean,
+  ) => {
+    let partial = '';
+    for await (
+      const chunk of stream.pipeThrough(new TextDecoderStream())
+    ) {
+      const lines = (partial + chunk).split('\n');
+      partial = lines.pop() ?? '';
+      for (const line of lines) {
+        if (err && line.trim() !== '') lastErr = line.trim();
+        onLine(line);
+      }
+    }
+    if (partial !== '') {
+      if (err && partial.trim() !== '') lastErr = partial.trim();
+      onLine(partial);
+    }
+  };
+  const [status] = await Promise.all([
+    child.status,
+    pump(child.stdout, false),
+    pump(child.stderr, true),
+  ]);
+  if (!status.success) {
+    throw new Error(lastErr || `${argv[0]} exited ${status.code}`);
+  }
 }
 
 /** What `result.json` holds; null while there is none (or it is malformed). */
@@ -137,9 +193,14 @@ function writeAllSync(file: Deno.FsFile, bytes: Uint8Array): void {
  * its outcome to `result.json` (written whole, through a rename). Never returns.
  */
 export async function runWebStartBody(args: string[]): Promise<never> {
-  const [localFolder, runDir] = args;
-  if (!localFolder || !runDir) {
-    console.error(`devc ${WEB_START_SUBCOMMAND} <localFolder> <runDir>`);
+  const [localFolder, runDir, dashes, ...command] = args;
+  if (
+    !localFolder || !runDir ||
+    (dashes !== undefined && (dashes !== '--' || command.length === 0))
+  ) {
+    console.error(
+      `devc ${WEB_START_SUBCOMMAND} <localFolder> <runDir> [-- <argv…>]`,
+    );
     Deno.exit(2);
   }
   const log = await Deno.open(join(runDir, OUTPUT_FILE), {
@@ -153,11 +214,13 @@ export async function runWebStartBody(args: string[]): Promise<never> {
   await beat();
   const timer = setInterval(beat, HEARTBEAT_MS);
   let result: StartResult;
+  const onLine = (line: string) => {
+    console.log(line);
+    writeAllSync(log, encoder.encode(`${line}\n`));
+  };
   try {
-    await startProject(localFolder, (line) => {
-      console.log(line);
-      writeAllSync(log, encoder.encode(`${line}\n`));
-    });
+    if (command.length > 0) await runCommandLines(command, onLine);
+    else await startProject(localFolder, onLine);
     result = { ok: true };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
@@ -320,6 +383,8 @@ export async function startInDevcd(opts: {
   localFolder: string;
   onLine: (line: string) => void;
   runtime?: SelfExecRuntime;
+  /** The start as a command (a sandbox's `devc-sbx up`); absent: the container's start. */
+  command?: readonly string[];
 }): Promise<boolean> {
   const { shell, home, localFolder, onLine } = opts;
   const runDir = startRunDir(home, localFolder);
@@ -353,7 +418,10 @@ export async function startInDevcd(opts: {
   const runtime = opts.runtime ?? currentRuntime();
   try {
     await conn.call('terminal.run', {
-      argv: [runtime.execPath, ...webStartArgv(localFolder, runDir, runtime)],
+      argv: [
+        runtime.execPath,
+        ...webStartArgv(localFolder, runDir, runtime, opts.command),
+      ],
       cwd: localFolder,
       name: startTerminalName(localFolder),
       labels: { [START_LABEL]: localFolder },

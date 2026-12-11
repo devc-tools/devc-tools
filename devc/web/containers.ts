@@ -193,28 +193,104 @@ export interface ContainerHooks {
 const EVENTS_RESTART_MS = 2000;
 
 /**
- * Tracks the set of running devcontainers, and the stopped ones beside them. `docker events` is
- * started *before* each `docker ps` so nothing that happens between the two is missed; the
- * reconcile makes the overlap harmless. When the events stream ends it is restarted after 2 s
- * and the list reconciled again.
+ * A `docker events` stream of the start, die and destroy of containers labelled `label`, for a
+ * discovery's lifetime: each line to `onLine`, and `reconcile` (a full listing) run as each
+ * stream starts, so whatever happened before it is picked up. Started *before* the listing so
+ * nothing between the two is missed; when the stream ends it is restarted after 2 s. Shared by
+ * the devcontainers' {@link Discovery} and the sandboxes' (`env_sbx.ts`).
  */
-export class Discovery {
-  #known = new Map<string, ContainerRecord>();
-  #stoppedContainers = new Map<string, ContainerRecord>();
+export class DockerEvents {
   #events: LineProc | null = null;
   #stopped = false;
   #restartTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private hooks: ContainerHooks) {}
+  constructor(
+    private opts: {
+      /** A label filter: `key` or `key=value`. */
+      label: string;
+      onLine: (line: string) => void;
+      reconcile: () => Promise<void>;
+      spawn?: (args: string[]) => LineProc;
+      restartMs?: number;
+    },
+  ) {}
 
   start(): void {
-    this.#runEvents();
+    void this.#run();
   }
 
   stop(): void {
     this.#stopped = true;
     clearTimeout(this.#restartTimer);
     this.#events?.kill();
+  }
+
+  async #run(): Promise<void> {
+    if (this.#stopped) return;
+    const args = [
+      'events',
+      '--filter',
+      'type=container',
+      '--filter',
+      `label=${this.opts.label}`,
+      '--filter',
+      'event=start',
+      '--filter',
+      'event=die',
+      '--filter',
+      'event=destroy',
+      '--format',
+      '{{json .}}',
+    ];
+    const proc = this.opts.spawn?.(args) ?? spawnLines('docker', args);
+    this.#events = proc;
+    // Nothing is ever written: `docker events` reads no stdin.
+    void proc.closeStdin();
+    void this.opts.reconcile();
+    for await (const line of proc.lines) this.opts.onLine(line);
+    await proc.status;
+    if (this.#stopped) return;
+    this.#restartTimer = setTimeout(
+      () => void this.#run(),
+      this.opts.restartMs ?? EVENTS_RESTART_MS,
+    );
+  }
+}
+
+/**
+ * Tracks the set of running devcontainers, and the stopped ones beside them, through
+ * {@link DockerEvents} and `docker ps`; the reconcile makes the overlap of the two harmless.
+ */
+export class Discovery {
+  #known = new Map<string, ContainerRecord>();
+  #stoppedContainers = new Map<string, ContainerRecord>();
+  #events: DockerEvents;
+
+  constructor(private hooks: ContainerHooks) {
+    this.#events = new DockerEvents({
+      label: LOCAL_FOLDER_LABEL,
+      reconcile: () => this.#reconcile(),
+      onLine: (line) => {
+        const ev = parseEventLine(line);
+        if (ev === null) return;
+        const record = { id: ev.id, localFolder: ev.localFolder };
+        if (ev.action === 'start') {
+          this.#setStopped(record, false);
+          this.#add(record);
+        } else {
+          this.#remove(ev.id);
+          this.#setStopped(record, ev.action === 'die');
+        }
+      },
+    });
+  }
+
+  start(): void {
+    this.#events.start();
+  }
+
+  stop(): void {
+    this.#events.stop();
   }
 
   #add(record: ContainerRecord): void {
@@ -279,49 +355,6 @@ export class Discovery {
     for (const r of current) {
       if (r.running) this.#add({ id: r.id, localFolder: r.localFolder });
     }
-  }
-
-  async #runEvents(): Promise<void> {
-    if (this.#stopped) return;
-    const proc = spawnLines('docker', [
-      'events',
-      '--filter',
-      'type=container',
-      '--filter',
-      `label=${LOCAL_FOLDER_LABEL}`,
-      '--filter',
-      'event=start',
-      '--filter',
-      'event=die',
-      '--filter',
-      'event=destroy',
-      '--format',
-      '{{json .}}',
-    ]);
-    this.#events = proc;
-    // Nothing is ever written: `docker events` reads no stdin.
-    void proc.closeStdin();
-    void this.#reconcile();
-    for await (const line of proc.lines) {
-      const ev = parseEventLine(line);
-      if (ev === null) continue;
-      {
-        const record = { id: ev.id, localFolder: ev.localFolder };
-        if (ev.action === 'start') {
-          this.#setStopped(record, false);
-          this.#add(record);
-        } else {
-          this.#remove(ev.id);
-          this.#setStopped(record, ev.action === 'die');
-        }
-      }
-    }
-    await proc.status;
-    if (this.#stopped) return;
-    this.#restartTimer = setTimeout(
-      () => void this.#runEvents(),
-      EVENTS_RESTART_MS,
-    );
   }
 }
 

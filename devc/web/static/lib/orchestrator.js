@@ -52,7 +52,7 @@ export function orchestratorOverlays(width, room) {
 
 /**
  * The container the panel shows: the one saved (by `localFolder`), else the focused tile's, else
- * the first; null with none running. Host sessions have no orchestrator.
+ * the first; null with none running. Host sessions and sandboxes have no orchestrator.
  *
  * @template {{id: string, kind?: string, localFolder: string}} C
  * @param {C[]} running
@@ -61,7 +61,7 @@ export function orchestratorOverlays(width, room) {
  * @returns {C | null}
  */
 export function pickOrchestratorContainer(running, saved, focused) {
-  const list = running.filter((c) => c.kind !== 'host');
+  const list = running.filter((c) => c.kind !== 'host' && c.kind !== 'sandbox');
   return list.find((c) => c.localFolder === saved) ??
     list.find((c) => c.localFolder === focused) ?? list[0] ?? null;
 }

@@ -20,6 +20,8 @@ import {
   type PushRepoDeps,
   pushRoute,
   pushRoutes,
+  sandboxPushRoute,
+  START_SANDBOX_TO_PUSH,
   START_TO_PUSH,
   STATUS_UNKNOWN,
   USER_PUSH_LIVE,
@@ -413,4 +415,48 @@ Deno.test('userPushRefusal: refused under --live, and for a folder not among the
     ),
     { code: 'unknown_repo', problem: 'unknown repo' },
   );
+});
+
+Deno.test('sandboxPushRoute: Push while the sandbox runs; its proxy decides, not a grant', () => {
+  const ahead = { ...(status('feat') as GitStatus), ahead: 2 };
+  assertEquals(sandboxPushRoute(ahead, true), { push: 'now' });
+  assertEquals(sandboxPushRoute(ahead, false), {
+    pushUnavailable: START_SANDBOX_TO_PUSH,
+  });
+  assertEquals(sandboxPushRoute({ ...ahead, ahead: 0 }, true), {});
+  assertEquals(
+    sandboxPushRoute({ ...ahead, upstream: 'fork/fix' }, true),
+    { pushUnavailable: 'tracks fork/fix; Push goes to origin/feat' },
+  );
+});
+
+Deno.test("pushRepo: a sandbox's push is its own git push of the checked-out branch", async () => {
+  const pushed: string[] = [];
+  const read: string[] = [];
+  const outcome = await pushRepo(
+    { localFolder: '/s', folder: '/s/mount/app' },
+    {
+      target: () =>
+        Promise.resolve({
+          env: {
+            kind: 'sandbox' as const,
+            pr: { run: () => Promise.reject(new Error('no bridge')) },
+          },
+        }),
+      read: (p) => {
+        read.push(p);
+        return Promise.resolve([]);
+      },
+      status: () => status('feat'),
+      startAllowed: () => true,
+      sandboxPush: (branch) => {
+        pushed.push(branch);
+        return Promise.resolve({ ok: true, message: `pushed ${branch}` });
+      },
+    },
+  );
+  assertEquals(outcome, { ok: true, message: 'pushed feat' });
+  assertEquals(pushed, ['feat']);
+  // No policy is read for a sandbox.
+  assertEquals(read, []);
 });

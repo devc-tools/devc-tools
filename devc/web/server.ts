@@ -19,6 +19,22 @@ import {
 import { ContainerSource, probeDocker } from './containers.ts';
 import { HostShell, HostSource, NO_HC_MESSAGE } from './env_host.ts';
 import {
+  envPathUnder,
+  findDevcSbx,
+  listEnvRepoFiles,
+  probeSandboxes,
+  SandboxSource,
+  type SbxCli,
+  sbxCli,
+} from './env_sbx.ts';
+import {
+  fetchInEnv,
+  moveInEnv,
+  pushInEnv,
+  readCommitHistoryInEnv,
+  readGitStateInEnv,
+} from './git_env.ts';
+import {
   connectHc,
   defaultHcSession,
   HcError,
@@ -67,7 +83,7 @@ import {
   readProjectBytes,
   readProjectFile,
 } from './files.ts';
-import { listRepoFiles } from './file_index.ts';
+import { listRepoFiles, MAX_FIND_FILES } from './file_index.ts';
 import { FileWatch, hostFileOps } from './file_watch.ts';
 import {
   MAX_PREVIEW_BYTES,
@@ -192,6 +208,7 @@ import {
   type GitProblem,
   GitStatusWatch,
   isGitProblem,
+  readGitState,
   recordPushed,
   refreshRemote,
 } from './git_status.ts';
@@ -433,6 +450,32 @@ export function desktopTokenPath(pathname: string): boolean {
 
 /** How often one repo may be fetched (`fetch_repo`). */
 const FETCH_INTERVAL_MS = 10_000;
+
+/** How often a sandbox's repos may be looked for again (an agent finished a turn). */
+const REDISCOVER_MS = 30_000;
+
+/**
+ * devc-sbx for the sandbox kind (`env_sbx.ts`): `$DEVC_SBX`, else `devc-sbx` on devc web's PATH,
+ * else on the login shell's, run with that shell's PATH; null when there is none (silently) or
+ * its `ls --json` fails (one line in the log).
+ */
+async function findSandboxCli(): Promise<SbxCli | null> {
+  let argv = await findDevcSbx({
+    override: Deno.env.get('DEVC_SBX'),
+    path: Deno.env.get('PATH'),
+  });
+  let loginPath: string | undefined;
+  if (argv === null) {
+    loginPath = (await new HostShell().current()).path;
+    argv = await findDevcSbx({ loginPath });
+  }
+  if (argv === null) return null;
+  const probed = await probeSandboxes(sbxCli(argv, () => loginPath));
+  if (probed.error !== undefined) {
+    console.error(`devc web: ${probed.error}; sandboxes are off`);
+  }
+  return probed.cli;
+}
 
 /** What `GET /desktop/active-folder` answers. */
 export type ActiveFolder =
@@ -831,6 +874,8 @@ export async function startWeb(
   if (!hasDocker) {
     console.error('devc web: docker not found on PATH; devcontainers are off');
   }
+  // devc-sbx's sandboxes, when devc-sbx can be found (`env_sbx.ts`): none, silently, when not.
+  const sandboxCli = hasDocker ? await findSandboxCli() : null;
 
   const token = opts.token;
   const desktopToken = opts.desktopToken ?? null;
@@ -916,12 +961,20 @@ export async function startWeb(
   // Where projects run: devcontainers when Docker is here, and projects on this machine unless
   // the page is one agents can write (`--live`). Set up below, once the hooks exist.
   let containerSource: ContainerSource | null = null;
+  let sandboxSource: SandboxSource | null = null;
   let hostSource: HostSource | null = null;
   const sources = (): EnvironmentSource[] =>
-    [containerSource, hostSource].filter((s) => s !== null);
+    [containerSource, sandboxSource, hostSource].filter((s) => s !== null);
   const available: EnvironmentKind[] = ENVIRONMENT_KINDS.filter((k) =>
-    k === 'container' ? hasDocker : projectStarts
+    k === 'container'
+      ? hasDocker
+      : k === 'sandbox'
+      ? sandboxCli !== null
+      : projectStarts
   );
+  /** The devc-sbx sandboxes' homes, running or stopped: they run in their sandboxes. */
+  const sandboxHomes = (): ReadonlySet<string> =>
+    sandboxSource?.homes() ?? new Set();
   /** Every source's stopped environments. */
   const allStopped = () =>
     sources().flatMap((src) =>
@@ -939,9 +992,14 @@ export async function startWeb(
   /** The listed folders that run on this machine: the host source's candidates. */
   const hostCandidates = () => {
     const containers = containerFolders();
+    const homes = sandboxHomes();
     return projectEntries.filter((e) =>
-      effectiveEnvironment(e, containers.has(e.localFolder), available) ===
-        'host'
+      effectiveEnvironment(
+        e,
+        containers.has(e.localFolder),
+        available,
+        homes.has(e.localFolder),
+      ) === 'host'
     ).map((e) => e.localFolder);
   };
 
@@ -978,7 +1036,7 @@ export async function startWeb(
       startingProjects,
       reposByFolder(),
       gitWatch.statuses,
-      { containers: containerFolders(), available },
+      { containers: containerFolders(), available, sandboxes: sandboxHomes() },
       changesByFolder(),
       pushRouteMap,
       reposLoading,
@@ -1181,12 +1239,44 @@ export async function startWeb(
     }
     return byFolder;
   };
+  /**
+   * Where a sandbox project's folder is read: its running sandbox and its path there; `'none'`
+   * for one no running sandbox can read (a stopped sandbox's repo, a home, a volume path), which
+   * the host never reads either; null for any other project's folder.
+   */
+  const sandboxRepo = (
+    folder: string,
+  ): { env: Environment; path: string } | 'none' | null => {
+    for (const s of sessions.values()) {
+      if (s.env.kind !== 'sandbox') continue;
+      const r = containerRepos.get(s.record.id)?.find((r) =>
+        r.folder === folder
+      );
+      if (r !== undefined) {
+        return r.containerFolder === null
+          ? 'none'
+          : { env: s.env, path: r.containerFolder };
+      }
+    }
+    if (sandboxHomes().has(folder) || folder.startsWith('/.devc-sbx/')) {
+      return 'none';
+    }
+    for (const id of sandboxSource?.stopped().keys() ?? []) {
+      if (containerRepos.get(id)?.some((r) => r.folder === folder)) {
+        return 'none';
+      }
+    }
+    return null;
+  };
   // An SSH environment would need `mountedRepos`' reads to go through `env.run`: they read
   // the host's FS.
   // `reload` reads them again over the ones listed (a worktree made or removed), which stay
   // listed meanwhile.
   const loadRepos = async (
-    record: Pick<Environment, 'id' | 'localFolder' | 'mounts' | 'repoSources'>,
+    record: Pick<
+      Environment,
+      'id' | 'localFolder' | 'mounts' | 'repoSources' | 'envRepos'
+    >,
     reload = false,
   ) => {
     if (!reload) {
@@ -1201,12 +1291,18 @@ export async function startWeb(
     }
     let listed;
     try {
-      const binds = (await record.mounts()).filter((m) => m.type === 'bind');
-      const repos = await mountedRepos(
+      if (record.envRepos !== undefined) {
+        // Found in the environment (a sandbox's): the host reads nothing of them.
+        listed = await record.envRepos();
+      }
+      const binds = listed === undefined
+        ? (await record.mounts()).filter((m) => m.type === 'bind')
+        : [];
+      const repos = listed !== undefined ? [] : await mountedRepos(
         record.localFolder,
         await record.repoSources(),
       );
-      listed = await Promise.all(repos.map(async (r) => ({
+      listed ??= await Promise.all(repos.map(async (r) => ({
         ...r,
         containerFolder: hostToContainerPath(r.folder, binds),
         ...await worktreesStateOf(r.folder, binds),
@@ -1268,13 +1364,14 @@ export async function startWeb(
     const seq = ++routesSeq;
     const running = new Set(
       [...sessions.values()]
-        .filter((s) => s.env.kind === 'container')
+        .filter((s) => s.env.kind !== 'host')
         .map((s) => s.record.localFolder),
     );
     const next = await pushRoutes(
       projectsMessage().projects.map((p) => ({
         localFolder: p.localFolder,
         container: p.environment === 'container',
+        sandbox: p.environment === 'sandbox',
         running: running.has(p.localFolder),
         folders: p.repos.map((r) => r.folder),
       })),
@@ -1318,6 +1415,19 @@ export async function startWeb(
     folders: () =>
       projectsMessage().projects.flatMap((p) => p.repos.map((r) => r.folder)),
     idle: gitIdle,
+    // A sandbox's repos are read and fetched by its own git, never the host's (`git_env.ts`).
+    read: async (folder) => {
+      const at = sandboxRepo(folder);
+      if (at === null) return await readGitState(folder);
+      return at === 'none' ? null : await readGitStateInEnv(at.env, at.path);
+    },
+    fetch: async (folder) => {
+      const at = sandboxRepo(folder);
+      if (at === null) return await refreshRemote(folder);
+      if (at === 'none') return false;
+      const r = await fetchInEnv(at.env, at.path);
+      return r.ok && r.updated;
+    },
     onChange: () => {
       broadcastProjects();
       recordAllPanes();
@@ -1555,6 +1665,18 @@ export async function startWeb(
     for (const id of sessions.keys()) recordPanes(id);
   };
 
+  /** When each sandbox's repos were last looked for again, by id. */
+  const reposLookedAt = new Map<string, number>();
+  /** Looks for a running sandbox's repos again, at most once per {@link REDISCOVER_MS}. */
+  const rediscoverRepos = (env: Environment) => {
+    const last = reposLookedAt.get(env.id) ?? 0;
+    if (Date.now() - last < REDISCOVER_MS) return;
+    reposLookedAt.set(env.id, Date.now());
+    loadRepos(env, true).catch((e) =>
+      console.error(`devc web: ${env.localFolder}: ${errorText(e)}`)
+    );
+  };
+
   const addContainer = (env: Environment) => {
     const id = env.id;
     const record = env;
@@ -1595,6 +1717,8 @@ export async function startWeb(
         // An agent that finished a turn has likely changed files.
         if (agent_status === 'idle' || agent_status === 'done') {
           void changesWatch.refreshEnvironment(id);
+          // A sandbox's agents clone repos and add worktrees where no mount shows it.
+          if (env.kind === 'sandbox') rediscoverRepos(env);
         }
         // The pane's agent is in the cached snapshot: its `pane` event (a new or departed agent)
         // comes from there.
@@ -1626,6 +1750,8 @@ export async function startWeb(
       },
     });
     sessions.set(id, session);
+    // A sandbox's repos are found in it, and its container may be new: read them afresh.
+    if (env.kind === 'sandbox') containerRepos.delete(id);
     // First, so the projects told next say its repos are being read.
     void loadRepos(env);
     broadcast(containersMessage());
@@ -1633,8 +1759,8 @@ export async function startWeb(
     void gitWatch.refresh();
     changesWatch.sync();
     void session.run();
-    // A container now carries the folder: it no longer runs on this machine.
-    if (env.kind === 'container') void hostSource?.refresh().catch(() => {});
+    // A container (or sandbox) now carries the folder: it no longer runs on this machine.
+    if (env.kind !== 'host') void hostSource?.refresh().catch(() => {});
   };
 
   const removeContainer = (id: string) => {
@@ -1703,6 +1829,10 @@ export async function startWeb(
   containerSource = hasDocker
     ? new ContainerSource(defaultSession, {}, hostShell)
     : null;
+  // Sandboxes' machines (`devc-sbx-<name>`) are on the default core too.
+  sandboxSource = sandboxCli !== null
+    ? new SandboxSource(defaultSession, { cli: sandboxCli, hostShell })
+    : null;
   hostSource = projectStarts
     ? new HostSource({
       candidates: hostCandidates,
@@ -1719,8 +1849,8 @@ export async function startWeb(
       }
       broadcastProjects();
       void gitWatch.refresh();
-      // A stopped container carries its folder too (rule 1).
-      if (source.kind === 'container') {
+      // A stopped container (or sandbox) carries its folder too (rule 1).
+      if (source.kind !== 'host') {
         void hostSource?.refresh().catch(() => {});
       }
     },
@@ -1739,13 +1869,25 @@ export async function startWeb(
           undefined,
           containerFolders().has(folder),
           available,
+          sandboxHomes().has(folder),
         );
-    return { kind, source: kind === 'host' ? hostSource : containerSource };
+    return {
+      kind,
+      source: kind === 'host'
+        ? hostSource
+        : kind === 'sandbox'
+        ? sandboxSource
+        : containerSource,
+    };
   };
 
   /** Where a session's environment is, in a message: `in this container`, `on this machine`. */
   const placeOf = (session: EnvTerminals) =>
-    session.env.kind === 'host' ? 'on this machine' : 'in this container';
+    session.env.kind === 'host'
+      ? 'on this machine'
+      : session.env.kind === 'sandbox'
+      ? 'in this sandbox'
+      : 'in this container';
 
   const reply = (c: Client, msg: Record<string, unknown>) =>
     c.send(JSON.stringify({ type: 'result', ...msg }));
@@ -1811,6 +1953,15 @@ export async function startWeb(
         !isProjectRepo(projectsMessage().projects, msg.localFolder, msg.root)
       ) {
         reject(c, { id: msg.id, code: 'bad_request', message: 'unknown repo' });
+        return;
+      }
+      // A sandbox repo's files are read in the sandbox (its workspace may have no host path); its
+      // home is an ordinary host folder.
+      const inSandbox = sandboxHomes().has(msg.root)
+        ? null
+        : sandboxRepo(msg.root);
+      if (inSandbox !== null) {
+        await sandboxListing(c, msg, inSandbox);
         return;
       }
       if (msg.type === 'find_files') {
@@ -1889,6 +2040,85 @@ export async function startWeb(
     }
   };
 
+  /** {@link handleListing}'s project messages for a sandbox repo: through its `EnvFiles`. */
+  const sandboxListing = async (
+    c: Client,
+    msg: Extract<
+      ClientMessage,
+      { type: 'list_dir' | 'find_files' | 'read_file' | 'preview_file' }
+    >,
+    at: { env: Environment; path: string } | 'none',
+  ) => {
+    if (at === 'none') {
+      fail(c, msg.id, 'not_running', 'start the sandbox to see its files');
+      return;
+    }
+    const { env } = at;
+    const rel = msg.type === 'find_files' ? '' : msg.path;
+    const path = envPathUnder(at.path, rel);
+    if (path === null) {
+      fail(
+        c,
+        msg.id,
+        'forbidden',
+        new FilesError('forbidden', `${rel} is outside the project`),
+      );
+      return;
+    }
+    try {
+      if (msg.type === 'find_files') {
+        const result = await listEnvRepoFiles(env, at.path, MAX_FIND_FILES);
+        reply(c, { id: msg.id, ok: true, result });
+      } else if (msg.type === 'read_file') {
+        const r = await env.files.read(path);
+        reply(c, { id: msg.id, ok: true, result: { ...r, mtimeMs: 0 } });
+      } else if (msg.type === 'preview_file') {
+        const read: PreviewRead = async (relPath, max) => {
+          const p = envPathUnder(at.path, relPath);
+          if (p === null) {
+            throw new FilesError(
+              'forbidden',
+              `${relPath} is outside the project`,
+            );
+          }
+          const bytes = await env.files.readBytes(p, max);
+          if (bytes.length > max) {
+            throw new FilesError(
+              'too_large',
+              `${relPath} is over ${max} bytes`,
+            );
+          }
+          return bytes;
+        };
+        await read(msg.path, MAX_PREVIEW_BYTES);
+        const nonce = previewList.mint(`repo\n${msg.root}`, read);
+        reply(c, {
+          id: msg.id,
+          ok: true,
+          result: { path: previewPath(nonce, msg.path) },
+        });
+      } else {
+        const listing = await env.files.list(path);
+        reply(c, {
+          id: msg.id,
+          ok: true,
+          result: { ...listing, containerPath: path },
+        });
+      }
+    } catch (e) {
+      fail(
+        c,
+        msg.id,
+        e instanceof FilesError
+          ? e.code
+          : msg.type === 'list_dir' || msg.type === 'find_files'
+          ? 'list_failed'
+          : 'read_failed',
+        e,
+      );
+    }
+  };
+
   /** Each repo folder's last `fetch_repo` start, for its rate limit. */
   const fetchStarts = new Map<string, number>();
   /** Each repo folder's last `pull_repo` start, for its rate limit. */
@@ -1957,6 +2187,17 @@ export async function startWeb(
       reject(c, { id: msg.id, code: 'bad_request', message: 'unknown repo' });
       return;
     }
+    // A sandbox's repo: read by its own git, while it runs (`git_env.ts`).
+    const inSandbox = sandboxRepo(msg.folder);
+    if (inSandbox !== null) {
+      const history = inSandbox === 'none'
+        ? { problem: 'start the sandbox to see its commits' }
+        : await readCommitHistoryInEnv(inSandbox.env, inSandbox.path);
+      if ('problem' in history) {
+        fail(c, msg.id, 'git_history_failed', new Error(history.problem));
+      } else reply(c, { id: msg.id, ok: true, result: history });
+      return;
+    }
     const last = historyChecks.get(msg.folder);
     const checkRemote = last === undefined ||
       Date.now() - last >= GIT_FETCH_MS;
@@ -1986,6 +2227,16 @@ export async function startWeb(
   ) => {
     if (!isProjectRepo(projectsMessage().projects, msg.localFolder, msg.root)) {
       reject(c, { id: msg.id, code: 'bad_request', message: 'unknown repo' });
+      return;
+    }
+    if (sandboxRepo(msg.root) !== null) {
+      // The host's mirror never holds a sandbox's commits.
+      fail(
+        c,
+        msg.id,
+        'git_commit_failed',
+        new Error("a sandbox repo's commits open in the sandbox (git show)"),
+      );
       return;
     }
     const answer = msg.type === 'commit_files'
@@ -2144,7 +2395,11 @@ export async function startWeb(
       answer({ ok: false, problem: 'fetched moments ago: try again soon' });
       return;
     }
-    const outcome = await fetchRepo(at.session.env, msg.folder, at.path);
+    const outcome = at.session.env.kind === 'sandbox'
+      ? await fetchInEnv(at.session.env, at.path).then((r) =>
+        r.ok ? { ok: true as const, updated: r.updated } : r
+      )
+      : await fetchRepo(at.session.env, msg.folder, at.path);
     answer(outcome);
     // Its Fetch goes once the repo's own remote-tracking ref has the mirror's commits (read
     // again even when this fetch found it already had them). Its changes to commit stay: a
@@ -2213,7 +2468,9 @@ export async function startWeb(
       answer({ ok: false, problem: 'pulled moments ago: try again soon' });
       return;
     }
-    const outcome = await pullRepo(at.session.env, msg.folder, at.path);
+    const outcome = at.session.env.kind === 'sandbox'
+      ? await moveInEnv('pull', at.session.env, msg.folder, at.path)
+      : await pullRepo(at.session.env, msg.folder, at.path);
     answer(outcome);
     // Its marks, and its changes to commit: a pull moves the working tree.
     if (outcome.ok) {
@@ -2284,7 +2541,9 @@ export async function startWeb(
       answer({ ok: false, problem: 'reset moments ago: try again soon' });
       return;
     }
-    const outcome = await resetRepo(at.session.env, msg.folder, at.path);
+    const outcome = at.session.env.kind === 'sandbox'
+      ? await moveInEnv('reset', at.session.env, msg.folder, at.path)
+      : await resetRepo(at.session.env, msg.folder, at.path);
     answer(outcome);
     if (outcome.ok) {
       void gitWatch.refresh(msg.folder);
@@ -2483,14 +2742,24 @@ export async function startWeb(
           ...o,
         }),
       );
+    let sandboxAt: { env: Environment; path: string } | null = null;
     const outcome = await pushRepo(msg, {
       target: async () => {
         const at = await repoTarget(msg);
-        return isGitProblem(at) ? at : { env: at.session.env };
+        if (isGitProblem(at)) return at;
+        if (at.session.env.kind === 'sandbox') {
+          sandboxAt = { env: at.session.env, path: at.path };
+        }
+        return { env: at.session.env };
       },
       read: readPushPolicy,
       status: (folder) => gitWatch.statuses.get(folder),
       startAllowed: (folder) => startAllowed(pushStarts, folder),
+      // A sandbox's own `git push`, through its proxy, whose rules decide (`git_env.ts`).
+      sandboxPush: (branch) =>
+        sandboxAt === null
+          ? Promise.resolve({ ok: false, problem: 'not running' })
+          : pushInEnv(sandboxAt.env, sandboxAt.path, branch),
     });
     // A refusal only the user may waive: the page's own push dialog asks them when the page is
     // trusted (not `--live`), else devc-desktop, as `request_push` does.
@@ -2504,7 +2773,8 @@ export async function startWeb(
     // Its ↑ mark, and the Commits section's Pushed line: devc web's mirror learns of the push
     // (`gh-push` published from the bridge's own), then the repo is read again, next.
     if (outcome.ok) {
-      await refreshRemote(msg.folder);
+      // A sandbox's remote-tracking ref moved with its own push: nothing for the host's mirror.
+      if (sandboxAt === null) await refreshRemote(msg.folder);
       void gitWatch.refresh(msg.folder);
     }
   };
@@ -4324,6 +4594,13 @@ export async function startWeb(
         throw new ProjectActionError(
           'bad_request',
           'host projects have no container to remove',
+        );
+      }
+      if (kind === 'sandbox') {
+        // `devc-sbx rm` asks, and lists unpushed work first: it stays in a terminal.
+        throw new ProjectActionError(
+          'bad_request',
+          'a sandbox is removed in a terminal: devc-sbx rm NAME',
         );
       }
       try {

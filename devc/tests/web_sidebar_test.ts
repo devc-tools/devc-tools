@@ -1148,3 +1148,19 @@ Deno.test('repoSubruns groups a box by repo, in order of each first card', () =>
   );
   assertEquals(repoSubruns([], (c) => c), []);
 });
+
+Deno.test('projectActions and environmentItem: a sandbox starts and stops, and moves nowhere', () => {
+  const sandbox = projectActions('sandbox');
+  assertEquals([sandbox.start, sandbox.stop, sandbox.remove], [
+    'Start sandbox',
+    'Stop sandbox…',
+    null,
+  ]);
+  assertEquals(
+    environmentItem(
+      { environment: 'sandbox', container: 'stopped' },
+      ['container', 'sandbox', 'host'],
+    ),
+    null,
+  );
+});

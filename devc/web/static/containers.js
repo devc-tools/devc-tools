@@ -727,13 +727,21 @@ function downButton(c) {
     : '';
 }
 
-/** Where a project or environment runs, after its name: a laptop on this machine, else a cube. */
+/**
+ * Where a project or environment runs, after its name: a laptop on this machine, else a cube (a
+ * container's, or a devc-sbx sandbox's).
+ */
 function envKindMark(kind) {
   const host = kind === 'host';
+  const sandbox = kind === 'sandbox';
   const mark = h('span', {
     class: 'env-mark',
-    'data-kind': host ? 'host' : 'container',
-    title: host ? 'Runs on this machine' : 'Runs in a container',
+    'data-kind': host ? 'host' : sandbox ? 'sandbox' : 'container',
+    title: host
+      ? 'Runs on this machine'
+      : sandbox
+      ? 'Runs in a devc-sbx sandbox'
+      : 'Runs in a container',
   });
   mark.append(svgIcon(host ? 'machine' : 'project'));
   return mark;

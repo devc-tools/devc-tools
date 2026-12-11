@@ -59,16 +59,22 @@ export interface RepoView extends MountedRepo {
 
 /**
  * Where a project runs: in a container when a devcontainer (running or stopped) carries its
- * folder; else its entry's `environment` when this server has that kind; else in a container
- * when Docker is there, otherwise on this machine.
+ * folder; else in a sandbox when the folder is a devc-sbx sandbox's home (`hasSandbox`); else its
+ * entry's `environment` when this server has that kind (`sandbox` only for a home with a
+ * sandbox); else in a container when Docker is there, otherwise on this machine.
  */
 export function effectiveEnvironment(
   entry: Pick<ProjectEntry, 'environment'> | undefined,
   hasContainer: boolean,
   available: readonly EnvironmentKind[],
+  hasSandbox = false,
 ): EnvironmentKind {
   if (hasContainer) return 'container';
-  if (entry?.environment && available.includes(entry.environment)) {
+  if (hasSandbox && available.includes('sandbox')) return 'sandbox';
+  if (
+    entry?.environment && entry.environment !== 'sandbox' &&
+    available.includes(entry.environment)
+  ) {
     return entry.environment;
   }
   return available.includes('container') ? 'container' : 'host';
@@ -78,6 +84,8 @@ export function effectiveEnvironment(
 export interface EnvironmentFacts {
   /** The folders a devcontainer, running or stopped, carries. */
   containers: ReadonlySet<string>;
+  /** The homes of devc-sbx sandboxes, running or stopped. Absent: none. */
+  sandboxes?: ReadonlySet<string>;
   /** The kinds this server can run. */
   available: readonly EnvironmentKind[];
 }
@@ -132,6 +140,7 @@ export function buildProjects(
       e,
       facts.containers.has(e.localFolder),
       facts.available,
+      facts.sandboxes?.has(e.localFolder) ?? false,
     ),
     repos: byRepoName(
       (repos.get(e.localFolder) ??

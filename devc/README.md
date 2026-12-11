@@ -1316,6 +1316,32 @@ that has the token can drive every pane, so restart `devc web` for a fresh
 token when the agent is done. On Linux Docker, `host.docker.internal` is the
 bridge gateway rather than the host's loopback, so this needs Docker Desktop.
 
+#### devc-sbx sandboxes
+
+When [`devc-sbx`](../devc-sbx/README.md) can be found (`$DEVC_SBX`, an argv
+prefix such as `deno run -A /path/devc-sbx/cli/main.ts`; else `devc-sbx` on
+`PATH`; else on your login shell's `PATH`), devc web also shows its
+**sandboxes**: every sandbox `devc-sbx ls --json` lists (so one `devc-sbx up`
+has made), as a project whose folder is the sandbox's home, with a cube marked
+"Runs in a devc-sbx sandbox". Without devc-sbx there is no sandbox kind and
+nothing is printed; a devc-sbx whose JSON `version` this devc does not read
+prints one `devc web:` line and shows none.
+
+- **Start sandbox** runs `devc-sbx up --path <home>` (in herdr-core session
+  `devcd`, as a container start); **Stop sandbox…** runs `devc-sbx down <name>`.
+  There is no **Remove**: `devc-sbx rm` asks, in a terminal.
+- Terminals are on devc-sbx's own herdr-core machine `devc-sbx-<name>`;
+  commands run through `docker exec` as `devc-sbx connection` says, as
+  `devc-sbx exec` does.
+- The repos are found **in the sandbox** (its workspace, and `/host` in volume
+  mode), and everything git — status, changes, commits, Fetch, Pull, Push — is
+  the sandbox's own git. A volume workspace has no host path: its repos show
+  under `/.devc-sbx/<name>/workspace`, a path that exists only in devc web.
+- GitHub only through the sandbox's proxy: the pull request runs the same
+  recipes in the sandbox with its `gh`, for repos its `services.github.repos`
+  lists, and **Push** is `git push` there; the proxy's rules decide. A commit's
+  files and diffs, and **New worktree…**, are not offered for sandbox repos.
+
 #### The host status strip and usage limits
 
 The sidebar's foot is a one-line strip of host-level indicators: the

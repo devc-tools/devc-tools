@@ -1,20 +1,23 @@
 // `devc web`'s environments: one project's place to run commands, and the sources that find them
-// and start and stop them. A devcontainer (`containers.ts`) is one kind, a folder on this machine
-// (`env_host.ts`) the other; everything that runs a command for a project — the Files node, Past sessions, language servers, the page's PR review — goes
-// through an {@link Environment}, so nothing outside those two modules knows which kind it has.
-// See `.plans/devc-web-host-environments.md`.
+// and start and stop them. A devcontainer (`containers.ts`) is one kind, a devc-sbx sandbox
+// (`env_sbx.ts`) another, a folder on this machine (`env_host.ts`) the third; everything that runs
+// a command for a project — the Files node, Past sessions, language servers, the page's PR review
+// — goes through an {@link Environment}, so nothing outside those modules knows which kind it has.
+// See `.plans/devc-web-host-environments.md` and `.plans/archived/devc-web-sandboxes.md`.
 
 import { createHash } from 'node:crypto';
 import type { ContainerMount } from '@devc-tools/core/container.ts';
 import type { BridgeCapability } from '@devc-tools/core/bridge.ts';
 import type { ByteProc, LineProc } from './proc.ts';
 import type { DirEntry } from './files.ts';
+import type { MountedRepo } from './git_repo.ts';
 
-export type EnvironmentKind = 'container' | 'host';
+export type EnvironmentKind = 'container' | 'sandbox' | 'host';
 
 /** The kinds in the order the `projects` message lists them. */
 export const ENVIRONMENT_KINDS: readonly EnvironmentKind[] = [
   'container',
+  'sandbox',
   'host',
 ];
 
@@ -138,6 +141,12 @@ export interface Environment {
   mounts(): Promise<ContainerMount[]>;
   /** Host folders `mountedRepos` looks for repos in, besides `localFolder`. */
   repoSources(): Promise<string[]>;
+  /**
+   * The repos as found **in the environment** (a sandbox's), `localFolder` first, each `folder`
+   * the host path {@link mounts} maps to its path there: used instead of `mountedRepos`' host
+   * reads, and every git read of these repos runs in the environment too. Absent: the host's.
+   */
+  envRepos?(): Promise<MountedRepo[]>;
   files: EnvFiles;
   /** Live Claude processes: which session id runs in which terminal. */
   runningAgents(): Promise<RunningSession[]>;

@@ -8,6 +8,7 @@ import {
   parseResult,
   RESULT_FILE,
   resumeStart,
+  runCommandLines,
   runningStart,
   runningStarts,
   startRunDir,
@@ -168,4 +169,41 @@ Deno.test('runningStarts: the folders of fresh, unfinished run folders', async (
   } finally {
     await Deno.remove(home, { recursive: true });
   }
+});
+
+Deno.test('webStartArgv: a start given as a command follows --', () => {
+  assertEquals(
+    webStartArgv('/s/acme', '/run', COMPILED, [
+      'devc-sbx',
+      'up',
+      '--path',
+      '/s/acme',
+    ]),
+    [
+      WEB_START_SUBCOMMAND,
+      '/s/acme',
+      '/run',
+      '--',
+      'devc-sbx',
+      'up',
+      '--path',
+      '/s/acme',
+    ],
+  );
+});
+
+Deno.test('runCommandLines: every line of both streams; a failure is its last stderr line', async () => {
+  const lines: string[] = [];
+  await runCommandLines(
+    ['sh', '-c', 'echo one; echo two >&2; printf three'],
+    (l) => lines.push(l),
+  );
+  assertEquals(lines.sort(), ['one', 'three', 'two']);
+  let message = '';
+  try {
+    await runCommandLines(['sh', '-c', 'echo bad >&2; exit 3'], () => {});
+  } catch (e) {
+    message = (e as Error).message;
+  }
+  assertEquals(message, 'bad');
 });

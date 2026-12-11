@@ -1,0 +1,1123 @@
+// devc-sbx sandboxes for `devc web`, the `sandbox` kind of environment (`environment.ts`). See
+// `.plans/archived/devc-web-sandboxes.md` and `.plans/design/devc-web-sandboxes.md`.
+//
+// devc web uses devc-sbx **as a program**, never as a library: `devc-sbx ls --json` lists the
+// sandboxes, `devc-sbx connection NAME` says how to reach a running one (and which GitHub repos
+// its proxy has rules for), `devc-sbx up --path HOME` starts one and `devc-sbx down NAME` stops
+// it. Nothing here imports from `devc-sbx/`. A document whose `version` this module does not know
+// turns the kind off, with one error line; no devc-sbx at all, and there is no sandbox kind.
+//
+// Discovery is `docker events` on the sandbox containers' label (`containers.ts`'s
+// {@link DockerEvents}, shared with the devcontainers'): each event lists the sandboxes again.
+// The proxy container is never an environment. Every command runs through `docker exec`, its argv
+// from devc-core's `dockerExecArgv` over `devc-sbx connection`'s fields: the same path
+// `devc-sbx exec` takes. Terminals are on the default herdr-core's machine `devc-sbx-<name>`,
+// which devc-sbx adds and updates itself.
+//
+// A sandbox project's folder is the sandbox's **home**. Its repos are found **in the sandbox**
+// ({@link SandboxEnvironment.envRepos}) and every git read of them runs there (`git_env.ts`), in
+// both modes: the host never runs git in a sandbox's `mount/`. A repo's folder is the host path
+// the mount table maps it to: in host mode the workspace is the home's `mount/`; in volume mode
+// the workspace is a Docker volume with no host path, so it is given a synthetic one
+// ({@link sandboxVolumeFolder}) that exists nowhere on the host, and the home's `mount/` is at
+// `/host` as it is.
+//
+// GitHub only through the sandbox's proxy: PR review runs the `gh-pr-*` recipes in the sandbox
+// with its own `gh` ({@link sandboxPrBackend}), and Push is the sandbox's own `git push`
+// (`git_env.ts`'s `pushInEnv`). The proxy's rules decide; devc web adds no gate.
+
+import {
+  type BridgeCapability,
+  enablesWorktreeConfig,
+  gitHubRepoOf,
+  parseHead,
+  parseOriginUrl,
+  parsePrHead,
+  type PolicyLine,
+  serializePolicy,
+  WORKTREE_CONFIG_REASON,
+} from '@devc-tools/core/bridge.ts';
+import {
+  type ContainerInfo,
+  type ContainerMount,
+  loginShellArgv,
+} from '@devc-tools/core/container.ts';
+import {
+  containerToHostPath,
+  hostToContainerPath,
+} from '@devc-tools/core/mount_paths.ts';
+import { join } from 'jsr:@std/path';
+import {
+  containerExecArgv,
+  DockerEvents,
+  type DockerRun,
+  type DockerRunInput,
+  inspectMounts,
+  runDocker,
+  runDockerInput,
+} from './containers.ts';
+import { containerHome, execFiles } from './container_files.ts';
+import type {
+  BridgeRun,
+  DiscoveryHooks,
+  EnvExec,
+  EnvFiles,
+  Environment,
+  EnvironmentSource,
+  ExecOutput,
+  HcPlace,
+  PrBackend,
+  RunLimits,
+  RunningSession,
+} from './environment.ts';
+import type { MountedRepo } from './git_repo.ts';
+import type { HostShell } from './env_host.ts';
+import { startInDevcd } from './host_starts.ts';
+import { HOST_PR_GRANTS, hostBuiltins, hostPrKey } from './pr_host.ts';
+import {
+  type ByteProc,
+  type LineProc,
+  runCapped,
+  runText,
+  spawnBytes,
+  spawnLines,
+} from './proc.ts';
+import { parseRunningOutput, RUNNING_SCRIPT } from './sessions.ts';
+import { runCommandLines } from './host_starts.ts';
+
+/** The JSON contract version this module reads (devc-sbx README, "For programs"). */
+export const SBX_JSON_VERSION = 1;
+
+/** The label every sandbox-role container carries (not the proxy's). */
+export const SANDBOX_LABEL = 'devc-sbx.role=sandbox';
+
+/** Where a volume-mode sandbox's mount/ is in it (devc-sbx's `HOST_FOLDER_TARGET`). */
+export const SANDBOX_HOST_TARGET = '/host';
+
+/** A sandbox as `devc-sbx ls --json` lists it (an older record is left out). */
+export interface SbxListed {
+  name: string;
+  mode: 'host' | 'volume';
+  /** The sandbox's home: its project's folder. */
+  home: string;
+  /** The home's `mount/`. */
+  folder: string;
+  state: 'running' | 'stopped';
+  containerId: string | null;
+}
+
+/** `devc-sbx connection NAME`'s document. */
+export interface SbxConnection extends ContainerInfo {
+  name: string;
+  mode: 'host' | 'volume' | null;
+  home: string | null;
+  folder: string | null;
+  /** `services.github.repos` keys the running proxy has rules for: `owner/name` or `owner/<prefix>*`. */
+  githubRepos: string[];
+}
+
+/** A problem with a devc-sbx document, or with running devc-sbx. */
+export class SbxError extends Error {
+  constructor(message: string, readonly version = false) {
+    super(message);
+  }
+}
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isAbs = (v: unknown): v is string => isStr(v) && v.startsWith('/');
+
+/** The JSON object in `text`, its `version` checked; throws {@link SbxError}. */
+function document(text: string, what: string): Record<string, unknown> {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    throw new SbxError(`devc-sbx ${what}: not JSON`);
+  }
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) {
+    throw new SbxError(`devc-sbx ${what}: not a JSON object`);
+  }
+  const version = (doc as { version?: unknown }).version;
+  if (version !== SBX_JSON_VERSION) {
+    throw new SbxError(
+      `devc-sbx ${what} speaks version ${
+        JSON.stringify(version)
+      }; this devc web reads version ${SBX_JSON_VERSION} (update devc or devc-sbx)`,
+      true,
+    );
+  }
+  return doc as Record<string, unknown>;
+}
+
+/** `devc-sbx ls --json`'s sandboxes; an older record or a malformed entry is left out. */
+export function parseSbxList(text: string): SbxListed[] {
+  const doc = document(text, 'ls --json');
+  if (!Array.isArray(doc.sandboxes)) {
+    throw new SbxError('devc-sbx ls --json: no "sandboxes" list');
+  }
+  const out: SbxListed[] = [];
+  for (const s of doc.sandboxes as unknown[]) {
+    if (typeof s !== 'object' || s === null) continue;
+    const r = s as Record<string, unknown>;
+    if (r.older === true || !isStr(r.name) || !validName(r.name)) continue;
+    if (r.mode !== 'host' && r.mode !== 'volume') continue;
+    if (!isAbs(r.home) || !isAbs(r.folder)) continue;
+    if (r.state !== 'running' && r.state !== 'stopped') continue;
+    out.push({
+      name: r.name,
+      mode: r.mode,
+      home: r.home,
+      folder: r.folder,
+      state: r.state,
+      containerId: isStr(r.containerId) && r.containerId !== ''
+        ? r.containerId
+        : null,
+    });
+  }
+  return out;
+}
+
+/** `devc-sbx connection NAME`'s document; throws {@link SbxError} when it is not one. */
+export function parseSbxConnection(text: string): SbxConnection {
+  const doc = document(text, 'connection');
+  const bad = (field: string) =>
+    new SbxError(`devc-sbx connection: bad or missing "${field}"`);
+  if (!isStr(doc.name)) throw bad('name');
+  if (!isStr(doc.containerId) || doc.containerId === '') {
+    throw bad('containerId');
+  }
+  if (!isStr(doc.remoteUser) || doc.remoteUser === '') throw bad('remoteUser');
+  if (!isAbs(doc.remoteWorkspaceFolder)) throw bad('remoteWorkspaceFolder');
+  const env = doc.remoteEnv ?? {};
+  if (typeof env !== 'object' || env === null || Array.isArray(env)) {
+    throw bad('remoteEnv');
+  }
+  const remoteEnv: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (isStr(v)) remoteEnv[k] = v;
+  }
+  const repos = Array.isArray(doc.githubRepos) ? doc.githubRepos : [];
+  return {
+    name: doc.name,
+    mode: doc.mode === 'host' || doc.mode === 'volume' ? doc.mode : null,
+    home: isAbs(doc.home) ? doc.home : null,
+    folder: isAbs(doc.folder) ? doc.folder : null,
+    containerId: doc.containerId,
+    remoteUser: doc.remoteUser,
+    remoteWorkspaceFolder: doc.remoteWorkspaceFolder,
+    remoteEnv,
+    githubRepos: repos.filter(isStr),
+  };
+}
+
+/** devc-sbx's sandbox names: lowercase letters, digits, `.`, `_` and `-`. */
+function validName(name: string): boolean {
+  return /^[a-z0-9][a-z0-9._-]*$/.test(name) && name.length <= 23;
+}
+
+/**
+ * Whether the proxy has rules for GitHub repo `repo` (`owner/name`): some `githubRepos` entry,
+ * compared case-insensitively, equals it, or ends in `*` and `repo` starts with what is before
+ * the `*` (devc-sbx-json-surface's rule).
+ */
+export function githubRepoListed(
+  repo: string,
+  entries: readonly string[],
+): boolean {
+  const name = repo.toLowerCase();
+  return entries.some((e) => {
+    const entry = e.toLowerCase();
+    return entry.endsWith('*')
+      ? name.startsWith(entry.slice(0, -1))
+      : entry === name;
+  });
+}
+
+/** A sandbox's environment id: `sbx-<name>`, the same across its rebuilds. */
+export function sandboxEnvironmentId(name: string): string {
+  return `sbx-${name}`;
+}
+
+/** A sandbox's herdr-core machine: devc-sbx's `devc-sbx-<name>`. */
+export function sandboxMachineName(name: string): string {
+  return `devc-sbx-${name}`;
+}
+
+/**
+ * The host path a volume-mode sandbox's workspace stands for: a path that exists nowhere on the
+ * host (devc web never reads it there), unique per sandbox.
+ */
+export function sandboxVolumeFolder(name: string): string {
+  return `/.devc-sbx/${name}/workspace`;
+}
+
+/**
+ * The sandbox's path map: its bind mounts as `docker inspect` gives them, and in volume mode the
+ * volume holding the workspace as a bind of {@link sandboxVolumeFolder}.
+ */
+export function sandboxMounts(
+  mounts: readonly ContainerMount[],
+  name: string,
+  mode: 'host' | 'volume',
+  workspace: string,
+): ContainerMount[] {
+  const out: ContainerMount[] = [];
+  for (const m of mounts) {
+    if (m.type === 'bind') out.push(m);
+    else if (
+      mode === 'volume' &&
+      (workspace === m.destination ||
+        workspace.startsWith(`${m.destination.replace(/\/+$/, '')}/`))
+    ) {
+      out.push({
+        type: 'bind',
+        source: sandboxVolumeFolder(name),
+        destination: m.destination,
+        rw: m.rw,
+      });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Running devc-sbx
+// ---------------------------------------------------------------------------------------------
+
+/** How long one `devc-sbx ls --json` or `connection` may take. */
+const SBX_TIMEOUT_MS = 30_000;
+
+/** Runs devc-sbx; tests replace it with a fake. */
+export interface SbxCli {
+  /** The argv prefix that runs devc-sbx (`[/path/devc-sbx]`, or `$DEVC_SBX`'s words). */
+  readonly argv: readonly string[];
+  /** The PATH devc-sbx runs with (the login shell's), when known. */
+  path?(): string | undefined;
+  run(
+    args: string[],
+  ): Promise<{ code: number; stdout: string; stderr: string }>;
+}
+
+/** An {@link SbxCli} for `argv`, its environment devc web's own with `path()` as its PATH. */
+export function sbxCli(
+  argv: readonly string[],
+  path: () => string | undefined = () => undefined,
+): SbxCli {
+  return {
+    argv,
+    path,
+    async run(args) {
+      const p = path();
+      try {
+        const out = await new Deno.Command(argv[0], {
+          args: [...argv.slice(1), ...args],
+          ...(p ? { env: { PATH: p } } : {}),
+          stdin: 'null',
+          stdout: 'piped',
+          stderr: 'piped',
+          signal: AbortSignal.timeout(SBX_TIMEOUT_MS),
+        }).output();
+        const dec = new TextDecoder();
+        return {
+          code: out.code,
+          stdout: dec.decode(out.stdout),
+          stderr: dec.decode(out.stderr),
+        };
+      } catch (e) {
+        return {
+          code: 127,
+          stdout: '',
+          stderr: e instanceof Error ? e.message : String(e),
+        };
+      }
+    },
+  };
+}
+
+/** `devc-sbx args…`'s failure as a message: its last stderr line, else its exit. */
+function failure(args: string[], out: { code: number; stderr: string }) {
+  const line = out.stderr.trim().split('\n').at(-1)?.trim();
+  return `devc-sbx ${args.join(' ')}: ${line || `exit ${out.code}`}`;
+}
+
+/** The sandboxes, by `devc-sbx ls --json`. Throws {@link SbxError}. */
+export async function listSandboxes(cli: SbxCli): Promise<SbxListed[]> {
+  const args = ['ls', '--json'];
+  const out = await cli.run(args);
+  if (out.code !== 0) throw new SbxError(failure(args, out));
+  return parseSbxList(out.stdout);
+}
+
+/** How to reach running sandbox `name`, by `devc-sbx connection`. Throws {@link SbxError}. */
+export async function sandboxConnection(
+  cli: SbxCli,
+  name: string,
+): Promise<SbxConnection> {
+  const args = ['connection', name];
+  const out = await cli.run(args);
+  if (out.code !== 0) throw new SbxError(failure(args, out));
+  return parseSbxConnection(out.stdout);
+}
+
+/** Whether `path` is an executable file. */
+async function executable(path: string): Promise<boolean> {
+  try {
+    const info = await Deno.stat(path);
+    return info.isFile && (info.mode === null || (info.mode & 0o111) !== 0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The argv that runs devc-sbx, or null when there is none: `$DEVC_SBX`'s words when set (an argv
+ * prefix, e.g. `deno run -A /path/devc-sbx/cli/main.ts`), else `devc-sbx` on devc web's PATH, else
+ * on the login shell's (`loginPath`, as devc-desktop finds `devc`).
+ */
+export async function findDevcSbx(opts: {
+  override?: string;
+  path?: string;
+  loginPath?: string;
+}): Promise<string[] | null> {
+  const words = opts.override?.trim().split(/\s+/).filter((w) => w) ?? [];
+  if (words.length > 0) return words;
+  for (const list of [opts.path, opts.loginPath]) {
+    for (const dir of (list ?? '').split(':')) {
+      if (!dir.startsWith('/')) continue;
+      const candidate = join(dir, 'devc-sbx');
+      if (await executable(candidate)) return [candidate];
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether this server has the sandbox kind: devc-sbx found, and its `ls --json` in a version this
+ * module reads. Not found: null, silently. Any other failure: null, and why (one line for the log).
+ */
+export async function probeSandboxes(
+  cli: SbxCli | null,
+): Promise<{ cli: SbxCli | null; error?: string }> {
+  if (cli === null) return { cli: null };
+  try {
+    await listSandboxes(cli);
+    return { cli };
+  } catch (e) {
+    return { cli: null, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A sandbox as an Environment
+// ---------------------------------------------------------------------------------------------
+
+/** What a {@link SandboxEnvironment} runs commands with; tests replace them. */
+export interface SandboxEnvDeps {
+  cli: SbxCli;
+  run: DockerRun;
+  runInput: DockerRunInput;
+  runText: typeof runText;
+  spawn: (args: string[]) => LineProc;
+  spawnBytes: (args: string[]) => ByteProc;
+  docker: string;
+  /** Whether container `id` runs. */
+  running: (id: string) => Promise<boolean>;
+  /** The host folder holding the `gh-pr-*` recipes (`pr_host.ts`'s `hostBuiltins`). */
+  builtins: () => Promise<string>;
+}
+
+/** Whether container `id` is running. */
+async function dockerRunning(id: string): Promise<boolean> {
+  const out = await runText('docker', [
+    'inspect',
+    '-f',
+    '{{.State.Running}}',
+    id,
+  ]).catch(() => null);
+  return out !== null && out.code === 0 && out.stdout.trim() === 'true';
+}
+
+/** Run in the sandbox as `sh -c FIND_REPOS_SCRIPT repos <root>…`: one `<dir>\t<common dir>` per repo. */
+export const FIND_REPOS_SCRIPT = [
+  'for root in "$@"; do',
+  '  [ -d "$root" ] || continue',
+  '  find "$root" -maxdepth 4 \\( -name node_modules -o -name .devc-sbx \\) -prune -o -name .git -print -prune 2>/dev/null',
+  'done | while IFS= read -r g; do',
+  '  d=${g%/.git}',
+  '  c=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue',
+  `  printf '%s\\t%s\\n' "$d" "$c"`,
+  'done',
+].join('\n');
+
+/**
+ * {@link FIND_REPOS_SCRIPT}'s output as the sandbox's repos, `home` first: every repo the mount
+ * table maps to a host folder, each primary followed by its worktrees, by name.
+ */
+export function parseSandboxRepos(
+  out: string,
+  home: string,
+  mounts: ContainerMount[],
+): MountedRepo[] {
+  type Found = { path: string; folder: string; primary: string | null };
+  const found: Found[] = [];
+  for (const line of out.split('\n')) {
+    const [path, common] = line.split('\t');
+    if (!path?.startsWith('/') || !common?.startsWith('/')) continue;
+    const folder = containerToHostPath(path, mounts);
+    if (folder === null) continue;
+    const primary = common.replace(/\/+$/, '').endsWith('/.git')
+      ? common.replace(/\/+$/, '').slice(0, -'/.git'.length)
+      : null;
+    found.push({ path, folder, primary });
+  }
+  const byPath = new Map(found.map((f) => [f.path, f]));
+  const parentOf = (f: Found) =>
+    f.primary !== null && f.primary !== f.path && byPath.has(f.primary)
+      ? byPath.get(f.primary)!
+      : null;
+  const name = (f: Found) => f.path.split('/').pop() ?? f.path;
+  const order = (a: Found, b: Found) =>
+    name(a).localeCompare(name(b)) || a.path.localeCompare(b.path);
+  const hostOf = (p: string | null) =>
+    p === null ? null : containerToHostPath(p, mounts);
+  const out2: MountedRepo[] = [{
+    folder: home,
+    worktreeOf: null,
+    containerFolder: null,
+    primaryFolder: null,
+  }];
+  for (const top of found.filter((f) => parentOf(f) === null).sort(order)) {
+    if (top.folder === home) continue;
+    out2.push({
+      folder: top.folder,
+      worktreeOf: null,
+      containerFolder: top.path,
+      primaryFolder: hostOf(top.primary),
+      worktreesFolder: null,
+      worktreesProblem: null,
+    });
+    for (const wt of found.filter((f) => parentOf(f) === top).sort(order)) {
+      out2.push({
+        folder: wt.folder,
+        worktreeOf: top.folder,
+        containerFolder: wt.path,
+        primaryFolder: top.folder,
+        worktreesFolder: null,
+        worktreesProblem: null,
+      });
+    }
+  }
+  return out2;
+}
+
+/**
+ * A devc-sbx sandbox: every command a `docker exec` built from `devc-sbx connection`, fetched on
+ * first use and again on {@link prepare}. Made for a stopped one too (`running` false): it then
+ * runs nothing, and has only its home for repos.
+ */
+export class SandboxEnvironment implements Environment {
+  readonly kind = 'sandbox' as const;
+  readonly id: string;
+  readonly localFolder: string;
+  readonly name: string;
+  readonly mode: 'host' | 'volume';
+  readonly containerId: string | null;
+  readonly hc: HcPlace;
+  /** `down` is `devc-sbx rm`, which asks and lists unpushed work: it stays in a terminal. */
+  readonly caps = { stop: true, down: false, containerPaths: true };
+  readonly files: EnvFiles;
+  readonly pr: PrBackend;
+  readonly #deps: SandboxEnvDeps;
+  readonly #listedRunning: boolean;
+  #conn: Promise<SbxConnection> | null = null;
+  #resolved: SbxConnection | null = null;
+  #mounts: ContainerMount[] | null = null;
+  #home: Promise<string | null> | null = null;
+
+  constructor(
+    listed: SbxListed,
+    hcSession: string,
+    deps: Partial<SandboxEnvDeps> & { cli: SbxCli },
+  ) {
+    this.id = sandboxEnvironmentId(listed.name);
+    this.name = listed.name;
+    this.mode = listed.mode;
+    this.localFolder = listed.home;
+    this.containerId = listed.containerId;
+    this.#listedRunning = listed.state === 'running' &&
+      listed.containerId !== null;
+    this.hc = { session: hcSession, machine: sandboxMachineName(listed.name) };
+    this.#deps = {
+      run: runDocker,
+      runInput: runDockerInput,
+      runText,
+      spawn: (args) => spawnLines('docker', args),
+      spawnBytes: (args) => spawnBytes('docker', args),
+      docker: 'docker',
+      running: dockerRunning,
+      builtins: hostBuiltins(Deno.env.get('HOME') ?? '.'),
+      ...deps,
+    };
+    this.files = execFiles(this);
+    this.pr = sandboxPrBackend({ env: this, builtins: this.#deps.builtins });
+    // Resolved at once, so the long-lived spawns (a language server) have it.
+    if (this.#listedRunning) this.connection().catch(() => {});
+  }
+
+  /** How to reach it: the cached `devc-sbx connection`, else a new one. */
+  connection(): Promise<SbxConnection> {
+    if (this.#conn === null) this.#resolve();
+    return this.#conn!;
+  }
+
+  #resolve(): Promise<SbxConnection> {
+    const conn = sandboxConnection(this.#deps.cli, this.name);
+    this.#conn = conn;
+    conn.then((c) => {
+      if (this.#conn === conn) this.#resolved = c;
+    }, () => {
+      if (this.#conn === conn) this.#conn = null;
+    });
+    return conn;
+  }
+
+  async prepare(): Promise<void> {
+    this.#mounts = null;
+    this.#resolved = await this.#resolve();
+  }
+
+  #now(): SbxConnection {
+    if (this.#resolved === null) {
+      throw new Error('the sandbox connection has not been resolved');
+    }
+    return this.#resolved;
+  }
+
+  spawn(x: EnvExec): LineProc {
+    return this.#deps.spawn(containerExecArgv(this.#now(), x));
+  }
+
+  spawnBytes(x: EnvExec): ByteProc {
+    return this.#deps.spawnBytes(containerExecArgv(this.#now(), x));
+  }
+
+  async run(x: EnvExec, input?: Uint8Array): Promise<ExecOutput> {
+    const info = await this.connection();
+    return input === undefined
+      ? await this.#deps.run(containerExecArgv(info, x))
+      : await this.#deps.runInput(
+        containerExecArgv(info, { ...x, interactive: true }),
+        input,
+      );
+  }
+
+  async runLimited(x: EnvExec, limits: RunLimits): Promise<BridgeRun> {
+    return runCapped(
+      this.#deps.docker,
+      containerExecArgv(await this.connection(), x),
+      limits,
+    );
+  }
+
+  loginShell(script: string, ...args: string[]): string[] {
+    return loginShellArgv(script, ...args);
+  }
+
+  home(): Promise<string | null> {
+    this.#home ??= containerHome(this);
+    return this.#home;
+  }
+
+  /** See {@link sandboxMounts}. Read once per connection; a failed read is not kept. */
+  async mounts(): Promise<ContainerMount[]> {
+    if (this.#mounts !== null) return this.#mounts;
+    if (!this.#listedRunning) return [];
+    const conn = await this.connection();
+    const raw = await inspectMounts(conn.containerId, this.#deps.runText);
+    if (raw.length === 0) return [];
+    this.#mounts = sandboxMounts(
+      raw,
+      this.name,
+      this.mode,
+      conn.remoteWorkspaceFolder,
+    );
+    return this.#mounts;
+  }
+
+  /** None: its repos are found in it ({@link envRepos}). */
+  repoSources(): Promise<string[]> {
+    return Promise.resolve([]);
+  }
+
+  /** The repos under its workspace (and `/host` in volume mode), found by its own git. */
+  async envRepos(): Promise<MountedRepo[]> {
+    const homeOnly: MountedRepo[] = [{
+      folder: this.localFolder,
+      worktreeOf: null,
+      containerFolder: null,
+      primaryFolder: null,
+    }];
+    if (!this.#listedRunning) return homeOnly;
+    const conn = await this.connection();
+    const mounts = await this.mounts();
+    const roots = [
+      conn.remoteWorkspaceFolder,
+      ...(this.mode === 'volume' ? [SANDBOX_HOST_TARGET] : []),
+    ];
+    const r = await this.runLimited({
+      cmd: ['sh', '-c', FIND_REPOS_SCRIPT, 'repos', ...roots],
+      cwd: '/',
+      env: { GIT_OPTIONAL_LOCKS: '0' },
+    }, { timeoutMs: 30_000, maxOutput: 1024 * 1024 });
+    if (r.kind !== 'exit' || r.code !== 0) {
+      throw new Error(
+        r.kind === 'exit'
+          ? `finding the sandbox's repos failed: ${r.stderr.trim()}`
+          : "finding the sandbox's repos took too long",
+      );
+    }
+    return parseSandboxRepos(r.stdout, this.localFolder, mounts);
+  }
+
+  async runningAgents(): Promise<RunningSession[]> {
+    try {
+      const out = await this.run({
+        cwd: '/',
+        cmd: ['sh', '-c', RUNNING_SCRIPT],
+      });
+      if (out.code !== 0) return [];
+      return parseRunningOutput(new TextDecoder().decode(out.stdout));
+    } catch {
+      return [];
+    }
+  }
+
+  async running(): Promise<boolean> {
+    const id = this.#resolved?.containerId ?? this.containerId;
+    return id !== null && await this.#deps.running(id);
+  }
+
+  /** The repo at host folder `folder`'s path in the sandbox, or null. */
+  async pathOf(folder: string): Promise<string | null> {
+    return hostToContainerPath(folder, await this.mounts());
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A sandbox repo's files, read in the sandbox
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * `rel` (a '/'-separated path relative to the repo; '' is the repo itself) under the repo's path
+ * `root` in the environment, or null when it is absolute or has a `..` segment. Lexical only: the
+ * sandbox's own filesystem is all the environment's user could read there anyway.
+ */
+export function envPathUnder(root: string, rel: string): string | null {
+  if (rel.startsWith('/')) return null;
+  const segments = rel.split('/').filter((s) => s !== '' && s !== '.');
+  if (segments.includes('..')) return null;
+  return segments.length
+    ? `${root.replace(/\/+$/, '')}/${segments.join('/')}`
+    : root;
+}
+
+/** The most bytes `git ls-files` may print for a sandbox repo's file list. */
+const LS_FILES_MAX_OUTPUT = 16 * 1024 * 1024;
+
+/**
+ * Every file in the repo at `path` in `env` that git does not ignore (tracked, and untracked
+ * but not ignored), sorted, capped at `maxFiles`: a sandbox repo's Go to file list. Throws when
+ * git fails.
+ */
+export async function listEnvRepoFiles(
+  env: Pick<Environment, 'runLimited'>,
+  path: string,
+  maxFiles: number,
+): Promise<{ files: string[]; truncated: boolean }> {
+  const r = await env.runLimited({
+    cmd: [
+      'git',
+      'ls-files',
+      '-z',
+      '--cached',
+      '--others',
+      '--exclude-standard',
+      '--deduplicate',
+    ],
+    cwd: path,
+    env: { GIT_OPTIONAL_LOCKS: '0' },
+  }, { timeoutMs: 30_000, maxOutput: LS_FILES_MAX_OUTPUT });
+  if (r.kind === 'timeout') throw new Error('git ls-files: timed out');
+  if (r.kind === 'too_large') throw new Error('too many files to list');
+  if (r.code !== 0) {
+    throw new Error(`git ls-files: ${r.stderr.trim() || `exit ${r.code}`}`);
+  }
+  const files = [...new Set(r.stdout.split('\0').filter((f) => f !== ''))]
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return {
+    files: files.slice(0, maxFiles),
+    truncated: files.length > maxFiles,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// PR review in the sandbox
+// ---------------------------------------------------------------------------------------------
+
+/** Where the recipes and their policy go in the sandbox. */
+export const SANDBOX_PR_DIR = '/tmp/devc-web-pr';
+
+/**
+ * Run in the repo as `sh -c PIN_SCRIPT pin`: its `HEAD` file, a NUL, then its common dir's
+ * `config`, as files (git as data, as `resolvePin` reads them on the host).
+ */
+export const PIN_SCRIPT = [
+  'gd=$(git rev-parse --absolute-git-dir 2>/dev/null) || exit 3',
+  'cd_=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 3',
+  'cat "$gd/HEAD" || exit 4',
+  `printf '\\0'`,
+  'cat "$cd_/config" || exit 4',
+].join('\n');
+
+/** {@link PIN_SCRIPT}'s output for the repo at sandbox path `path`: its pinned line, or why none. */
+export function parsePin(
+  out: string,
+  path: string,
+  githubRepos: readonly string[],
+): { line: PolicyLine } | { problem: string } {
+  const nul = out.indexOf('\0');
+  if (nul < 0) return { problem: 'could not read the repo' };
+  const head = parseHead(out.slice(0, nul));
+  const config = out.slice(nul + 1);
+  if (head.kind === 'detached') {
+    return { problem: `HEAD is detached in ${path}` };
+  }
+  if (head.kind === 'invalid') {
+    return { problem: `HEAD in ${path} does not name a branch` };
+  }
+  const origin = parseOriginUrl(config);
+  if (!origin.ok) return { problem: origin.reason };
+  if (enablesWorktreeConfig(config)) return { problem: WORKTREE_CONFIG_REASON };
+  const repo = gitHubRepoOf(origin.url);
+  if (repo === null) return { problem: `${origin.url} is not a GitHub remote` };
+  if (!githubRepoListed(repo, githubRepos)) {
+    return {
+      problem:
+        `${repo} is not one of this sandbox's GitHub repos (services.github.repos): its proxy would refuse it`,
+    };
+  }
+  const tracking = parsePrHead(config, head.name, origin.url);
+  if (!tracking.ok) return { problem: tracking.reason };
+  return {
+    line: {
+      repo: path,
+      remote: origin.url,
+      branch: head.name,
+      ...(tracking.prHead === null ? {} : { prHead: tracking.prHead }),
+      target: path,
+      grants: SANDBOX_PR_GRANTS,
+    },
+  };
+}
+
+/** Every PR capability: the proxy's `allow` groups decide what GitHub accepts. */
+export const SANDBOX_PR_GRANTS: BridgeCapability[] = HOST_PR_GRANTS;
+
+/**
+ * A sandbox's {@link PrBackend}: a repo is offered when its GitHub remote is one the sandbox's
+ * proxy has rules for (`connection`'s `githubRepos`), with every PR capability; the `gh-pr-*`
+ * recipes run **in the sandbox** with its own `gh`, from {@link SANDBOX_PR_DIR}, under a policy
+ * written there before each run, as `pr_host.ts` does on the host. `pin` takes the repo's host
+ * folder; its target is the repo's path in the sandbox.
+ */
+export function sandboxPrBackend(opts: {
+  env: Pick<
+    SandboxEnvironment,
+    'run' | 'runLimited' | 'connection' | 'pathOf'
+  >;
+  builtins: () => Promise<string>;
+}): PrBackend {
+  const { env } = opts;
+  const pinAt = async (
+    path: string,
+  ): Promise<{ line: PolicyLine } | { problem: string }> => {
+    const conn = await env.connection();
+    const r = await env.runLimited({
+      cmd: ['sh', '-c', PIN_SCRIPT, 'pin'],
+      cwd: path,
+      env: { GIT_OPTIONAL_LOCKS: '0' },
+    }, { timeoutMs: 15_000, maxOutput: 256 * 1024 });
+    if (r.kind !== 'exit') return { problem: 'reading the repo timed out' };
+    if (r.code === 3) return { problem: `${path} is not a git repository` };
+    if (r.code !== 0) return { problem: 'could not read the repo' };
+    return parsePin(r.stdout, path, conn.githubRepos);
+  };
+  /** Writes `bytes` to `<SANDBOX_PR_DIR>/<name>` in the sandbox (`0700`). */
+  const put = async (name: string, bytes: Uint8Array) => {
+    const out = await env.run({
+      cwd: '/',
+      cmd: [
+        'sh',
+        '-c',
+        'umask 077 && mkdir -p "$1" && cat > "$1/.$2.tmp" && chmod 700 "$1/.$2.tmp" && mv -f "$1/.$2.tmp" "$1/$2"',
+        'put',
+        SANDBOX_PR_DIR,
+        name,
+      ],
+    }, bytes);
+    if (out.code !== 0) {
+      throw new Error(
+        `writing ${name} in the sandbox failed: ${out.stderr.trim()}`,
+      );
+    }
+  };
+  return {
+    async pin(root) {
+      let path: string | null;
+      try {
+        path = await env.pathOf(root);
+      } catch (e) {
+        return { problem: e instanceof Error ? e.message : String(e) };
+      }
+      if (path === null) return { problem: 'the repo is not in this sandbox' };
+      const pin = await pinAt(path).catch((e) => ({
+        problem: e instanceof Error ? e.message : String(e),
+      }));
+      return 'problem' in pin
+        ? pin
+        : { target: path, grants: SANDBOX_PR_GRANTS };
+    },
+    async run(command, target, args, limits) {
+      if (!/^gh-pr-[a-z-]+$/.test(command)) {
+        return {
+          kind: 'exit',
+          code: 2,
+          stdout: '',
+          stderr: `${command} is not a PR recipe`,
+        };
+      }
+      const pin = await pinAt(target);
+      if ('problem' in pin) {
+        return { kind: 'exit', code: 2, stdout: '', stderr: pin.problem };
+      }
+      const key = hostPrKey(target);
+      const enc = new TextEncoder();
+      await put(
+        `${key}.conf`,
+        enc.encode(serializePolicy({ repos: [pin.line] })),
+      );
+      await put(
+        command,
+        await Deno.readFile(join(await opts.builtins(), command)),
+      );
+      return await env.runLimited({
+        cmd: [`${SANDBOX_PR_DIR}/${command}`, '--repo', target, ...args],
+        cwd: '/',
+        env: { DEVC_BRIDGE_KEY: key, DEVC_BRIDGE_POLICY_DIR: SANDBOX_PR_DIR },
+      }, limits);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The source
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The sandboxes as an {@link EnvironmentSource}: `devc-sbx ls --json`'s running ones as
+ * {@link SandboxEnvironment}s (on herdr-core session `session`), its stopped ones, listed again on
+ * every sandbox container's start, die or destroy ({@link DockerEvents}); `up` and `down` through
+ * devc-sbx.
+ */
+export class SandboxSource implements EnvironmentSource {
+  readonly kind = 'sandbox' as const;
+  #hooks: DiscoveryHooks | null = null;
+  #events: { start(): void; stop(): void } | null = null;
+  #known = new Map<string, SandboxEnvironment>();
+  #stopped = new Map<string, SbxListed>();
+  #listed: SbxListed[] = [];
+  #queue: Promise<void> = Promise.resolve();
+  #pending = false;
+  /** A version this module does not read: the kind is off, said once. */
+  #off = false;
+
+  constructor(
+    readonly session: string,
+    private opts: {
+      cli: SbxCli;
+      deps?: Partial<SandboxEnvDeps>;
+      /** This machine's login shell: with it, a start runs in herdr-core session `devcd`. */
+      hostShell?: HostShell | null;
+      /** Replaces the `docker events` stream (tests). */
+      events?: (
+        onLine: (line: string) => void,
+        reconcile: () => Promise<void>,
+      ) => { start(): void; stop(): void };
+    },
+  ) {}
+
+  start(hooks: DiscoveryHooks): void {
+    this.#hooks = hooks;
+    const reconcile = async () => {
+      try {
+        await this.refresh();
+      } catch (e) {
+        hooks.onError(e instanceof Error ? e.message : String(e));
+      } finally {
+        hooks.onListed?.();
+      }
+    };
+    const onLine = () => {
+      // Events come in bursts (a proxy and its sandbox, die then destroy): one listing after them.
+      if (this.#pending) return;
+      this.#pending = true;
+      setTimeout(() => {
+        this.#pending = false;
+        void reconcile();
+      }, 300);
+    };
+    this.#events = this.opts.events?.(onLine, reconcile) ??
+      new DockerEvents({ label: SANDBOX_LABEL, onLine, reconcile });
+    this.#events.start();
+  }
+
+  stop(): void {
+    this.#events?.stop();
+    this.#hooks = null;
+  }
+
+  /** Every sandbox's home, running or stopped: their projects are sandbox projects. */
+  homes(): Set<string> {
+    return new Set(this.#listed.map((s) => s.home));
+  }
+
+  stopped(): ReadonlyMap<string, { id: string; localFolder: string }> {
+    const out = new Map<string, { id: string; localFolder: string }>();
+    for (const [id, s] of this.#stopped) {
+      out.set(id, { id, localFolder: s.home });
+    }
+    return out;
+  }
+
+  environment(record: { id: string; localFolder: string }): SandboxEnvironment {
+    const listed = this.#stopped.get(record.id) ??
+      this.#known.get(record.id) ??
+      this.#listed.find((s) => sandboxEnvironmentId(s.name) === record.id);
+    const s: SbxListed = listed instanceof SandboxEnvironment
+      ? {
+        name: listed.name,
+        mode: listed.mode,
+        home: listed.localFolder,
+        folder: listed.localFolder,
+        state: 'stopped',
+        containerId: null,
+      }
+      : listed ?? {
+        name: record.id.replace(/^sbx-/, ''),
+        mode: 'host',
+        home: record.localFolder,
+        folder: record.localFolder,
+        state: 'stopped',
+        containerId: null,
+      };
+    return new SandboxEnvironment(
+      { ...s, state: 'stopped' },
+      this.session,
+      { ...this.opts.deps, cli: this.opts.cli },
+    );
+  }
+
+  /** Lists again, one listing at a time. Throws when devc-sbx fails. */
+  refresh(): Promise<void> {
+    const next = this.#queue.then(() => this.#refreshOnce());
+    this.#queue = next.catch(() => {});
+    return next;
+  }
+
+  async #refreshOnce(): Promise<void> {
+    if (this.#off) return;
+    let listed: SbxListed[];
+    try {
+      listed = await listSandboxes(this.opts.cli);
+    } catch (e) {
+      if (e instanceof SbxError && e.version) {
+        this.#off = true;
+        this.#apply([]);
+      }
+      throw e;
+    }
+    this.#apply(listed);
+  }
+
+  #apply(listed: SbxListed[]): void {
+    const hooks = this.#hooks;
+    this.#listed = listed;
+    const running = new Map<string, SbxListed>();
+    const stopped = new Map<string, SbxListed>();
+    for (const s of listed) {
+      const id = sandboxEnvironmentId(s.name);
+      if (s.state === 'running' && s.containerId !== null) running.set(id, s);
+      else stopped.set(id, s);
+    }
+    for (const [id, env] of [...this.#known]) {
+      const now = running.get(id);
+      // Gone, or rebuilt (a new container): removed, and added again below.
+      if (now === undefined || now.containerId !== env.containerId) {
+        this.#known.delete(id);
+        hooks?.onRemove(id);
+      }
+    }
+    const key = (m: Map<string, SbxListed>) =>
+      JSON.stringify([...m].map(([id, s]) => [id, s.home]).sort());
+    const changed = key(stopped) !== key(this.#stopped);
+    this.#stopped = stopped;
+    if (changed) hooks?.onStoppedChange();
+    for (const [id, s] of running) {
+      if (this.#known.has(id)) continue;
+      const env = new SandboxEnvironment(s, this.session, {
+        ...this.opts.deps,
+        cli: this.opts.cli,
+      });
+      this.#known.set(id, env);
+      hooks?.onAdd(env);
+    }
+  }
+
+  /**
+   * `devc-sbx up --path HOME`: in a terminal of herdr-core session `devcd` when it can be (so it
+   * outlives devc web, as a container's start does), else run here.
+   */
+  async startProject(
+    localFolder: string,
+    onLine: (line: string) => void,
+  ): Promise<void> {
+    const command = [...this.opts.cli.argv, 'up', '--path', localFolder];
+    const home = Deno.env.get('HOME');
+    const shell = this.opts.hostShell ?? null;
+    if (
+      shell === null || home === undefined ||
+      !await startInDevcd({ shell, home, localFolder, onLine, command })
+    ) {
+      onLine(`devc-sbx up --path ${localFolder}`);
+      const path = this.opts.cli.path?.();
+      await runCommandLines(command, onLine, path ? { PATH: path } : undefined);
+    }
+    await this.refresh().catch(() => {});
+  }
+
+  /** `devc-sbx down NAME` for each running sandbox of home `localFolder`; false when none ran. */
+  async stopProject(localFolder: string): Promise<boolean> {
+    const names = [...this.#known.values()]
+      .filter((e) => e.localFolder === localFolder).map((e) => e.name);
+    for (const name of names) {
+      const args = ['down', name];
+      const out = await this.opts.cli.run(args);
+      if (out.code !== 0) {
+        await this.refresh().catch(() => {});
+        throw new SbxError(failure(args, out));
+      }
+    }
+    await this.refresh().catch(() => {});
+    return names.length > 0;
+  }
+}

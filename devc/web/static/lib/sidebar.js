@@ -465,12 +465,24 @@ export function containerLabel(c, all) {
 
 /**
  * The start and stop labels for a project, by where it runs (its `environment`): a container's
- * container, a host project's own Herdr session. `remove` is null on this machine: there is no
- * container to remove.
+ * container, a devc-sbx sandbox, a host project's own Herdr session. `remove` is null on this
+ * machine, where there is no container to remove, and for a sandbox, whose `devc-sbx rm` asks
+ * in a terminal.
  *
- * @param {'container' | 'host' | undefined} environment
+ * @param {'container' | 'sandbox' | 'host' | undefined} environment
  */
 export function projectActions(environment) {
+  if (environment === 'sandbox') {
+    return {
+      start: 'Start sandbox',
+      stop: 'Stop sandbox…',
+      stopOk: 'Stop sandbox',
+      stopBody: (/** @type {string} */ name) =>
+        `Stop the sandbox for ${name} (devc-sbx down)? Its panes end with it.`,
+      remove: null,
+      notRunning: 'Start the sandbox first',
+    };
+  }
   return environment === 'host'
     ? {
       start: 'Start session',
@@ -495,10 +507,10 @@ export function projectActions(environment) {
 /**
  * A project's **Run on this machine** or **Run in a container** item (whichever it doesn't do
  * now), or null: only when the server runs both kinds (`environments`), and never for a project
- * a devcontainer carries — it runs in that container. `start` is the same move as one step with
- * the start, for a project that isn't running.
+ * a devcontainer carries — it runs in that container — or a sandbox's home, which runs in its
+ * sandbox. `start` is the same move as one step with the start, for a project that isn't running.
  *
- * @param {{environment?: 'container' | 'host', container: string}} p
+ * @param {{environment?: 'container' | 'sandbox' | 'host', container: string}} p
  * @param {readonly string[]} environments
  * @returns {{label: string, start: string, environment: 'container' | 'host'} | null}
  */
@@ -506,6 +518,7 @@ export function environmentItem(p, environments) {
   if (!environments.includes('container') || !environments.includes('host')) {
     return null;
   }
+  if (p.environment === 'sandbox') return null;
   if (p.environment !== 'host' && p.container !== 'missing') return null;
   return p.environment === 'host'
     ? {

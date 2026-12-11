@@ -13,6 +13,10 @@
 //
 // The output comes back through the container (it could shadow `devc-bridge` on its `PATH`), so
 // it is untrusted: one line, capped, shown as text.
+//
+// A devc-sbx sandbox has no bridge and no grant: its Push is the sandbox's own `git push` of the
+// checked-out branch (`git_env.ts`'s `pushInEnv`), and its proxy's push, tag and workflow rules
+// decide ({@link sandboxPushRoute}; see `.plans/archived/devc-web-sandboxes.md`).
 
 import type { PolicyLine } from '@devc-tools/core/bridge.ts';
 import { projectKey } from '@devc-tools/core/merged_config.ts';
@@ -138,6 +142,26 @@ export type PushRoute =
   | { pushUnavailable: string }
   | Record<never, never>;
 
+export const START_SANDBOX_TO_PUSH = 'start the sandbox to push';
+
+/**
+ * A sandbox repo's Push: `now` while the sandbox runs, for a branch that tracks `origin/<branch>`
+ * or nothing; no devc web gate beyond that.
+ */
+export function sandboxPushRoute(
+  git: GitStatus | null | undefined,
+  running: boolean,
+): PushRoute {
+  if (!git || git.ahead === 0) return {};
+  if (git.upstream !== null && git.upstream !== `origin/${git.branch}`) {
+    return {
+      pushUnavailable:
+        `tracks ${git.upstream}; Push goes to origin/${git.branch}`,
+    };
+  }
+  return running ? { push: 'now' } : { pushUnavailable: START_SANDBOX_TO_PUSH };
+}
+
 export const NEEDS_GRANT =
   'needs a gh-push grant (on the host: devc up --bridge-allow gh-push) or devc-desktop';
 export const START_TO_PUSH = 'start the container to push';
@@ -186,6 +210,8 @@ export async function pushRoutes(
     localFolder: string;
     /** Its policy applies: a container project. */
     container: boolean;
+    /** A devc-sbx sandbox's project: {@link sandboxPushRoute}. */
+    sandbox?: boolean;
     /** Its container runs. */
     running: boolean;
     folders: readonly string[];
@@ -200,13 +226,15 @@ export async function pushRoutes(
     const lines = p.container ? await read(p.localFolder) : [];
     for (const folder of p.folders) {
       const g = gitOf(folder);
-      const route = pushRoute(
-        g && !isGitProblem(g) ? g : null,
-        pushLine(lines, folder),
-        p.running,
-        desktop,
-        direct,
-      );
+      const route = p.sandbox
+        ? sandboxPushRoute(g && !isGitProblem(g) ? g : null, p.running)
+        : pushRoute(
+          g && !isGitProblem(g) ? g : null,
+          pushLine(lines, folder),
+          p.running,
+          desktop,
+          direct,
+        );
       if (Object.keys(route).length > 0) out.set(folder, route);
     }
   }
@@ -225,6 +253,8 @@ export interface PushRepoDeps {
   status: (folder: string) => GitReading | undefined;
   /** The rate limit: whether a new push of `folder` may start now (and records it when it may). */
   startAllowed: (folder: string) => boolean;
+  /** A sandbox's push of `branch` (`git_env.ts`'s `pushInEnv` at the repo's path there). */
+  sandboxPush?: (branch: string) => Promise<PushOutcome>;
 }
 
 /**
@@ -237,6 +267,22 @@ export async function pushRepo(
 ): Promise<PushOutcome> {
   const at = await deps.target();
   if ('problem' in at) return { ok: false, problem: at.problem };
+  if (at.env.kind === 'sandbox' && deps.sandboxPush !== undefined) {
+    const status = deps.status(msg.folder);
+    if (!status || isGitProblem(status)) {
+      return { ok: false, problem: STATUS_UNKNOWN };
+    }
+    if (!pushRunning(msg.folder) && !deps.startAllowed(msg.folder)) {
+      return { ok: false, problem: PUSHED_MOMENTS_AGO };
+    }
+    const current = pushing.get(msg.folder);
+    if (current) return current;
+    const p = deps.sandboxPush(status.branch).finally(() =>
+      pushing.delete(msg.folder)
+    );
+    pushing.set(msg.folder, p);
+    return await p;
+  }
   if (at.env.kind !== 'container') return { ok: false, problem: HOST_PROJECT };
   const line = pushLine(await deps.read(msg.localFolder), msg.folder);
   if (line === null) return { ok: false, problem: NOT_GRANTED };
