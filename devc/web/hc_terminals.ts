@@ -552,7 +552,12 @@ export class EnvTerminals {
   async #runC4(trigger: MachineTrigger): Promise<void> {
     const folder = this.env.localFolder;
     if (!this.hub.deps.leading()) return;
-    if (this.#c4 !== null) return await this.#c4;
+    // One in flight: a listing's is enough for another listing, but a listing never adds a
+    // missing machine, so a discovery or start waits for it and then runs its own.
+    while (this.#c4 !== null) {
+      await this.#c4;
+      if (trigger === 'listing' || this.#disposed) return;
+    }
     this.#c4 = (async () => {
       const err = await this.hub.deps.ensureMachine(
         folder,

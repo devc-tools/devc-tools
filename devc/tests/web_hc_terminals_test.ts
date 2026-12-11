@@ -214,8 +214,15 @@ function fakeCore(): { core: FakeCore; deps: HcHubDeps & { added: string[] } } {
     start: () => Promise.resolve(),
     defaultSession: 'default',
     leading: () => true,
-    ensureMachine: (folder: string, machines: readonly HcMachine[]) => {
-      if (!machines.some((m) => m.name === 'devc-app-1')) {
+    // As `machineAction`: a listing never adds a missing machine.
+    ensureMachine: (
+      folder: string,
+      machines: readonly HcMachine[],
+      trigger: string,
+    ) => {
+      if (
+        trigger !== 'listing' && !machines.some((m) => m.name === 'devc-app-1')
+      ) {
         added.push(folder);
         core.machines.push({
           name: 'devc-app-1',
