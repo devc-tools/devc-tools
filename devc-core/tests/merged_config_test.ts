@@ -13,6 +13,7 @@ import { containerNameForLocalFolder } from '../container.ts';
 import { withMountSourceCheck } from '../mount_check.ts';
 import { bridgeMount, DEVC_CONFIG_FEATURE } from '../overlay.ts';
 import { repoOverlayDir } from '../repo.ts';
+import { HC_STATE_TARGET, LOGIN_ENV_TARGET } from '../login_env.ts';
 import { withTemp } from './helpers.ts';
 
 /** Write `text` to `path`, creating parent directories. */
@@ -42,6 +43,17 @@ async function withProject<T>(
       home: `${dir}/home`,
     });
   });
+}
+
+/** `mounts` without the two devc adds to every container for herdr-core (`login_env.ts`). */
+function ownMounts(mounts: unknown): unknown {
+  return Array.isArray(mounts)
+    ? mounts.filter((m) =>
+      !(typeof m === 'string' &&
+        (m.includes(`target=${LOGIN_ENV_TARGET}`) ||
+          m.includes(`target=${HC_STATE_TARGET}`)))
+    )
+    : mounts;
 }
 
 /** `ensureMergedConfig` with every real path redirected into the temp dirs. */
@@ -109,7 +121,7 @@ Deno.test('concurrent calls leave one complete file', async () => {
     const dir = results[0].path.slice(0, results[0].path.lastIndexOf('/'));
     const left: string[] = [];
     for await (const e of Deno.readDir(dir)) left.push(e.name);
-    assertEquals(left, ['devcontainer.json']);
+    assertEquals(left.sort(), ['devcontainer.json', 'login-env.sh']);
   });
 });
 
@@ -221,7 +233,7 @@ Deno.test('overlay mounts append to the base config, user first', async () => {
       `${dirs.project}/.devc/devc.json`,
       JSON.stringify({ mounts: ['type=bind,source=/proj,target=/proj'] }),
     );
-    assertEquals(await (await merge(dirs)).config.mounts, [
+    assertEquals(ownMounts((await merge(dirs)).config.mounts), [
       'type=bind,source=/base,target=/base',
       'type=bind,source=/user,target=/user',
       'type=bind,source=/proj,target=/proj',
@@ -245,7 +257,7 @@ Deno.test('an overlay mount on a base mount target replaces it, read-only and al
         mounts: ['type=bind,source=/mine,target=/shared,readonly'],
       }),
     );
-    assertEquals(await (await merge(dirs)).config.mounts, [
+    assertEquals(ownMounts((await merge(dirs)).config.mounts), [
       'type=bind,source=/mine,target=/shared,readonly',
     ]);
   });

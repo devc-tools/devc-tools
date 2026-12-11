@@ -345,21 +345,22 @@ function onStandaloneConnection(state) {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Containers without a usable Herdr: their rows offer Start Herdr / Retry and list no panes.
- * They are still running, so they stay in the main list.
+ * Environments whose terminals can't be reached (`.plans/archived/devc-web-hc.md` C12): their
+ * rows offer Retry, say why, and list no panes. They are still running, so they stay in the
+ * main list.
  */
 const INACTIVE_STATES = new Set([
-  'no-session',
-  'no-herdr',
-  'unsupported',
+  'no-hc',
+  'incompatible',
+  'unreachable',
   'error',
 ]);
 
 const STATE_TEXT = {
   connecting: 'connecting…',
-  'no-session': 'no session',
-  'no-herdr': 'no herdr',
-  unsupported: 'herdr too old',
+  'no-hc': 'no herdr-core',
+  incompatible: 'herdr-core too old',
+  unreachable: 'unreachable',
   error: 'error',
 };
 
@@ -464,11 +465,8 @@ function containerRows(c, cards, inUse) {
   // Folded, it opens while the filter matches one of its repo cards.
   const collapsed = sidebarState.collapsed.has(c.localFolder) &&
     !shown.some(cardMatchesFilter);
-  // A Stop, Remove or Start Herdr in flight shows on the row, with a spinner, in its state's place.
-  const pending = busyState(projectBusyKey(c.localFolder)) ??
-    (startingSessions.has(c.id) && c.state === 'no-session'
-      ? 'starting…'
-      : null);
+  // A Stop or Remove in flight shows on the row, with a spinner, in its state's place.
+  const pending = busyState(projectBusyKey(c.localFolder));
   const stateText = h(
     'span',
     { class: 'state', 'data-state': pending === null ? c.state : 'busy' },
@@ -741,18 +739,11 @@ function envKindMark(kind) {
   return mark;
 }
 
-/** A Herdr-less container's hover buttons: Remove, Stop, Start Herdr (no session only) and Retry. */
+/** An unreachable environment's hover buttons: Remove, Stop and Retry. */
 function herdrActions(c) {
   return hoverActions(
     downButton(c),
     stopButton(c),
-    c.state === 'no-session'
-      ? iconButton(
-        'play',
-        'Start Herdr: a Herdr server for this session',
-        () => startSession(c.id),
-      )
-      : '',
     h('button', {
       onclick: (e) => {
         e.stopPropagation();
@@ -1188,28 +1179,4 @@ function pickerRow(path, name, depth, open, project, hidden = false) {
       }, svgIcon('project'))
       : '',
   );
-}
-
-/** Containers with a `start_session` in flight: the row says so, and Start Herdr waits. */
-const startingSessions = new Set();
-
-// A dropped connection never answers a `call` in flight: Refresh and Start Herdr work again.
-onConnectionChange((state) => {
-  if (state !== 'closed') return;
-  refreshing = false;
-  startingSessions.clear();
-});
-
-async function startSession(containerId) {
-  if (startingSessions.has(containerId)) return;
-  startingSessions.add(containerId);
-  renderTree();
-  try {
-    await call({ type: 'start_session', container: containerId });
-  } catch (e) {
-    errorToast(`Start session failed: ${e?.message ?? e}`);
-  } finally {
-    startingSessions.delete(containerId);
-    renderTree();
-  }
 }

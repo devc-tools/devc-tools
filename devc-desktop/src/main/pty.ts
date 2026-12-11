@@ -1,6 +1,6 @@
-// The host terminal's shell: which login shell the app's Herdr session runs (its server is
-// started in it, and every pane gets it as `$SHELL`). The panes themselves are Herdr's
-// (`herdr.ts`).
+// The host terminal's shell: which login shell the app's herdr-core session runs (its core is
+// started in it, and every terminal gets it as `$SHELL`). The terminals themselves are
+// herdr-core's (`hc_host.ts`).
 
 import { userInfo } from 'node:os';
 

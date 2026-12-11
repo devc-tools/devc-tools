@@ -3,6 +3,7 @@ import {
   bridgeStatusItems,
   formatIn,
   parseBridgeStatus,
+  parseKeepawake,
   parseUsage,
   usageItems,
 } from '../web/static/lib/host_status.js';
@@ -45,6 +46,38 @@ Deno.test('bridgeStatusItems: caffeinate is "awake", other markers verbatim', ()
     }).map((i) => [i.state, i.text]),
     [['on', 'bridge ●'], ['awake', '☕ awake'], ['marker', '<b>x</b>']],
   );
+});
+
+Deno.test('parseKeepawake accepts the three states only', () => {
+  assertEquals(parseKeepawake({ type: 'keepawake', state: 'on' }), 'on');
+  assertEquals(parseKeepawake({ state: 'off' }), 'off');
+  assertEquals(parseKeepawake({ state: 'unavailable' }), 'unavailable');
+  assertEquals(parseKeepawake({ state: 'yes' }), null);
+  assertEquals(parseKeepawake(null), null);
+});
+
+Deno.test('bridgeStatusItems: devc web alone holds it awake', () => {
+  const items = bridgeStatusItems({ running: false, active: [] }, 'on');
+  assertEquals(items.map((i) => i.state), ['off', 'awake']);
+  assertEquals(items[1].title.includes('devc web'), true);
+  assertEquals(items[1].title.includes('devc-bridge'), false);
+});
+
+Deno.test('bridgeStatusItems: both hold it awake, one item naming both', () => {
+  const items = bridgeStatusItems(
+    { running: true, active: ['caffeinate'] },
+    'on',
+  );
+  assertEquals(items.map((i) => i.state), ['on', 'awake']);
+  assertEquals(items[1].title.includes('devc web'), true);
+  assertEquals(items[1].title.includes('devc-bridge'), true);
+});
+
+Deno.test('bridgeStatusItems: no bridge status yet; off and unavailable show nothing', () => {
+  assertEquals(bridgeStatusItems(null, 'on').map((i) => i.key), ['awake']);
+  assertEquals(bridgeStatusItems(null, 'off'), []);
+  assertEquals(bridgeStatusItems(null, 'unavailable'), []);
+  assertEquals(bridgeStatusItems(null), []);
 });
 
 const NOW = 1_760_000_000;

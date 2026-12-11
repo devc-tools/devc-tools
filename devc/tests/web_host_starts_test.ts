@@ -5,14 +5,13 @@ import {
   followStart,
   HEARTBEAT_FILE,
   OUTPUT_FILE,
-  paneCommand,
   parseResult,
   RESULT_FILE,
   resumeStart,
   runningStart,
   runningStarts,
   startRunDir,
-  startScript,
+  startTerminalName,
   WEB_START_SUBCOMMAND,
   webStartArgv,
 } from '../web/host_starts.ts';
@@ -52,12 +51,11 @@ Deno.test('webStartArgv: the hidden subcommand, through deno run from source', (
   ]);
 });
 
-Deno.test('startScript and paneCommand quote for /bin/sh', () => {
-  assertEquals(
-    startScript("/src/it's", '/run', COMPILED),
-    `#!/bin/sh\nexec '/usr/local/bin/devc' '${WEB_START_SUBCOMMAND}' '/src/it'\\''s' '/run'\n`,
-  );
-  assertEquals(paneCommand('/h/run'), "exec /bin/sh '/h/run/run.sh'\n");
+Deno.test('startTerminalName: start- and 8 hex chars, stable per folder', () => {
+  const name = startTerminalName('/src/a');
+  assert(/^start-[0-9a-f]{8}$/.test(name), name);
+  assertEquals(startTerminalName('/src/a'), name);
+  assert(startTerminalName('/src/b') !== name);
 });
 
 Deno.test('parseResult', () => {

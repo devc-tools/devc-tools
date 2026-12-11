@@ -45,7 +45,7 @@ devc stop    [PATH]                                   Stop the container
 devc down    [PATH]                                   Stop and remove the container (and its devc-bridge files)
 devc prune   [--dry-run]                              Remove devc-bridge key dirs/policies no container uses
 devc status  [PATH]                                   Print `running` / `stopped` / `missing`, then protection and bridge lines
-devc web     [--port N] [--session NAME] [--no-open] [--live] [--live-yolo] [--source DIR] [--desktop-channel] Serve a browser UI for the Herdr sessions in every running devcontainer and on this machine
+devc web     [--port N] [--no-open] [--live] [--live-yolo] [--source DIR] [--desktop-channel] Serve a browser UI for the herdr-core terminals in every running devcontainer and on this machine
 devc time    [--days N] [--by repo|branch|agent] [--json] Show time spent by you and by agents, as devc web recorded it
 devc git     push-plan FOLDER | push FOLDER --sha SHA Push a repo's branch from the host, after seeing what goes out
 ```
@@ -144,7 +144,7 @@ Notes:
   `devcontainer.local_folder` label and never start anything. With `docker`
   itself missing from `PATH` they fail hard — `devc: docker not found on PATH`,
   exit 1 — rather than reporting the container as absent.
-- `web` — see [`devc web`](#devc-web-browser-ui-for-in-container-herdr).
+- `web` — see [`devc web`](#devc-web-browser-ui-for-devcontainer-terminals).
 - `time` — see [Time tracking](#time-tracking).
 - `git` — see [Pushing a branch yourself: `devc git`](#pushing-a-branch-yourself-devc-git).
 
@@ -218,10 +218,10 @@ Notes:
   `devc web` doesn't start containers, so it can't take these from
   `devcontainer up`. It gets them from `connectionFor` instead: the same
   merged config and `remoteEnv` derivation, with the workspace folder and
-  `remoteUser` from `devcontainer read-configuration --container-id`. A Herdr
-  server started from the page therefore gets the same `TZ`, `LANG` and
-  `PROJECT_PATH` a `devc herdr` attach does. A server that is already running
-  keeps the environment it started with.
+  `remoteUser` from `devcontainer read-configuration --container-id`. Its
+  terminals are herdr-core's, login shells that read the environment devc writes for the
+  container at start (`/etc/profile.d/devc-env.sh`, see the `devc-config` Feature), so they get
+  the same `TZ`, `LANG` and `PROJECT_PATH` a `devc herdr` attach does.
 - **The workspace mount is the git root, not `<PATH>`.** The CLI's
   `--mount-workspace-git-root` (on by default) mounts the nearest ancestor
   holding a `.git`. When that is an ancestor of `<PATH>` (a fresh project nobody
@@ -276,9 +276,9 @@ from the pane's terminal output, exactly as they do for an agent run on the
 host — devc only ever asserts **identity**. Nothing here writes to Herdr's
 config.
 
-### `devc web`: browser UI for in-container Herdr
+### `devc web`: browser UI for devcontainer terminals
 
-`devc web` serves one page, on `127.0.0.1` only, for the Herdr sessions running
+`devc web` serves one page, on `127.0.0.1` only, for the terminals running
 **inside** every running devcontainer. It prints exactly one line,
 `devc web: http://127.0.0.1:48228/#token=…`, opens the page in the default
 browser, and runs until Ctrl-C. To open it elsewhere, use that URL (the
@@ -289,9 +289,19 @@ the opener's command line; without a display (Linux with no `DISPLAY` or
 memory, so a URL printed by an earlier run never works again; restarting
 `devc web` is how to revoke one. Nothing
 is published from any container: the host server finds devcontainers with
-`docker ps` + `docker events` and reaches each container's Herdr through
-`docker exec … herdr --session devc remote-api-bridge` and
-`terminal session control`. Updates are pushed end to end; nothing is polled.
+`docker ps` + `docker events`, and the terminals are
+[herdr-core](https://herdr.dev)'s. **devc web needs `herdr-core` on this machine** (on your
+login shell's `PATH` or in `~/.local/bin`; install it with
+`curl -fsSL https://releases.herdr.dev/core/install.sh | sh`) and the `devc-config` Feature in
+each container (devc adds it). Each running container is a **machine** of this machine's
+default herdr-core core, named `devc-<folder>-<hex6>` (one per project folder, so it survives
+rebuilds), which devc web adds when it first sees the container; the core reaches it through
+`devc __hc-via` (`docker exec`, argv only). A container's terminals are herdr-core terminals on
+that machine, so the Herdr app (or `herdr-core` itself) lists and attaches the same ones: they
+keep running when devc web stops. `devc down` keeps the machine for the next start; `devc
+prune` removes the machines of containers that are gone. devc web follows the core's events,
+and polls its machines every 5 s. Every terminal devc web starts carries `devc.*` labels (its
+environment, its repo, its title), so the Herdr app can group them.
 
 - **Sidebar:** each repo or worktree of a container is a **repo card**: its
   name, branch and git mark on top (**● N** changes to commit in its working
@@ -493,24 +503,25 @@ is published from any container: the host server finds devcontainers with
   **Containers** heading for **Collapse all**, which closes every row under it,
   at every level; a click on either heading folds the whole section. The rules
   between Tasks, In use and Containers drag to resize them (double-click one to
-  reset); the sizes are remembered per browser. Containers without a running Herdr server are grouped under
-  **Not running** at the bottom; hover one for its play button,
-  **Start Herdr** (`herdr --session devc server`, detached), and **Retry**. The same group
+  reset); the sizes are remembered per browser. Containers devc web cannot reach are grouped
+  under **Not running** at the bottom, saying why (`no herdr-core`, `herdr-core too old`,
+  `unreachable` or `error`, the details on hover); hover one for its play button and **Retry**,
+  which asks the core again, adds the container's machine again and reconnects. The same group
   lists **projects** whose container is stopped or was never created: every
   folder you added with **+** or a devc command started, kept in
   `~/.config/devc/projects.json` until you remove it. Hover one for its play button, **Start container** (the same start as `devc attach`,
-  with its output under **Show output**; when this machine has `herdr`, the start runs in a
-  pane of its Herdr session `devcd`, started if need be, so it carries on if devc web restarts,
-  and a devc web started again while it runs shows it as starting, its output from the top, and
-  follows it rather than starting another; a page opened mid-start gets the output so far; without
-  `herdr` it runs inside devc web); right-click any project for **Stop
+  with its output under **Show output**; when this machine has `herdr-core`, the start runs in a
+  terminal of its herdr-core session `devcd`, started if need be, so it carries on if devc web
+  restarts, and a devc web started again while it runs shows it as starting, its output from the
+  top, and follows it rather than starting another; a page opened mid-start gets the output so
+  far; without `herdr-core` it runs inside devc web); right-click any project for **Stop
   container**, **Remove container** (as `devc down`: stopped, then deleted)
   and **Remove project** (it leaves the list; offered once it has no container
   and isn't running, and nothing is kept about it); hovering a running container's row shows a
   trash button for **Remove container** left of its stop button, the **+** on the Containers
   heading adds a folder, and its refresh button lists the containers and
   projects again (for a change devc web missed). A tile whose project is down offers **Start
-  container**. While a Stop, Remove container or Start Herdr is on its way, the row says
+  container**. While a Stop or Remove container is on its way, the row says
   `stopping…`, `removing…` or `starting…` with a spinner and its buttons wait; the refresh button
   spins until the lists are read again. An action from a menu (a new terminal, **Open in
   editor**, **Open in Code**, **Reveal**) shows the progress pointer until it answers, and the
@@ -536,15 +547,10 @@ is published from any container: the host server finds devcontainers with
   offers **Open in new tile**, **Reveal in Layout**, **Rename…** and **Close
   terminal…**. A project's row, in Projects or Containers, has its folder's
   items too. A new shell is
-  always its own Herdr tab, created without moving the focus of a Herdr TUI
-  attached to the same session. The tab goes in the Herdr workspace of the repo
-  the new pane's folder is in (the deepest one; a folder in no repo uses the
-  project's own repo), labeled with that repo's card name and created on first
-  use, so a Herdr TUI groups panes by repo; a pane row doesn't repeat that
-  workspace's name. The focused tile's pane, though, is focused in
-  its container's Herdr whenever the focused tile changes and when the window
-  gains focus (so a Herdr TUI attached to that session follows it): that marks
-  its agent's finished turn seen, so its status goes from **done** to **idle**.
+  its own herdr-core terminal, labeled with the repo its folder is in (the deepest one; a
+  folder in no repo uses the project's own repo), so the Herdr app can group terminals by repo.
+  The focused tile's terminal is told it has focus (and the one before it that it lost it) over
+  its stream, as the Herdr app does.
   Hovering a tile's row shows **×** to close the
   tile (and, on a terminal's, a trash button left of it to kill the pane);
   hovering a pane's row shows a trash button to kill it.
@@ -579,7 +585,7 @@ is published from any container: the host server finds devcontainers with
   into view; holding a dragged tab near either end scrolls them that way. The same pane may be open in several tiles. Tiles
   are the browser's own layout
   ([Golden Layout](https://github.com/golden-layout/golden-layout), vendored)
-  and never change Herdr's. The layout is kept in the browser's
+  and never change herdr-core's. The layout is kept in the browser's
   `localStorage`; a tile whose pane has since closed shows "Pane gone".
 - **Filter:** the box under the sidebar header filters what the sidebar shows:
   a row whose text has every word typed (in any order and case) shows with
@@ -623,8 +629,8 @@ is published from any container: the host server finds devcontainers with
   terminal's title, the agent's status, and its repo and branch with `host`
   where a terminal tile names its container. devc-desktop posts those facts
   (`POST /desktop/host-tiles`, the desktop token) and the server hands them to
-  the page (`host_tiles`), keyed by slot id: never the app's Herdr session or a
-  pane id, and nothing under `--live`, where the tab just says `host`. In a
+  the page (`host_tiles`), keyed by slot id: never the app's herdr-core session or a
+  terminal address, and nothing under `--live`, where the tab just says `host`. In a
   browser (no `window.devcHost`) the tile shows _Host terminal — not running
   here_; close its tab. A shell that is over says so in the tile. Inside devc-desktop the tab has a trash button,
   and In use lists the host tiles under **Host terminals**, each with a trash
@@ -673,11 +679,13 @@ is published from any container: the host server finds devcontainers with
   whatever container each is in (a card outside every repo goes in its
   container's box). Kept across reloads, in every scope.
 - **Input:** keys go through as typed. A multi-line paste is sent as one
-  bracketed paste, so a shell or agent prompt does not submit each line. Mouse
-  clicks and drags go to the app (Herdr encodes them in the app's own mouse
-  mode), except a right-click, which opens the tile's menu (the same one as
-  its tab); **Shift+drag** selects locally and copies. The wheel scrolls the app
-  when it tracks the mouse, and Herdr's scrollback otherwise.
+  bracketed paste, so a shell or agent prompt does not submit each line. The page's terminal
+  is a full emulator fed the program's own output: when the app tracks the mouse, clicks,
+  drags and the wheel go to it in its own mouse mode, except a right-click, which opens the
+  tile's menu (the same one as its tab), and **Shift+drag**, which selects locally and copies.
+  Otherwise a drag selects and copies, and the wheel scrolls the terminal's scrollback (1000
+  lines; attaching replays it). The emulator's own answers to the program's queries go back
+  marked as such, not as typing.
 - **Copying a wrapped command:** a plain drag copies the text under it (a
   shell's shows as selected while you drag; an app that draws its own
   selection, Claude Code included, shows its own), with a
@@ -894,7 +902,7 @@ is published from any container: the host server finds devcontainers with
   `.plans/` folder, else `NOTES.md`; an existing file is pinned as it is, and a
   missing folder is reported, not created), pins it and opens it. Clicking a
   pin opens its file in the editor, or closes its tile again (a dot marks it
-  open). Closing hides the tile only: the editor keeps running in Herdr, so the
+  open). Closing hides the tile only: the editor keeps running in herdr-core, so the
   next click brings back the same buffer, unsaved edits included.
   **Ctrl+Alt+N** (**⌘⌥N** on a Mac) toggles the first pin, even while a
   terminal has focus. While the container is stopped a pin opens read-only in
@@ -967,7 +975,7 @@ is published from any container: the host server finds devcontainers with
   (or no outcome) stops its queue: the next task shows `failed`, saying why.
   One that fails to send shows `failed` too. Either way its queue waits on it
   until it is queued again (its hover ↻) or taken out. Only a task this run of
-  `devc web` sent is checked: after a restart, the queue moves on without it. An agent whose status Herdr can't follow never counts
+  `devc web` sent is checked: after a restart, the queue moves on without it. An agent whose status herdr-core can't follow never counts
   as done: close its terminal to move its queue on.
   With several `devc web` servers on the host (the CLI or devc-desktop, and
   each VS Code window's on its own port), one runs the queues for all of them:
@@ -991,8 +999,8 @@ is published from any container: the host server finds devcontainers with
   it picks the repo from the repos' READMEs, their `AGENTS.md`/`CLAUDE.md`
   headings, recent commits and your routing notes, looking in the repos only
   when those don't decide it, and asks you to choose when more than one repo
-  fits. It then opens a new terminal in that repo, in the repo's Herdr
-  workspace, named after the work, and starts Claude there (or Copilot or Pi,
+  fits. It then opens a new terminal in that repo, labeled with the repo and named after the
+  work, and starts Claude there (or Copilot or Pi,
   if you name one) with your request word for word, plus a short
   `## Routing notes` section when it has something to add. It never does the
   work itself: it has Pi's own tools (read, bash, edit, write) to look around
@@ -1008,8 +1016,7 @@ is published from any container: the host server finds devcontainers with
   panel's header switches between them. Nothing starts until the panel is
   first opened for a container: devc web then writes the orchestrator's files
   into `~/.local/share/devc-orchestrator/` there and starts
-  `pi -e ./orchestrator.ts …` in a pane of its own Herdr
-  workspace, **Orchestrator**. The pane never shows in In use, a container's
+  `pi -e ./orchestrator.ts …` in a terminal of its own. The terminal never shows in In use, a container's
   terminals or Sessions; the panel draws it. Closing the panel leaves it
   running, and reopening it shows the same conversation, as does quitting Pi
   (a fixed session id per container, kept in `session-id` there). The
@@ -1024,7 +1031,7 @@ is published from any container: the host server finds devcontainers with
   `~/.config/devc/orchestrator/routing.md` on the host, made from a template
   the first time, is shared by every container's orchestrator and read again
   on every prompt, so an edit applies to your next message. The container
-  needs the `agents` Feature's `installPiCli` and `installHerdr`; without Pi,
+  needs the `agents` Feature's `installPiCli`; without Pi,
   the panel says so.
 - **Sessions:** each running container's **Sessions** row (between Terminals
   and its repos, closed until opened) lists the 20 most recent Claude, Copilot
@@ -1194,9 +1201,9 @@ is published from any container: the host server finds devcontainers with
   that finds the same head draws nothing). Reads within 5 s of each other share
   one `gh-pr-files`. Needs a server with the `pr_*` messages
   (`--live-yolo`, or a `devc` built from this version).
-- `--port N` picks another port (default 48228); `--session NAME` another Herdr
-  session (default `devc`, the one `devc herdr` uses). A port already in use
-  exits 1 with a `devc web:` message.
+- `--port N` picks another port (default 48228). A port already in use
+  exits 1 with a `devc web:` message. `--session NAME` is still accepted and has no effect
+  (it named the Herdr TUI session devc web used before herdr-core).
 - `--live` serves the **page** of the devc-tools checkout named by
   `"webSource"` in the [global config](#the-global-config) live (`~` and `$VAR` expand; it
   must be absolute); `--live-yolo` runs its server code as well; `--source DIR`
@@ -1229,7 +1236,7 @@ is published from any container: the host server finds devcontainers with
   and removing containers, adding projects and browsing host folders for it,
   and moving a project's environment (none of it under `--live-yolo`).
 
-Security: Herdr panes are shells, so `/ws` only accepts requests whose `Host`
+Security: terminals are shells, so `/ws` only accepts requests whose `Host`
 is `127.0.0.1:<port>`, `localhost:<port>` or `host.docker.internal:<port>`,
 whose `Origin` is that page or absent (a non-browser client), and that carry
 the token. With `?desktop_token=` instead (the desktop role, above), the
@@ -1263,11 +1270,8 @@ characters as visible markers.
 #### Projects on this machine
 
 devc web also runs projects with no container at all, Docker or not. A project
-**on this machine** is its folder with its own Herdr session on the host,
-named `<session>-<slug>-<hex8>`: `--session`'s name (`devc`), the folder's
-name lowercased with every run of other characters made `-` (at most 24), and
-8 hex characters of the folder path's SHA-256 (`/home/me/src/My App!` →
-`devc-my-app-1a2b3c4d`). Everything a container's card does works there too:
+**on this machine** is its folder with its own herdr-core session on the host,
+named `devch-<hex10>`: 10 hex characters of the folder path's SHA-256. Everything a container's card does works there too:
 terminals, agent status, the Files row (this machine's files), Past sessions,
 task queues, git status and the pull request.
 
@@ -1281,24 +1285,23 @@ task queues, git status and the pull request.
   project's name, running or not, says where it runs (a laptop for this
   machine, a cube for a container). Unset, a container
   when Docker is on `PATH`, else this machine. A
-  Herdr session left running on the host for a folder that now has a
+  herdr-core session left running on the host for a folder that now has a
   container is not shown: the container wins.
 - **Docker is optional.** Without it, `devc web` prints `devc web: docker not
   found on PATH; devcontainers are off` and serves projects on this machine
   only. `devc web --live` never runs them (its page comes from a checkout
   agents can write to, and must not get a host shell), so without Docker it
   still exits with `docker not found on PATH`.
-- **Start session** runs `herdr --session <name> server` in the folder, left
+- **Start session** runs `herdr-core server start` for its session in the folder, left
   running after devc web stops, as a container's is; **Stop session…** runs
-  `herdr session stop <name>`, closing every terminal in it. There is no
-  **Remove**. devc web lists the host's sessions (`herdr session list --json`)
-  every 5 s, so one you start yourself (`herdr --session <name>`) shows up
-  within that. Its card shows the laptop icon after its name, and has no **Copy
+  `herdr-core server stop`, closing every terminal in it. There is no
+  **Remove**. devc web checks every 5 s which of its projects' cores answer, so one you start
+  yourself (`HC_SESSION=devch-… herdr-core server start`) shows up within that. Its card shows the laptop icon after its name, and has no **Copy
   container path** (the path is the host path).
 - **The PATH** every command gets is your login shell's (`$SHELL -lc`, or
   `/bin/sh` when `$SHELL` is not `sh`, `bash`, `zsh`, `dash` or `ksh`), read at
   start and again on each start or Retry: devc-desktop opened from Finder has a
-  bare environment, and `herdr`, `gh` and the agents are where your terminal
+  bare environment, and `herdr-core`, `gh` and the agents are where your terminal
   finds them.
 - **The pull request** needs `bash` and an authenticated `gh` (`gh auth
   login`); without them the row shows the recipe's own message. devc web writes
@@ -1354,7 +1357,7 @@ with the `usage` message (`--live-yolo`, or a `devc` built from this version).
 #### Time tracking
 
 While it runs, `devc web` keeps a log of how time is spent, by you and by
-agents, per Herdr pane, attributed to the container (its project folder), the
+agents, per terminal, attributed to the container (its project folder), the
 repo the pane's folder is in, that repo's branch, the agent and the pane's
 title. A pane started by **Send task** also carries its task's session id.
 
@@ -1362,8 +1365,8 @@ title. A pane started by **Send task** also carries its task's session id.
   browser tab, devc-desktop, `/main` in VS Code), counted only while that page
   is visible and its window focused. Five minutes without input is idle, and a
   hidden or unfocused page is idle at once. Typing in VS Code's own editor or
-  in a directly attached Herdr TUI is not counted.
-- **Agent time** is Herdr's agent status: `working` and `blocked` (waiting on
+  in the Herdr app is not counted.
+- **Agent time** is herdr-core's agent status: `working` and `blocked` (waiting on
   you) count; `idle`, `done` and `unknown` don't.
 - **Only while devc web runs.** Agents keep working when it is stopped, and
   that time is a gap in the log.
@@ -1426,7 +1429,7 @@ only ever on when asked for, run by run.
 Edits reach the open tab without a new URL:
 
 - **Page** (`web/static/**`, both modes): a tab that loaded the changed file
-  reloads (tile layout is in `localStorage`, terminal contents in Herdr, the
+  reloads (tile layout is in `localStorage`, terminal contents in herdr-core, the
   tile that had the keyboard gets it back, and file and diff tiles keep their
   scroll positions), or for a CSS-only change swaps
   the stylesheet in place; a tab that didn't load it
@@ -1479,14 +1482,9 @@ For an agent in a pane of `devc web` asked to change the UI:
 
 Known limitations:
 
-- **Application cursor key mode is not honored.** Herdr's frames are its own
-  redraw and never carry the app's terminal modes, so arrow keys always go as
-  `ESC [ A` and the like. vim, less, readline and the agent TUIs accept both.
-- **A pane open in the browser takes the browser's size.** Herdr allows one
-  controller per terminal, and a resize changes the pane's real pty size, which
-  persists. A Herdr TUI (`devc herdr`) showing the same pane draws it at the
-  browser's size until the TUI takes it back, and opening the pane elsewhere
-  with `--takeover` disconnects the tile (it offers **Reconnect**).
+- **A terminal open in several places has one size.** herdr-core sizes a terminal's pty to the
+  viewer that resized it last, so a tile and the Herdr app showing the same terminal take
+  turns.
 
 #### Editing in a terminal
 
@@ -1499,17 +1497,16 @@ help. To use another editor, set `EDITOR` in your shell prefs
 (`~/.config/devc/shell/10-prefs.sh`, see
 [Shell setup](#shell-setup-shell-folders)).
 
-What reaches an editor through devc web and Herdr 0.9.5 (measured with Helix):
+What reaches an editor through devc web (measured with Helix under Herdr 0.9.5, before devc web
+moved to herdr-core; not measured again since):
 
-- **Colors** are truecolor: Herdr sets `COLORTERM=truecolor` in every pane.
+- **Colors** are truecolor: Herdr set `COLORTERM=truecolor` in every pane.
 - **Keys** reach the editor, except what the browser keeps for itself: off a
   Mac, `Ctrl+W` closes the browser tab. On a Mac, `Option+key` types a character, not `Alt+key`.
-- **Mouse:** a click places the cursor and a drag selects, but the **wheel may
-  not scroll the editor** (devc web's wheel scrolls Herdr's scrollback). Use the
-  editor's page keys (micro: PageUp/PageDown).
+- **Mouse:** a click places the cursor and a drag selects; the wheel scrolls the editor when it
+  tracks the mouse, else the terminal's scrollback.
 - **Copying:** an editor's own copy (micro's Ctrl+C) stays inside the
-  container. It cannot reach your clipboard, because Herdr does not pass OSC 52
-  to devc web. A plain drag copies the screen text under it to your clipboard.
+  container. It cannot reach your clipboard: devc web's terminal does not act on OSC 52. A plain drag copies the screen text under it to your clipboard.
   **Shift+drag** selects without the editor seeing it. Pasting from the page
   inserts the text as it was copied.
 
@@ -2898,7 +2895,7 @@ other dependency.
 ### Language server launchers
 
 devc web's language servers (see **Language servers** under
-[`devc web`](#devc-web-browser-ui-for-in-container-herdr)) come from one
+[`devc web`](#devc-web-browser-ui-for-devcontainer-terminals)) come from one
 executable per language in the container, `devc-lsp-<language>` (`java`,
 `typescript` or `python`) on the remote user's login `PATH`. devc web runs it
 with `docker exec` as the remote user, through a login shell
@@ -2998,7 +2995,7 @@ devc's own settings — the roots above, and `mirrorCodeRoots`
 ([mirroring code roots](#mirroring-code-roots-in-the-workspace-path)),
 `bridgeDefaultAllow`,
 `bridgeRepoAllow`, `webSource`, `jira` (devc web's
-[Open in Jira](#devc-web-browser-ui-for-in-container-herdr)), devc-desktop's
+[Open in Jira](#devc-web-browser-ui-for-devcontainer-terminals)), devc-desktop's
 `desktopWebArgs` and `desktopDevc` — live in one host-only file that no container mounts:
 `~/.config/devc/config.json`, which the first run creates, or
 **`~/.config/devc/config.jsonc`**. Rename it to `config.jsonc` to keep comments

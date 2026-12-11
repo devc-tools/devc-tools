@@ -1,7 +1,8 @@
 # devc-config (devcontainer Feature)
 
 Two things, on every container create: runs **your own** create-time script if you have
-committed one, and adds devc's bash prompt and terminal title to `~/.bashrc`.
+committed one, and adds devc's bash prompt and terminal title to `~/.bashrc`. At build time it
+also prepares the container for devc web's herdr-core terminals ([below](#herdr-core-devc-web)).
 
 ```jsonc
 "features": {
@@ -9,7 +10,8 @@ committed one, and adds devc's bash prompt and terminal title to `~/.bashrc`.
 }
 ```
 
-No mounts, no options, no host state, no network. It reads your workspace and nothing else.
+No mounts of its own, no options, no host state, no network. It reads your workspace and
+nothing else.
 The project-hook half configures nothing until you add a script; the prompt half is
 unconditional.
 
@@ -64,6 +66,24 @@ marker-guarded so a second create does not double-append:
 This is devc's own shell customization, and it is fixed — there is no option to change or
 disable it. It has no relationship to your `devc-post-create.sh`; the two just happen to run
 in the same invocation, hook first.
+
+## herdr-core (devc web)
+
+devc web shows a container's terminals through herdr-core: the container is a herdr-core
+machine on the host's core, and its own core keeps its state under the remote user's
+`~/.local/state/herdr-core`. At image build this Feature:
+
+- creates `/var/lib/devc/herdr-core`, owned by the remote user, mode `0700`, and links
+  `~/.local/state/herdr-core` to it unless that path already exists. devc mounts a
+  per-project volume there (`devc-<project key>-hc`), so a rebuilt container keeps its
+  terminals' state and herdr-core's identity;
+- when zsh is installed, appends one marker-guarded line to zsh's system zshenv
+  (`/etc/zsh/zshenv`, else `/etc/zshenv`) that sources `/etc/profile.d/devc-env.sh` when it
+  is readable. devc bind-mounts that file, read-only, with the container's environment
+  (`containerEnv`, the image's `ENV`, and the resolved `remoteEnv`), so every login shell, and
+  so every herdr-core terminal, has it. Login bash reads `/etc/profile.d` itself.
+
+Without devc the directory and the hook are inert: nothing mounts there and the file is absent.
 
 ## devc includes this automatically
 

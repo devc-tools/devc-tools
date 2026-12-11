@@ -204,7 +204,6 @@ export function openAskDialog({ at, localFolder, root, context }) {
     busy = true;
     setButtonBusy($ask, true);
     $error.textContent = '';
-    if (c.state === 'no-session') toast('Starting Herdr…');
     let result;
     try {
       result = await call({

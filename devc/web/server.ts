@@ -1,7 +1,7 @@
 // `devc web`: a loopback HTTP + WebSocket server that serves the page in `static/` and routes
-// its `/ws` protocol (`protocol.ts`) to each running environment's Herdr server
-// (`herdr_bridge.ts`) and pane streams (`controllers.ts`): every running devcontainer
-// (`containers.ts`), and every project on this machine whose own Herdr session runs
+// its `/ws` protocol (`protocol.ts`) to each running environment's herdr-core terminals
+// (`hc_terminals.ts`) and attach streams (`streams.ts`): every running devcontainer
+// (`containers.ts`), and every project on this machine whose own herdr-core session runs
 // (`env_host.ts`). See `.plans/devc-web.md` and `.plans/devc-web-host-environments.md`.
 //
 // Any website the user visits can open a WebSocket to 127.0.0.1, and `/ws` is a shell in every
@@ -17,7 +17,17 @@ import {
   toFileUrl,
 } from 'jsr:@std/path';
 import { ContainerSource, probeDocker } from './containers.ts';
-import { HostShell, HostSource } from './env_host.ts';
+import { HostShell, HostSource, NO_HC_MESSAGE } from './env_host.ts';
+import {
+  connectHc,
+  defaultHcSession,
+  HcError,
+  startHcCore,
+  subscribeHc,
+} from '@devc-tools/core/hc.ts';
+import { hcCliAt, machineAction, runMachineAction } from '../hc_machines.ts';
+import { hcViaCommand } from '../hc_via.ts';
+import { currentRuntime } from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
 import {
   ASKED,
   type DesktopRequestKind,
@@ -66,23 +76,20 @@ import {
   previews,
 } from './preview.ts';
 import {
-  BridgeError,
-  bridgeRequest,
-  commandInstalled,
-  ContainerSession,
-  type HerdrTarget,
-  paneAtFolder,
+  type DevcSnapshot,
+  EnvTerminals,
+  hcErrorCode,
+  HcHub,
+  repoAt,
   snapshotPaneIds,
   snapshotPanes,
-} from './herdr_bridge.ts';
-import { createRepoShell } from './herdr_workspaces.ts';
+} from './hc_terminals.ts';
 import {
   EMBEDDED_FILES,
   ensureRoutingFile,
   launchCommand,
   NOT_INSTALLED_MESSAGE,
   ORCHESTRATOR_PANE_LABEL,
-  ORCHESTRATOR_WORKSPACE,
   orchestratorDir,
   orchestratorPane,
   parseSessionId,
@@ -91,7 +98,7 @@ import {
   ROUTING_FILE,
   ROUTING_HOST_PATH,
 } from './orchestrator.ts';
-import { ControllerManager, type Subscriber } from './controllers.ts';
+import { StreamManager, type Subscriber } from './streams.ts';
 import {
   AGENT_COMMANDS,
   resumeAskCommand,
@@ -253,12 +260,20 @@ import {
   writeDayRollup,
 } from './activity.ts';
 import { lead } from './leader.ts';
+import { selfArgv } from './host_starts.ts';
 import {
   bridgeStatePaths,
   type BridgeStatus,
   watchBridgeStatus,
 } from './bridge_status.ts';
 import { usageFiles, type UsageSource, watchUsage } from './usage.ts';
+import {
+  HostKeepawake,
+  KEEPAWAKE_PATH,
+  type KeepawakeState,
+  readKeepawakeFile,
+  writeKeepawakeFile,
+} from './keepawake.ts';
 import { type MountedRepo, mountedRepos } from './git_repo.ts';
 import {
   type ClientMessage,
@@ -273,7 +288,6 @@ import { closeGracefully, liveProcs } from './proc.ts';
 import { LspError, LspManager, type LspTarget } from './lsp_manager.ts';
 import { LspConfigStore } from './lsp_config.ts';
 import { lspIdleMs } from './lsp_session.ts';
-import { paneScroll, toTextPoint } from './selection.ts';
 import {
   EMBEDDED_GENERATION,
   lastGoodDir,
@@ -420,9 +434,6 @@ export function desktopTokenPath(pathname: string): boolean {
 /** How often one repo may be fetched (`fetch_repo`). */
 const FETCH_INTERVAL_MS = 10_000;
 
-/** How long `GET /desktop/active-folder` waits for Herdr's live `pane.get`. */
-const LIVE_PANE_MS = 2000;
-
 /** What `GET /desktop/active-folder` answers. */
 export type ActiveFolder =
   | {
@@ -451,8 +462,8 @@ export interface PrimaryFolder {
 }
 
 /**
- * The host folder of the active pane, the last one any page reported: its shell's own `cwd`
- * (never `foreground_cwd`) mapped through the container's bind mounts. `found` is the pane's
+ * The host folder of the active pane, the last one any page reported: its foreground folder
+ * (`foreground_cwd`, else its start folder `cwd`) mapped through the container's bind mounts. `found` is the pane's
  * container's snapshot, mounts and `localFolder`, or `null` when no session runs for it. With
  * a session, `primary` names the container's own folder too, when a mount covers it.
  * Everything here comes from a page or a container, so devc-desktop verifies the answer
@@ -462,7 +473,7 @@ export function activeFolder(
   active: { container: string; pane_id: string } | null,
   found:
     | {
-      snapshot: Record<string, unknown> | null;
+      snapshot: DevcSnapshot | null;
       mounts: ContainerMount[];
       localFolder: string;
     }
@@ -481,12 +492,13 @@ export function activeFolder(
 
 function paneFolder(
   active: { container: string; pane_id: string },
-  found: { snapshot: Record<string, unknown> | null; mounts: ContainerMount[] },
+  found: { snapshot: DevcSnapshot | null; mounts: ContainerMount[] },
 ): ActiveFolder {
   const pane = snapshotPanes(found.snapshot).find((p) =>
     p.pane_id === active.pane_id
-  ) as Record<string, unknown> | undefined;
-  const cwd = pane?.cwd;
+  );
+  // The foreground program's folder: where the shell has `cd`'d to.
+  const cwd = pane?.foreground_cwd || pane?.cwd;
   if (typeof cwd !== 'string' || !cwd.startsWith('/')) {
     return { ok: false, reason: 'no_cwd' };
   }
@@ -827,7 +839,7 @@ export async function startWeb(
   const desktopRequests = new DesktopRequests();
   const openLink = openRedirect(opts.openNonce, token);
   const previewList = previews();
-  const sessions = new Map<string, ContainerSession>();
+  const sessions = new Map<string, EnvTerminals>();
   // The focused terminal pane the last page to report one named (any client's), for
   // devc-desktop's host terminal. A client closing leaves it.
   let activePane: { container: string; pane_id: string } | null = null;
@@ -859,7 +871,7 @@ export async function startWeb(
     for (const f of shown) if (!idle.has(f)) void gitWatch.refresh(f);
     changesWatch.reveal(shown);
   };
-  const controllers = new ControllerManager();
+  const streams = new StreamManager();
   // Language servers for the file editor (`lsp_*`): one session per container, language, root and
   // per-project options, shared by every page; the repos' `language-servers.json` re-read on
   // change, which restarts the sessions it affects.
@@ -1046,9 +1058,9 @@ export async function startWeb(
    */
   const taskRunsSeen = (
     id: string,
-    snapshot: Record<string, unknown> | null,
+    snapshot: DevcSnapshot | null,
   ) => {
-    const live = new Set(snapshot ? snapshotPaneIds(snapshot) : []);
+    const live = new Set(snapshotPaneIds(snapshot));
     for (const runs of taskRuns.values()) {
       for (const [k, run] of runs) {
         if (run.containerId !== id) continue;
@@ -1104,6 +1116,37 @@ export async function startWeb(
     running: s.running,
     active: s.active,
   });
+
+  // devc web's own keep-awake (`keepawake.ts`): every server tracks which agents are working, the
+  // leader holds `caffeinate` and writes its state to `keepawake.json`, and every server (the
+  // leader included) reports what that file says.
+  const keepawake = new HostKeepawake({
+    onError: (m) => console.error(`devc web: ${m}`),
+  });
+  /** The leader's writes, in order. */
+  let keepawakeWrites: Promise<void> = Promise.resolve();
+  const writeKeepawake = (state: KeepawakeState) => {
+    keepawakeWrites = keepawakeWrites
+      .then(() => writeKeepawakeFile(state, KEEPAWAKE_PATH))
+      .catch((e) =>
+        console.error(`devc web: keep-awake state: ${errorText(e)}`)
+      );
+    return keepawakeWrites;
+  };
+  keepawake.onChange((state) => {
+    if (leader.leading()) void writeKeepawake(state);
+  });
+  let keepawakeState: KeepawakeState = 'off';
+  const keepawakeMessage = (state: KeepawakeState) => ({
+    type: 'keepawake',
+    state,
+  });
+  const reloadKeepawake = async () => {
+    const state = await readKeepawakeFile(KEEPAWAKE_PATH);
+    if (state === keepawakeState) return;
+    keepawakeState = state;
+    broadcast(keepawakeMessage(state));
+  };
 
   // Account-wide agent usage limits, the newest observation per agent, from the usage files
   // status-line reporters write. `null` until the first read, which the watch reports straight
@@ -1290,7 +1333,7 @@ export async function startWeb(
   // Each running environment's path map (`Environment.mounts`, cached there).
   const mountsOf = (id: string) =>
     sessions.get(id)?.env.mounts() ?? Promise.resolve([]);
-  const loadHome = async (session: ContainerSession) => {
+  const loadHome = async (session: EnvTerminals) => {
     const id = session.record.id;
     if (containerHomes.has(id)) return;
     containerHomes.set(id, null);
@@ -1306,13 +1349,11 @@ export async function startWeb(
   // `at`: when, so a pane Herdr hasn't listed yet still counts as the session's for a moment.
   const resumedPanes = new Map<
     string,
-    { containerId: string; paneId: string; tabId: string; at: number }
+    { containerId: string; paneId: string; at: number }
   >();
   // Resumes being made, by the same key: a second request for a session waits for the first and
   // gets its pane, so no session ever runs in two agent processes.
-  const resuming = new ResumeGate((e) =>
-    e instanceof BridgeError ? e.code : 'herdr_error'
-  );
+  const resuming = new ResumeGate((e) => hcErrorCode(e));
   // `pane_sessions` (see `pane_sessions.ts`): per running container, the live Claude processes'
   // panes from the last probe, the panes probed in vain (pane id → when), the probe's throttle,
   // and the last message sent.
@@ -1403,12 +1444,12 @@ export async function startWeb(
       try {
         const rows = await session.env.runningAgents();
         if (sessions.get(id) !== session) return;
-        const found = rows.filter((r) => r.herdrSession === session.session)
-          .map((r) => ({
-            pane_id: r.paneId,
-            agent: 'claude' as const,
-            session: r.session,
-          }));
+        const found = rows.flatMap((r) => {
+          const pane_id = session.addressOf(r);
+          return pane_id === null
+            ? []
+            : [{ pane_id, agent: 'claude' as const, session: r.session }];
+        });
         runningClaude.set(id, found);
         const now = Date.now();
         for (const pane of wanted) {
@@ -1517,13 +1558,20 @@ export async function startWeb(
   const addContainer = (env: Environment) => {
     const id = env.id;
     const record = env;
-    const session = new ContainerSession(env, {
+    const session = new EnvTerminals(env, hub, {
       onState: () => {
         broadcast(containersMessage());
         schedulePump();
       },
       onSnapshot: (snapshot) => {
         broadcast({ type: 'snapshot', container: id, snapshot });
+        keepawake.syncEnvironment(
+          id,
+          snapshot.panes.map((p) => ({
+            paneId: p.pane_id,
+            agentStatus: p.agent_status,
+          })),
+        );
         taskRunsSeen(id, snapshot);
         recordPanes(id);
         syncPaneSessions(id);
@@ -1543,12 +1591,13 @@ export async function startWeb(
           agent_status,
         });
         taskRunStatus(id, pane_id, agent_status);
+        keepawake.status(id, pane_id, agent_status);
         // An agent that finished a turn has likely changed files.
         if (agent_status === 'idle' || agent_status === 'done') {
           void changesWatch.refreshEnvironment(id);
         }
-        // The bridge has patched the pane's agent into the cached snapshot, with no
-        // `pane_updated`: its `pane` event (a new or departed agent) comes from there.
+        // The pane's agent is in the cached snapshot: its `pane` event (a new or departed agent)
+        // comes from there.
         const pane = snapshotPanes(sessions.get(id)?.snapshot ?? null).find((
           p,
         ) => p.pane_id === pane_id);
@@ -1567,7 +1616,14 @@ export async function startWeb(
           );
         }
       },
-      onTeardown: (reason) => void controllers.closeContainer(id, reason),
+      onPaneClosed: (pane_id, reason) => {
+        keepawake.status(id, pane_id, null);
+        broadcast({ type: 'pane_closed', container: id, pane_id, reason });
+      },
+      onTeardown: (reason) => {
+        keepawake.removeEnvironment(id);
+        streams.closeContainer(id, reason);
+      },
     });
     sessions.set(id, session);
     // First, so the projects told next say its repos are being read.
@@ -1592,9 +1648,10 @@ export async function startWeb(
     }
     dropPaneSessions(id);
     taskRunsSeen(id, null);
+    keepawake.removeEnvironment(id);
     void refreshPushRoutes();
     activity.containerGone(session.record.localFolder);
-    void controllers.closeContainer(id, 'container stopped');
+    streams.closeContainer(id, 'container stopped');
     lsp.containerGone(id);
     // Its readings and file watcher go with it.
     changesWatch.sync();
@@ -1616,12 +1673,38 @@ export async function startWeb(
   const generation = () => liveStatic?.generation ?? EMBEDDED_GENERATION;
 
   const hostShell = new HostShell();
+  // Containers' machines are on the default core: the one the Herdr app shows.
+  const defaultSession = defaultHcSession(Deno.env.toObject());
+  const hub = new HcHub({
+    hcPath: async () => (await hostShell.current()).hcPath,
+    socketPath: async (session) =>
+      hostShell.socketPath(await hostShell.current(), session),
+    connect: connectHc,
+    subscribe: (path, on) => subscribeHc(path, {}, on),
+    start: async (session) => {
+      const probe = await hostShell.current();
+      if (probe.hcPath !== '') {
+        await startHcCore(probe.hcPath, session, hostShell.hcEnv(probe));
+      }
+    },
+    defaultSession,
+    leading: () => leader.leading(),
+    ensureMachine: async (folder, machines, trigger) => {
+      const probe = await hostShell.current();
+      if (probe.hcPath === '') return NO_HC_MESSAGE;
+      return await runMachineAction(
+        hcCliAt(probe.hcPath, hostShell.hcEnv(probe)),
+        machineAction(machines, folder, trigger),
+        folder,
+        hcViaCommand(selfArgv(currentRuntime()), folder),
+      );
+    },
+  });
   containerSource = hasDocker
-    ? new ContainerSource(opts.session, {}, hostShell)
+    ? new ContainerSource(defaultSession, {}, hostShell)
     : null;
   hostSource = projectStarts
     ? new HostSource({
-      session: opts.session,
       candidates: hostCandidates,
       shell: hostShell,
     })
@@ -1641,7 +1724,6 @@ export async function startWeb(
         void hostSource?.refresh().catch(() => {});
       }
     },
-    onLaunch: (id: string) => void sessions.get(id)?.herdrLaunched(),
     onError: (m: string) => console.error(`devc web: ${m}`),
     onListed: () => {
       if (sourcesListed.has(source)) return;
@@ -1662,7 +1744,7 @@ export async function startWeb(
   };
 
   /** Where a session's environment is, in a message: `in this container`, `on this machine`. */
-  const placeOf = (session: ContainerSession) =>
+  const placeOf = (session: EnvTerminals) =>
     session.env.kind === 'host' ? 'on this machine' : 'in this container';
 
   const reply = (c: Client, msg: Record<string, unknown>) =>
@@ -1827,7 +1909,7 @@ export async function startWeb(
    */
   const repoTarget = async (
     msg: { localFolder: string; folder: string },
-  ): Promise<{ session: ContainerSession; path: string } | GitProblem> => {
+  ): Promise<{ session: EnvTerminals; path: string } | GitProblem> => {
     if (
       !isProjectRepo(projectsMessage().projects, msg.localFolder, msg.folder)
     ) {
@@ -2217,7 +2299,7 @@ export async function startWeb(
   const worktreeTarget = async (
     msg: { localFolder: string; folder: string },
   ): Promise<
-    | { session: ContainerSession; mounts: ContainerMount[]; path: string }
+    | { session: EnvTerminals; mounts: ContainerMount[]; path: string }
     | GitProblem
   > => {
     const at = await repoTarget(msg);
@@ -2479,73 +2561,69 @@ export async function startWeb(
   };
 
   /**
-   * Opens a file in a new pane running the container's editor, named after the file, and answers
-   * with the pane (`open_file`). See {@link editorPane}.
+   * Opens a file in a new terminal running the container's editor, named after the file, and
+   * answers with it (`open_file`). See {@link editorPane}.
    */
   const openFile = async (
     c: Client,
-    session: ContainerSession,
-    target: HerdrTarget,
+    session: EnvTerminals,
     msg: Extract<ClientMessage, { type: 'open_file' }>,
   ) => {
-    const result = await editorPane(c, session, target, msg);
+    const result = await editorPane(c, session, msg);
     if (result !== null) reply(c, { id: msg.id, ok: true, result });
   };
 
   /**
-   * A new pane in its own Herdr tab, in the Herdr workspace of the repo `cwd` is in (see
-   * `herdr_workspaces.ts`); an explicit `workspace_id` is used as is.
+   * A new terminal at `cwd` (C9): the shell, or with `line` that shell line as its program
+   * (callers `exec` the agent: it is the program, and its terminal finishes with it). Labelled with the
+   * environment, the repo `cwd` is in, and `title`.
    */
-  const repoShell = (
-    session: ContainerSession,
-    target: HerdrTarget,
-    opts: { cwd?: string; workspace_id?: string },
-  ) =>
-    createRepoShell(target, {
-      ...opts,
-      key: session.record.id,
-      repos: containerRepos.get(session.record.id) ?? [],
-      localFolder: session.record.localFolder,
+  const startTerminal = async (
+    session: EnvTerminals,
+    opts: { cwd: string; line?: string; title?: string },
+  ): Promise<{ pane_id: string }> => {
+    const repo = repoAt(
+      opts.cwd,
+      containerRepos.get(session.record.id) ?? [],
+      session.record.localFolder,
+    );
+    const pane_id = await session.start({
+      cwd: opts.cwd,
+      ...(opts.line !== undefined ? { line: opts.line } : {}),
+      ...(opts.title !== undefined ? { title: opts.title } : {}),
+      ...(repo !== null ? { repo: repo.folder } : {}),
     });
+    return { pane_id };
+  };
 
   /**
-   * A new pane running the container's editor on a file, named after the file; null once a
+   * A new terminal running the container's editor on a file, named after the file; null once a
    * failure is answered. With `root`, `path` is relative to it, one of the repo folders of the
    * container's project, and confined to it; the editor gets the file's container path. Without,
    * `path` is already a container path (the Files node).
    */
   const editorPane = async (
     c: Client,
-    session: ContainerSession,
-    target: HerdrTarget,
+    session: EnvTerminals,
     msg: { id: string; root?: string; path: string },
-  ): Promise<{ pane_id: string; tab_id: string } | null> => {
+  ): Promise<{ pane_id: string } | null> => {
     const containerPath = msg.root === undefined
       ? msg.path
       : await repoContainerPath(c, session, { ...msg, root: msg.root });
     if (containerPath === null) return null;
+    if (!(await readySession(c, session, msg.id))) return null;
     try {
-      const result = await repoShell(session, target, {
+      return await startTerminal(session, {
         cwd: dirnamePosix(containerPath),
+        line: editorCommand(containerPath).trimEnd(),
+        title: basenamePosix(containerPath),
       });
-      await bridgeRequest(target, 'pane.send_text', {
-        pane_id: result.pane_id,
-        text: editorCommand(containerPath),
-      });
-      // Named after the file, through the same label a rename sets (the page's `paneLabel`).
-      // The editor is already open, so a failed rename leaves the folder's name and no error.
-      await bridgeRequest(target, 'pane.rename', {
-        pane_id: result.pane_id,
-        label: basenamePosix(containerPath),
-      }).then((r) => renamed(session, r), () => {});
-      return result;
     } catch (e) {
-      fail(c, msg.id, e instanceof BridgeError ? e.code : 'herdr_error', e);
+      fail(c, msg.id, hcErrorCode(e), e);
       return null;
     }
   };
 
-  /** Passes on a `pane.rename` reply's pane, which Herdr announces with no event of its own. */
   // -------------------------------------------------------------------------------------------
   // The orchestrator (`orchestrator.ts`, `.plans/devc-web-orchestrator.md`): one Pi session per
   // running container, in its own pane, started on the first `orchestrator` request.
@@ -2557,14 +2635,14 @@ export async function startWeb(
   const orchestratorPanes = new Map<string, string>();
 
   /** A container's orchestrator folder, or null when its `$HOME` can't be read. */
-  const orchestratorFolder = async (session: ContainerSession) => {
+  const orchestratorFolder = async (session: EnvTerminals) => {
     const home = await session.env.home();
     return home ? orchestratorDir(home) : null;
   };
 
   /** The text of each file the orchestrator's folder holds but `session-id`, by name. */
   const orchestratorFileText = async (
-    session: ContainerSession,
+    session: EnvTerminals,
     name: string,
   ): Promise<string> => {
     if (name === ROUTING_FILE) return await ensureRoutingFile();
@@ -2579,7 +2657,7 @@ export async function startWeb(
    * them), and answers its session id: the one kept there, else (or with `fresh`) a new one.
    */
   const writeOrchestratorFiles = async (
-    session: ContainerSession,
+    session: EnvTerminals,
     dir: string,
     fresh: boolean,
   ): Promise<string> => {
@@ -2609,24 +2687,21 @@ export async function startWeb(
   };
 
   /**
-   * The container's live orchestrator pane: one in its snapshot, else the one its last request
-   * made while Herdr still has it there (a snapshot can lag a create).
+   * The container's live orchestrator terminal: one in its snapshot, else the one its last request
+   * made while herdr-core still has it (a snapshot can lag a start).
    */
-  const liveOrchestratorPane = async (
-    session: ContainerSession,
-    target: HerdrTarget,
-  ): Promise<{ pane_id: string; tab_id: string } | null> => {
-    const found = orchestratorPane(snapshotPanes(session.snapshot));
-    if (found) return { pane_id: found.pane_id, tab_id: found.tab_id };
+  const liveOrchestratorPane = (
+    session: EnvTerminals,
+  ): { pane_id: string } | null => {
+    const live = snapshotPanes(session.snapshot).filter((p) =>
+      p.state === 'live'
+    );
+    const found = orchestratorPane(live);
+    if (found) return { pane_id: found.pane_id };
     const last = orchestratorPanes.get(session.record.id);
     if (last === undefined) return null;
-    try {
-      const got = await bridgeRequest(target, 'pane.get', { pane_id: last });
-      const pane = (got as { pane?: Record<string, unknown> })?.pane;
-      return orchestratorPane(pane ? [pane] : []);
-    } catch {
-      return null;
-    }
+    const t = session.terminal(last);
+    return t?.state === 'live' ? { pane_id: last } : null;
   };
 
   /**
@@ -2635,7 +2710,7 @@ export async function startWeb(
    */
   const handleOrchestrator = (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: Extract<ClientMessage, { type: 'orchestrator' }>,
   ) => {
     const key = session.record.id;
@@ -2653,7 +2728,7 @@ export async function startWeb(
 
   const orchestratorRequest = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: Extract<ClientMessage, { type: 'orchestrator' }>,
   ) => {
     if (session.env.kind !== 'container') {
@@ -2665,9 +2740,8 @@ export async function startWeb(
       );
       return;
     }
-    const target = await readyTarget(c, session, msg.id);
-    if (target === null) return;
-    if (!(await commandInstalled(target, 'pi'))) {
+    if (!(await readySession(c, session, msg.id))) return;
+    if (!(await session.installed('pi'))) {
       fail(c, msg.id, 'not_installed', NOT_INSTALLED_MESSAGE);
       return;
     }
@@ -2688,35 +2762,22 @@ export async function startWeb(
       return;
     }
     try {
-      const live = await liveOrchestratorPane(session, target);
+      const live = liveOrchestratorPane(session);
       if (live !== null && msg.mode === 'open') {
         orchestratorPanes.set(session.record.id, live.pane_id);
         reply(c, { id: msg.id, ok: true, result: { ...live, reused: true } });
         return;
       }
-      if (live !== null) {
-        await bridgeRequest(target, 'pane.close', { pane_id: live.pane_id });
-      }
-      const created = await createRepoShell(target, {
-        key: session.record.id,
+      if (live !== null) await session.close(live.pane_id);
+      const created = await startTerminal(session, {
         cwd: dir,
-        workspaceLabel: ORCHESTRATOR_WORKSPACE,
-        repos: [],
-        localFolder: session.record.localFolder,
+        line: launchCommand(sessionId),
+        title: ORCHESTRATOR_PANE_LABEL,
       });
       orchestratorPanes.set(session.record.id, created.pane_id);
-      await bridgeRequest(target, 'pane.send_text', {
-        pane_id: created.pane_id,
-        text: `${launchCommand(sessionId)}\n`,
-      });
-      // Pi is already starting, so a failed rename is no error.
-      await bridgeRequest(target, 'pane.rename', {
-        pane_id: created.pane_id,
-        label: ORCHESTRATOR_PANE_LABEL,
-      }).then((r) => renamed(session, r), () => {});
       reply(c, { id: msg.id, ok: true, result: { ...created, reused: false } });
     } catch (e) {
-      fail(c, msg.id, e instanceof BridgeError ? e.code : 'herdr_error', e);
+      fail(c, msg.id, hcErrorCode(e), e);
     }
   };
 
@@ -2747,20 +2808,13 @@ export async function startWeb(
     }
   };
 
-  const renamed = (session: ContainerSession, result: unknown) => {
-    const pane = (result as { pane?: unknown } | null)?.pane;
-    if (typeof pane === 'object' && pane !== null) {
-      session.paneChanged(pane as Record<string, unknown>);
-    }
-  };
-
   /**
    * A repo file's container path for {@link openFile}, or with `kind: 'dir'` a repo folder's for
    * {@link createFile}; null once the refusal is answered.
    */
   const repoContainerPath = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: { id: string; root: string; path: string },
     kind: 'file' | 'dir' = 'file',
   ): Promise<string | null> => {
@@ -2814,7 +2868,7 @@ export async function startWeb(
    */
   const createFile = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: Extract<ClientMessage, { type: 'create_file' }>,
   ) => {
     let path = msg.path;
@@ -2843,7 +2897,7 @@ export async function startWeb(
    */
   const entryContainerPath = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: { id: string; root?: string; path: string },
   ): Promise<string | null> => {
     if (msg.root === undefined) return msg.path;
@@ -2863,7 +2917,7 @@ export async function startWeb(
    */
   const changeFile = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: Extract<ClientMessage, { type: 'rename_file' | 'delete_file' }>,
   ) => {
     const path = await entryContainerPath(c, session, msg);
@@ -2897,7 +2951,7 @@ export async function startWeb(
    */
   const writeFile = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: Extract<ClientMessage, { type: 'write_file' }>,
   ) => {
     const path = msg.root === undefined
@@ -2927,7 +2981,7 @@ export async function startWeb(
    */
   const lspTarget = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: { id: string; root?: string; path: string },
   ): Promise<LspTarget | null> => {
     const path = msg.root === undefined
@@ -2958,7 +3012,7 @@ export async function startWeb(
    */
   const handleLsp = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: Extract<
       ClientMessage,
       { type: 'lsp_attach' | 'lsp_settings_get' | 'lsp_settings_set' }
@@ -2990,7 +3044,7 @@ export async function startWeb(
    */
   const locateFile = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: Extract<ClientMessage, { type: 'locate_file' }>,
   ) => {
     const localFolder = session.record.localFolder;
@@ -3075,7 +3129,7 @@ export async function startWeb(
    */
   const containerFiles = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: Extract<
       ClientMessage,
       {
@@ -3234,7 +3288,7 @@ export async function startWeb(
    * Waits until the session is no longer `connecting` (a run in progress), up to about the time
    * a session start may take.
    */
-  const settled = async (session: ContainerSession) => {
+  const settled = async (session: EnvTerminals) => {
     const until = Date.now() + OPEN_TAB_WAIT_MS;
     while (session.state === 'connecting' && Date.now() < until) {
       await new Promise((r) => setTimeout(r, 100));
@@ -3242,47 +3296,40 @@ export async function startWeb(
   };
 
   /**
-   * The session's Herdr, once it is connected: waits out a run in progress and starts a session
-   * when there is none. Null once a failure is answered.
+   * Whether the environment's terminals are reachable, after waiting out a connection in
+   * progress; false once the failure is answered.
    */
-  const readyTarget = async (
+  const readySession = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     id: string,
-  ): Promise<HerdrTarget | null> => {
-    try {
-      await settled(session);
-      if (session.state === 'no-session') await session.startSession();
-    } catch (e) {
-      fail(c, id, e instanceof BridgeError ? e.code : 'start_failed', e);
-      return null;
-    }
-    const target = session.target;
+  ): Promise<boolean> => {
+    await settled(session);
     if (session.state === 'connecting') {
-      fail(c, id, 'not_ready', 'Herdr is still connecting');
-      return null;
+      fail(c, id, 'not_ready', 'herdr-core is still connecting');
+      return false;
     }
-    if (session.state !== 'connected' || target === null) {
+    if (session.state !== 'connected') {
       fail(
         c,
         id,
-        'herdr_unavailable',
-        session.error ?? `Herdr is unavailable (${session.state})`,
+        'hc_unavailable',
+        session.error ?? `herdr-core is unavailable (${session.state})`,
       );
-      return null;
+      return false;
     }
-    return target;
+    return true;
   };
 
   /**
-   * A Herdr tab at a project folder: `path` (a directory relative to `root`, one of the
-   * container's project's repo folders). Starts the session when there is none; with `reuse`,
-   * answers with a shell pane already at the folder (see {@link paneAtFolder}) instead of making
-   * one. Never starts the container.
+   * A terminal at a project folder: `path` (a directory relative to `root`, one of the
+   * container's project's repo folders), running `agent` when given. With `reuse`, answers with
+   * a shell already at the folder (see `shellAtFolder`) instead of making one. Never starts the
+   * container.
    */
   const openTab = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: Extract<ClientMessage, { type: 'open_tab' }>,
   ) => {
     const projects = projectsMessage().projects;
@@ -3319,10 +3366,9 @@ export async function startWeb(
       );
       return;
     }
-    const target = await readyTarget(c, session, msg.id);
-    if (target === null) return;
+    if (!(await readySession(c, session, msg.id))) return;
     const command = msg.agent !== undefined ? AGENT_COMMANDS[msg.agent] : null;
-    if (command !== null && !(await commandInstalled(target, command))) {
+    if (command !== null && !(await session.installed(command))) {
       fail(
         c,
         msg.id,
@@ -3332,28 +3378,28 @@ export async function startWeb(
       return;
     }
     if (msg.reuse) {
-      const found = paneAtFolder(session.snapshot, cwd);
+      const found = session.shellAt(cwd);
       if (found !== null) {
-        reply(c, { id: msg.id, ok: true, result: { ...found, reused: true } });
+        reply(c, {
+          id: msg.id,
+          ok: true,
+          result: { pane_id: found, reused: true },
+        });
         return;
       }
     }
     try {
-      const created = await repoShell(session, target, { cwd });
-      // Not `exec`: quitting the agent leaves the shell.
-      if (command !== null) {
-        await bridgeRequest(target, 'pane.send_text', {
-          pane_id: created.pane_id,
-          text: `${command}\n`,
-        });
-      }
+      const created = await startTerminal(session, {
+        cwd,
+        ...(command !== null ? { line: `exec ${command}` } : {}),
+      });
       reply(c, {
         id: msg.id,
         ok: true,
         result: { ...created, reused: false },
       });
     } catch (e) {
-      fail(c, msg.id, e instanceof BridgeError ? e.code : 'herdr_error', e);
+      fail(c, msg.id, hcErrorCode(e), e);
     }
   };
 
@@ -3477,8 +3523,7 @@ export async function startWeb(
       fail(c, msg.id, 'not_running', 'the container is not running');
       return;
     }
-    const target = await readyTarget(c, session, msg.id);
-    if (target === null) return;
+    if (!(await readySession(c, session, msg.id))) return;
     const containerId = session.record.id;
     const reused = reusablePinnedPane(
       pin.last,
@@ -3489,7 +3534,7 @@ export async function startWeb(
       reply(c, { id: msg.id, ok: true, result: { ...reused, reused: true } });
       return;
     }
-    const created = await editorPane(c, session, target, {
+    const created = await editorPane(c, session, {
       id: msg.id,
       root: pin.root,
       path: pin.path,
@@ -3629,8 +3674,7 @@ export async function startWeb(
       fail(c, msg.id, 'not_running', 'the container is not running');
       return;
     }
-    const target = await readyTarget(c, session, msg.id);
-    if (target === null) return;
+    if (!(await readySession(c, session, msg.id))) return;
     const containerId = session.record.id;
     const sent = msg.type === 'open_sent'
       ? taskState.sent.find((t) => t.id === msg.task)!
@@ -3655,7 +3699,7 @@ export async function startWeb(
       'dir',
     );
     if (cwd === null) return;
-    if (!(await commandInstalled(target, AGENT_COMMANDS[agent]))) {
+    if (!(await session.installed(AGENT_COMMANDS[agent]))) {
       fail(
         c,
         msg.id,
@@ -3687,23 +3731,18 @@ export async function startWeb(
     } else {
       command = resumeTaskCommand(agent, sessionId);
     }
-    let created: { pane_id: string; tab_id: string };
+    let created: { pane_id: string };
     try {
-      created = await repoShell(session, target, { cwd });
-      // Not `exec`: quitting the agent leaves the shell.
-      await bridgeRequest(target, 'pane.send_text', {
-        pane_id: created.pane_id,
-        text: `${command}\n`,
+      // Named after the task; the agent is the terminal's program (C9).
+      created = await startTerminal(session, {
+        cwd,
+        line: `exec ${command}`,
+        title: taskTitle(task.text),
       });
     } catch (e) {
-      fail(c, msg.id, e instanceof BridgeError ? e.code : 'herdr_error', e);
+      fail(c, msg.id, hcErrorCode(e), e);
       return;
     }
-    // Named after the task; the agent is already starting, so a failed rename is no error.
-    await bridgeRequest(target, 'pane.rename', {
-      pane_id: created.pane_id,
-      label: taskTitle(task.text),
-    }).then((r) => renamed(session, r), () => {});
     const last = { containerId, paneId: created.pane_id };
     if (msg.type === 'send_task') {
       const key = routeKey({ localFolder: msg.localFolder, root: msg.root });
@@ -3840,7 +3879,7 @@ export async function startWeb(
   const checkQueuedRun = async (
     key: string,
     run: { localFolder: string; sessionId: string; title: string },
-    session: ContainerSession,
+    session: EnvTerminals,
   ) => {
     dispatching.add(key);
     try {
@@ -3882,9 +3921,7 @@ export async function startWeb(
       const session = [...sessions.values()].find((s) =>
         s.record.localFolder === localFolder
       );
-      return session?.state === 'connected' || session?.state === 'no-session'
-        ? session
-        : null;
+      return session?.state === 'connected' ? session : null;
     };
     for (const [key, run] of queuedRuns) {
       if (dispatching.has(key) || taskRuns.get(key)?.size) continue;
@@ -3922,7 +3959,7 @@ export async function startWeb(
    */
   const handleAgentSession = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: Extract<
       ClientMessage,
       { type: 'list_sessions' | 'resume_session' }
@@ -3937,7 +3974,8 @@ export async function startWeb(
         const listed = await listAgentSessions(
           session.env,
           repos,
-          session.session,
+          (r) =>
+            session.addressOf(r),
         );
         if (sessions.get(containerId) === session) {
           sessionLists.set(containerId, listed);
@@ -3953,12 +3991,11 @@ export async function startWeb(
       fail(c, msg.id, 'not_found', 'no such session');
       return;
     }
-    const target = await readyTarget(c, session, msg.id);
-    if (target === null) return;
+    if (!(await readySession(c, session, msg.id))) return;
     const outcome = await resumeOnce(containerId, listed, async () => {
       const reused = await sessionPane(session, listed);
       if (reused !== null) return { ok: true, pane: reused, reused: true };
-      if (!(await commandInstalled(target, AGENT_COMMANDS[listed.agent]))) {
+      if (!(await session.installed(AGENT_COMMANDS[listed.agent]))) {
         return {
           ok: false,
           code: 'not_installed',
@@ -3969,7 +4006,6 @@ export async function startWeb(
       }
       return await resumeInPane(
         session,
-        target,
         listed,
         resumeTaskCommand(listed.agent, listed.session),
         listed.title,
@@ -3995,7 +4031,7 @@ export async function startWeb(
    * listing kept. Undefined when neither has it.
    */
   const listedSession = async (
-    session: ContainerSession,
+    session: EnvTerminals,
     agent: SessionAgentId,
     id: string,
   ): Promise<AgentSession | undefined> => {
@@ -4011,7 +4047,7 @@ export async function startWeb(
         const fresh = await listAgentSessions(
           session.env,
           repos,
-          session.session,
+          (r) => session.addressOf(r),
         );
         if (sessions.get(containerId) === session) {
           sessionLists.set(containerId, fresh);
@@ -4034,41 +4070,29 @@ export async function startWeb(
     resuming.once(resumedKey(containerId, listed), run);
 
   /**
-   * A new shell at the folder `listed` started in, running `command` (its resume), named `title`;
-   * recorded as the session's pane.
+   * A new terminal at the folder `listed` started in, running `command` (its resume), named
+   * `title`; recorded as the session's pane.
    */
   const resumeInPane = async (
-    session: ContainerSession,
-    target: HerdrTarget,
+    session: EnvTerminals,
     listed: AgentSession,
     command: string,
     title: string,
   ): Promise<ResumeOutcome> => {
     const containerId = session.record.id;
-    let created: { pane_id: string; tab_id: string };
+    let created: { pane_id: string };
     try {
-      created = await repoShell(session, target, { cwd: listed.cwd });
-      // Not `exec`: quitting the agent leaves the shell.
-      await bridgeRequest(target, 'pane.send_text', {
-        pane_id: created.pane_id,
-        text: `${command}\n`,
+      created = await startTerminal(session, {
+        cwd: listed.cwd,
+        line: `exec ${command}`,
+        title,
       });
     } catch (e) {
-      return {
-        ok: false,
-        code: e instanceof BridgeError ? e.code : 'herdr_error',
-        error: e,
-      };
+      return { ok: false, code: hcErrorCode(e), error: e };
     }
-    // The agent is already starting, so a failed rename is no error.
-    await bridgeRequest(target, 'pane.rename', {
-      pane_id: created.pane_id,
-      label: title,
-    }).then((r) => renamed(session, r), () => {});
     resumedPanes.set(resumedKey(containerId, listed), {
       containerId,
       paneId: created.pane_id,
-      tabId: created.tab_id,
       at: Date.now(),
     });
     syncPaneSessions(containerId);
@@ -4076,15 +4100,15 @@ export async function startWeb(
   };
 
   /**
-   * The pane a listed session runs in: the one this server resumed it in (also while Herdr
-   * hasn't listed it yet, for {@link RESUMED_GRACE_MS}), else one a live agent process has it
-   * open in (started by hand, or before this server); null when neither is in the container's
-   * session. Never a second process on the same session.
+   * The terminal a listed session runs in: the one this server resumed it in (also while
+   * herdr-core hasn't listed it yet, for {@link RESUMED_GRACE_MS}), else one a live agent process
+   * has it open in (started by hand, or before this server); null when neither is in the
+   * environment. Never a second process on the same session.
    */
   const sessionPane = async (
-    session: ContainerSession,
+    session: EnvTerminals,
     listed: AgentSession,
-  ): Promise<{ pane_id: string; tab_id: string } | null> => {
+  ): Promise<{ pane_id: string } | null> => {
     const containerId = session.record.id;
     const panes = snapshotPanes(session.snapshot);
     const resumed = resumedPanes.get(resumedKey(containerId, listed));
@@ -4092,10 +4116,14 @@ export async function startWeb(
       resumed && resumed.containerId === containerId &&
       Date.now() - resumed.at < RESUMED_GRACE_MS
     ) {
-      return { pane_id: resumed.paneId, tab_id: resumed.tabId };
+      return { pane_id: resumed.paneId };
     }
     const live = listed.agent === 'claude'
-      ? await runningPane(session.env, listed.session, session.session)
+      ? await runningPane(
+        session.env,
+        listed.session,
+        (r) => session.addressOf(r),
+      )
       : null;
     return reusablePinnedPane(resumed, containerId, panes) ??
       reusablePinnedPane(
@@ -4108,13 +4136,12 @@ export async function startWeb(
   /**
    * A question for an agent about a file of one of the container's project's repos (`ask_agent`),
    * answered with the agent's pane. An agent running in a pane (`pane_id`, or the pane a listed
-   * session runs in, see {@link sessionPane}) is prompted with the text through Herdr's
-   * `agent.prompt`; otherwise the text is written to a file and the listed session is resumed on
+   * session runs in, see {@link sessionPane}) is typed the text (`terminal.send`); otherwise the text is written to a file and the listed session is resumed on
    * it (at the folder it started in), or a new session of `agent` is started on it at the repo.
    */
   const askAgent = async (
     c: Client,
-    session: ContainerSession,
+    session: EnvTerminals,
     msg: Extract<ClientMessage, { type: 'ask_agent' }>,
   ) => {
     const containerId = session.record.id;
@@ -4130,37 +4157,29 @@ export async function startWeb(
       fail(c, msg.id, 'not_found', 'no such session');
       return;
     }
-    const target = await readyTarget(c, session, msg.id);
-    if (target === null) return;
+    if (!(await readySession(c, session, msg.id))) return;
     /** Prompts the agent in `pane` with the question, and answers with it. */
-    const prompt = async (pane: { pane_id: string; tab_id: string }) => {
+    const prompt = async (pane: { pane_id: string }) => {
       try {
-        await bridgeRequest(target, 'agent.prompt', {
-          target: pane.pane_id,
-          text: msg.text,
-        });
+        await session.send(pane.pane_id, msg.text);
+        await session.send(pane.pane_id, '\r');
       } catch (e) {
-        fail(c, msg.id, e instanceof BridgeError ? e.code : 'herdr_error', e);
+        fail(c, msg.id, hcErrorCode(e), e);
         return;
       }
       reply(c, { id: msg.id, ok: true, result: { ...pane, reused: true } });
     };
     if (msg.pane_id !== undefined) {
-      const pane = snapshotPanes(session.snapshot).find((p) =>
-        p.pane_id === msg.pane_id
-      ) as { pane_id: string; tab_id?: unknown; agent?: unknown } | undefined;
-      if (!pane) {
+      const pane = session.pane(msg.pane_id);
+      if (!pane || pane.state !== 'live') {
         fail(c, msg.id, 'not_found', 'that terminal is gone');
         return;
       }
-      if (typeof pane.agent !== 'string' || pane.agent === '') {
+      if (pane.agent === '') {
         fail(c, msg.id, 'bad_request', 'no agent runs in that terminal');
         return;
       }
-      await prompt({
-        pane_id: pane.pane_id,
-        tab_id: typeof pane.tab_id === 'string' ? pane.tab_id : '',
-      });
+      await prompt({ pane_id: pane.pane_id });
       return;
     }
     const agent = listed?.agent ?? msg.agent!;
@@ -4197,7 +4216,7 @@ export async function startWeb(
       const outcome = await resumeOnce(containerId, listed, async () => {
         const running = await sessionPane(session, listed);
         if (running !== null) return { ok: true, pane: running, reused: true };
-        if (!(await commandInstalled(target, AGENT_COMMANDS[agent]))) {
+        if (!(await session.installed(AGENT_COMMANDS[agent]))) {
           return notInstalled();
         }
         const askId = await writeAsk();
@@ -4208,7 +4227,6 @@ export async function startWeb(
         asked = 'here';
         return await resumeInPane(
           session,
-          target,
           listed,
           resumeAskCommand(agent, listed.session, askId),
           listed.title,
@@ -4228,7 +4246,7 @@ export async function startWeb(
       } else await prompt(outcome.pane);
       return;
     }
-    if (!(await commandInstalled(target, AGENT_COMMANDS[agent]))) {
+    if (!(await session.installed(AGENT_COMMANDS[agent]))) {
       const o = notInstalled();
       if (!o.ok) fail(c, msg.id, o.code, o.error);
       return;
@@ -4242,23 +4260,17 @@ export async function startWeb(
       askId,
       title,
     );
-    let created: { pane_id: string; tab_id: string };
+    let created: { pane_id: string };
     try {
-      created = await repoShell(session, target, { cwd });
-      // Not `exec`: quitting the agent leaves the shell.
-      await bridgeRequest(target, 'pane.send_text', {
-        pane_id: created.pane_id,
-        text: `${command}\n`,
+      created = await startTerminal(session, {
+        cwd,
+        line: `exec ${command}`,
+        title,
       });
     } catch (e) {
-      fail(c, msg.id, e instanceof BridgeError ? e.code : 'herdr_error', e);
+      fail(c, msg.id, hcErrorCode(e), e);
       return;
     }
-    // The agent is already starting, so a failed rename is no error.
-    await bridgeRequest(target, 'pane.rename', {
-      pane_id: created.pane_id,
-      label: title,
-    }).then((r) => renamed(session, r), () => {});
     reply(c, { id: msg.id, ok: true, result: { ...created, reused: false } });
   };
 
@@ -4551,21 +4563,6 @@ export async function startWeb(
     }
   };
 
-  /**
-   * Focuses a page's active pane in its container's Herdr, which marks its agent's finished turn
-   * seen: `done` becomes `idle`, and a turn it finishes while still focused ends `idle`. Moves
-   * the focus of a Herdr TUI attached to the session too. A pane not in the snapshot, or a
-   * failed request, is left alone.
-   */
-  const focusPane = async (container: string, paneId: string) => {
-    const session = sessions.get(container);
-    const target = session?.target;
-    if (!target || !session.snapshot) return;
-    if (!snapshotPaneIds(session.snapshot).includes(paneId)) return;
-    await bridgeRequest(target, 'pane.focus', { pane_id: paneId })
-      .catch(() => {});
-  };
-
   const handle = async (c: Client, msg: ClientMessage) => {
     switch (msg.type) {
       case 'view_join':
@@ -4594,7 +4591,6 @@ export async function startWeb(
       activePane = 'container' in msg
         ? { container: msg.container, pane_id: msg.pane_id }
         : null;
-      if ('container' in msg) void focusPane(msg.container, msg.pane_id);
       const folder = 'container' in msg
         ? sessions.get(msg.container)?.record.localFolder
         : undefined;
@@ -4805,19 +4801,6 @@ export async function startWeb(
       case 'retry':
         void session.retry();
         return;
-      case 'start_session':
-        try {
-          await session.startSession();
-          reply(c, { id: msg.id, ok: true, result: {} });
-        } catch (e) {
-          fail(
-            c,
-            msg.id,
-            e instanceof BridgeError ? e.code : 'start_failed',
-            e,
-          );
-        }
-        return;
       case 'open_tab':
         await openTab(c, session, msg);
         return;
@@ -4866,8 +4849,7 @@ export async function startWeb(
         await changeFile(c, session, msg);
         return;
     }
-    const target = session.target;
-    if (session.state !== 'connected' || target === null) {
+    if (session.state !== 'connected') {
       reject(c, {
         id,
         code: 'bad_request',
@@ -4877,13 +4859,13 @@ export async function startWeb(
     }
     switch (msg.type) {
       case 'open': {
-        const panes = session.snapshot ? snapshotPaneIds(session.snapshot) : [];
-        if (!panes.includes(msg.pane_id)) {
+        if (!session.has(msg.pane_id)) {
           reject(c, { id, code: 'bad_request', message: 'unknown pane' });
           return;
         }
         try {
-          await controllers.open(c, target, msg.pane_id, msg.cols, msg.rows);
+          await streams.open(c, session, msg.pane_id, msg.cols, msg.rows);
+          reply(c, { id: msg.id, ok: true, result: {} });
         } catch (e) {
           reply(c, {
             id: msg.id,
@@ -4897,126 +4879,80 @@ export async function startWeb(
         return;
       }
       case 'close':
-        controllers.close(c, msg.container, msg.pane_id);
+        streams.close(c, msg.container, msg.pane_id);
         return;
       case 'input':
-        activity.input(c.activityId, session.record.localFolder, msg.pane_id);
-        controllers.send(c, msg.container, msg.pane_id, {
-          type: 'terminal.input',
-          bytes: msg.bytes,
-        });
+      case 'input_auto': {
+        if (msg.type === 'input') {
+          activity.input(c.activityId, session.record.localFolder, msg.pane_id);
+        }
+        let bytes: Uint8Array;
+        try {
+          bytes = Uint8Array.fromBase64(msg.bytes);
+        } catch {
+          return;
+        }
+        streams.send(c, msg.container, msg.pane_id, { type: msg.type, bytes });
         return;
+      }
       case 'resize':
-        controllers.send(c, msg.container, msg.pane_id, {
-          type: 'terminal.resize',
+        streams.send(c, msg.container, msg.pane_id, {
+          type: 'resize',
           cols: msg.cols,
           rows: msg.rows,
         });
         return;
-      case 'scroll':
-        activity.input(c.activityId, session.record.localFolder, msg.pane_id);
-        controllers.send(c, msg.container, msg.pane_id, {
-          type: 'terminal.scroll',
-          direction: msg.direction,
-          lines: msg.lines,
+      case 'focus':
+        streams.send(c, msg.container, msg.pane_id, {
+          type: 'focus',
+          focused: msg.focused,
         });
         return;
-      case 'mouse':
-        activity.input(c.activityId, session.record.localFolder, msg.pane_id);
-        controllers.send(c, msg.container, msg.pane_id, {
-          type: 'terminal.mouse',
-          action: msg.action,
-          ...(msg.button !== undefined ? { button: msg.button } : {}),
-          column: msg.column,
-          row: msg.row,
-        });
-        return;
-      case 'read_selection': {
-        const panes = session.snapshot ? snapshotPaneIds(session.snapshot) : [];
-        if (!panes.includes(msg.pane_id)) {
-          reject(c, { id, code: 'bad_request', message: 'unknown pane' });
-          return;
-        }
-        try {
-          const scroll = paneScroll(
-            await bridgeRequest(target, 'pane.get', { pane_id: msg.pane_id }),
-          );
-          if (!scroll) {
-            reply(c, {
-              id: msg.id,
-              ok: false,
-              error: {
-                code: 'bad_reply',
-                message: 'pane.get returned no scroll position',
-              },
-            });
-            return;
-          }
-          // No content_revision: pane.get's `revision` is not the value Herdr checks it against.
-          const result = await bridgeRequest(target, 'pane.selection.read', {
-            pane_id: msg.pane_id,
-            anchor: toTextPoint(scroll, msg.anchor),
-            cursor: toTextPoint(scroll, msg.cursor),
-          }) as { text?: unknown } | null;
-          reply(c, {
-            id: msg.id,
-            ok: true,
-            result: {
-              text: typeof result?.text === 'string' ? result.text : '',
-            },
-          });
-        } catch (e) {
-          reply(c, {
-            id: msg.id,
-            ok: false,
-            error: {
-              code: e instanceof BridgeError ? e.code : 'herdr_error',
-              message: e instanceof Error ? e.message : String(e),
-            },
-          });
-        }
-        return;
-      }
       case 'open_file':
-        await openFile(c, session, target, msg);
+        await openFile(c, session, msg);
         return;
       case 'new_shell':
         try {
-          const result = await repoShell(session, target, {
-            ...(msg.workspace_id !== undefined
-              ? { workspace_id: msg.workspace_id }
-              : {}),
-            ...(msg.cwd !== undefined ? { cwd: msg.cwd } : {}),
-          });
+          if (!(await readySession(c, session, msg.id))) return;
+          const cwd = msg.cwd ??
+            (await session.env.home()) ?? '/';
+          const result = await startTerminal(session, { cwd });
           reply(c, { id: msg.id, ok: true, result });
         } catch (e) {
-          reply(c, {
-            id: msg.id,
-            ok: false,
-            error: {
-              code: e instanceof BridgeError ? e.code : 'herdr_error',
-              message: e instanceof Error ? e.message : String(e),
-            },
-          });
+          fail(c, msg.id, hcErrorCode(e), e);
         }
         return;
       case 'request':
         try {
-          const result = await bridgeRequest(target, msg.method, msg.params);
-          if (msg.method === 'pane.rename') renamed(session, result);
-          reply(c, { id: msg.id, ok: true, result: result ?? {} });
+          const result = await paneRequest(session, msg.method, msg.params);
+          reply(c, { id: msg.id, ok: true, result });
         } catch (e) {
-          reply(c, {
-            id: msg.id,
-            ok: false,
-            error: {
-              code: e instanceof BridgeError ? e.code : 'herdr_error',
-              message: e instanceof Error ? e.message : String(e),
-            },
-          });
+          fail(c, msg.id, hcErrorCode(e), e);
         }
         return;
     }
+  };
+
+  /**
+   * A page's `request` (C8): `pane.rename {pane_id, label}` sets devc's title, `pane.close
+   * {pane_id}` kills and removes the terminal. Only the environment's own panes.
+   */
+  const paneRequest = async (
+    session: EnvTerminals,
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> => {
+    const paneId = params.pane_id;
+    if (!session.has(paneId)) {
+      throw new HcError('not_found', 'that terminal is gone');
+    }
+    if (method === 'pane.rename') {
+      const label = typeof params.label === 'string' ? params.label : '';
+      const pane = await session.rename(paneId, label);
+      return pane ? { pane } : {};
+    }
+    await session.close(paneId);
+    return {};
   };
 
   const onSocket = (socket: WebSocket, role: WsRole) => {
@@ -5062,6 +4998,7 @@ export async function startWeb(
       if (bridgeStatus !== null) {
         client.send(JSON.stringify(bridgeStatusMessage(bridgeStatus)));
       }
+      client.send(JSON.stringify(keepawakeMessage(keepawakeState)));
       if (usageSources !== null) {
         client.send(JSON.stringify(usageMessage(usageSources)));
       }
@@ -5095,54 +5032,21 @@ export async function startWeb(
       updateVisible();
       fileWatch.drop(client);
       deliver(views.leave(client));
-      controllers.closeAll(client);
+      streams.closeAll(client);
       lsp.detachAll(client);
       activity.clientGone(client.activityId);
     };
     socket.onerror = () => {};
   };
 
-  /**
-   * The active pane as Herdr has it now: a shell's `cd` does not reach the cached snapshot, so
-   * `pane.get` is asked live, for up to {@link LIVE_PANE_MS}. `null` (the cached snapshot is
-   * used) when there is no target, or the request fails or is slow.
-   */
-  const livePane = async (
-    session: ContainerSession,
-    paneId: string,
-  ): Promise<Record<string, unknown> | null> => {
-    const target = session.target;
-    if (!target) return null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const result = await Promise.race([
-        bridgeRequest(target, 'pane.get', { pane_id: paneId }),
-        new Promise<null>((r) =>
-          timer = setTimeout(() => r(null), LIVE_PANE_MS)
-        ),
-      ]) as { pane?: unknown } | null;
-      const pane = result?.pane;
-      return typeof pane === 'object' && pane !== null
-        ? pane as Record<string, unknown>
-        : null;
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
-  };
-
   const serveActiveFolder = async () => {
     const active = activePane;
     const session = active ? sessions.get(active.container) : undefined;
-    const live = session && active
-      ? await livePane(session, active.pane_id)
-      : null;
     const answer = activeFolder(
       active,
       session
         ? {
-          snapshot: live ? { panes: [live] } : session.snapshot,
+          snapshot: session.snapshot,
           mounts: await mountsOf(session.record.id),
           localFolder: session.record.localFolder,
         }
@@ -5381,6 +5285,10 @@ export async function startWeb(
     }, ROLLUP_EVERY_MS);
     runsQueues = true;
     schedulePump();
+    // The state is written on every change while leading; this first write replaces whatever a
+    // leader that died left behind.
+    keepawake.setLeading(true);
+    void writeKeepawake(keepawake.state());
   }, {
     onError: (e) =>
       console.error(
@@ -5423,6 +5331,12 @@ export async function startWeb(
       broadcast(bridgeStatusMessage(s));
     },
   );
+  // The leader's keep-awake state, whichever server leads.
+  const keepawakeWatch = watchConfigFile(
+    KEEPAWAKE_PATH,
+    () => void reloadKeepawake(),
+  );
+  void reloadKeepawake();
   const usageWatch = watchUsage(
     usageFiles(Deno.env, Deno.env.get('HOME') ?? '.'),
     (sources) => {
@@ -5447,6 +5361,7 @@ export async function startWeb(
       routingWatch.stop();
       globalConfigWatch.stop();
       bridgeWatch.stop();
+      keepawakeWatch.stop();
       usageWatch.stop();
       runsQueues = false;
       clearInterval(rollupTimer);
@@ -5458,16 +5373,21 @@ export async function startWeb(
       }
       activity.server('stop');
       await activity.flush();
+      // Release `caffeinate`; the file says off before another server can lead.
+      keepawake.stop();
       if (leader.leading()) {
         await writeDayRollup(localDate(new Date()), { complete: false })
           .catch(logActivityError);
+        await writeKeepawake(keepawake.state());
       }
       // Only now: a server taking over writes its start after this one's stop.
       leader.stop();
       lspConfig.stop();
-      await Promise.all([controllers.releaseAll(), lsp.shutdown()]);
+      streams.releaseAll();
+      await lsp.shutdown();
       for (const id of sessions.keys()) dropPaneSessions(id);
-      await Promise.all([...sessions.values()].map((s) => s.dispose()));
+      for (const s of sessions.values()) s.dispose();
+      hub.closeAll();
       await Promise.all(liveProcs().map((p) => closeGracefully(p, 1000)));
       await server.shutdown().catch(() => {});
     })();

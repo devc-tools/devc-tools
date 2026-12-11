@@ -12,7 +12,7 @@ installs itself there and keeps its state, and that the Herdr app works with suc
 is not known is the **client side**: what herdr-core offers a program other than the Herdr app
 (devc web's Deno server, devc-desktop) for listing, watching, reading, typing into and starting
 terminals, and for agent status. This survey answers that, maps every Herdr use in devc web and
-devc-desktop onto it, and writes the result down so [devc-web-hc](../devc-web-hc.md) can be planned.
+devc-desktop onto it, and writes the result down so [devc-web-hc](devc-web-hc.md) can be planned.
 
 It runs in the devcontainer: install herdr-core's Linux build into `~/.local/bin` (never
 system-wide) and add a loopback machine (`--via` a local command passing bytes both ways), as the

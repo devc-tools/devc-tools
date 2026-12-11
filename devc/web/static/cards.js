@@ -1955,7 +1955,7 @@ const sessionLists = new Map();
  * (the server reads them with `docker exec`, and resuming one starts the session).
  */
 export function listsSessions(c) {
-  return c.state === 'connected' || c.state === 'no-session';
+  return c.state === 'connected';
 }
 
 /** Pending re-lists after an agent's turn, by container id: a burst of statuses lists once. */
@@ -2053,7 +2053,6 @@ const resumingSessions = new Set();
 async function resumeSession(c, s) {
   const key = sessionKey(c, s);
   if (resumingSessions.has(key)) return;
-  if (c.state === 'no-session') toast('Starting Herdr…');
   resumingSessions.add(key);
   queueRender();
   let result;
@@ -4217,7 +4216,6 @@ function openHerdrTab(fr, path, reuse, agent) {
     toast(projectActions(projects.get(fr.localFolder)?.environment).notRunning);
     return;
   }
-  if (c.state === 'no-session') toast('Starting Herdr…');
   createPane(
     c,
     {

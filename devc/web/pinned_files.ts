@@ -152,18 +152,15 @@ export function pinnedFilesMessage(pins: FilePin[]) {
 
 /**
  * The pane `open_pinned` may reuse: the pin's `last`, when it names this container and the pane is
- * in its session's current pane list (`panes`, the snapshot's). Null means create a new one.
+ * a live one in its current pane list (`panes`, the snapshot's). Null means create a new one.
  */
 export function reusablePinnedPane(
   last: FilePin['last'],
   containerId: string,
-  panes: readonly { pane_id?: unknown; tab_id?: unknown }[],
-): { pane_id: string; tab_id: string } | null {
+  panes: readonly { pane_id?: unknown; state?: unknown }[],
+): { pane_id: string } | null {
   if (!last || last.containerId !== containerId) return null;
   const pane = panes.find((p) => p.pane_id === last.paneId);
-  if (!pane) return null;
-  return {
-    pane_id: last.paneId,
-    tab_id: typeof pane.tab_id === 'string' ? pane.tab_id : '',
-  };
+  if (!pane || pane.state === 'finished') return null;
+  return { pane_id: last.paneId };
 }

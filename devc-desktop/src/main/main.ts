@@ -11,7 +11,7 @@
 //   - the rail (bundled page + preload) between the column and `/main`, dragged to resize;
 //   - the status view (bundled page + preload) while devc web starts, or after it stopped;
 //   - the host view (bundled page + preload): a drawer under `/main` showing panes of the app's
-//     own Herdr session (`herdr.ts`), opened only from the app menu. No permission but copying
+//     own herdr-core session (`hc_host.ts`), opened only from the app menu. No permission but copying
 //     (copy-on-select), as its host tiles;
 //   - a host tile's view (bundled page + the host preload) per New Host Tile: one shell over a
 //     `host` tile in `/main`'s own layout, placed where `/main` says the tile is, and hidden
@@ -76,7 +76,6 @@ import {
   baseName,
   type CdTarget,
   cdTarget,
-  cellOf,
   clampDrawer,
   containersPermission,
   debugReason,
@@ -136,22 +135,13 @@ import {
 } from './policy.ts';
 import { accountShell, hostShell } from './pty.ts';
 import {
-  bridgeSupported,
-  busyWith as herdrBusyWith,
-  closePane,
-  controlPane,
-  createShell,
-  desktopSessionName,
-  ensureServer,
-  findHerdr,
-  HerdrError,
-  type HerdrTarget,
-  herdrVersion,
-  listPanes,
+  findHc,
+  HostCore,
   type PaneControl,
   type PaneInfo,
-  readSelection,
-} from './herdr.ts';
+} from './hc_host.ts';
+import { hcSocketPath } from 'devc-core/hc.ts';
+import { hcDesktopSession } from 'devc-core/hc_names.ts';
 
 /**
  * devc's global config folder. Its `config.jsonc`, else its `config.json`, is where
@@ -495,7 +485,7 @@ async function main(): Promise<void> {
   interface Slot {
     /** The slot id devc web's tile names; a new one on Restore Host Tiles. */
     id: string;
-    /** Its pane of the app's Herdr session. */
+    /** Its pane of the app's herdr-core session. */
     pane: string;
     /** Its pane exited or was ended: the slot goes once its page lets go of it. */
     ended: boolean;
@@ -1147,52 +1137,55 @@ async function main(): Promise<void> {
 
   // ---- the host terminal -----------------------------------------------------------------------
 
-  // Panes of the app's own Herdr session (`herdr.ts`): nothing here runs a shell itself, and
-  // devc web never connects to this session (`desktopSessionName`). One view at a time controls
-  // a pane (`attachments`). See `.plans/archived/host-terminal-herdr.md`.
+  // Terminals of the app's own herdr-core session (`hc_host.ts`): nothing here runs a shell
+  // itself, and devc web never connects to this session (`hcDesktopSession`). One view at a time
+  // attaches a terminal (`attachments`). See `.plans/archived/devc-web-hc.md` (C11).
 
   const hostShellPath = hostShell(
     process.env,
     process.platform,
     accountShell(),
   );
-  const herdrEnv = childEnv(process.env, undefined);
-  let herdr: HerdrTarget | null = null;
+  const coreEnv = childEnv(process.env, undefined);
+  let core: HostCore | null = null;
   /** Why the host terminal is off, as its pages show it, or null. */
   let refusal: string | null = debugging === null
     ? null
     : `The host terminal is off: ${debugging}.`;
-  /** Settles once Herdr is found and its server runs, or `refusal` says why not (D2). */
-  const herdrReady: Promise<void> = refusal !== null
+  /** Settles once herdr-core is found and its core answers, or `refusal` says why not. */
+  const coreReady: Promise<void> = refusal !== null
     ? Promise.resolve()
     : (async () => {
-      const path = await findHerdr(hostShellPath, herdrEnv);
+      const home = app.getPath('home');
+      const path = await findHc(hostShellPath, coreEnv, home);
       if (path === null) {
         refusal =
-          "The host terminal needs Herdr: herdr was not found on your login shell's PATH";
+          "The host terminal needs herdr-core: herdr-core was not found on your login shell's PATH or in ~/.local/bin (install: curl -fsSL https://releases.herdr.dev/core/install.sh | sh)";
         return;
       }
-      const t: HerdrTarget = {
-        herdrPath: path,
-        session: desktopSessionName(app.getPath('userData')),
-        env: herdrEnv,
-      };
-      if (!(await bridgeSupported(t))) {
-        refusal = `The host terminal needs Herdr: ${await herdrVersion(
-          t,
-        )} has no remote-api-bridge`;
-        return;
-      }
+      const session = hcDesktopSession(app.getPath('userData'));
+      const c = new HostCore({
+        hcPath: path,
+        session,
+        socketPath: hcSocketPath(session, coreEnv, {
+          platform: process.platform,
+          uid: process.getuid?.() ?? 0,
+          home,
+        }),
+        env: coreEnv,
+        shell: hostShellPath,
+        cwd: home,
+      });
       try {
-        await ensureServer(t, hostShellPath, app.getPath('home'));
+        await c.connection();
       } catch (e) {
-        refusal = `The host terminal needs Herdr: ${
+        refusal = `The host terminal needs herdr-core: ${
           e instanceof Error ? e.message : String(e)
         }`;
         return;
       }
-      herdr = t;
-      // Saved host tiles whose panes Herdr no longer has: nothing to reattach.
+      core = c;
+      // Saved host tiles whose terminals the core no longer has: nothing to reattach.
       const panes = await refreshPanes();
       for (const [id, pane] of [...savedSlots]) {
         if (!panes.has(pane)) forgetSlot(id);
@@ -1209,16 +1202,16 @@ async function main(): Promise<void> {
   let paneList = new Map<string, PaneInfo>();
 
   async function refreshPanes(): Promise<Map<string, PaneInfo>> {
-    if (herdr === null) return paneList;
+    if (core === null) return paneList;
     try {
-      paneList = new Map((await listPanes(herdr)).map((p) => [p.pane_id, p]));
+      paneList = new Map((await core.listPanes()).map((p) => [p.pane_id, p]));
     } catch { /* keep the last list */ }
     return paneList;
   }
 
   // ---- host tiles' tabs ---------------------------------------------------------------------
   // What each host tile's tab shows in devc web: its shell's folder, title and agent status, read
-  // from this app's own Herdr session and posted with the desktop token (`POST
+  // from this app's own herdr-core session and posted with the desktop token (`POST
   // /desktop/host-tiles`), keyed by slot id. Never the session or a pane id. Only while devc web
   // is not live (`livePage`): a page a container could have written learns nothing of a host
   // shell. See `.plans/archived/devc-web-host-tile-tabs.md`.
@@ -1234,7 +1227,7 @@ async function main(): Promise<void> {
     const token = desktopToken;
     if (
       tileFactsBusy || runner === null || runner.live || at === null ||
-      token === null || herdr === null
+      token === null || core === null
     ) return;
     tileFactsBusy = true;
     try {
@@ -1274,7 +1267,7 @@ async function main(): Promise<void> {
   }
   setInterval(() => void postTileFacts(), TILE_FACTS_MS);
 
-  /** Lets go of a pane: it keeps running in Herdr. */
+  /** Lets go of a pane: it keeps running in herdr-core. */
   function releasePane(id: string): void {
     const a = attachments.get(id);
     if (a === undefined) return;
@@ -1284,20 +1277,14 @@ async function main(): Promise<void> {
 
   /** A new pane in `folder` (the home folder by default): its id. */
   async function newPane(folder?: string): Promise<string> {
-    await herdrReady;
-    if (refusal !== null || herdr === null) throw new Error(refusal ?? 'off');
+    await coreReady;
+    if (refusal !== null || core === null) throw new Error(refusal ?? 'off');
     if ((await refreshPanes()).size >= MAX_SHELLS) {
       throw new Error('too many host shells');
     }
     const cwd = folder ?? app.getPath('home');
-    const t = herdr;
-    // The session's server can be stopped under the app (its Herdr session closed by hand):
-    // start it again, once, and retry.
-    const id = await createShell(t, cwd).catch(async (e) => {
-      if (!(e instanceof HerdrError && e.code === 'no_session')) throw e;
-      await ensureServer(t, hostShellPath, app.getPath('home'));
-      return await createShell(t, cwd);
-    });
+    // A core stopped under the app is started again on the next connection (`HostCore`).
+    const id = await core.createShell(cwd);
     paneList.set(id, {
       pane_id: id,
       cwd,
@@ -1311,8 +1298,8 @@ async function main(): Promise<void> {
 
   /** The session's panes no drawer tile and no host tile shows, newest first. */
   async function unshownPanes(): Promise<string[]> {
-    await herdrReady;
-    if (herdr === null) return [];
+    await coreReady;
+    if (core === null) return [];
     const list = await refreshPanes();
     const shown = new Set([
       ...attachments.keys(),
@@ -1321,7 +1308,7 @@ async function main(): Promise<void> {
     return [...list.keys()].filter((id) => !shown.has(id)).reverse();
   }
 
-  /** `user@host`, and the shell's title when Herdr has one: what Close terminal… names. */
+  /** `user@host`, and the shell's title when herdr-core has one: what Close terminal… names. */
   function paneLabel(id: string): string {
     const who = `${userInfo().username}@${hostname().replace(/\.local$/, '')}`;
     const title = paneList.get(id)?.title ?? '';
@@ -1346,7 +1333,7 @@ async function main(): Promise<void> {
   // tab titles, while any is shown. Only the drawer's tabs use the repo: devc web names a host
   // tile's from its own projects.
   setInterval(() => {
-    if (attachments.size === 0 || herdr === null) return;
+    if (attachments.size === 0 || core === null) return;
     void refreshPanes().then(async (list) => {
       const byView = new Map<Electron.WebContents, PaneNews[]>();
       for (const [id, a] of attachments) {
@@ -1639,22 +1626,21 @@ async function main(): Promise<void> {
     'host-term:attach',
     async (e, id: unknown, cols: unknown, rows: unknown) => {
       if (!mayUse(e, id)) throw new Error('refused');
-      await herdrReady;
-      const t = herdr;
-      if (t === null) throw new Error(refusal ?? 'off');
+      await coreReady;
+      const c = core;
+      if (c === null) throw new Error(refusal ?? 'off');
       const info = paneList.get(id) ?? (await refreshPanes()).get(id);
       if (info === undefined) throw new Error('pane gone');
       const wc = e.sender;
       // One view controls a pane: a takeover replaces the last one.
       releasePane(id);
-      const ctl: PaneControl = controlPane(
-        t,
+      const ctl: PaneControl = await c.controlPane(
         id,
         termSize(cols, 80),
         termSize(rows, 24),
         {
-          frame: (f) => {
-            if (!wc.isDestroyed()) wc.send('host-term:frame', id, f);
+          output: (bytes) => {
+            if (!wc.isDestroyed()) wc.send('host-term:output', id, bytes);
           },
           closed: (reason) => {
             if (attachments.get(id)?.ctl !== ctl) return;
@@ -1683,17 +1669,6 @@ async function main(): Promise<void> {
     const c = terminalCommand(cmd);
     if (c !== null) a.ctl.send(c);
   });
-  ipcMain.handle(
-    'host-term:read-selection',
-    async (e, id: unknown, anchor: unknown, cursor: unknown) => {
-      const a = cellOf(anchor);
-      const c = cellOf(cursor);
-      if (!mayUse(e, id) || herdr === null || a === null || c === null) {
-        throw new Error('refused');
-      }
-      return await readSelection(herdr, id, a, c);
-    },
-  );
   ipcMain.on('host-term:release', (e, id: unknown) => {
     if (!isShellId(id)) return;
     if (attachments.get(id)?.wc === e.sender) releasePane(id);
@@ -1719,11 +1694,11 @@ async function main(): Promise<void> {
   });
 
   /**
-   * **Close terminal…**: asks, in devc web's words, then ends the pane in Herdr; its tile goes
+   * **Close terminal…**: asks, in devc web's words, then ends the pane in herdr-core; its tile goes
    * (a host tile's in devc web too). See `.plans/archived/host-terminal-herdr.md` (D6).
    */
   async function closeTerminal(id: string): Promise<void> {
-    if (herdr === null) return;
+    if (core === null) return;
     const ok = await confirmClose(
       `Close terminal "${paneLabel(id)}"? Its process ends.`,
       'Close terminal',
@@ -1755,13 +1730,13 @@ async function main(): Promise<void> {
     }
   }
 
-  /** Ends a pane in Herdr, and takes its tile away, the drawer's or its host tile. */
+  /** Ends a pane in herdr-core, and takes its tile away, the drawer's or its host tile. */
   async function endPane(id: string): Promise<void> {
-    const t = herdr;
-    if (t === null) return;
+    const c = core;
+    if (c === null) return;
     releasePane(id);
     try {
-      await closePane(t, id);
+      await c.closePane(id);
     } catch { /* gone already */ }
     paneList.delete(id);
     const slot = slotOfPane(id);
@@ -1773,7 +1748,7 @@ async function main(): Promise<void> {
 
   /** **Close all terminals…** (the drawer's right-click menu): asks once, then ends each. */
   async function closeAllTerminals(): Promise<void> {
-    if (herdr === null) return;
+    if (core === null) return;
     const ids = [...attachments].filter(([, a]) =>
       a.wc === hostView.webContents
     ).map(([id]) => id);
@@ -1839,7 +1814,7 @@ async function main(): Promise<void> {
     color: hostTerminalOptions(hostThemeNow(), uiMode()),
   });
   ipcMain.handle('host-term:info', async (e) => {
-    await herdrReady;
+    await coreReady;
     const who = hostWho();
     if (!fromHost(e)) throw new Error('refused');
     hostPageReady = true;
@@ -1900,7 +1875,7 @@ async function main(): Promise<void> {
 
   /** Whether the pane's shell is at its prompt (null); otherwise the busy program's name. */
   async function busyWith(id: string): Promise<string | null> {
-    return herdr === null ? null : await herdrBusyWith(herdr, id);
+    return core === null ? null : await core.busyWith(id);
   }
 
   /** A shell's `cd` items: the active pane's folder, and its container's primary one. */
@@ -2070,7 +2045,7 @@ async function main(): Promise<void> {
     }
     // Ctrl+E, Ctrl+U: whatever was typed on the prompt goes first.
     attachments.get(id)?.ctl.send({
-      type: 'terminal.input',
+      type: 'input',
       bytes: Buffer.from(`\x05\x15cd ${shellQuote(target.path)}\r`).toString(
         'base64',
       ),
@@ -2141,7 +2116,7 @@ async function main(): Promise<void> {
   // made here, if the app saved that id and no slot has its pane yet.
   ipcMain.handle('host-term:slot-info', async (e, id: unknown) => {
     if (!fromMain(e)) throw new Error('refused');
-    await herdrReady;
+    await coreReady;
     const who = hostWho();
     if (typeof id !== 'string' || !SLOT_ID.test(id)) {
       return { ...who, pane: null };
@@ -2653,8 +2628,8 @@ async function main(): Promise<void> {
       'restore-host-tiles',
     );
     if (item) {
-      // Unshown panes are only known by asking Herdr: with it running, the item is on.
-      item.enabled = herdr !== null ||
+      // Unshown panes are only known by asking herdr-core: with it running, the item is on.
+      item.enabled = core !== null ||
         [...slots.values()].some((s) => !s.ended && s.wc === null);
     }
   }
@@ -2712,7 +2687,7 @@ async function main(): Promise<void> {
 
   // ---- moving a pane between the drawer and `/main`'s layout --------------------------------------
   // The pane never stops: the view that has it lets go, and the view taking it attaches it, with
-  // its screen as Herdr has it. Only the app moves a pane, from its own menus.
+  // its screen as herdr-core has it. Only the app moves a pane, from its own menus.
 
   /** **Move to Main Area** (the drawer's right-click menu): the pane to a new host tile. */
   async function moveToMain(id: string): Promise<void> {
@@ -2924,11 +2899,11 @@ async function main(): Promise<void> {
 
   /**
    * Checks the request's folder, and for a push runs `devc git push-plan` there. A terminal is
-   * refused first when the host terminal is off (no Herdr).
+   * refused first when the host terminal is off (no herdr-core).
    */
   async function check(a: Shown): Promise<void> {
     const { req } = a;
-    if (req.kind === 'terminal') await herdrReady;
+    if (req.kind === 'terminal') await coreReady;
     const target: HostFolder = req.kind === 'terminal' && refusal !== null
       ? { ok: false, label: refusal }
       : await hostFolder(
@@ -3602,7 +3577,7 @@ async function main(): Promise<void> {
    */
   async function shutdown(): Promise<never> {
     stopping = true;
-    // The panes keep running in Herdr: the next start reattaches them.
+    // The panes keep running in herdr-core: the next start reattaches them.
     for (const id of [...attachments.keys()]) releasePane(id);
     await Promise.all([current?.stop(), retiring]);
     app.exit(0);

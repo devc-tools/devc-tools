@@ -23,7 +23,10 @@ import {
   type ImageSource,
 } from './images.ts';
 
-/** The only Herdr methods a browser `request` may call. */
+/**
+ * The only pane methods a browser `request` may call (C8): `pane.rename` sets devc's title,
+ * `pane.close` kills and removes the terminal.
+ */
 export const REQUEST_METHODS: ReadonlySet<string> = new Set([
   'pane.rename',
   'pane.close',
@@ -39,7 +42,13 @@ export type ClientMessage =
     rows: number;
   }
   | { type: 'close'; container: string; pane_id: string }
-  | { type: 'input'; container: string; pane_id: string; bytes: string }
+  /** Keys, base64. `input_auto`: the emulator's own replies to the program's queries. */
+  | {
+    type: 'input' | 'input_auto';
+    container: string;
+    pane_id: string;
+    bytes: string;
+  }
   | {
     type: 'resize';
     container: string;
@@ -47,22 +56,8 @@ export type ClientMessage =
     cols: number;
     rows: number;
   }
-  | {
-    type: 'scroll';
-    container: string;
-    pane_id: string;
-    direction: 'up' | 'down';
-    lines: number;
-  }
-  | {
-    type: 'mouse';
-    container: string;
-    pane_id: string;
-    action: 'down' | 'up' | 'drag' | 'move';
-    button?: 'left' | 'right' | 'middle';
-    column: number;
-    row: number;
-  }
+  /** The tile gained or lost keyboard focus (herdr-core's FOCUS). */
+  | { type: 'focus'; container: string; pane_id: string; focused: boolean }
   | {
     type: 'request';
     id: string;
@@ -74,19 +69,9 @@ export type ClientMessage =
     type: 'new_shell';
     id: string;
     container: string;
-    workspace_id?: string;
     cwd?: string;
   }
-  | {
-    type: 'read_selection';
-    id: string;
-    container: string;
-    pane_id: string;
-    anchor: Cell;
-    cursor: Cell;
-  }
-  | { type: 'start_session'; id: string; container: string }
-  /** The page's focused terminal pane, or none: devc-desktop's host terminal `cd`s to its folder; the server focuses it in Herdr. */
+  /** The page's focused terminal pane, or none: devc-desktop's host terminal `cd`s to its folder. */
   | { type: 'active_pane'; container: string; pane_id: string }
   | { type: 'active_pane' }
   /** Whether the page is visible and its window focused (activity tracking: `activity.ts`). */
@@ -657,9 +642,6 @@ export const MAX_LSP_MESSAGE = 8 * 1024 * 1024;
 /** The longest `attach_image` frame: an image of `MAX_IMAGE_BYTES`, base64, and the rest. */
 export const MAX_IMAGE_MESSAGE = 28 * 1024 * 1024;
 
-/** A viewport cell, zero-based: the same space as `mouse`. */
-export type Cell = { column: number; row: number };
-
 /** A rejected message. `id` is set when the message carried one, so it can be answered. */
 export interface Rejection {
   id?: string;
@@ -1044,24 +1026,6 @@ function watchedFiles(m: Obj) {
   });
 }
 
-/** Herdr's `pane.selection.read` takes a `u16` column. */
-const MAX_COLUMN = 65535;
-
-function cell(o: Obj, k: string): Cell {
-  const v = o[k];
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) {
-    throw new Invalid(`'${k}' must be an object`);
-  }
-  const c = {
-    column: int(v as Obj, 'column', 0),
-    row: int(v as Obj, 'row', 0),
-  };
-  if (c.column > MAX_COLUMN || c.row > MAX_CELLS) {
-    throw new Invalid(`'${k}' out of range`);
-  }
-  return c;
-}
-
 function size(o: Obj): { cols: number; rows: number } {
   const cols = int(o, 'cols', 1);
   const rows = int(o, 'rows', 1);
@@ -1156,33 +1120,12 @@ function parseFields(m: Obj): ClientMessage {
     case 'close':
       return { type: 'close', ...pane(m) };
     case 'input':
-      return { type: 'input', ...pane(m), bytes: str(m, 'bytes') };
+    case 'input_auto':
+      return { type: m.type, ...pane(m), bytes: str(m, 'bytes') };
     case 'resize':
       return { type: 'resize', ...pane(m), ...size(m) };
-    case 'scroll':
-      return {
-        type: 'scroll',
-        ...pane(m),
-        direction: oneOf(m, 'direction', ['up', 'down']),
-        lines: int(m, 'lines', 1),
-      };
-    case 'mouse': {
-      const action = oneOf(m, 'action', ['down', 'up', 'drag', 'move']);
-      const button = m.button === undefined
-        ? undefined
-        : oneOf(m, 'button', ['left', 'right', 'middle']);
-      if (button === undefined && action !== 'move') {
-        throw new Invalid(`'button' is required for '${action}'`);
-      }
-      return {
-        type: 'mouse',
-        ...pane(m),
-        action,
-        ...(button !== undefined ? { button } : {}),
-        column: int(m, 'column', 0),
-        row: int(m, 'row', 0),
-      };
-    }
+    case 'focus':
+      return { type: 'focus', ...pane(m), focused: bool(m, 'focused') };
     case 'request': {
       const id = str(m, 'id');
       const container = str(m, 'container');
@@ -1203,18 +1146,7 @@ function parseFields(m: Obj): ClientMessage {
         type: 'new_shell',
         id: str(m, 'id'),
         container: str(m, 'container'),
-        ...(m.workspace_id !== undefined
-          ? { workspace_id: str(m, 'workspace_id') }
-          : {}),
         ...(m.cwd !== undefined ? { cwd: str(m, 'cwd') } : {}),
-      };
-    case 'read_selection':
-      return {
-        type: 'read_selection',
-        id: str(m, 'id'),
-        ...pane(m),
-        anchor: cell(m, 'anchor'),
-        cursor: cell(m, 'cursor'),
       };
     case 'active_pane': {
       if (m.container === undefined && m.pane_id === undefined) {
@@ -1243,12 +1175,6 @@ function parseFields(m: Obj): ClientMessage {
         type: 'page_state',
         visible: bool(m, 'visible'),
         focused: bool(m, 'focused'),
-      };
-    case 'start_session':
-      return {
-        type: 'start_session',
-        id: str(m, 'id'),
-        container: str(m, 'container'),
       };
     case 'start_project':
     case 'stop_project':

@@ -1072,7 +1072,6 @@ async function openFilePin(pin, where) {
     openFilePinReadOnly(pin, where);
     return;
   }
-  if (c.state === 'no-session') toast('Starting Herdr…');
   openingFilePins.add(pin.id);
   queueRender();
   let result;
@@ -1762,7 +1761,6 @@ async function sendTaskFromRow(task, action) {
     notRunningToast(localFolder, taskTitle(task.text));
     return;
   }
-  if (c.state === 'no-session') toast('Starting Herdr…');
   sendingTasks.add(task.id);
   queueRender();
   let result;
@@ -1926,7 +1924,6 @@ async function openSentTask(s) {
     notRunningToast(s.localFolder, taskTitle(s.text));
     return;
   }
-  if (c.state === 'no-session') toast('Starting Herdr…');
   openingSentTasks.add(s.id);
   queueRender();
   let result;

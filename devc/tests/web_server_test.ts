@@ -1,3 +1,4 @@
+import type { DevcPane } from '../web/hc_terminals.ts';
 // Pure checks only: the `test` task has no --allow-net, so nothing here opens a socket.
 import { assert, assertEquals, assertThrows } from 'jsr:@std/assert';
 import {
@@ -150,37 +151,39 @@ Deno.test('parseClientMessage rejects missing and bad fields', () => {
   }
   assertEquals(rejected({ ...open, cols: 0 }).code, 'bad_request');
   assertEquals(rejected({ ...open, rows: 1.5 }).code, 'bad_request');
-  assertEquals(
-    rejected({
-      type: 'scroll',
-      container: 'c',
-      pane_id: 'p',
-      direction: 'left',
-      lines: 1,
-    }).code,
-    'bad_request',
-  );
-  assertEquals(
-    rejected({
-      type: 'mouse',
-      container: 'c',
-      pane_id: 'p',
-      action: 'down',
-      column: 0,
-      row: 0,
-    }).code,
-    'bad_request',
-  );
-  assert(
-    parseClientMessage(JSON.stringify({
-      type: 'mouse',
-      container: 'c',
-      pane_id: 'p',
-      action: 'move',
-      column: 0,
-      row: 0,
-    })).ok,
-  );
+  // Scrolling, mouse and selection are the page's own now: those messages are gone.
+  for (const type of ['scroll', 'mouse', 'read_selection', 'start_session']) {
+    assertEquals(
+      rejected({ type, id: 'x', container: 'c', pane_id: 'p' }).code,
+      'bad_request',
+      type,
+    );
+  }
+});
+
+Deno.test('parseClientMessage: input_auto and focus', () => {
+  const auto = {
+    type: 'input_auto' as const,
+    container: 'c',
+    pane_id: 'm/t1',
+    bytes: 'G1s/MWM=',
+  };
+  assertEquals(parseClientMessage(JSON.stringify(auto)), {
+    ok: true,
+    msg: auto,
+  });
+  const focus = {
+    type: 'focus' as const,
+    container: 'c',
+    pane_id: 'm/t1',
+    focused: true,
+  };
+  assertEquals(parseClientMessage(JSON.stringify(focus)), {
+    ok: true,
+    msg: focus,
+  });
+  assertEquals(rejected({ ...focus, focused: 'yes' }).code, 'bad_request');
+  assertEquals(rejected({ ...auto, bytes: 1 }).code, 'bad_request');
 });
 
 Deno.test('parseClientMessage: client_ready needs a non-empty generation', () => {
@@ -243,7 +246,7 @@ Deno.test('parseClientMessage refuses a request method outside the allowlist', (
   }
 });
 
-Deno.test('parseClientMessage accepts new_shell with optional workspace and cwd', () => {
+Deno.test('parseClientMessage accepts new_shell with an optional cwd', () => {
   const bare = parseClientMessage(
     JSON.stringify({ type: 'new_shell', id: 'n1', container: 'c' }),
   );
@@ -255,7 +258,6 @@ Deno.test('parseClientMessage accepts new_shell with optional workspace and cwd'
     type: 'new_shell',
     id: 'n2',
     container: 'c',
-    workspace_id: 'w1',
     cwd: '/workspaces/app',
   }));
   assertEquals(full, {
@@ -264,17 +266,11 @@ Deno.test('parseClientMessage accepts new_shell with optional workspace and cwd'
       type: 'new_shell',
       id: 'n2',
       container: 'c',
-      workspace_id: 'w1',
       cwd: '/workspaces/app',
     },
   });
   assertEquals(
     rejected({ type: 'new_shell', id: 'n3', container: 'c', cwd: 7 }).code,
-    'bad_request',
-  );
-  assertEquals(
-    rejected({ type: 'new_shell', id: 'n4', container: 'c', workspace_id: '' })
-      .code,
     'bad_request',
   );
 });
@@ -338,32 +334,6 @@ Deno.test('parseWebArgs: --live, and --source in both forms implying it', () => 
     Error,
     'takes no value',
   );
-});
-
-Deno.test('parseClientMessage: read_selection takes two viewport cells', () => {
-  const msg = {
-    type: 'read_selection' as const,
-    id: 's1',
-    container: 'c',
-    pane_id: 'w1:p1',
-    anchor: { column: 0, row: 3 },
-    cursor: { column: 12, row: 1 },
-  };
-  assertEquals(parseClientMessage(JSON.stringify(msg)), { ok: true, msg });
-  for (const field of ['id', 'container', 'pane_id', 'anchor', 'cursor']) {
-    const { [field]: _, ...rest } = msg as Record<string, unknown>;
-    assertEquals(rejected(rest).code, 'bad_request', field);
-  }
-  assertEquals(rejected({ ...msg, anchor: [0, 3] }).code, 'bad_request');
-  assertEquals(
-    rejected({ ...msg, anchor: { column: -1, row: 0 } }).code,
-    'bad_request',
-  );
-  assertEquals(
-    rejected({ ...msg, cursor: { column: 65536, row: 0 } }).code,
-    'bad_request',
-  );
-  assertEquals(rejected({ ...msg, cursor: { column: 1 } }).id, 's1');
 });
 
 Deno.test('parseClientMessage: project messages name an absolute folder', () => {
@@ -1570,7 +1540,7 @@ Deno.test("activeFolder maps the active pane's cwd through the bind mounts", () 
       rw: true,
     },
   ];
-  const snapshot = (panes: unknown) => ({ panes });
+  const snapshot = (panes: unknown) => ({ panes: panes as DevcPane[] });
   const active = { container: 'c1', pane_id: 'w1:p1' };
   const found = (cwd: unknown, extra: Record<string, unknown> = {}) => ({
     snapshot: snapshot([{ pane_id: 'w1:p1', cwd, ...extra }, {
@@ -1617,11 +1587,11 @@ Deno.test("activeFolder maps the active pane's cwd through the bind mounts", () 
     ok: false,
     reason: 'not_mounted',
   });
-  // The shell's own cwd, never a child's.
+  // The foreground folder (where the shell has `cd`'d to) over the start folder.
   assertEquals(
     activeFolder(
       active,
-      found('/workspaces/foo/sub', { foreground_cwd: '/tmp' }),
+      found('/tmp', { foreground_cwd: '/workspaces/foo/sub' }),
     ),
     {
       ok: true,
@@ -1629,21 +1599,6 @@ Deno.test("activeFolder maps the active pane's cwd through the bind mounts", () 
       mount: '/h/foo',
       container: 'c1',
       containerFolder: '/workspaces/foo/sub',
-    },
-  );
-  // `panes` as an object of panes, as Herdr may send it.
-  assertEquals(
-    activeFolder(active, {
-      snapshot: snapshot({ a: { pane_id: 'w1:p1', cwd: '/workspaces/foo' } }),
-      mounts,
-      localFolder: '',
-    }),
-    {
-      ok: true,
-      folder: '/h/foo',
-      mount: '/h/foo',
-      container: 'c1',
-      containerFolder: '/workspaces/foo',
     },
   );
 });
@@ -1665,7 +1620,7 @@ Deno.test("activeFolder names the container's own folder as primary when a mount
   ];
   const active = { container: 'c1', pane_id: 'p' };
   const at = (cwd: string, localFolder = '/h/wksp') => ({
-    snapshot: { panes: [{ pane_id: 'p', cwd }] },
+    snapshot: { panes: [{ pane_id: 'p', cwd } as DevcPane] },
     mounts,
     localFolder,
   });

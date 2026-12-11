@@ -2,7 +2,7 @@
 
 What herdr-core (`hc`) offers a program other than the Herdr app, measured in the devcontainer on
 2026-12-10 by [herdr-core-api-survey](../archived/herdr-core-api-survey.md), and how every Herdr use in
-devc web and devc-desktop maps onto it. Input to [devc-web-hc](../devc-web-hc.md).
+devc web and devc-desktop maps onto it. Input to [devc-web-hc](../archived/devc-web-hc.md).
 
 Vocabulary, kept apart throughout:
 

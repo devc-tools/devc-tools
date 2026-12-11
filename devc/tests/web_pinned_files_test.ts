@@ -139,16 +139,18 @@ Deno.test('pinnedFilesMessage never sends last', () => {
   );
 });
 
-Deno.test('reusablePinnedPane: last alive, dead, in another container, or unset', () => {
+Deno.test('reusablePinnedPane: last alive, finished, gone, in another container, or unset', () => {
   const last = { containerId: 'c1', paneId: 'w1-3' };
   const panes = [
-    { pane_id: 'w1-1', tab_id: 'w1:1' },
-    { pane_id: 'w1-3', tab_id: 'w1:3' },
+    { pane_id: 'w1-1', state: 'live' },
+    { pane_id: 'w1-3', state: 'live' },
   ];
-  assertEquals(reusablePinnedPane(last, 'c1', panes), {
-    pane_id: 'w1-3',
-    tab_id: 'w1:3',
-  });
+  assertEquals(reusablePinnedPane(last, 'c1', panes), { pane_id: 'w1-3' });
+  // A finished terminal is not reused.
+  assertEquals(
+    reusablePinnedPane(last, 'c1', [{ pane_id: 'w1-3', state: 'finished' }]),
+    null,
+  );
   assertEquals(reusablePinnedPane(last, 'c1', [panes[0]]), null);
   assertEquals(reusablePinnedPane(last, 'c2', panes), null);
   assertEquals(reusablePinnedPane(undefined, 'c1', panes), null);

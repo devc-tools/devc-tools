@@ -5,29 +5,28 @@ Today the Mac stays awake through devc-bridge: Claude Code hooks in each contain
 `DEVC_BRIDGE_KEEPAWAKE_IDLE_MS`. Sandboxes cannot reach the bridge (the proxy refuses
 `host.docker.internal`), and the hooks are wiring the user must maintain per agent.
 
-devc web already receives every pane's agent status from Herdr (`pane.agent_status_changed` →
-`onAgentStatus` in `server.ts`), for every environment kind. After this plan **devc web also
+devc web already receives every pane's agent status from herdr-core (each terminal record's
+OSC 7501 `status`, through `EnvTerminals` in `hc_terminals.ts` → `onAgentStatus` in
+`server.ts`), for every environment kind. After this plan **devc web also
 runs `caffeinate` while any agent anywhere is working**. That covers sandboxes and host
 projects, which have no bridge. devc-bridge's keep-awake stays as it is for devc containers: it
 works without devc web running, which devc web's cannot (decided with the user 2026-12-10).
 Both may hold `caffeinate` at once; that is harmless.
 
-Design: [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md) (decision 6).
-[keepawake-ping-telemetry](keepawake-ping-telemetry.md) (the bridge's idle timeout) is unaffected.
+Design: [design/devc-web-sandboxes.md](../design/devc-web-sandboxes.md) (decision 6).
+[keepawake-ping-telemetry](../keepawake-ping-telemetry.md) (the bridge's idle timeout) is unaffected.
 
-**Status: after [devc-web-hc](devc-web-hc.md)** (order decided 2026-12-10), with the defaults
-below; the user may change any of them before it is built. Its agent status then comes from
-herdr-core, not the Herdr TUI's `pane.agent_status_changed`: re-point the touchpoints below to
-whatever devc-web-hc feeds `onAgentStatus` from before building.
+**Status: done** (2026-12-10), built with the defaults D1–D5 below; only the host check at the
+end is left, for the user. (Was: ready once devc-web-hc was done, `devc-web-hc.md`.) Agent status now comes from
+herdr-core; the touchpoints below already name its source (re-pointed 2026-12-10).
 
-> **Implementing agent:** check that devc-web-hc is done (`.plans/archived/devc-web-hc.md`). If
-> not, stop and report. If it is, update this plan's touchpoints to the agent-status source it
-> built, then build.
+> **Implementing agent:** the touchpoints were re-pointed to devc-web-hc's agent-status source;
+> check them against the code before building.
 
 **Working on devc web:** load the `devc-web` skill first (a user-level skill; ask the user if it is not offered): the
 user may be running `devc web --live` from this checkout, and the skill says which edits reach
 their tab and in what order to make them. Server → page messages are specified in
-[archived/devc-web.md](archived/devc-web.md) § "Browser ⇄ server WebSocket protocol"; add new
+[archived/devc-web.md](devc-web.md) § "Browser ⇄ server WebSocket protocol"; add new
 ones there. `devc/web/protocol.ts` validates only browser → server messages.
 
 ## Decisions (defaults, 2026-12-10)
@@ -52,26 +51,49 @@ ones there. `devc/web/protocol.ts` validates only browser → server messages.
 
 ### devc web
 
-- [ ] New `devc/web/keepawake.ts`: the state (which `(environment, pane)` are working, the grace
+- [x] New `devc/web/keepawake.ts`: the state (which `(environment, pane)` are working, the grace
       timer, the child process) as a small class with injected clock and spawn, so tests drive it
       without `caffeinate`
-- [ ] `server.ts`: `onAgentStatus` feeds it; a pane or environment that goes away is no longer
+- [x] `server.ts`: `onAgentStatus` feeds it; a pane or environment that goes away is no longer
       working; it is started and stopped with leadership (where the task queues are)
-- [ ] The leader writes `keepawake.json`; every server watches it (Contracts)
-- [ ] A `keepawake` server → page message (Contracts), sent on change and to each new client,
+- [x] The leader writes `keepawake.json`; every server watches it (Contracts)
+- [x] A `keepawake` server → page message (Contracts), sent on change and to each new client,
       as `bridge_status` is (`server.ts`), and added to the protocol spec
-- [ ] The page shows devc web's own keep-awake state beside the bridge's `caffeinate` marker
+- [x] The page shows devc web's own keep-awake state beside the bridge's `caffeinate` marker
       (`static/lib/host_status.js`, `static/host-status.js`, `static/client.js`): awake when
       either holds it, with which one in the tooltip
-- [ ] Tests: working starts it; idle after working stops it only after the grace period; a new
+- [x] Tests: working starts it; idle after working stops it only after the grace period; a new
       working pane during the grace period cancels the stop; a removed environment counts as not
       working; losing leadership stops it; non-darwin never spawns
 
-- [ ] Validation passes
+- [x] Validation passes
+
+## Implementation notes (2026-12-10)
+
+- `caffeinate` runs as `caffeinate -dims -w <server pid>`: the `-w` ties it to the server, so a
+  server killed without its shutdown does not leave the Mac awake.
+- Besides the contract's methods, `HostKeepawake` has `syncEnvironment(envId, panes)` (fed from
+  each `onSnapshot`: a terminal that appears in a snapshot fires no `onAgentStatus`, and one that
+  is gone from it is no longer working) and `working()`. `onPaneClosed` counts the pane as not
+  working; `onTeardown` and `removeContainer` call `removeEnvironment`.
+- Every server tracks working panes, so a server that takes over leading holds `caffeinate` at
+  once. The leader writes `keepawake.json` on taking the lock (replacing a dead leader's state),
+  on every change, and on shutdown (after releasing `caffeinate`, before the lock).
+- A failed spawn is logged once and reports `unavailable` until the server leads afresh;
+  `caffeinate` exiting on its own reports `off`, and the next working pane starts another.
+- The page shows one `☕ awake` item when either devc-bridge's marker or devc web's state is
+  `on`, its tooltip naming which; `off` and `unavailable` show nothing
+  (`bridgeStatusItems(status, keepawake)` in `static/lib/host_status.js`).
 
 ## Existing touchpoints
 
-- `devc/web/server.ts` — `onAgentStatus(pane_id, agent, agent_status)` per environment; the
+- `devc/web/hc_terminals.ts` — `EnvTerminals` calls its `SessionHooks.onAgentStatus(paneId,
+  agent, agentStatus)` when a terminal's agent or status changes (a `changed` event from the
+  core link, or a new snapshot), with `agent_status` the OSC 7501 `status.state` word
+  (`working`, `blocked`, `idle`, `done`, …); a terminal that finishes or is removed calls
+  `onPaneClosed`, and an environment going away `onTeardown`: both end its working state.
+- `devc/web/server.ts` — `onAgentStatus(pane_id, agent, agent_status)` per environment (where it
+  builds each `EnvTerminals`' hooks); the
   leader block (`lead(...)`, `leader.leading()`), where host-wide work starts and stops;
   `bridgeStatus` / `bridge_status` message.
 - `devc/web/leader.ts` — the lock that picks one server.

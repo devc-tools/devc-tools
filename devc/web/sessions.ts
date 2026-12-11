@@ -33,7 +33,7 @@ export interface AgentSession {
   root: string;
   /** Last activity, ISO: a Claude session's last `timestamp`, else the file's mtime. */
   updatedAt: string;
-  /** The Herdr pane (of the server's Herdr session) a live agent process has it open in. */
+  /** The herdr-core terminal (its address, as devc web's core sees it) a live agent process has it open in. */
   pane_id?: string;
 }
 
@@ -68,7 +68,7 @@ export function piDirPrefix(containerFolder: string): string {
 }
 
 /**
- * Prints `R <session id> <HERDR_SESSION> <HERDR_PANE_ID>` per live Claude process in the
+ * Prints `R <session id> <HC_SESSION> <HC_TERMINAL_ID>` per live Claude process in the
  * container, from Claude Code's per-process records (`$CLAUDE_CONFIG_DIR/sessions/<pid>.json`,
  * its own state, not a documented interface). Agent homes are shared by every devc container, so
  * a record counts only when its pid is live here and that process's start time (`/proc/<pid>/stat`
@@ -86,8 +86,8 @@ for f in "$d"/sessions/*.json; do
   [ -n "$st" ] || continue
   grep -q "\"procStart\":\"$st\"" "$f" || continue
   id=$(grep -oE '"sessionId":"[0-9A-Fa-f-]+"' "$f" | head -n1 | cut -d'"' -f4)
-  pane=$(tr '\000' '\n' < "/proc/$pid/environ" | sed -n 's/^HERDR_PANE_ID=//p' | head -n1)
-  hs=$(tr '\000' '\n' < "/proc/$pid/environ" | sed -n 's/^HERDR_SESSION=//p' | head -n1)
+  pane=$(tr '\000' '\n' < "/proc/$pid/environ" | sed -n 's/^HC_TERMINAL_ID=//p' | head -n1)
+  hs=$(tr '\000' '\n' < "/proc/$pid/environ" | sed -n 's/^HC_SESSION=//p' | head -n1)
   [ -n "$id" ] && [ -n "$pane" ] && [ -n "$hs" ] && printf 'R %s %s %s\n' "$id" "$hs" "$pane"
 done
 true
@@ -96,7 +96,7 @@ true
 /**
  * {@link RUNNING_SCRIPT} for macOS, which has no `/proc`: per live record, `M <session id> <the
  * process's command line and environment>` (`ps -E`), for {@link parseRunningOutput} to take
- * the `HERDR_*` tokens from. The pid must be alive, and its start time as Claude Code writes it
+ * the `HC_*` tokens from. The pid must be alive, and its start time as Claude Code writes it
  * off Linux — `LC_ALL=C TZ=UTC ps -o lstart=`, trimmed — the record's `procStart`, so a reused
  * pid's old record never counts. No `${…}` in it: this is a template literal.
  */
@@ -324,14 +324,14 @@ export function parseRunningOutput(out: string): RunningSession[] {
   const running: RunningSession[] = [];
   const add = (
     session: string,
-    herdrSession: string | null,
-    pane: string | null,
+    hcSession: string | null,
+    terminal: string | null,
   ) => {
     if (
-      isSessionId(session) && herdrSession !== null &&
-      /^\S+$/.test(herdrSession) &&
-      pane !== null && /^[\w:.-]+$/.test(pane)
-    ) running.push({ session, herdrSession, paneId: pane });
+      isSessionId(session) && hcSession !== null &&
+      /^\S+$/.test(hcSession) &&
+      terminal !== null && /^[\w.-]+$/.test(terminal)
+    ) running.push({ session, hcSession, terminal });
   };
   for (const line of out.split('\n')) {
     const r = /^R (\S+) (\S+) (\S+)$/.exec(line);
@@ -343,8 +343,8 @@ export function parseRunningOutput(out: string): RunningSession[] {
     if (m) {
       add(
         m[1],
-        envToken(m[2], 'HERDR_SESSION'),
-        envToken(m[2], 'HERDR_PANE_ID'),
+        envToken(m[2], 'HC_SESSION'),
+        envToken(m[2], 'HC_TERMINAL_ID'),
       );
     }
   }
@@ -352,19 +352,24 @@ export function parseRunningOutput(out: string): RunningSession[] {
 }
 
 /**
- * `sessions` with `pane_id` on each Claude session a process runs in a pane of Herdr session
- * `herdrSession` (the first such pane when several do).
+ * Where a live agent process runs, as devc web addresses it: the terminal's address in the
+ * environment's core, or null when the process belongs to another core.
+ */
+export type RunningAddress = (r: RunningSession) => string | null;
+
+/**
+ * `sessions` with `pane_id` on each Claude session a process runs in a terminal of this
+ * environment (`address`; the first such terminal when several do).
  */
 export function markRunning(
   sessions: readonly AgentSession[],
   running: readonly RunningSession[],
-  herdrSession: string,
+  address: RunningAddress,
 ): AgentSession[] {
   const panes = new Map<string, string>();
   for (const r of running) {
-    if (r.herdrSession === herdrSession && !panes.has(r.session)) {
-      panes.set(r.session, r.paneId);
-    }
+    const at = address(r);
+    if (at !== null && !panes.has(r.session)) panes.set(r.session, at);
   }
   return sessions.map((s) => {
     const pane_id = s.agent === 'claude' ? panes.get(s.session) : undefined;
@@ -419,14 +424,14 @@ export function pickSessions(
 }
 
 /**
- * The environment's recent sessions in `repos`, each Claude one a process runs in a pane of
- * Herdr session `herdrSession` with its `pane_id`. Throws on a failed exec (the command's stderr
+ * The environment's recent sessions in `repos`, each Claude one a process runs in a terminal of
+ * the environment (`address`) with its `pane_id`. Throws on a failed exec (the command's stderr
  * in the message).
  */
 export async function listAgentSessions(
   env: Pick<Environment, 'run'>,
   repos: readonly SessionRepo[],
-  herdrSession: string,
+  address: RunningAddress,
 ): Promise<AgentSession[]> {
   const folders = repos.flatMap((r) =>
     r.containerFolder === null ? [] : [r.containerFolder]
@@ -445,20 +450,23 @@ export async function listAgentSessions(
   return markRunning(
     pickSessions(parseSessionsOutput(text), repos),
     parseRunningOutput(text),
-    herdrSession,
+    address,
   );
 }
 
-/** The Herdr pane of `herdrSession` a live Claude process runs `session` in, if any; never throws. */
+/** The terminal of the environment a live Claude process runs `session` in, if any; never throws. */
 export async function runningPane(
   env: Pick<Environment, 'runningAgents'>,
   session: string,
-  herdrSession: string,
+  address: RunningAddress,
 ): Promise<string | null> {
   try {
-    return (await env.runningAgents()).find((r) =>
-      r.session === session && r.herdrSession === herdrSession
-    )?.paneId ?? null;
+    for (const r of await env.runningAgents()) {
+      if (r.session !== session) continue;
+      const at = address(r);
+      if (at !== null) return at;
+    }
+    return null;
   } catch {
     return null;
   }

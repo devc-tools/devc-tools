@@ -43,7 +43,7 @@ declare module 'devc-web/layout.js' {
 }
 
 declare module 'devc-web/lib/sidebar.js' {
-  /** The pane fields these read: Herdr's names, as devc web's snapshots carry them. */
+  /** The pane fields these read: devc web's pane fields, as its snapshots carry them. */
   export interface PaneLike {
     cwd?: string;
     foreground_cwd?: string;
@@ -188,10 +188,12 @@ declare module 'devc-web/renderer.js' {
     minimumContrastRatio: number;
   }
   export interface Renderer {
-    write(bytes: Uint8Array, cols?: number, rows?: number): void;
+    write(bytes: Uint8Array | string): void;
+    reset(): void;
     resize(): { cols: number; rows: number } | null;
     onData(cb: (data: string) => void): void;
-    onWheel(cb: (ev: WheelEvent) => void): void;
+    onAutoData(cb: (data: string) => void): void;
+    onFocus(cb: (focused: boolean) => void): void;
     focus(): void;
     dispose(): void;
     metrics(): {
@@ -203,8 +205,7 @@ declare module 'devc-web/renderer.js' {
       rows: number;
     } | null;
     selection(): string;
-    highlight(anchor: Cell, cursor: Cell): void;
-    clearHighlight(): void;
+    clearSelection(): void;
     linkAt(cell: Cell): Link | null;
     setColors(colors: TermColors): void;
   }
@@ -219,38 +220,7 @@ declare module 'devc-web/renderer.js' {
   ): Renderer;
 }
 
-declare module 'devc-web/term_mouse.js' {
-  import type { Renderer } from 'devc-web/renderer.js';
-  import type { Link } from 'devc-web/lib/links.js';
-  type Cell = { column: number; row: number };
-  export function attachTerminalMouse(
-    termEl: HTMLElement,
-    renderer: Renderer,
-    hooks: {
-      mouse(
-        cmd: {
-          action: 'down' | 'up' | 'drag';
-          button: 'left' | 'right' | 'middle';
-          column: number;
-          row: number;
-        },
-      ): void;
-      copyRange(anchor: Cell, cursor: Cell): void;
-      openLink(link: Link): void;
-      contextMenu(ev: MouseEvent): void;
-      frames(): number;
-      linkModifier(ev: MouseEvent | KeyboardEvent): boolean;
-      active(): boolean;
-    },
-  ): () => void;
-}
-
 declare module 'devc-web/lib/input.js' {
-  export function createWheelAccumulator(): (
-    deltaY: number,
-    cellHeight: number,
-    deltaMode?: number,
-  ) => { direction: 'up' | 'down'; lines: number } | null;
   export function decodeBase64(b64: string): Uint8Array;
   export function encodeInput(text: string): string;
   export function wrapPaste(text: string): string;
@@ -282,15 +252,6 @@ declare module 'devc-web/lib/host_keys.js' {
 declare module 'devc-web/host-terminal.js' {
   import type { Renderer } from 'devc-web/renderer.js';
   import type { TermColors } from 'devc-web/lib/term_colors.js';
-  type Cell = { column: number; row: number };
-  /** A frame from the main process (`herdr.ts`'s `Frame`): `bytes` base64. */
-  export interface Frame {
-    seq: unknown;
-    full: boolean;
-    cols: number;
-    rows: number;
-    bytes: string;
-  }
   /** `policy.ts`'s `PaneNews`. */
   export interface PaneNews {
     paneId: string;
@@ -310,11 +271,11 @@ declare module 'devc-web/host-terminal.js' {
       rows: number,
     ): Promise<{ paneId: string; cwd: string }>;
     paneCommand(paneId: string, cmd: unknown): void;
-    readSelection(paneId: string, anchor: Cell, cursor: Cell): Promise<string>;
     release(paneId: string): void;
     contextMenu(paneId: string): void;
     openFile(file: { path: string; line?: number; column?: number }): void;
-    onFrame(cb: (paneId: string, frame: Frame) => void): void;
+    /** The terminal's raw output, base64. */
+    onOutput(cb: (paneId: string, bytes: string) => void): void;
     onClosed(cb: (paneId: string, reason: string) => void): void;
     onPanes(cb: (panes: PaneNews[]) => void): void;
   }

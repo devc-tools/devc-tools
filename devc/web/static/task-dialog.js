@@ -419,8 +419,6 @@ async function submitTask(action) {
   try {
     localStorage.setItem(TASK_AGENT_KEY, agent);
   } catch { /* storage unavailable */ }
-  const c = containerByFolder(localFolder);
-  if (c?.state === 'no-session') toast('Starting Herdr…');
   let result;
   try {
     result = await call({

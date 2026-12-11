@@ -215,17 +215,18 @@ app view, and dims the rest of the window below it with a view of its own.
 Ctrl+\` (or Cmd+J on macOS) opens a drawer under `/main` with a terminal in your home folder.
 Drag the gap above its tiles to resize it. The height is remembered.
 
-**It needs [Herdr](https://herdr.dev)** on your login shell's `PATH`. Every host terminal, in the
-drawer or in a host tile, is a pane of the app's own Herdr session, `devc-desktop-<12 hex>` (a
-hash of the app's data folder, so it never matches a session devc web makes for a project). The
-app starts its server when it first needs it, in your login shell, and every pane runs your
-`$SHELL`. Without Herdr the drawer still opens, for its Actions column, and says _The host
-terminal needs Herdr: …_ instead of a terminal.
+**It needs herdr-core** (`herdr-core` on your login shell's `PATH`, or in `~/.local/bin`; install
+with `curl -fsSL https://releases.herdr.dev/core/install.sh | sh`). Every host terminal, in the
+drawer or in a host tile, is a terminal of the app's own herdr-core session, `devca-<10 hex>` (a
+hash of the app's data folder, so it never matches a session devc web uses for a project). The
+app starts that core when it first needs it, in your login shell, and every terminal runs your
+`$SHELL`. Without herdr-core the drawer still opens, for its Actions column, and says _The host
+terminal needs herdr-core: …_ instead of a terminal.
 
 Host terminals behave as devc web's container terminals do, drawn and driven by the same code:
 
 - **Closing a tile** (its ×, **Close**, Cmd+W / Ctrl+Shift+W) only lets go of its pane: it keeps
-  running in Herdr. **Close terminal…** (the right-click menu, or the tab's trash button) asks
+  running in herdr-core. **Close terminal…** (the right-click menu, or the tab's trash button) asks
   _Close terminal "…"? Its process ends._ and ends it. **Close all terminals…** in the drawer's
   right-click menu asks once and ends every terminal the drawer shows.
 - **Tabs** read as devc web's host tiles' do: the folder's name (or what its agent is called), the
@@ -236,7 +237,7 @@ Host terminals behave as devc web's container terminals do, drawn and driven by 
 - **Opening a drawer with no tiles** first shows the session's panes that no tile shows. With none,
   it starts a new terminal, unless a host action opened it: then it shows a **New terminal**
   button. **View → Restore Host Tiles** also brings every such pane back, into the drawer.
-- **Copy:** a drag copies the text Herdr has under it, Shift+drag xterm.js's own selection.
+- **Copy:** a drag selects and copies text, scrollback included (the wheel scrolls it).
 - **Links:** Cmd+click (Ctrl+click off a Mac) on a URL opens it in your browser, on a file path
   opens it in devc web's viewer when it is in one of devc web's projects' repos. Relative paths are
   from the shell's current folder.
@@ -315,8 +316,8 @@ web cannot reach it**). It has the same paste bar as the drawer.
   so until you close the tab.
 - **Restore Host Tiles** counts a host tile as lost once no devc web page has had its shell for
   2 s (a reload, or a move between windows, takes less).
-- The app's Herdr session holds at most 32 panes. Host tiles survive quitting: devc web's
-  restored layout puts each back on its pane, when Herdr still has it.
+- The app's herdr-core session holds at most 32 terminals. Host tiles survive quitting: devc
+  web's restored layout puts each back on its terminal, when herdr-core still has it.
 
 ### Tile windows
 
@@ -368,7 +369,7 @@ badged `1 request`, until you open it with Ctrl+` (or Cmd+J). Each card shows wh
   git-aware prompt (`core.fsmonitor` in `.git/config`), direnv, mise, nvm or asdf run what is
   in it as soon as a shell starts there. **Open** checks the folder again (a symlink swapped in
   since gives `The folder moved since it was checked`) and opens a new host tile in `/main`'s
-  layout, its shell in that folder. Without Herdr the card says why, as the drawer does. The
+  layout, its shell in that folder. Without herdr-core the card says why, as the drawer does. The
   Containers pane's repo cards ask the same way, shown in the pane.
 
 The confirm button is disabled until 1 s after the card's content last changed, and a click
@@ -394,9 +395,9 @@ checkout it can write, or a token it learns. So devc web's view is locked down:
 
 The host terminal's page is loaded from the app itself, never from a server. It talks to its
 panes only over IPC, and the app checks every message's sender and every pane id. The panes are
-the app's own Herdr session: devc web's server only ever connects to the sessions it names for
-its projects, which this one cannot match, and its page cannot name a session at all. Like any
-Herdr session, it is reachable by programs running as you on this machine, as your shell is. The app runs **no** network
+the app's own herdr-core session: devc web's server only ever connects to the sessions it names
+for its projects, which this one cannot match, and its page cannot name a session at all. Like
+any herdr-core session, it is reachable by programs running as you on this machine, as your shell is. The app runs **no** network
 listener of its own. The drawer only opens from the app menu. Started with a debugging switch
 (`--remote-debugging-port`, `--inspect`), the app keeps the host terminal off, because those
 would let any local process drive it.
@@ -416,7 +417,7 @@ once, without `--live`). Without `--live` (no `--live`, `--live-yolo` or `--sour
 `devc web` arguments the app runs), the app also tells devc web's server what each host tile's
 tab should say, every 2 s while one is open: its folder, the terminal's title and the agent's
 status (`POST /desktop/host-tiles`, keyed by slot id), so the tab reads like a terminal tile's.
-Never the Herdr session or a pane id; under `--live` the app sends none and the tab says `host`.
+Never the herdr-core session or a terminal address; under `--live` the app sends none and the tab says `host`.
 
 **Why that is acceptable.** The host tiles used to be the app's own views laid over `/main`,
 which guarded against devc web's page being taken over by content it renders (a sanitizer or
@@ -433,7 +434,7 @@ script or eval, sandboxed previews) stay. What a page that is taken over **can**
 **The right-click `cd`** gets its folder from devc web's server, never from devc web's page
 directly. The page tells the server which pane is focused, and the app asks the server
 (`GET /desktop/active-folder` with the token). The page still has no way to reach the app. The
-answer comes from the page, Herdr and the container, so the app checks it before showing it:
+answer comes from the page, herdr-core and the container, so the app checks it before showing it:
 the folder's real path (symlinks resolved on this machine) must be inside the bind mount it came
 from, must be a folder, and must have a printable name of at most 256 characters, with no
 control, bidi or zero-width characters. That real path is what it types, quoted. The item shows

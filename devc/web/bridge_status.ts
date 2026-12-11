@@ -6,7 +6,7 @@
 // devc-bridge/host/core.ts), and the bridge is running when its pidfile names a live pid
 // (`status()` in devc-bridge/host/main.ts). No bridge endpoint, no token.
 //
-// Not to be confused with `herdr_bridge.ts`, which is Herdr's remote-api-bridge, nor with
+// Not to be confused with
 // `../bridge.ts`, devc's devc-bridge policy and pin integration. This module only reads, and never
 // creates devc-bridge's directories.
 

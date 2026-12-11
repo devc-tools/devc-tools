@@ -1,11 +1,13 @@
 import { assert, assertEquals, assertRejects } from 'jsr:@std/assert';
 import { join } from 'jsr:@std/path';
-import { hostEnvironmentId, hostSessionName } from '../web/environment.ts';
+import { hcHostSession } from '@devc-tools/core/hc_names.ts';
+import { hostEnvironmentId } from '../web/environment.ts';
 import {
   hostFiles,
+  type HostShell,
+  HostSource,
   loginShellFor,
   parseProbe,
-  parseSessionList,
   parseWorktreeList,
 } from '../web/env_host.ts';
 import { contentHash, FilesError } from '../web/files.ts';
@@ -20,79 +22,99 @@ import { parseClientMessage } from '../web/protocol.ts';
 
 const U1 = '11111111-1111-4111-8111-111111111111';
 
-Deno.test("hostSessionName: the 9th character from the end is always '-', so a devc-desktop-<12 hex> session never clashes", () => {
-  const folders = [
-    '/x/desktop',
-    '/home/me/src/My App!',
-    '/',
-    '/a',
-    '/srv/' + 'long-name-'.repeat(10),
-    '/x/ab12cd34ef56',
-  ];
-  for (let i = 0; i < 200; i++) {
-    folders.push(`/f/${i.toString(36)}-${i * 7919}`);
-  }
-  for (const base of ['devc', 'devc-desktop', 'x']) {
-    for (const folder of folders) {
-      const name = hostSessionName(base, folder);
-      assertEquals(name.at(-9), '-', name);
-    }
-  }
-});
-
-Deno.test('host environment id and session name: stable, per folder, slugged', () => {
+Deno.test('host environment id: stable, per folder', () => {
   const id = hostEnvironmentId('/home/me/src/My App!');
   assert(/^host-[0-9a-f]{16}$/.test(id));
   assertEquals(hostEnvironmentId('/home/me/src/My App!'), id);
   assert(hostEnvironmentId('/home/me/src/other') !== id);
-
-  const name = hostSessionName('devc', '/home/me/src/My App!');
-  assert(/^devc-my-app-[0-9a-f]{8}$/.test(name), name);
-  assertEquals(name.slice(-8), id.slice(5, 13));
-  assertEquals(hostSessionName('devc', '/home/me/src/My App!'), name);
-
-  // An empty slug drops its segment.
-  assert(/^devc-[0-9a-f]{8}$/.test(hostSessionName('devc', '/')));
-  assert(/^x-[0-9a-f]{8}$/.test(hostSessionName('x', '/src/!!!')));
-
-  // A long basename: at most 24 chars, no trailing `-`.
-  const long = hostSessionName('devc', `/src/${'abcdefghi-'.repeat(4)}`);
-  const slug = long.slice('devc-'.length, -9);
-  assert(slug.length <= 24 && !slug.endsWith('-'), slug);
-  assertEquals(slug, 'abcdefghi-abcdefghi-abcd');
-  const cut = hostSessionName('devc', `/src/${'a'.repeat(23)}-b`);
-  assertEquals(cut.slice('devc-'.length, -9), 'a'.repeat(23));
 });
 
-Deno.test('parseSessionList: running, stopped, missing; malformed is null', () => {
-  const list = parseSessionList(JSON.stringify({
-    sessions: [
-      {
-        default: true,
-        name: 'default',
-        running: false,
-        session_dir: '/h/.config/herdr',
+/** A HostSource over fake cores: `answering` and `existing` hold core session names. */
+function fakeSource(folders: string[]) {
+  const answering = new Set<string>();
+  const existing = new Set<string>();
+  const calls: string[] = [];
+  const shell = {
+    current: () =>
+      Promise.resolve({
+        shell: '/bin/sh',
+        path: '/bin',
+        hcPath: '/hc',
+        hcEnv: {},
+      }),
+    refresh: () =>
+      Promise.resolve({
+        shell: '/bin/sh',
+        path: '/bin',
+        hcPath: '/hc',
+        hcEnv: {},
+      }),
+    now: () => null,
+  } as unknown as HostShell;
+  const source = new HostSource({
+    candidates: () => folders,
+    shell,
+    pollMs: 1e9,
+    core: {
+      answers: (_p, session) => Promise.resolve(answering.has(session)),
+      exists: (_p, session) => existing.has(session),
+      server: (_p, session, verb) => {
+        calls.push(`${verb} ${session}`);
+        if (verb === 'start') answering.add(session);
+        else answering.delete(session);
+        return Promise.resolve({ code: 0, stderr: '' });
       },
-      {
-        name: 'devc-app-1a2b3c4d',
-        running: true,
-        session_dir: '/h/.config/herdr/sessions/devc-app-1a2b3c4d',
-      },
-      { name: 'bad', running: 'yes' },
-    ],
-  }));
-  assert(list !== null);
-  assertEquals(list.get('devc-app-1a2b3c4d'), {
-    name: 'devc-app-1a2b3c4d',
-    running: true,
-    sessionDir: '/h/.config/herdr/sessions/devc-app-1a2b3c4d',
+    },
   });
-  assertEquals(list.get('default')?.running, false);
-  assertEquals(list.get('missing'), undefined);
-  assertEquals(list.has('bad'), false);
-  assertEquals(parseSessionList('not json'), null);
-  assertEquals(parseSessionList('{"sessions":3}'), null);
-  assertEquals(parseSessionList('null'), null);
+  return { source, answering, existing, calls };
+}
+
+Deno.test('HostSource: a core that answers runs, one with state only is stopped', async () => {
+  const { source, answering, existing } = fakeSource([
+    '/src/a',
+    '/src/b',
+    '/src/c',
+  ]);
+  const added: string[] = [];
+  const removed: string[] = [];
+  let stoppedChanges = 0;
+  source.start({
+    onAdd: (env) => added.push(env.localFolder),
+    onRemove: (id) => removed.push(id),
+    onStoppedChange: () => stoppedChanges++,
+    onError: () => {},
+  });
+  answering.add(hcHostSession('/src/a'));
+  existing.add(hcHostSession('/src/b'));
+  await source.refresh();
+  source.stop();
+  assertEquals(added, ['/src/a']);
+  assertEquals([...source.stopped().values()].map((r) => r.localFolder), [
+    '/src/b',
+  ]);
+  assert(stoppedChanges >= 1);
+  assertEquals(removed, []);
+});
+
+Deno.test('HostSource: start and stop run herdr-core server in the project core', async () => {
+  const { source, calls } = fakeSource(['/src/a']);
+  const added: string[] = [];
+  source.start({
+    onAdd: (env) => added.push(env.hc.session),
+    onRemove: () => {},
+    onStoppedChange: () => {},
+    onError: () => {},
+  });
+  const lines: string[] = [];
+  await source.startProject('/src/a', (l) => lines.push(l));
+  const session = hcHostSession('/src/a');
+  assertEquals(calls, [`start ${session}`]);
+  assertEquals(added, [session]);
+  assert(lines[0].includes(session));
+  assertEquals(await source.stopProject('/src/a'), true);
+  assertEquals(calls, [`start ${session}`, `stop ${session}`]);
+  assertEquals(await source.stopProject('/src/a'), false);
+  source.stop();
 });
 
 Deno.test('the login shell: POSIX shells kept, anything else /bin/sh; the probe parsed', () => {
@@ -103,19 +125,27 @@ Deno.test('the login shell: POSIX shells kept, anything else /bin/sh; the probe 
   assertEquals(loginShellFor('zsh'), '/bin/sh');
   assertEquals(
     parseProbe(
-      '/usr/bin:/home/me/.local/bin\n/home/me/.local/bin/herdr\n',
+      '/usr/bin:/home/me/.local/bin\nE HC_SESSION=work\nE BAD=1\n' +
+        '/home/me/.local/bin/herdr-core\n',
       '/x',
     ),
     {
       path: '/usr/bin:/home/me/.local/bin',
-      herdrPath: '/home/me/.local/bin/herdr',
+      hcPath: '/home/me/.local/bin/herdr-core',
+      hcEnv: { HC_SESSION: 'work' },
     },
   );
   assertEquals(parseProbe('/usr/bin\n', '/x'), {
     path: '/usr/bin',
-    herdrPath: '',
+    hcPath: '',
+    hcEnv: {},
   });
-  assertEquals(parseProbe('', '/x'), { path: '/x', herdrPath: '' });
+  assertEquals(parseProbe('/usr/bin\n', '/x', '/h/.local/bin/herdr-core'), {
+    path: '/usr/bin',
+    hcPath: '/h/.local/bin/herdr-core',
+    hcEnv: {},
+  });
+  assertEquals(parseProbe('', '/x'), { path: '/x', hcPath: '', hcEnv: {} });
 });
 
 Deno.test('parseWorktreeList: every worktree after the main one', () => {
@@ -339,21 +369,21 @@ Deno.test({
   },
 });
 
-Deno.test('the macOS probe: M lines carry ps -E output, the last HERDR_* tokens win', () => {
+Deno.test('the macOS probe: M lines carry ps -E output, the last HC_* tokens win', () => {
   const ps =
-    `/usr/local/bin/claude --resume HERDR_PANE_ID=forged TERM=xterm-256color ` +
-    `HERDR_SESSION=devc-app-1a2b3c4d HERDR_PANE_ID=w1:p3 HOME=/Users/me`;
+    `/usr/local/bin/claude --resume HC_TERMINAL_ID=forged TERM=xterm-256color ` +
+    `HC_SESSION=devch-1a2b3c4d5e HC_TERMINAL_ID=t3 HOME=/Users/me`;
   assertEquals(parseRunningOutput(`M ${U1} ${ps}\n`), [
-    { session: U1, herdrSession: 'devc-app-1a2b3c4d', paneId: 'w1:p3' },
+    { session: U1, hcSession: 'devch-1a2b3c4d5e', terminal: 't3' },
   ]);
   // No pane, no session, or a bad id: skipped.
   assertEquals(
     parseRunningOutput(
       [
-        `M ${U1} claude HERDR_SESSION=devc`,
-        `M ${U1} claude HERDR_PANE_ID=w1:p1`,
-        `M not-a-uuid claude HERDR_SESSION=devc HERDR_PANE_ID=w1:p1`,
-        `M ${U1} claude HERDR_SESSION=devc HERDR_PANE_ID=`,
+        `M ${U1} claude HC_SESSION=devc`,
+        `M ${U1} claude HC_TERMINAL_ID=t1`,
+        `M not-a-uuid claude HC_SESSION=devc HC_TERMINAL_ID=t1`,
+        `M ${U1} claude HC_SESSION=devc HC_TERMINAL_ID=`,
       ].join('\n'),
     ),
     [],

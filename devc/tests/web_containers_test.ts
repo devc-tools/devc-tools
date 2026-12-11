@@ -18,7 +18,7 @@ Deno.test('parsePsLine splits id, state and local folder on the first two tabs',
   assertEquals(parsePsLine('abc123\t/src/a'), null);
 });
 
-Deno.test('parseEventLine reads start, die and exec_start, and ignores everything else', () => {
+Deno.test('parseEventLine reads start, die and destroy, and ignores everything else', () => {
   const line = (Action: string) =>
     JSON.stringify({
       Action,
@@ -34,12 +34,10 @@ Deno.test('parseEventLine reads start, die and exec_start, and ignores everythin
   });
   assertEquals(parseEventLine(line('die'))?.action, 'die');
   assertEquals(parseEventLine(line('destroy'))?.action, 'destroy');
-  assertEquals(parseEventLine(line('exec_start: sh -lc command -v herdr')), {
-    action: 'exec',
-    id: 'f00d',
-    localFolder: '/src/app',
-    command: 'sh -lc command -v herdr',
-  });
+  assertEquals(
+    parseEventLine(line('exec_start: sh -lc command -v herdr')),
+    null,
+  );
   assertEquals(parseEventLine(line('exec_die')), null);
   assertEquals(parseEventLine(line('kill')), null);
   assertEquals(parseEventLine('garbage'), null);

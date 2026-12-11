@@ -1,35 +1,18 @@
-// One host terminal: a pane of devc-desktop's own Herdr session, drawn by `renderer.js` and driven
-// by `term_mouse.js`, as a container terminal here is. Used by devc-desktop's drawer (bundled at
+// One host terminal: a terminal of devc-desktop's own herdr-core session, drawn by `renderer.js`
+// and `term_mouse.js`, as a container terminal here is. Used by devc-desktop's drawer (bundled at
 // build time) and by `/main`'s host tiles (`host-slots.js`) inside devc-desktop. Everything goes
 // through `api`, the app's preload (`window.hostTerm` in the drawer, `window.devcHost` on `/main`):
 // never through devc web's server. The main process checks every pane id. See
-// `.plans/archived/host-terminal-herdr.md` (D4, D5, D9, D11) and
-// `.plans/devc-desktop-inpage-host-tiles.md`.
+// `.plans/archived/host-terminal-herdr.md` (D4, D5, D9, D11),
+// `.plans/devc-desktop-inpage-host-tiles.md` and `.plans/archived/devc-web-hc.md` C11.
 
 import { createRenderer } from './renderer.js';
 import { attachTerminalMouse } from './term_mouse.js';
-import {
-  createWheelAccumulator,
-  decodeBase64,
-  encodeInput,
-  wrapPaste,
-} from './lib/input.js';
+import { decodeBase64, encodeInput, wrapPaste } from './lib/input.js';
 import { resolvePath } from './lib/links.js';
 
 /** @typedef {import('./lib/term_colors.js').TermColors} TermColors */
 /** @typedef {import('./renderer.js').Renderer} Renderer */
-/** @typedef {{column: number, row: number}} Cell */
-
-/**
- * A frame from the main process (devc-desktop's `herdr.ts` `Frame`): `bytes` base64.
- *
- * @typedef {object} Frame
- * @property {unknown} seq
- * @property {boolean} full
- * @property {number} cols
- * @property {number} rows
- * @property {string} bytes
- */
 
 /**
  * What the app tells a host terminal's page of its pane every 2 s (`host-term:panes`):
@@ -52,11 +35,13 @@ import { resolvePath } from './lib/links.js';
  * @typedef {object} PaneApi
  * @property {(paneId: string, cols: number, rows: number) => Promise<{paneId: string, cwd: string}>} attach
  * @property {(paneId: string, cmd: unknown) => void} paneCommand
- * @property {(paneId: string, anchor: Cell, cursor: Cell) => Promise<string>} readSelection
+ *   `{type: 'input' | 'input_auto', bytes}` (base64), `{type: 'resize', cols, rows}`,
+ *   `{type: 'focus', focused}`
  * @property {(paneId: string) => void} release
  * @property {(paneId: string) => void} contextMenu
  * @property {(file: {path: string, line?: number, column?: number}) => void} openFile
- * @property {(cb: (paneId: string, frame: Frame) => void) => void} onFrame
+ * @property {(cb: (paneId: string, bytes: string) => void) => void} onOutput
+ *   the terminal's raw output, base64
  * @property {(cb: (paneId: string, reason: string) => void) => void} onClosed
  * @property {(cb: (panes: PaneNews[]) => void) => void} onPanes
  */
@@ -69,7 +54,7 @@ import { resolvePath } from './lib/links.js';
  * @property {(colors: TermColors) => void} setColors
  * @property {(text: string) => void} paste  sends text as a paste (bracketed when it spans lines)
  * @property {(release: boolean) => void} dispose  takes it down; `release` lets go of the pane
- *   (it keeps running in Herdr)
+ *   (it keeps running in herdr-core)
  */
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -86,7 +71,7 @@ const LINK_HINT = `${IS_MAC ? 'Cmd' : 'Ctrl'}+click to open`;
 
 /**
  * @typedef {object} Listener
- * @property {(f: Frame) => void} frame
+ * @property {(bytes: string) => void} output
  * @property {(reason: string) => void} closed
  * @property {(news: PaneNews) => void} panes
  */
@@ -97,14 +82,14 @@ const listeners = new Map();
 const listening = new WeakSet();
 
 /**
- * Routes the main process's frames and pane news to each terminal, once per page and preload.
+ * Routes the main process's output and pane news to each terminal, once per page and preload.
  *
  * @param {PaneApi} api
  */
 function listen(api) {
   if (listening.has(api)) return;
   listening.add(api);
-  api.onFrame((id, f) => listeners.get(id)?.frame(f));
+  api.onOutput((id, bytes) => listeners.get(id)?.output(bytes));
   api.onClosed((id, reason) => listeners.get(id)?.closed(reason));
   api.onPanes((panes) => {
     for (const p of panes) listeners.get(p.paneId)?.panes(p);
@@ -138,7 +123,6 @@ export function mountHostTerminal(api, el, paneId, opts) {
   let wasAttached = false;
   let gone = false;
   let cwd = '';
-  let frames = 0;
   const renderer = createRenderer(el, {
     linkHint: LINK_HINT,
     linkModifier: isLinkModifier,
@@ -151,10 +135,7 @@ export function mountHostTerminal(api, el, paneId, opts) {
   };
 
   listeners.set(paneId, {
-    frame: (f) => {
-      frames++;
-      renderer.write(decodeBase64(f.bytes), f.cols, f.rows);
-    },
+    output: (bytes) => renderer.write(decodeBase64(bytes)),
     closed: (reason) => {
       if (gone) return;
       gone = true;
@@ -172,24 +153,13 @@ export function mountHostTerminal(api, el, paneId, opts) {
       opts.onKey?.();
       return;
     }
-    send({ type: 'terminal.input', bytes: encodeInput(data) });
+    send({ type: 'input', bytes: encodeInput(data) });
   });
-  const wheel = createWheelAccumulator();
-  renderer.onWheel((ev) => {
-    const m = renderer.metrics();
-    if (!m) return;
-    const scroll = wheel(ev.deltaY, m.cellHeight, ev.deltaMode);
-    if (scroll) send({ type: 'terminal.scroll', ...scroll });
-  });
+  renderer.onAutoData((data) =>
+    send({ type: 'input_auto', bytes: encodeInput(data) })
+  );
+  renderer.onFocus((focused) => send({ type: 'focus', focused }));
   const disposeMouse = attachTerminalMouse(el, renderer, {
-    mouse: (cmd) => send({ type: 'terminal.mouse', ...cmd }),
-    copyRange: (anchor, cursor) => {
-      if (!attached) return;
-      // Started now, inside the gesture: the clipboard refuses a write after it.
-      void api.readSelection(paneId, anchor, cursor).then((text) => {
-        if (text) return navigator.clipboard?.writeText(text);
-      }).catch(() => {});
-    },
     openLink: (link) => {
       if (link.kind === 'url') {
         window.open(link.url, '_blank', 'noopener,noreferrer');
@@ -204,14 +174,13 @@ export function mountHostTerminal(api, el, paneId, opts) {
       });
     },
     contextMenu: () => api.contextMenu(paneId),
-    frames: () => frames,
     linkModifier: isLinkModifier,
     active: () => attached && !gone,
   });
 
   /** @param {string} text */
   const paste = (text) =>
-    send({ type: 'terminal.input', bytes: encodeInput(wrapPaste(text)) });
+    send({ type: 'input', bytes: encodeInput(wrapPaste(text)) });
   // Every paste is sent here, not typed by xterm.js: its bracketed-paste state is not the app's.
   el.addEventListener('paste', (e) => {
     e.preventDefault();
@@ -233,7 +202,7 @@ export function mountHostTerminal(api, el, paneId, opts) {
     if (next === null) return;
     if (size && size.cols === next.cols && size.rows === next.rows) return;
     size = next;
-    send({ type: 'terminal.resize', cols: next.cols, rows: next.rows });
+    send({ type: 'resize', cols: next.cols, rows: next.rows });
   };
   const observer = new ResizeObserver(() => {
     clearTimeout(resizeTimer);
@@ -241,7 +210,7 @@ export function mountHostTerminal(api, el, paneId, opts) {
   });
   observer.observe(el);
 
-  // Once laid out: Herdr takes the size it is attached at.
+  // Once laid out: the terminal takes the size it is attached at.
   requestAnimationFrame(() => {
     if (gone) return;
     const dims = el.clientHeight >= 40 ? renderer.resize() : null;

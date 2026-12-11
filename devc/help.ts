@@ -51,7 +51,8 @@ export const COMMANDS: { name: string; summary: string }[] = [
   { name: 'down', summary: 'Remove the dev container for the current project' },
   {
     name: 'prune',
-    summary: 'Remove devc-bridge key dirs and policies no container uses',
+    summary:
+      'Remove bridge files, herdr-core machines and volumes no container uses',
   },
   {
     name: 'status',
@@ -59,8 +60,7 @@ export const COMMANDS: { name: string; summary: string }[] = [
   },
   {
     name: 'web',
-    summary:
-      'Serve a browser UI for the Herdr sessions in running dev containers',
+    summary: 'Serve a browser UI for the terminals in running dev containers',
   },
   {
     name: 'time',
@@ -293,7 +293,10 @@ export const COMMAND_HELP: Record<string, string> = {
     '  -h, --help      Print help',
     '',
     'Removes every ~/.config/devc-bridge/keys/<key>/ and policy/<key>.conf that no',
-    'container (running or stopped) maps to. Removes nothing if docker is unreachable.',
+    'container (running or stopped) maps to, and the herdr-core machines (devc-…) and',
+    'state volumes (devc-<key>-hc) of projects with no container. `devc down` keeps',
+    'those, so the next `up` gets its terminals back. Removes nothing if docker is',
+    'unreachable.',
   ].join('\n'),
 
   status: [
@@ -321,12 +324,11 @@ export const COMMAND_HELP: Record<string, string> = {
   ].join('\n'),
 
   web: [
-    'Usage: devc web [--port N] [--session NAME] [--no-open] [--live] [--live-yolo] [--source DIR]',
+    'Usage: devc web [--port N] [--no-open] [--live] [--live-yolo] [--source DIR]',
     '                [--desktop-channel]',
     '',
     'Options:',
     '  --port N        Port to listen on, on 127.0.0.1 (default: 48228)',
-    '  --session NAME  Herdr session to use in each container (default: devc)',
     "  --no-open       Don't open the page in the default browser",
     '  --live          Serve the page of the devc-tools checkout named by "webSource" in',
     '                  ~/.config/devc/config.jsonc (or config.json), reloading on change.',

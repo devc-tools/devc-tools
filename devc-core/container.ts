@@ -1,7 +1,7 @@
 import process from 'node:process';
 import { statSync } from 'node:fs';
 import { normalizePath as _normalizePath } from './paths.ts';
-import { resolvePosix } from './posix.ts';
+import { dirnamePosix, resolvePosix } from './posix.ts';
 import {
   CLAUDE_HOME_HOST_DIR,
   CLAUDE_SEED_HOST_DIR,
@@ -23,6 +23,7 @@ import {
   nodeDevcontainerRunner,
 } from './devcontainer.ts';
 import { output, status } from './exec.ts';
+import { loginEnvText, writeLoginEnvFile } from './login_env.ts';
 import { logNotice, logWarning } from './log.ts';
 
 export type ContainerStatus = 'running' | 'stopped' | 'missing';
@@ -157,6 +158,16 @@ async function findContainer(
     });
 
   return selectContainer(rows, localFolder);
+}
+
+/**
+ * The id of the **running** container for `localFolder`, or null (none, only a stopped one, or
+ * `docker ps` failing). Never starts anything: `devc __hc-via`'s lookup.
+ */
+export async function runningContainerId(
+  localFolder: string,
+): Promise<string | null> {
+  return (await findContainer(localFolder, false))?.id ?? null;
 }
 
 /**
@@ -478,6 +489,34 @@ async function inspectContainerEnv(
     env[entry.slice(0, eq)] = entry.slice(eq + 1);
   }
   return env;
+}
+
+/**
+ * Rewrites the project's login environment file (`login_env.ts`, beside the merged config) from
+ * the container's `Config.Env` and `info.remoteEnv`, in place. A failure is a warning: the
+ * container still works, its herdr-core terminals just lack the environment.
+ */
+async function refreshLoginEnv(
+  merged: MergedConfig,
+  info: ContainerInfo,
+): Promise<void> {
+  try {
+    const raw = await dockerInspect(info.containerId, '{{json .Config.Env}}');
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    const configEnv = Array.isArray(parsed)
+      ? parsed.filter((e): e is string => typeof e === 'string')
+      : [];
+    await writeLoginEnvFile(
+      `${dirnamePosix(merged.path)}/login-env.sh`,
+      loginEnvText(configEnv, info.remoteEnv),
+    );
+  } catch (e) {
+    logWarning(
+      `devc: could not write the container's login environment: ${
+        e instanceof Error ? e.message : e
+      }`,
+    );
+  }
 }
 
 async function dockerInspect(
@@ -1086,6 +1125,7 @@ export async function startContainer(
     remoteWorkspaceFolder: result.remoteWorkspaceFolder,
     remoteEnv,
   };
+  await refreshLoginEnv(merged, info);
   await opts.afterUp?.(merged, info);
   return info;
 }
@@ -1133,12 +1173,15 @@ export async function connectionFor(
     dockerInspect(containerId, '{{.Config.User}}'),
     deriveRemoteEnv(merged, containerId, read.workspaceFolder, localFolder),
   ]);
-  return {
+  const info: ContainerInfo = {
     containerId,
     remoteUser: resolveRemoteUserName(read.remoteUser, configUser ?? ''),
     remoteWorkspaceFolder: read.workspaceFolder,
     remoteEnv,
   };
+  // A config edit since the start reaches login shells (herdr-core terminals) too.
+  await refreshLoginEnv(merged, info);
+  return info;
 }
 
 /**

@@ -41,6 +41,7 @@ import {
   statKind,
 } from './repo.ts';
 import { cliWorktreeMounts } from './worktree.ts';
+import { hcStateVolumeMount, loginEnvMount } from './login_env.ts';
 
 /**
  * Parse JSONC (comments and trailing commas both allowed), throwing when `jsonc-parser`
@@ -522,7 +523,7 @@ export async function loadOverlays(
  * own `version` — a comment saying "keep these in step" is how pins drift.
  */
 export const DEVC_CONFIG_FEATURE =
-  'ghcr.io/devc-tools/features/devc-config:0.1.2';
+  'ghcr.io/devc-tools/features/devc-config:0.2.0';
 
 /**
  * The Features devc contributes to every container it starts, id paired with the bare name
@@ -628,12 +629,17 @@ export function declaresBridge(config: ConfigObject): boolean {
  * - **The bridge client mount** ({@link bridgeClientMount}), after the token mount, when the
  *   bridge is declared and the caller has decided the mount applies (`clientMount`). Overridable
  *   by target the same way.
+ * - **herdr-core's two** (`hc`, given for every container devc starts; see `login_env.ts`): the
+ *   login environment file's read-only bind mount (`hc.loginEnvSource`, a host path), and, with
+ *   baseline Features on (the devc-config Feature prepares its target), the project's state
+ *   volume, named for `bridgeKey` (the project key). Overridable by target the same way.
  */
 export function devcContributions(
   config: ConfigObject,
   baselineFeatures: boolean,
   bridgeKey: string,
   clientMount = false,
+  hc?: { loginEnvSource: string },
 ): ConfigObject {
   const layer: ConfigObject = {};
   const declared = (typeof config.features === 'object' &&
@@ -650,11 +656,16 @@ export function devcContributions(
     if (Object.keys(features).length > 0) layer.features = features;
   }
 
+  const mounts: string[] = [];
   if (declaresBridge(config)) {
-    layer.mounts = clientMount
-      ? [bridgeMount(bridgeKey), bridgeClientMount()]
-      : [bridgeMount(bridgeKey)];
+    mounts.push(bridgeMount(bridgeKey));
+    if (clientMount) mounts.push(bridgeClientMount());
   }
+  if (hc !== undefined) {
+    mounts.push(loginEnvMount(hc.loginEnvSource));
+    if (baselineFeatures) mounts.push(hcStateVolumeMount(bridgeKey));
+  }
+  if (mounts.length > 0) layer.mounts = mounts;
 
   return layer;
 }

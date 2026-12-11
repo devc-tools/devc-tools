@@ -18,6 +18,7 @@ import {
   sessionsArgs,
   UNTITLED,
 } from '../web/sessions.ts';
+import type { RunningSession } from '../web/environment.ts';
 import { parseClientMessage } from '../web/protocol.ts';
 
 const info: ContainerInfo = {
@@ -35,6 +36,11 @@ function envOf(run: DockerRun) {
     { resolve: () => Promise.resolve(info), run },
   );
 }
+
+/** The address a process in core `devc` has here; none elsewhere. */
+const at = (r: RunningSession) => r.hcSession === 'devc' ? r.terminal : null;
+const atOther = (r: RunningSession) =>
+  r.hcSession === 'other' ? r.terminal : null;
 
 const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
@@ -361,7 +367,7 @@ Deno.test({
       const sessions = await listAgentSessions(envOf(run), [
         { folder: '/host/app', containerFolder: '/workspaces/app' },
         { folder: '/host/nowhere', containerFolder: null },
-      ], 'devc');
+      ], at);
       assertEquals(
         sessions.map((s) => [s.agent, s.session, s.title, s.cwd, s.root]),
         [
@@ -445,7 +451,7 @@ Deno.test('listAgentSessions runs nothing when no repo is mounted, throws on a f
     await listAgentSessions(envOf(failing), [{
       folder: '/h',
       containerFolder: null,
-    }], 'devc'),
+    }], at),
     [],
   );
   assertEquals(ran, 0);
@@ -454,7 +460,7 @@ Deno.test('listAgentSessions runs nothing when no repo is mounted, throws on a f
     await listAgentSessions(envOf(failing), [{
       folder: '/h',
       containerFolder: '/w',
-    }], 'devc');
+    }], at);
   } catch (e) {
     message = (e as Error).message;
   }
@@ -464,15 +470,15 @@ Deno.test('listAgentSessions runs nothing when no repo is mounted, throws on a f
 Deno.test('parseRunningOutput reads R lines anywhere and drops malformed ones', () => {
   const out = [
     `S claude 5 /h/.claude/projects/-w/${U1}.jsonl`,
-    `R ${U1} devc w1:pG`,
-    `R not-a-uuid devc w1:p2`,
-    `R ${U2} devc w1:p 2`,
-    `R ${U3} other w2:p7`,
+    `R ${U1} devc t7`,
+    `R not-a-uuid devc t2`,
+    `R ${U2} devc t 2`,
+    `R ${U3} other t9`,
     'R',
   ].join('\n');
   assertEquals(parseRunningOutput(out), [
-    { session: U1, herdrSession: 'devc', paneId: 'w1:pG' },
-    { session: U3, herdrSession: 'other', paneId: 'w2:p7' },
+    { session: U1, hcSession: 'devc', terminal: 't7' },
+    { session: U3, hcSession: 'other', terminal: 't9' },
   ]);
   // The listing ignores them: an R line is no session line of the block before it.
   assertEquals(
@@ -481,7 +487,7 @@ Deno.test('parseRunningOutput reads R lines anywhere and drops malformed ones', 
   );
 });
 
-Deno.test('markRunning sets pane_id on Claude sessions running in this Herdr session only', () => {
+Deno.test('markRunning sets pane_id on Claude sessions running in this environment only', () => {
   const base = {
     title: 't',
     cwd: '/w',
@@ -495,12 +501,12 @@ Deno.test('markRunning sets pane_id on Claude sessions running in this Herdr ses
   ];
   assertEquals(
     markRunning(sessions, [
-      { session: U1, herdrSession: 'devc', paneId: 'w1:pA' },
-      { session: U1, herdrSession: 'devc', paneId: 'w1:pB' },
-      { session: U2, herdrSession: 'other', paneId: 'w1:pC' },
-      { session: U3, herdrSession: 'devc', paneId: 'w1:pD' },
-    ], 'devc'),
-    [{ ...sessions[0], pane_id: 'w1:pA' }, sessions[1], sessions[2]],
+      { session: U1, hcSession: 'devc', terminal: 't1' },
+      { session: U1, hcSession: 'devc', terminal: 't2' },
+      { session: U2, hcSession: 'other', terminal: 't3' },
+      { session: U3, hcSession: 'devc', terminal: 't4' },
+    ], at),
+    [{ ...sessions[0], pane_id: 't1' }, sessions[1], sessions[2]],
   );
 });
 
@@ -514,7 +520,7 @@ Deno.test({
     const child = new Deno.Command('sleep', {
       args: ['30'],
       clearEnv: true,
-      env: { HERDR_PANE_ID: 'w1:p9', HERDR_SESSION: 'devc' },
+      env: { HC_TERMINAL_ID: 't9', HC_SESSION: 'devc' },
       stdout: 'null',
       stderr: 'null',
     }).spawn();
@@ -550,11 +556,15 @@ Deno.test({
           stderr: new TextDecoder().decode(out.stderr),
         };
       };
-      assertEquals(await runningPane(envOf(run), U1, 'devc'), 'w1:p9');
-      assertEquals(await runningPane(envOf(run), U1, 'other'), null);
-      assertEquals(await runningPane(envOf(run), U2, 'devc'), null);
+      assertEquals(await runningPane(envOf(run), U1, at), 't9');
+      assertEquals(await runningPane(envOf(run), U1, atOther), null);
+      assertEquals(
+        await runningPane(envOf(run), U1, (r) => `m/${r.terminal}`),
+        'm/t9',
+      );
+      assertEquals(await runningPane(envOf(run), U2, at), null);
       await record(child.pid, U3, `${procStart}0`);
-      assertEquals(await runningPane(envOf(run), U3, 'devc'), null);
+      assertEquals(await runningPane(envOf(run), U3, at), null);
       assertEquals(RUNNING_SCRIPT.includes('${'), false);
     } finally {
       child.kill();

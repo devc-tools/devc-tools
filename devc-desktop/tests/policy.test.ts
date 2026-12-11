@@ -10,7 +10,6 @@ import {
   badgeText,
   canPush,
   cdTarget,
-  cellOf,
   clampDrawer,
   CONTAINERS_DEFAULT_SHARE,
   debugReason,
@@ -999,68 +998,44 @@ test('actionCard: what the column shows, and when it can be confirmed', () => {
   );
 });
 
-test('isShellId: Herdr pane ids, nothing longer or odder', () => {
-  assertEquals(isShellId('w1:p1'), true);
-  assertEquals(isShellId('w12:p3'), true);
+test('isShellId: herdr-core terminal addresses, nothing longer or odder', () => {
+  assertEquals(isShellId('t1'), true);
+  assertEquals(isShellId('t123'), true);
   for (const id of ['', 'a'.repeat(65), 'a/b', 'a b', 1, null, undefined]) {
     assertEquals(isShellId(id), false);
   }
 });
 
-test('terminalCommand: only what Herdr takes, rebuilt', () => {
-  assertEquals(terminalCommand({ type: 'terminal.input', bytes: 'aGk=' }), {
-    type: 'terminal.input',
+test('terminalCommand: only what herdr-core takes, rebuilt', () => {
+  assertEquals(terminalCommand({ type: 'input', bytes: 'aGk=' }), {
+    type: 'input',
     bytes: 'aGk=',
   });
+  assertEquals(terminalCommand({ type: 'input_auto', bytes: 'G1s/MWM=' }), {
+    type: 'input_auto',
+    bytes: 'G1s/MWM=',
+  });
+  assertEquals(terminalCommand({ type: 'input', bytes: 'hi there' }), null);
   assertEquals(
-    terminalCommand({ type: 'terminal.input', bytes: 'hi there' }),
+    terminalCommand({ type: 'resize', cols: 80, rows: 24, x: 1 }),
+    { type: 'resize', cols: 80, rows: 24 },
+  );
+  assertEquals(terminalCommand({ type: 'resize', cols: 0, rows: 24 }), null);
+  assertEquals(terminalCommand({ type: 'focus', focused: true }), {
+    type: 'focus',
+    focused: true,
+  });
+  assertEquals(terminalCommand({ type: 'focus', focused: 1 }), null);
+  // The Herdr TUI's commands are gone.
+  assertEquals(
+    terminalCommand({ type: 'terminal.input', bytes: 'aGk=' }),
     null,
   );
   assertEquals(
-    terminalCommand({ type: 'terminal.resize', cols: 80, rows: 24, x: 1 }),
-    { type: 'terminal.resize', cols: 80, rows: 24 },
-  );
-  assertEquals(
-    terminalCommand({ type: 'terminal.resize', cols: 0, rows: 24 }),
+    terminalCommand({ type: 'scroll', direction: 'up', lines: 3 }),
     null,
   );
-  assertEquals(
-    terminalCommand({ type: 'terminal.scroll', direction: 'up', lines: 3 }),
-    { type: 'terminal.scroll', direction: 'up', lines: 3 },
-  );
-  assertEquals(
-    terminalCommand({ type: 'terminal.scroll', direction: 'left', lines: 3 }),
-    null,
-  );
-  assertEquals(
-    terminalCommand({
-      type: 'terminal.mouse',
-      action: 'drag',
-      button: 'left',
-      column: 4,
-      row: 2,
-    }),
-    {
-      type: 'terminal.mouse',
-      action: 'drag',
-      button: 'left',
-      column: 4,
-      row: 2,
-    },
-  );
-  assertEquals(
-    terminalCommand({
-      type: 'terminal.mouse',
-      action: 'down',
-      column: -1,
-      row: 2,
-    }),
-    null,
-  );
-  assertEquals(terminalCommand({ type: 'terminal.release' }), null);
   assertEquals(terminalCommand(null), null);
-  assertEquals(cellOf({ column: 3, row: 4 }), { column: 3, row: 4 });
-  assertEquals(cellOf({ column: 3.5, row: 4 }), null);
   assertEquals(termSize(120, 80), 120);
   assertEquals(termSize('120', 80), 80);
 });

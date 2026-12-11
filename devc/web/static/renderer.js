@@ -1,13 +1,15 @@
 // The terminal renderer behind every tile. The only module that imports xterm.js, so swapping
 // in another renderer (ghostty-web, say) is a change to this file alone.
 //
-// Herdr's frames are complete screen paints with no terminal modes in them, so this is a plain
-// screen painter: no scrollback (Herdr owns it), DOM renderer (browsers cap WebGL contexts at
-// about 16 per page, and a page may have more tiles than that).
+// A terminal emulator over herdr-core's raw output (`.plans/archived/devc-web-hc.md` C8): the
+// program's bytes go straight to xterm.js, which keeps 1000 lines of scrollback, scrolls with the
+// wheel, encodes the mouse for programs that ask for it and selects text itself. Its replies to
+// the program's own queries (cursor position, colors) are told apart from typing
+// (`onAutoData`). DOM renderer: browsers cap WebGL contexts at about 16 per page, and a page may
+// have more tiles than that.
 
 import { Terminal } from './vendor/xterm/xterm.mjs';
 import { FitAddon } from './vendor/xterm/addon-fit.mjs';
-import { selectionSpan } from './lib/input.js';
 import { placedLinkAt, placeLinks } from './lib/links.js';
 import {
   DEFAULT_THEME,
@@ -16,25 +18,26 @@ import {
   themeNamed,
 } from './lib/themes.js';
 
+/** Lines of scrollback each terminal keeps: as many as an attach sends. */
+export const SCROLLBACK = 1000;
+
 /**
  * @typedef {object} Renderer
- * @property {(bytes: Uint8Array, cols?: number, rows?: number) => void} write
- *   Paints a frame. `cols`/`rows` are the frame's size; the grid follows it when they differ,
- *   cleared first (the frame must be a full one, as Herdr's first frame at a new size is).
+ * @property {(bytes: Uint8Array | string) => void} write  The program's output, as it came.
+ * @property {() => void} reset  Clears the screen and scrollback (a new attach repaints them).
  * @property {() => {cols: number, rows: number} | null} resize
- *   The size that fits the element, or `null` when it is not laid out. The grid keeps its size
- *   until a frame of the new size comes (`write`).
- * @property {(cb: (data: string) => void) => void} onData  Keyboard input, as a string.
- * @property {(cb: (ev: WheelEvent) => void) => void} onWheel
- *   Wheel events; the renderer's own scrolling is suppressed.
+ *   Fits the grid to the element and answers its size, or `null` when it is not laid out.
+ * @property {(cb: (data: string) => void) => void} onData
+ *   Input from the user: keys, a paste, or the mouse as the program asked for it.
+ * @property {(cb: (data: string) => void) => void} onAutoData
+ *   The emulator's own replies to the program's queries.
+ * @property {(cb: (focused: boolean) => void) => void} onFocus  The terminal gained or lost focus.
  * @property {() => void} focus
  * @property {() => void} dispose
  * @property {() => {left: number, top: number, cellWidth: number, cellHeight: number, cols: number, rows: number} | null} metrics
  *   The screen's client rect origin and cell size, for pixel→cell conversion.
- * @property {() => string} selection  The current local selection's text ('' for none).
- * @property {(anchor: {column: number, row: number}, cursor: {column: number, row: number}) => void} highlight
- *   Paints the inclusive range between two viewport cells (either order) as selected.
- * @property {() => void} clearHighlight
+ * @property {() => string} selection  The current selection's text ('' for none).
+ * @property {() => void} clearSelection
  * @property {(cell: {column: number, row: number}) => import('./lib/links.js').Link | null} linkAt
  *   The URL or file path drawn over a viewport cell, if any: an OSC 8 hyperlink's http(s) URL
  *   under the pointer first, then one found in the text (a URL wrapped over rows whole).
@@ -111,7 +114,7 @@ export function createRenderer(
   let overLink = false;
   let modifierDown = false;
   const term = new Terminal({
-    scrollback: 0,
+    scrollback: SCROLLBACK,
     cursorBlink: false,
     allowProposedApi: false,
     fontFamily:
@@ -164,21 +167,39 @@ export function createRenderer(
   term.loadAddon(fit);
   term.open(element);
 
-  /** @type {(ev: WheelEvent) => void} */
-  let wheel = () => {};
-  term.attachCustomWheelEventHandler((ev) => {
-    ev.preventDefault();
-    wheel(ev);
-    return false;
-  });
+  // Typing, pasting and the mouse are the user's: data xterm.js emits while one of those events is
+  // being handled is input, anything else (emitted while it parses output) its own reply.
+  let userEvent = false;
+  const markUser = () => {
+    userEvent = true;
+    queueMicrotask(() => (userEvent = false));
+  };
+  for (
+    const type of [
+      'keydown',
+      'keypress',
+      'paste',
+      'input',
+      'compositionend',
+      'mousedown',
+      'mouseup',
+      'mousemove',
+      'wheel',
+    ]
+  ) element.addEventListener(type, markUser, true);
+  /** @type {(data: string) => void} */
+  let onUser = () => {};
+  /** @type {(data: string) => void} */
+  let onAuto = () => {};
+  term.onData((data) => (userEvent ? onUser : onAuto)(data));
+  term.onBinary((data) => onUser(data));
 
   /**
-   * Row `y`'s text and the cell each of its characters starts in. No scrollback, so buffer rows
-   * are viewport rows.
+   * Viewport row `y`'s text and the cell each of its characters starts in.
    * @param {number} y @returns {import('./lib/links.js').Row}
    */
   const rowAt = (y) => {
-    const line = term.buffer.active.getLine(y);
+    const line = term.buffer.active.getLine(term.buffer.active.viewportY + y);
     let text = '';
     /** @type {number[]} */
     const cells = [];
@@ -224,14 +245,16 @@ export function createRenderer(
 
   term.registerLinkProvider({
     provideLinks(y, callback) {
-      const row = y - 1;
+      // `y` is a buffer line (1-based); the links are found on the viewport.
+      const top = term.buffer.active.viewportY;
+      const row = y - 1 - top;
       const links = screenLinks().filter((p) =>
         p.from.row <= row && row <= p.to.row
       );
       callback(links.map(({ link, from, to }) => ({
         range: {
-          start: { x: from.column + 1, y: from.row + 1 },
-          end: { x: to.column + 1, y: to.row + 1 },
+          start: { x: from.column + 1, y: from.row + 1 + top },
+          end: { x: to.column + 1, y: to.row + 1 + top },
         },
         text: link.kind === 'url' ? link.url : link.path,
         decorations: { underline: true, pointerCursor: false },
@@ -254,40 +277,36 @@ export function createRenderer(
     '.xterm-screen',
   ));
 
-  // The grid's size once every write queued so far is parsed: `term.cols`/`term.rows` change only
-  // when a queued resize runs.
-  let grid = { cols: term.cols, rows: term.rows };
+  /** @type {(focused: boolean) => void} */
+  let onFocusChange = () => {};
+  term.textarea?.addEventListener('focus', () => onFocusChange(true));
+  term.textarea?.addEventListener('blur', () => onFocusChange(false));
 
   return {
-    // A frame of a new size is a full one, painted after an empty grid is resized: a full reset
-    // (RIS) first, in order with the writes. xterm.js's resize reflows what the grid holds, and
-    // with `scrollback: 0` that can leave its buffer one line off (baseY 1 with no scrollback),
-    // so every row Herdr paints lands one line low and the app, sent the cell under the
-    // pointer, selects the line below the one shown there. An empty grid has nothing to reflow.
-    write(bytes, cols, rows) {
-      if (
-        cols && rows && cols > 0 && rows > 0 &&
-        (cols !== grid.cols || rows !== grid.rows)
-      ) {
-        grid = { cols, rows };
-        term.write('\x1bc', () => term.resize(cols, rows));
-      }
+    write(bytes) {
       term.write(bytes);
     },
-    // Only proposes: the grid follows the frames (`write`), so Herdr's full frame at the new size
-    // is what resizes it, never the content of the old one.
+    reset() {
+      term.reset();
+    },
     resize() {
       const dims = fit.proposeDimensions();
       if (!dims || !dims.cols || !dims.rows || !isFinite(dims.cols)) {
         return null;
       }
-      return { cols: Math.max(2, dims.cols), rows: Math.max(1, dims.rows) };
+      const cols = Math.max(2, dims.cols);
+      const rows = Math.max(1, dims.rows);
+      if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
+      return { cols, rows };
     },
     onData(cb) {
-      term.onData(cb);
+      onUser = cb;
     },
-    onWheel(cb) {
-      wheel = cb;
+    onAutoData(cb) {
+      onAuto = cb;
+    },
+    onFocus(cb) {
+      onFocusChange = cb;
     },
     focus() {
       term.focus();
@@ -315,12 +334,7 @@ export function createRenderer(
     selection() {
       return term.hasSelection() ? term.getSelection() : '';
     },
-    // No scrollback, so the buffer's rows are the viewport's.
-    highlight(anchor, cursor) {
-      const span = selectionSpan(anchor, cursor, term.cols);
-      term.select(span.column, span.row, span.length);
-    },
-    clearHighlight() {
+    clearSelection() {
       term.clearSelection();
     },
     setColors(c) {
@@ -330,8 +344,9 @@ export function createRenderer(
     },
     linkAt({ column, row }) {
       const h = hyperlink;
+      const y = row + 1 + term.buffer.active.viewportY;
       if (
-        h && h.y === row + 1 && h.startX <= column + 1 && column + 1 <= h.endX
+        h && h.y === y && h.startX <= column + 1 && column + 1 <= h.endX
       ) {
         return { kind: 'url', url: h.uri, start: 0, end: 0 };
       }

@@ -1,8 +1,8 @@
-// A container start from `devc web` that outlives `devc web`: run in a pane of the host's own
-// Herdr session `devcd` ({@link DEVCD_SESSION}) instead of as a child of the server, so a restart
-// of `devc web` (devc-desktop's Restart, say) no longer kills a start halfway through.
+// A container start from `devc web` that outlives `devc web`: run in a terminal of the host's own
+// herdr-core session `devcd` ({@link DEVCD_SESSION}) instead of as a child of the server, so a
+// restart of `devc web` (devc-desktop's Restart, say) no longer kills a start halfway through.
 //
-// The pane runs devc itself with the hidden `__web-start` subcommand ({@link
+// The terminal runs devc itself with the hidden `__web-start` subcommand ({@link
 // WEB_START_SUBCOMMAND}), which is `project_control.ts`'s `startProject` — the same start as
 // before — writing into a run folder per project ({@link startRunDir}):
 //
@@ -11,37 +11,26 @@
 //   heartbeat     rewritten every few seconds while the start runs
 //   result.json   `{ "ok": true }` or `{ "ok": false, "error": "…" }`, written once, last
 //
-// `devc web` follows the folder rather than the pane ({@link followStart}): the log's new lines
+// `devc web` follows the folder rather than the terminal ({@link followStart}): the log's new lines
 // are its progress, the result its outcome, and a heartbeat gone stale with no result means the
 // start died. A `devc web` started again while one runs follows that one instead of starting a
 // second, and one launched while starts run shows them as starting ({@link runningStarts}). No
-// `herdr` on this machine, or a `devcd` that won't come up, and the start runs in
+// `herdr-core` on this machine, or a `devcd` that won't come up, and the start runs in
 // `devc web` as before.
 
 import { createHash } from 'node:crypto';
-import { basename, fromFileUrl, join } from 'jsr:@std/path';
-import { shellQuote } from '@devc-tools/core/mount_check.ts';
+import { fromFileUrl, join } from 'jsr:@std/path';
+import { connectHc, startHcCore } from '@devc-tools/core/hc.ts';
+import { HC_STARTS_SESSION } from '@devc-tools/core/hc_names.ts';
 import {
   currentRuntime,
   type SelfExecRuntime,
 } from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
-import {
-  HostEnvironment,
-  hostRun,
-  type HostShell,
-  parseSessionList,
-} from './env_host.ts';
-import {
-  bridgeRequest,
-  createShell,
-  type HerdrTarget,
-  START_SESSION_TRIES,
-  START_SESSION_WAIT_MS,
-} from './herdr_bridge.ts';
+import type { HostShell } from './env_host.ts';
 import { startProject } from './project_control.ts';
 
-/** The host Herdr session that runs `devc web`'s host processes. */
-export const DEVCD_SESSION = 'devcd';
+/** The host herdr-core session that runs `devc web`'s container starts. */
+export const DEVCD_SESSION = HC_STARTS_SESSION;
 
 /**
  * Hidden subcommand that turns a devc process into one start of a project's container, its
@@ -55,7 +44,6 @@ export const FOLDER_FILE = 'folder';
 export const OUTPUT_FILE = 'output.log';
 export const HEARTBEAT_FILE = 'heartbeat';
 export const RESULT_FILE = 'result.json';
-const SCRIPT_FILE = 'run.sh';
 
 /** How often a running start rewrites its heartbeat. */
 export const HEARTBEAT_MS = 2000;
@@ -91,6 +79,19 @@ export function startRunDir(home: string, localFolder: string): string {
   return `${startsDir(home)}/${hex.slice(0, 16)}`;
 }
 
+/**
+ * The argv that runs this devc again: the binary when compiled, else `deno run` with
+ * {@link SOURCE_CHILD_PERMISSIONS} and `main.ts`. A hidden subcommand and its arguments follow.
+ */
+export function selfArgv(runtime: SelfExecRuntime): string[] {
+  return runtime.standalone ? [runtime.execPath] : [
+    runtime.execPath,
+    'run',
+    ...SOURCE_CHILD_PERMISSIONS,
+    fromFileUrl(runtime.mainModule),
+  ];
+}
+
 /** Full argv (after the executable) for the self-exec, as `devcontainerArgv`. */
 export function webStartArgv(
   localFolder: string,
@@ -101,27 +102,6 @@ export function webStartArgv(
     ? []
     : ['run', ...SOURCE_CHILD_PERMISSIONS, fromFileUrl(runtime.mainModule)];
   return [...self, WEB_START_SUBCOMMAND, localFolder, runDir];
-}
-
-/**
- * The script the pane runs. A file, so the line typed into the pane's shell — whatever shell the
- * user's is, fish included — is only `exec /bin/sh '<script>'`, with no argv of ours to quote.
- */
-export function startScript(
-  localFolder: string,
-  runDir: string,
-  runtime: SelfExecRuntime,
-): string {
-  const argv = [
-    runtime.execPath,
-    ...webStartArgv(localFolder, runDir, runtime),
-  ];
-  return `#!/bin/sh\nexec ${argv.map(shellQuote).join(' ')}\n`;
-}
-
-/** The line typed into the pane. */
-export function paneCommand(runDir: string): string {
-  return `exec /bin/sh ${shellQuote(join(runDir, SCRIPT_FILE))}\n`;
 }
 
 /** What `result.json` holds; null while there is none (or it is malformed). */
@@ -304,53 +284,35 @@ export async function followStart(
     const now = Date.now();
     if (beat === null && now - since > beginTimeoutMs) {
       throw new Error(
-        `the start never began in Herdr session ${DEVCD_SESSION} (${
+        `the start never began in herdr-core session ${DEVCD_SESSION} (${
           Math.round(beginTimeoutMs / 1000)
         }s)`,
       );
     }
     if (beat !== null && now - beat > staleMs) {
       throw new Error(
-        `the start stopped without an outcome (its Herdr session ${DEVCD_SESSION} pane went away?)`,
+        `the start stopped without an outcome (its herdr-core session ${DEVCD_SESSION} terminal went away?)`,
       );
     }
     await new Promise((r) => setTimeout(r, pollMs));
   }
 }
 
-/** Starts session `devcd` unless it runs; false when it doesn't come up. */
-async function ensureDevcd(
-  env: HostEnvironment,
-  herdrPath: string,
-  path: string,
-): Promise<boolean> {
-  const running = async () => {
-    const out = await hostRun(
-      { cmd: [herdrPath, 'session', 'list', '--json'] },
-      '/',
-      path,
-    );
-    if (out.code !== 0) return false;
-    return parseSessionList(new TextDecoder().decode(out.stdout))
-      ?.get(DEVCD_SESSION)?.running ?? false;
-  };
-  if (await running()) return true;
-  const out = await env.runDetached({
-    cmd: [herdrPath, '--session', DEVCD_SESSION, 'server'],
-    cwd: '/',
-  });
-  if (out.code !== 0) return false;
-  for (let i = 0; i < START_SESSION_TRIES; i++) {
-    if (await running()) return true;
-    await new Promise((r) => setTimeout(r, START_SESSION_WAIT_MS));
-  }
-  return false;
+/** The label a start's terminal carries: its project folder. */
+export const START_LABEL = 'devc.start';
+
+/** A start terminal's name: `start-` and 8 hex chars of the folder's hash. */
+export function startTerminalName(localFolder: string): string {
+  return `start-${
+    createHash('sha256').update(localFolder, 'utf8').digest('hex').slice(0, 8)
+  }`;
 }
 
 /**
- * Starts `localFolder`'s container in a pane of Herdr session `devcd`, or follows the start
- * already running there, to its end (see {@link followStart}). False, having run nothing, when
- * there is no `herdr` on this machine or `devcd` couldn't be had: the caller starts it itself.
+ * Starts `localFolder`'s container in a terminal of herdr-core session `devcd`, or follows the
+ * start already running there, to its end (see {@link followStart}). False, having run nothing,
+ * when there is no `herdr-core` on this machine or `devcd` couldn't be had: the caller starts it
+ * itself.
  */
 export async function startInDevcd(opts: {
   shell: HostShell;
@@ -362,51 +324,52 @@ export async function startInDevcd(opts: {
   const { shell, home, localFolder, onLine } = opts;
   const runDir = startRunDir(home, localFolder);
   if (await runningStart(runDir)) {
-    onLine(`already starting in Herdr session ${DEVCD_SESSION}: following it`);
+    onLine(
+      `already starting in herdr-core session ${DEVCD_SESSION}: following it`,
+    );
     await followStart(runDir, onLine);
     return true;
   }
   const probe = await shell.current();
-  if (probe.herdrPath === '') return false;
-  const env = new HostEnvironment(home, DEVCD_SESSION, shell);
-  if (!(await ensureDevcd(env, probe.herdrPath, probe.path))) {
+  if (probe.hcPath === '') return false;
+  const socket = shell.socketPath(probe, DEVCD_SESSION);
+  let conn;
+  try {
+    conn = await connectHc(socket).catch(async () => {
+      await startHcCore(probe.hcPath, DEVCD_SESSION, shell.hcEnv(probe));
+      return await connectHc(socket);
+    });
+  } catch (e) {
     onLine(
-      `Herdr session ${DEVCD_SESSION} didn't come up: starting it from devc web`,
+      `herdr-core session ${DEVCD_SESSION} didn't come up (${
+        e instanceof Error ? e.message : String(e)
+      }): starting it from devc web`,
     );
     return false;
   }
   await Deno.remove(runDir, { recursive: true }).catch(() => {});
   await Deno.mkdir(runDir, { recursive: true, mode: 0o700 });
   await Deno.writeTextFile(join(runDir, FOLDER_FILE), localFolder);
-  await Deno.writeTextFile(
-    join(runDir, SCRIPT_FILE),
-    startScript(localFolder, runDir, opts.runtime ?? currentRuntime()),
-  );
-  const target: HerdrTarget = {
-    env,
-    herdrPath: probe.herdrPath,
-    session: DEVCD_SESSION,
-  };
+  const runtime = opts.runtime ?? currentRuntime();
   try {
-    const pane = await createShell(target, { cwd: localFolder });
-    await bridgeRequest(target, 'pane.send_text', {
-      pane_id: pane.pane_id,
-      text: paneCommand(runDir),
+    await conn.call('terminal.run', {
+      argv: [runtime.execPath, ...webStartArgv(localFolder, runDir, runtime)],
+      cwd: localFolder,
+      name: startTerminalName(localFolder),
+      labels: { [START_LABEL]: localFolder },
+      no_parent: true,
     });
-    // Named for what it runs, in a Herdr TUI attached to `devcd`; a failed rename is harmless.
-    await bridgeRequest(target, 'pane.rename', {
-      pane_id: pane.pane_id,
-      label: `start ${basename(localFolder)}`,
-    }).catch(() => {});
   } catch (e) {
     onLine(
-      `Herdr session ${DEVCD_SESSION} has no pane for it (${
+      `herdr-core session ${DEVCD_SESSION} has no terminal for it (${
         e instanceof Error ? e.message : String(e)
       }): starting it from devc web`,
     );
     return false;
+  } finally {
+    conn.close();
   }
-  onLine(`starting in Herdr session ${DEVCD_SESSION}`);
+  onLine(`starting in herdr-core session ${DEVCD_SESSION}`);
   await followStart(runDir, onLine);
   return true;
 }

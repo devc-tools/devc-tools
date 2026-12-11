@@ -1,7 +1,7 @@
 // Pure helpers for the `devc web` host status strip at the foot of the sidebar: host-level
-// indicators: the account-wide agent usage limits (`usage`) and devc-bridge's status
-// (`bridge_status`). Shared with the Deno tests (`devc/tests/web_host_status_test.ts`). No DOM
-// access here.
+// indicators: the account-wide agent usage limits (`usage`), devc-bridge's status
+// (`bridge_status`) and devc web's own keep-awake (`keepawake`). Shared with the Deno tests
+// (`devc/tests/web_host_status_test.ts`). No DOM access here.
 //
 // Marker names come from the host's filesystem and usage labels from whatever wrote the usage
 // file: the page inserts every `text` and `title` as text, never HTML.
@@ -36,43 +36,65 @@ export function parseBridgeStatus(msg) {
 }
 
 /**
- * The strip's items for devc-bridge's status, in order: the bridge itself, then `☕ awake` when
- * keepawake's marker is present, then any other marker by name.
- * @param {{running: boolean, active: string[]}} status
+ * A `keepawake` message's state (devc web's own keep-awake), checked: `null` when it isn't one
+ * this page understands.
+ * @param {any} msg
+ * @returns {'on' | 'off' | 'unavailable' | null}
+ */
+export function parseKeepawake(msg) {
+  const s = msg?.state;
+  return s === 'on' || s === 'off' || s === 'unavailable' ? s : null;
+}
+
+/**
+ * The strip's items for devc-bridge's status and devc web's own keep-awake, in order: the bridge
+ * itself (when its status is known), then `☕ awake` when either holds the host awake (the
+ * tooltip says which), then any other bridge marker by name.
+ * @param {{running: boolean, active: string[]} | null} status
+ * @param {'on' | 'off' | 'unavailable' | null} [keepawake] devc web's own state
  * @returns {{key: string, state: string, text: string, title: string}[]}
  */
-export function bridgeStatusItems(status) {
-  const items = [
-    status.running
-      ? {
-        key: 'bridge',
-        state: 'on',
-        text: 'bridge ●',
-        title: 'devc-bridge is running',
-      }
-      : {
-        key: 'bridge',
-        state: 'off',
-        text: 'bridge ○ off',
-        title: 'devc-bridge is not running',
-      },
-  ];
-  for (const name of status.active) {
+export function bridgeStatusItems(status, keepawake = null) {
+  /** @type {{key: string, state: string, text: string, title: string}[]} */
+  const items = [];
+  if (status) {
     items.push(
-      name === AWAKE_MARKER
+      status.running
         ? {
-          key: 'awake',
-          state: 'awake',
-          text: '☕ awake',
-          title: 'keepawake is holding the host awake (caffeinate)',
+          key: 'bridge',
+          state: 'on',
+          text: 'bridge ●',
+          title: 'devc-bridge is running',
         }
         : {
-          key: `marker:${name}`,
-          state: 'marker',
-          text: name,
-          title: `devc-bridge active marker: ${name}`,
+          key: 'bridge',
+          state: 'off',
+          text: 'bridge ○ off',
+          title: 'devc-bridge is not running',
         },
     );
+  }
+  const holders = [];
+  if (status?.active.includes(AWAKE_MARKER)) {
+    holders.push('devc-bridge keepawake (agent hooks)');
+  }
+  if (keepawake === 'on') holders.push('devc web (an agent is working)');
+  if (holders.length) {
+    items.push({
+      key: 'awake',
+      state: 'awake',
+      text: '☕ awake',
+      title: `Holding the host awake (caffeinate):\n${holders.join('\n')}`,
+    });
+  }
+  for (const name of status?.active ?? []) {
+    if (name === AWAKE_MARKER) continue;
+    items.push({
+      key: `marker:${name}`,
+      state: 'marker',
+      text: name,
+      title: `devc-bridge active marker: ${name}`,
+    });
   }
   return items;
 }

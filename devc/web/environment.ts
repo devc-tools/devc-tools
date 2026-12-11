@@ -1,7 +1,6 @@
 // `devc web`'s environments: one project's place to run commands, and the sources that find them
 // and start and stop them. A devcontainer (`containers.ts`) is one kind, a folder on this machine
-// (`env_host.ts`) the other; everything that runs a command for a project — Herdr's bridge and
-// controllers, the Files node, Past sessions, language servers, the page's PR review — goes
+// (`env_host.ts`) the other; everything that runs a command for a project — the Files node, Past sessions, language servers, the page's PR review — goes
 // through an {@link Environment}, so nothing outside those two modules knows which kind it has.
 // See `.plans/devc-web-host-environments.md`.
 
@@ -50,13 +49,22 @@ export type BridgeRun =
   | { kind: 'timeout' }
   | { kind: 'too_large' };
 
-/** A live Claude process's session: which Herdr pane runs it. */
+/** A live Claude process's session: which herdr-core terminal runs it. */
 export interface RunningSession {
   session: string;
-  /** Its `HERDR_SESSION`: the Herdr server its pane belongs to. */
-  herdrSession: string;
-  /** Its `HERDR_PANE_ID`. */
-  paneId: string;
+  /** Its `HC_SESSION`: the core its terminal belongs to, as the process sees it. */
+  hcSession: string;
+  /** Its `HC_TERMINAL_ID`: local to that core (`t7`). */
+  terminal: string;
+}
+
+/**
+ * Where an environment's terminals live: the herdr-core session devc web connects to, and the
+ * machine on it (null: the session's own terminals).
+ */
+export interface HcPlace {
+  session: string;
+  machine: string | null;
 }
 
 /**
@@ -110,24 +118,20 @@ export interface Environment {
   readonly id: string;
   readonly kind: EnvironmentKind;
   readonly localFolder: string;
-  /** The Herdr session devc web talks to there. */
-  readonly herdrSession: string;
+  /** Where its terminals live. */
+  readonly hc: HcPlace;
   /** Resolves how to reach it; again on Retry and before a server start. */
   prepare(): Promise<void>;
-  /** Long-lived, lines on stdout (Herdr's bridge, a pane controller). */
+  /** Long-lived, lines on stdout. */
   spawn(x: EnvExec): LineProc;
   /** Long-lived, raw bytes (a language server). */
   spawnBytes(x: EnvExec): ByteProc;
   /** One-shot, bytes out; with `input`, piped to stdin. */
   run(x: EnvExec, input?: Uint8Array): Promise<ExecOutput>;
-  /** Started and left running (`herdr server`). */
-  runDetached(x: EnvExec): Promise<ExecOutput>;
   /** One-shot, stdout kept up to `limits` (the PR review's bridge commands). */
   runLimited(x: EnvExec, limits: RunLimits): Promise<BridgeRun>;
   /** argv running `script` in a login shell, `args` as `$0`/`$@`. */
   loginShell(script: string, ...args: string[]): string[];
-  /** Absolute, or `''` when there is none. */
-  herdrPath(): Promise<string>;
   /** The user's `$HOME` there, or null. */
   home(): Promise<string | null>;
   /** The path map: a container's mount table; a host project's identity bind. */
@@ -135,7 +139,7 @@ export interface Environment {
   /** Host folders `mountedRepos` looks for repos in, besides `localFolder`. */
   repoSources(): Promise<string[]>;
   files: EnvFiles;
-  /** Live Claude processes: which session id runs in which Herdr pane. */
+  /** Live Claude processes: which session id runs in which terminal. */
   runningAgents(): Promise<RunningSession[]>;
   /** Whether it still runs (a language server's crash told from its container stopping). */
   running(): Promise<boolean>;
@@ -151,8 +155,6 @@ export interface DiscoveryHooks {
   onRemove(id: string): void;
   /** The set of stopped ones changed: see {@link EnvironmentSource.stopped}. */
   onStoppedChange(): void;
-  /** Something may have started environment `id`'s Herdr server (`devc herdr`, say). */
-  onLaunch(id: string): void;
   onError(message: string): void;
   /** A listing finished, or failed: the running and stopped sets reflect it. */
   onListed?(): void;
@@ -185,20 +187,4 @@ function folderHash(localFolder: string): string {
 /** A host project's environment id: `host-` and 16 hex chars of its folder's hash. */
 export function hostEnvironmentId(localFolder: string): string {
   return `host-${folderHash(localFolder).slice(0, 16)}`;
-}
-
-/** The longest slug a host session name carries. */
-const SLUG_MAX = 24;
-
-/**
- * A host project's own Herdr session: `<base>-<slug>-<hex8>`, the slug its folder's basename
- * lowercased with every run of other than `[a-z0-9]` made `-`, trimmed and cut to
- * {@link SLUG_MAX}; `<base>-<hex8>` when the slug is empty.
- */
-export function hostSessionName(base: string, localFolder: string): string {
-  const hex8 = folderHash(localFolder).slice(0, 8);
-  const name = localFolder.replace(/\/+$/, '').split('/').pop() ?? '';
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '').slice(0, SLUG_MAX).replace(/-+$/, '');
-  return slug === '' ? `${base}-${hex8}` : `${base}-${slug}-${hex8}`;
 }

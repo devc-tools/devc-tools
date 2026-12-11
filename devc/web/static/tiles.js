@@ -1,7 +1,7 @@
 // The `devc web` tiling area: pane tiles (xterm.js, `renderer.js`), file tiles (CodeMirror,
 // `viewer.js`), diff tiles, preview tiles and the layout (`layout.js`, Golden Layout), saved per
-// browser. The browser owns all layout: it never splits a Herdr pane or shows a Herdr tab, and
-// each pane it creates gets its own Herdr tab (`new_shell`). `mountTiles` returns the
+// browser. The browser owns all layout: each terminal it creates is a herdr-core terminal of its
+// own (`new_shell`). `mountTiles` returns the
 // `TileArea` the sidebar reaches it through; it reaches the sidebar only through
 // `SidebarIntents` (both in `lib/view.js`). The window title and `active_pane` follow its
 // focused tile.
@@ -82,7 +82,6 @@ import {
   zenFromSearch,
 } from './lib/view.js';
 import {
-  createWheelAccumulator,
   decodeBase64,
   encodeInput,
   joinRows,
@@ -244,11 +243,9 @@ const SCROLL_KEY = 'devc-web-tile-scroll-v1';
 const ZEN_KEY = 'devc-web-zen-v1';
 const MAIN_ZEN_KEY = 'devc-web-main-zen-v1';
 const RESIZE_DEBOUNCE_MS = 100;
-/** How long a `read_selection` may go unanswered before its copy is dropped. */
-const SELECTION_TIMEOUT_MS = 5000;
 /**
  * How long a tile opened on a pane this page just created waits for a snapshot listing it before
- * it says `LABELS.closed`: `new_shell` answers before Herdr's next snapshot arrives.
+ * it says `LABELS.closed`: `new_shell` answers before the next snapshot arrives.
  */
 const NEW_PANE_GRACE_MS = 5000;
 
@@ -383,8 +380,7 @@ const resumesInFlight = new Map();
  * @property {string | null} closedReason
  * @property {boolean} hidden  in a background stack tab: no resize is sent
  * @property {ReturnType<typeof setTimeout> | undefined} resizeTimer
- * @property {() => void} disposeMouse  clears the mouse's pending copy flash (`term_mouse.js`)
- * @property {number} frames  frames painted so far: whether the app redrew during a drag
+ * @property {() => void} disposeMouse  (`term_mouse.js`)
  * @property {{text: string, startColumn: number, cols: number, unbarred: string | null} | null} lastCopy
  *   the text the last drag selected, where its first row starts and the pane's width then: what
  *   **Copy as one line** joins; `unbarred` is what went to the clipboard instead when an agent's
@@ -454,11 +450,6 @@ const views = new Map();
 const fileViews = new Map();
 /** Pending `open` request ids → tile id. */
 const pendingOpens = new Map();
-/**
- * Pending `read_selection` ids → the copy waiting on the text.
- * @type {Map<string, {resolve: (text: string) => void, reject: (e: Error) => void, timer: ReturnType<typeof setTimeout>}>}
- */
-const pendingSelections = new Map();
 /** The `active_pane` last sent, as `container\npane_id` ('' for none); `null` until one is. */
 let sentActivePane = null;
 
@@ -5520,6 +5511,10 @@ function openTilePane(tileId, containerId, paneId) {
   view.size = size;
   view.openKey = paneKey(containerId, paneId);
   view.closedReason = null;
+  // The attach sends the screen and its history again, to every tile showing the pane.
+  for (const v of views.values()) {
+    if (v.openKey === view.openKey) v.renderer.reset();
+  }
   const id = nextId('o');
   pendingOpens.set(id, tileId);
   send({
@@ -6523,7 +6518,6 @@ function mountTile(tile) {
     hidden: false,
     resizeTimer: undefined,
     disposeMouse: () => {},
-    frames: 0,
     lastCopy: null,
     observer: new ResizeObserver(() => {
       clearTimeout(view.resizeTimer);
@@ -6551,13 +6545,14 @@ function mountTile(tile) {
     send({ type: 'input', ...t, bytes: encodeInput(data) });
   });
 
-  const wheelToScroll = createWheelAccumulator();
-  renderer.onWheel((ev) => {
+  // The emulator's replies to the program's own queries (cursor position, colors).
+  renderer.onAutoData((data) => {
     const t = target();
-    const m = renderer.metrics();
-    if (!t || !m) return;
-    const scroll = wheelToScroll(ev.deltaY, m.cellHeight, ev.deltaMode);
-    if (scroll) send({ type: 'scroll', ...t, ...scroll });
+    if (t) send({ type: 'input_auto', ...t, bytes: encodeInput(data) });
+  });
+  renderer.onFocus((focused) => {
+    const t = target();
+    if (t) send({ type: 'focus', ...t, focused });
   });
 
   // Paste is intercepted before xterm.js sees it: a multi-line paste goes as one bracketed
@@ -6628,32 +6623,15 @@ function mountTile(tile) {
   });
 
   view.disposeMouse = attachTerminalMouse(termEl, renderer, {
-    mouse: (cmd) => {
-      const t = target();
-      if (t) send({ type: 'mouse', ...t, ...cmd });
-    },
-    copyRange: (anchor, cursor) => {
-      const t = target();
-      if (!t) return;
-      const first = anchor.row < cursor.row ||
-          (anchor.row === cursor.row && anchor.column <= cursor.column)
-        ? anchor
-        : cursor;
+    copy: (text) => {
       const cols = renderer.metrics()?.cols ?? 0;
       // An agent's quote copies without its bars; a shell's copies as drawn.
-      const unbar = resolveRef(tile.ref).pane?.agent
-        ? (/** @type {string} */ text) => stripQuoteBars(text, first.column)
-        : () => null;
-      view.lastCopy = null;
-      copySelection(t, anchor, cursor, unbar).then(
-        (text) =>
-          view.lastCopy = {
-            text,
-            startColumn: first.column,
-            cols,
-            unbarred: unbar(text),
-          },
-        () => {},
+      const unbarred = resolveRef(tile.ref).pane?.agent
+        ? stripQuoteBars(text, 0)
+        : null;
+      view.lastCopy = { text, startColumn: 0, cols, unbarred };
+      writeClipboard(Promise.resolve(unbarred ?? text)).catch((e) =>
+        errorToast(`Copy failed: ${e?.message ?? e}`)
       );
     },
     openLink: (link) => {
@@ -6668,7 +6646,6 @@ function mountTile(tile) {
         ...copyOneLineItems(view),
         ...tileOwnMenuItems(tileState(view.tile)),
       ]),
-    frames: () => view.frames,
     linkModifier: isLinkModifier,
     active: () => target() !== null,
   });
@@ -6841,32 +6818,6 @@ function copyOneLineItems(view) {
     item(LABELS.copyOneLine, joinRows(copy.text, copy.startColumn, copy.cols));
   }
   return items.length ? [...items, null] : [];
-}
-
-/**
- * Copies the text between two viewport cells of a pane, read from Herdr's buffer
- * (`read_selection`). Herdr draws no selection and sends no OSC 52 to a control client, so this
- * is the only way its text reaches the clipboard. Resolves to the text read; the clipboard gets
- * `rewrite`'s text instead where it returns one.
- *
- * @param {(text: string) => string | null} [rewrite]
- * @returns {Promise<string>}
- */
-function copySelection(t, anchor, cursor, rewrite = () => null) {
-  const id = nextId('s');
-  /** @type {Promise<string>} */
-  const text = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      pendingSelections.delete(id);
-      reject(new Error('no reply'));
-    }, SELECTION_TIMEOUT_MS);
-    pendingSelections.set(id, { resolve, reject, timer });
-  });
-  send({ type: 'read_selection', id, ...t, anchor, cursor });
-  writeClipboard(text.then((s) => rewrite(s) ?? s)).catch((e) =>
-    errorToast(`Copy failed: ${e?.message ?? e}`)
-  );
-  return text;
 }
 
 /** Whether the key that opens terminal links is down during `ev`. */
@@ -7086,8 +7037,8 @@ function onTilesMessage(msg) {
     case 'host_tiles':
       renderTileTitles();
       break;
-    case 'frame':
-      onFrame(msg);
+    case 'output':
+      onOutput(msg);
       return;
     case 'pane_closed':
       onPaneClosed(msg.container, msg.pane_id, msg.reason);
@@ -7102,13 +7053,11 @@ function onTilesMessage(msg) {
   updateWindow();
 }
 
-function onFrame(msg) {
+function onOutput(msg) {
   const key = paneKey(msg.container, msg.pane_id);
   const bytes = decodeBase64(msg.bytes);
   for (const view of views.values()) {
-    if (view.openKey !== key) continue;
-    view.renderer.write(bytes, msg.cols, msg.rows);
-    view.frames++;
+    if (view.openKey === key) view.renderer.write(bytes);
   }
 }
 
@@ -7122,20 +7071,8 @@ function onPaneClosed(containerId, paneId, reason) {
   }
 }
 
-/** Settles the tiling area's own requests: `read_selection` and `open`. */
+/** Settles the tiling area's own requests: `open`. */
 function onTileResult(msg) {
-  const selection = pendingSelections.get(msg.id);
-  if (selection) {
-    pendingSelections.delete(msg.id);
-    clearTimeout(selection.timer);
-    if (msg.ok) selection.resolve(String(msg.result?.text ?? ''));
-    else {
-      selection.reject(
-        new Error(msg.error?.message ?? msg.error?.code ?? 'failed'),
-      );
-    }
-    return;
-  }
   if (pendingOpens.has(msg.id)) {
     const tileId = pendingOpens.get(msg.id);
     pendingOpens.delete(msg.id);

@@ -11,6 +11,8 @@ import { cp, mkdir, rm } from 'node:fs/promises';
 const out = 'build';
 /** devc web's page, in this checkout. */
 const DEVC_WEB = '../devc/web/static';
+/** devc-core, in this checkout: the herdr-core client the host terminal speaks. */
+const DEVC_CORE = '../devc-core';
 await rm(out, { recursive: true, force: true });
 await mkdir(`${out}/renderer`, { recursive: true });
 await mkdir(`${out}/containers`, { recursive: true });
@@ -21,8 +23,9 @@ const node = {
   format: 'cjs',
   target: 'node22',
   external: ['electron'],
-  // The main process uses devc web's theme palettes (`lib/themes.js`).
-  alias: { 'devc-web': DEVC_WEB },
+  // The main process uses devc web's theme palettes (`lib/themes.js`) and devc-core's
+  // herdr-core client (`hc.ts`, `hc_names.ts`).
+  alias: { 'devc-web': DEVC_WEB, 'devc-core': DEVC_CORE },
   logLevel: 'warning',
 };
 await Promise.all([

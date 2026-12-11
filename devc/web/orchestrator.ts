@@ -32,13 +32,12 @@ export const ROUTING_HOST_DIR = `${CONFIG_DIR}/orchestrator`;
 export const ROUTING_FILE = 'routing.md';
 export const ROUTING_HOST_PATH = `${ROUTING_HOST_DIR}/${ROUTING_FILE}`;
 
-/** The Herdr workspace the orchestrator's pane lives in, and the pane's label. */
-export const ORCHESTRATOR_WORKSPACE = 'Orchestrator';
+/** The orchestrator terminal's title. */
 export const ORCHESTRATOR_PANE_LABEL = 'Orchestrator';
 
 /** The failure a container without Pi gets. */
 export const NOT_INSTALLED_MESSAGE =
-  "This container needs the agents feature's installPiCli and installHerdr.";
+  "This container needs the agents feature's installPiCli.";
 
 /** What an `orchestrator` request does: see the plan's § The `orchestrator` request. */
 export type OrchestratorMode = 'open' | 'restart' | 'new';
@@ -86,13 +85,12 @@ export function isOrchestratorCwd(cwd: unknown): boolean {
 
 /** The orchestrator's pane among a snapshot's panes, or null. */
 export function orchestratorPane<
-  P extends { pane_id?: unknown; tab_id?: unknown; cwd?: unknown },
->(panes: readonly P[]): (P & { pane_id: string; tab_id: string }) | null {
+  P extends { pane_id?: unknown; cwd?: unknown },
+>(panes: readonly P[]): (P & { pane_id: string }) | null {
   const p = panes.find((p) =>
-    isOrchestratorCwd(p.cwd) && typeof p.pane_id === 'string' &&
-    typeof p.tab_id === 'string'
+    isOrchestratorCwd(p.cwd) && typeof p.pane_id === 'string'
   );
-  return (p as (P & { pane_id: string; tab_id: string }) | undefined) ?? null;
+  return (p as (P & { pane_id: string }) | undefined) ?? null;
 }
 
 /** An embedded file's text. */

@@ -195,12 +195,12 @@ function setBusy(key, state) {
  */
 
 /**
- * Creates a pane in its own Herdr tab and shows it as `placement` says. The tile is placed as
- * soon as the server answers, before Herdr's snapshot lists the pane, so its overlay waits out
+ * Creates a terminal and shows it as `placement` says. The tile is placed as
+ * soon as the server answers, before the next snapshot lists the pane, so its overlay waits out
  * {@link NEW_PANE_GRACE_MS} instead of saying `LABELS.closed`.
  *
  * @param {ContainerInfo} c
- * @param {{workspace_id?: string, cwd?: string}} opts
+ * @param {{cwd?: string}} opts
  * @param {Placement} [placement]
  */
 export function newShell(c, opts, placement = {}) {
@@ -254,10 +254,7 @@ export function placePane(localFolder, result, placement = {}) {
   });
 }
 
-/**
- * `new_shell` options for a shell next to `pane`: its current folder. No workspace: the server
- * puts the shell in the Herdr workspace of the repo that folder is in.
- */
+/** `new_shell` options for a shell next to `pane`: its current folder. */
 function shellOptsNear(pane) {
   const cwd = pane?.foreground_cwd || pane?.cwd;
   return cwd ? { cwd } : {};

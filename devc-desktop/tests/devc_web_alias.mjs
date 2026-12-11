@@ -1,14 +1,24 @@
-// `devc-web/…` for the tests, as `build.mjs`'s esbuild alias resolves it for the app: devc web's
-// page modules (`../devc/web/static/`). Loaded with `node --import` before the tests.
+// `devc-web/…` and `devc-core/…` for the tests, as `build.mjs`'s esbuild aliases resolve them for
+// the app: devc web's page modules (`../devc/web/static/`) and devc-core (`../devc-core/`).
+// Loaded with `node --import` before the tests.
 
 import { registerHooks } from 'node:module';
 
-const BASE = new URL('../../devc/web/static/', import.meta.url);
+const BASES = {
+  'devc-web/': new URL('../../devc/web/static/', import.meta.url),
+  'devc-core/': new URL('../../devc-core/', import.meta.url),
+};
 
 registerHooks({
   resolve(specifier, context, next) {
-    return specifier.startsWith('devc-web/')
-      ? next(new URL(specifier.slice('devc-web/'.length), BASE).href, context)
-      : next(specifier, context);
+    for (const [prefix, base] of Object.entries(BASES)) {
+      if (specifier.startsWith(prefix)) {
+        return next(
+          new URL(specifier.slice(prefix.length), base).href,
+          context,
+        );
+      }
+    }
+    return next(specifier, context);
   },
 });

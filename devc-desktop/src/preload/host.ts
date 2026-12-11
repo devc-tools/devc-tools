@@ -6,23 +6,22 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('hostTerm', {
-  // Panes of the app's Herdr session (`main/herdr.ts`): the main process checks every id.
+  // Terminals of the app's herdr-core session (`main/hc_host.ts`): the main process checks every id.
   create: () => ipcRenderer.invoke('host-term:create'),
   unshown: () => ipcRenderer.invoke('host-term:unshown'),
   attach: (id: string, cols: number, rows: number) =>
     ipcRenderer.invoke('host-term:attach', String(id), cols, rows),
   paneCommand: (id: string, cmd: unknown) =>
     ipcRenderer.send('host-term:pane-command', String(id), cmd),
-  readSelection: (id: string, anchor: unknown, cursor: unknown) =>
-    ipcRenderer.invoke('host-term:read-selection', String(id), anchor, cursor),
   release: (id: string) => ipcRenderer.send('host-term:release', String(id)),
   end: (id: string, label: string) =>
     ipcRenderer.send('host-term:end', String(id), String(label)),
   openFile: (file: unknown) => ipcRenderer.send('host-term:open-file', file),
-  onFrame: (cb: (id: string, frame: unknown) => void) => {
+  // The terminal's raw output, base64.
+  onOutput: (cb: (id: string, bytes: string) => void) => {
     ipcRenderer.on(
-      'host-term:frame',
-      (_e, id: unknown, frame: unknown) => cb(String(id), frame),
+      'host-term:output',
+      (_e, id: unknown, bytes: unknown) => cb(String(id), String(bytes)),
     );
   },
   onClosed: (cb: (id: string, reason: string) => void) => {

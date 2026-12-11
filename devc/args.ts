@@ -126,7 +126,7 @@ export function herdrLaunchArgs(extraArgs: string[]): string[] {
 export interface WebArgs {
   /** `--port N`: the 127.0.0.1 port to listen on. */
   port: number;
-  /** `--session NAME`: the Herdr session to use in each container. */
+  /** `--session NAME`: still accepted, unused since devc web moved to herdr-core. */
   session: string;
   /**
    * `--live` (or `--source`/`--live-yolo`, which imply it): serve a devc-tools checkout's

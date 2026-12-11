@@ -64,6 +64,13 @@ export * from './default_config.ts';
 // once at load; leaving it unset reproduces the console output the CLI has always had.
 export * from './log.ts';
 
+// The herdr-core (`hc`) socket client devc web and devc-desktop share, and the names devc picks
+// for its machines and core sessions.
+export * from './hc.ts';
+export * from './hc_names.ts';
+// The login environment file and herdr-core state volume devc adds to every container.
+export * from './login_env.ts';
+
 // Small path helpers shared across the lifecycle and worktree-resolution paths.
 export * from './posix.ts';
 export * from './paths.ts';

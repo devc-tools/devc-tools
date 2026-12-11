@@ -46,6 +46,7 @@ import {
 import { basenamePosix, dirnamePosix, resolvePosix } from './posix.ts';
 import { checkableBindMounts, withMountSourceCheck } from './mount_check.ts';
 import { normalizePath } from './paths.ts';
+import { ensureLoginEnvFile, loginEnvPath } from './login_env.ts';
 import { CONFIG_DIR } from './default_config.ts';
 import {
   loadGlobalConfig,
@@ -449,6 +450,9 @@ export async function ensureMergedConfig(
   );
   const key = await projectKey(localFolder);
   const bridgeKey = declaresBridge(withMirror) ? key : null;
+  // The login environment's bind source must exist before `up`; filled in after it.
+  const loginEnv = loginEnvPath(cacheRoot, key);
+  await ensureLoginEnvFile(loginEnv);
   const bridgeClient = await bridgeClientDecision(
     withMirror,
     opts.home ?? homeDir(),
@@ -459,6 +463,7 @@ export async function ensureMergedConfig(
       overlays.baselineFeatures,
       key,
       bridgeClient === BRIDGE_CLIENT_MOUNTED,
+      { loginEnvSource: loginEnv },
     ),
     gitProtectLayer(protectedRows),
     ...mirrorLayers,
@@ -471,9 +476,13 @@ export async function ensureMergedConfig(
   const config = mode === 'zero-config'
     ? absolutizePaths(merged, dirnamePosix(baseConfigPath))
     : merged;
+  // devc's own login environment file was just made: no check for it in the project's
+  // `initializeCommand`.
   const initializeCommand = withMountSourceCheck(
     config.initializeCommand,
-    checkableBindMounts(config, localFolder),
+    checkableBindMounts(config, localFolder).filter((m) =>
+      m.source !== loginEnv
+    ),
   );
   if (initializeCommand !== config.initializeCommand) {
     config.initializeCommand = initializeCommand;

@@ -59,7 +59,7 @@ export function unmappedClaudePanes(
 
 /** A session resume's outcome, shared by every request that waited for it. */
 export type ResumeOutcome =
-  | { ok: true; pane: { pane_id: string; tab_id: string }; reused: boolean }
+  | { ok: true; pane: { pane_id: string }; reused: boolean }
   | { ok: false; code: string; error: unknown };
 
 /**

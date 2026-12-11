@@ -42,13 +42,14 @@ import type {
   Environment,
   EnvironmentSource,
   ExecOutput,
+  HcPlace,
   PrBackend,
   RunLimits,
   RunningSession,
 } from './environment.ts';
 import { containerHome, execFiles } from './container_files.ts';
 import { parseRunningOutput, RUNNING_SCRIPT } from './sessions.ts';
-import { isHerdrLaunch } from './herdr_bridge.ts';
+import { hcMachineName } from '@devc-tools/core/hc_names.ts';
 import type { HostShell } from './env_host.ts';
 import { resumeStart, runningStarts, startInDevcd } from './host_starts.ts';
 import { noGrantMessage } from './pr_review.ts';
@@ -82,15 +83,14 @@ export function parsePsLine(line: string): ListedContainer | null {
   };
 }
 
-/**
- * One `docker events --format '{{json .}}'` line, reduced to what discovery needs. `exec` is an
- * `exec_start`, with `command` the exec's entrypoint and args as Docker space-joins them.
- */
-export type ContainerEvent =
-  | { action: 'start' | 'die' | 'destroy'; id: string; localFolder: string }
-  | { action: 'exec'; id: string; localFolder: string; command: string };
+/** One `docker events --format '{{json .}}'` line, reduced to what discovery needs. */
+export type ContainerEvent = {
+  action: 'start' | 'die' | 'destroy';
+  id: string;
+  localFolder: string;
+};
 
-/** Parses one `docker events` JSON line; `null` for anything not a start, die, destroy or exec_start. */
+/** Parses one `docker events` JSON line; `null` for anything not a start, die or destroy. */
 export function parseEventLine(line: string): ContainerEvent | null {
   let ev: unknown;
   try {
@@ -111,15 +111,6 @@ export function parseEventLine(line: string): ContainerEvent | null {
   };
   if (Action === 'start' || Action === 'die' || Action === 'destroy') {
     return { action: Action, ...base };
-  }
-  // Docker reports an exec as `exec_start: <entrypoint> <args…>`.
-  const EXEC = 'exec_start:';
-  if (Action.startsWith(EXEC)) {
-    return {
-      action: 'exec',
-      ...base,
-      command: Action.slice(EXEC.length).trim(),
-    };
   }
   return null;
 }
@@ -168,25 +159,6 @@ export async function resolveConnection(
   }
 }
 
-/**
- * The absolute path of `herdr` in the container, or `''` when it has none. A login shell, because
- * the Agents Feature installs into `~/.local/bin`, which a plain `docker exec` PATH may not
- * include, and the same `bash -l` a pane's shell and `devc claude` get, so the `herdr` found is
- * the one on their `PATH`. This is the only Herdr-related exec that goes through a shell: every
- * later one runs the returned path directly.
- */
-export async function resolveHerdrPath(
-  info: ContainerInfo,
-  run: typeof runText = runText,
-): Promise<string> {
-  const { stdout } = await run(
-    'docker',
-    dockerExecArgv(info, { cmd: loginShellArgv('command -v herdr') }),
-  );
-  const path = stdout.trim().split('\n').pop()?.trim() ?? '';
-  return path.startsWith('/') ? path : '';
-}
-
 /** Lists devcontainers: the running ones, or with `all` the stopped ones too. */
 export async function listDevcontainers(
   all = false,
@@ -213,8 +185,6 @@ export interface ContainerHooks {
   onRemove(id: string): void;
   /** The set of stopped containers changed: see {@link Discovery.stopped}. */
   onStoppedChange(): void;
-  /** A `docker exec` started in a known devcontainer. */
-  onExec(id: string, command: string): void;
   onError(message: string): void;
   /** A listing (`docker ps`) finished, or failed: the sets reflect it. */
   onListed?(): void;
@@ -325,10 +295,6 @@ export class Discovery {
       'event=die',
       '--filter',
       'event=destroy',
-      // Execs too: how a Herdr server started after discovery is noticed (see
-      // `ContainerSession.herdrLaunched`).
-      '--filter',
-      'event=exec_start',
       '--format',
       '{{json .}}',
     ]);
@@ -339,9 +305,7 @@ export class Discovery {
     for await (const line of proc.lines) {
       const ev = parseEventLine(line);
       if (ev === null) continue;
-      if (ev.action === 'exec') {
-        if (this.#known.has(ev.id)) this.hooks.onExec(ev.id, ev.command);
-      } else {
+      {
         const record = { id: ev.id, localFolder: ev.localFolder };
         if (ev.action === 'start') {
           this.#setStopped(record, false);
@@ -455,7 +419,7 @@ async function dockerRunning(id: string): Promise<boolean> {
 export interface ContainerEnvDeps {
   /** How to reach the container: see {@link resolveConnection}. */
   resolve: (record: ContainerRecord) => Promise<ContainerInfo>;
-  /** `docker args…` as text: `herdr` lookups, a detached server start, `docker inspect`. */
+  /** `docker args…` as text: `docker inspect`. */
   runText: typeof runText;
   run: DockerRun;
   runInput: DockerRunInput;
@@ -477,6 +441,7 @@ export class ContainerEnvironment implements Environment {
   readonly kind = 'container' as const;
   readonly id: string;
   readonly localFolder: string;
+  readonly hc: HcPlace;
   readonly caps = { stop: true, down: true, containerPaths: true };
   readonly files: EnvFiles;
   readonly pr: PrBackend;
@@ -489,11 +454,15 @@ export class ContainerEnvironment implements Environment {
 
   constructor(
     record: ContainerRecord,
-    readonly herdrSession: string,
+    hcSession: string,
     deps: Partial<ContainerEnvDeps> = {},
   ) {
     this.id = record.id;
     this.localFolder = record.localFolder;
+    this.hc = {
+      session: hcSession,
+      machine: hcMachineName(record.localFolder),
+    };
     this.#deps = {
       resolve: resolveConnection,
       runText,
@@ -564,18 +533,6 @@ export class ContainerEnvironment implements Environment {
       );
   }
 
-  async runDetached(x: EnvExec): Promise<ExecOutput> {
-    const out = await this.#deps.runText(
-      'docker',
-      containerExecArgv(await this.info(), x, true),
-    );
-    return {
-      code: out.code,
-      stdout: new TextEncoder().encode(out.stdout),
-      stderr: out.stderr,
-    };
-  }
-
   async runLimited(x: EnvExec, limits: RunLimits): Promise<BridgeRun> {
     return runCapped(
       this.#deps.docker,
@@ -586,10 +543,6 @@ export class ContainerEnvironment implements Environment {
 
   loginShell(script: string, ...args: string[]): string[] {
     return loginShellArgv(script, ...args);
-  }
-
-  async herdrPath(): Promise<string> {
-    return resolveHerdrPath(await this.info(), this.#deps.runText);
   }
 
   /** Read once; not retried. */
@@ -681,7 +634,7 @@ export function containerPrBackend(opts: {
 
 /**
  * The devcontainers as an {@link EnvironmentSource}: {@link Discovery}'s running containers as
- * {@link ContainerEnvironment}s on Herdr session `session`, its stopped ones, and the CLI's own
+ * {@link ContainerEnvironment}s on herdr-core session `session` (each its own machine there), its stopped ones, and the CLI's own
  * start, stop and down.
  */
 export class ContainerSource implements EnvironmentSource {
@@ -691,7 +644,7 @@ export class ContainerSource implements EnvironmentSource {
   constructor(
     readonly session: string,
     private deps: Partial<ContainerEnvDeps> = {},
-    /** This machine's login shell: with it, a start runs in Herdr session `devcd`. */
+    /** This machine's login shell: with it, a start runs in herdr-core session `devcd`. */
     private hostShell: HostShell | null = null,
   ) {}
 
@@ -703,9 +656,6 @@ export class ContainerSource implements EnvironmentSource {
         ),
       onRemove: hooks.onRemove,
       onStoppedChange: hooks.onStoppedChange,
-      onExec: (id, command) => {
-        if (isHerdrLaunch(command)) hooks.onLaunch(id);
-      },
       onError: hooks.onError,
       onListed: () => hooks.onListed?.(),
     });
@@ -728,7 +678,7 @@ export class ContainerSource implements EnvironmentSource {
     return new ContainerEnvironment(record, this.session, this.deps);
   }
 
-  /** The folders whose start runs in Herdr session `devcd` now: a devc web launched mid-start. */
+  /** The folders whose start runs in herdr-core session `devcd` now: a devc web launched mid-start. */
   runningStarts(): Promise<string[]> {
     const home = Deno.env.get('HOME');
     return this.hostShell === null || home === undefined
@@ -747,7 +697,7 @@ export class ContainerSource implements EnvironmentSource {
       : resumeStart(home, localFolder, onLine);
   }
 
-  /** In Herdr session `devcd` when it can be (see `host_starts.ts`), else in devc web. */
+  /** In herdr-core session `devcd` when it can be (see `host_starts.ts`), else in devc web. */
   async startProject(
     localFolder: string,
     onLine: (line: string) => void,

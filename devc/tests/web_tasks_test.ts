@@ -361,11 +361,8 @@ Deno.test('isSessionAgentId: claude, copilot and pi, never opencode', () => {
 });
 
 Deno.test('a sent task reuses its pane only while it is in that container', () => {
-  const panes = [{ pane_id: 'p1', tab_id: 't1' }];
-  assertEquals(reusablePinnedPane(sent.last, 'c1', panes), {
-    pane_id: 'p1',
-    tab_id: 't1',
-  });
+  const panes = [{ pane_id: 'p1' }];
+  assertEquals(reusablePinnedPane(sent.last, 'c1', panes), { pane_id: 'p1' });
   assertEquals(reusablePinnedPane(sent.last, 'c1', []), null);
   assertEquals(reusablePinnedPane(sent.last, 'c2', panes), null);
   assertEquals(reusablePinnedPane(undefined, 'c1', panes), null);

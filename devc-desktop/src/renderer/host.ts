@@ -1,5 +1,5 @@
 // The host terminal page: devc web's tiles (`layout.js`, drawn by its `style.css`), each a pane of
-// the app's Herdr session (devc web's `host-terminal.js`, through `window.hostTerm`, the host preload), and
+// the app's herdr-core session (devc web's `host-terminal.js`, through `window.hostTerm`, the host preload), and
 // the Actions column beside them. Loaded from the app bundle in its own view; devc web cannot
 // reach it. It takes only code from devc web's checkout at build time, as the Containers pane does.
 // Closing a tile lets go of its pane, which keeps running; Close terminal… ends it. See
@@ -95,7 +95,7 @@ interface DrawerTerminal {
   removed: boolean;
   /** The pane is gone (ended, or it exited): a key makes a new one in its place. */
   gone: boolean;
-  /** The shell's title, as Herdr has it: **Close terminal…** names it. */
+  /** The shell's title, as herdr-core has it: **Close terminal…** names it. */
   title: string;
   /** The tab as last drawn, so a tick that changed nothing draws nothing. */
   shown: string;
@@ -152,7 +152,7 @@ function mountTerminal(tile: Tile): void {
     },
     onGone: (reason, wasAttached) => {
       t.gone = true;
-      // A pane from a saved layout that Herdr no longer has: the tile goes.
+      // A pane from a saved layout that herdr-core no longer has: the tile goes.
       if (!wasAttached) {
         queueMicrotask(() => tiling?.close(tile.id));
         return;
@@ -182,7 +182,7 @@ function unmountTerminal(tile: Tile): void {
   const id = t.term.paneId;
   terminals.delete(id);
   recent = recent.filter((r) => r !== id);
-  // Closing a tile lets go of its pane: it keeps running in Herdr.
+  // Closing a tile lets go of its pane: it keeps running in herdr-core.
   t.term.dispose(!t.removed);
   // After the layout has finished closing it.
   queueMicrotask(afterClose);
@@ -356,7 +356,7 @@ function saveLayout(): void {
   } catch { /* unavailable: the next start shows unshown panes */ }
 }
 
-/** Makes the tiling area, with the last run's tiles: their panes are reattached, if Herdr has them. */
+/** Makes the tiling area, with the last run's tiles: their panes are reattached, if herdr-core has them. */
 function ensureTiling(): Tiling {
   if (tiling !== null) return tiling;
   const made = createTiling($('root'), {
@@ -399,7 +399,7 @@ function ensureTiling(): Tiling {
 /** The empty tile area's **New terminal** button: shown while the drawer is open with no tiles. */
 function showEmpty(): void {
   $('empty').hidden = !(open && (tiling?.isEmpty() ?? true));
-  // Off (a debugging switch, no Herdr): the reason instead of the button.
+  // Off (a debugging switch, no herdr-core): the reason instead of the button.
   $('empty-new').hidden = refused !== null;
 }
 

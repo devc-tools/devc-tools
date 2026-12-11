@@ -1,12 +1,16 @@
 // The `devc web` page's connection to the server: the `/ws` socket (reconnecting, live reload,
 // the `/safe/` banner), the requests sent over it, and the server's data (containers, Herdr
-// snapshots, projects, pinned files, tasks, usage, devc-bridge status, the Jira config) with the
+// snapshots, projects, pinned files, tasks, usage, devc-bridge status, devc web's keep-awake, the Jira config) with the
 // lookups over it. The sidebar and the tiling area subscribe to the server's messages
 // (`onServerMessage`) once they are applied here. The protocol is specified in
 // `.plans/devc-web.md`.
 
 import { containerLabel, labelText, paneLabel, repoAt } from './lib/sidebar.js';
-import { parseBridgeStatus, parseUsage } from './lib/host_status.js';
+import {
+  parseBridgeStatus,
+  parseKeepawake,
+  parseUsage,
+} from './lib/host_status.js';
 import { childPath } from './lib/files.js';
 import { parseFilePinPanes, parsePinnedFiles } from './lib/pinned_files.js';
 import { parseDashboard } from './lib/dashboard.js';
@@ -162,7 +166,7 @@ export let tasks = [];
 export let sentTasks = [];
 /** Each pinned file's editor pane (pin id → pane_id), from `open_pinned` replies. */
 export const filePinPanes = loadFilePinPanes();
-/** Pending `request`/`start_session` ids → description, for error toasts. */
+/** Pending `request` ids → description, for error toasts. */
 export const pendingRequests = new Map();
 /**
  * Pending `new_shell` ids → the placement waiting on the new pane.
@@ -212,6 +216,8 @@ export const TILE_WINDOWS = windowsFromHash(location.hash);
 
 /** @type {{running: boolean, active: string[]} | null} The last `bridge_status`. */
 export let hostBridgeStatus = null;
+/** @type {'on' | 'off' | 'unavailable' | null} The last `keepawake`: devc web's own. */
+export let hostKeepawake = null;
 /** @type {import('./lib/host_status.js').UsageSource[] | null} The last `usage`. */
 export let hostUsage = null;
 /** @type {import('./lib/jira.js').JiraConfig | null} The last `jira`: the global config's. */
@@ -720,6 +726,9 @@ function applyMessage(msg) {
     }
     case 'bridge_status':
       hostBridgeStatus = parseBridgeStatus(msg);
+      break;
+    case 'keepawake':
+      hostKeepawake = parseKeepawake(msg);
       break;
     case 'usage':
       hostUsage = parseUsage(msg);

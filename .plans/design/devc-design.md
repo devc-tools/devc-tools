@@ -677,7 +677,7 @@ Commands:
   down     Remove the dev container for the current project
   prune    Remove devc-bridge key dirs and policies no container uses
   status   Show dev container status for the current project
-  web      Serve a browser UI for the Herdr sessions in running dev containers
+  web      Serve a browser UI for the terminals in running dev containers
   time     Show time spent by you and by agents, from devc web
   git      Push a repo's branch from the host, after seeing what goes out
 
@@ -1013,25 +1013,24 @@ Options:
 
 ## `web`
 
-Serve a browser UI for the Herdr sessions running inside every running devcontainer, on
+Serve a browser UI for the herdr-core terminals running inside every running devcontainer, on
 `127.0.0.1` only. Runs in the foreground until Ctrl-C and ignores PATH. Dispatched before the
 first-run global-config wizard: it needs no global config. See `devc/README.md` and
 `.plans/devc-web.md` for the protocol and security checks.
 
 ```text
-Usage: devc web [--port N] [--session NAME]
+Usage: devc web [--port N]
 
 Options:
   --port N        Port to listen on, on 127.0.0.1 (default: 48228)
-  --session NAME  Herdr session to use in each container (default: devc)
   -h, --help      Print help
 ```
 
 On a successful listen, stdout gets exactly one line,
 `devc web: http://127.0.0.1:<port>/#token=<token>`. A port in use or a bad flag value prints
 `devc web: <message>` to stderr and exits 1; `docker` missing from PATH prints
-`devc: docker not found on PATH` and exits 1. SIGINT/SIGTERM release every pane controller,
-close every bridge and exit 0.
+`devc: docker not found on PATH` and exits 1. SIGINT/SIGTERM close every terminal stream and
+core connection (the terminals keep running in herdr-core) and exit 0.
 
 Language intelligence in the file editor comes from language servers that run **inside the
 file's container**, behind one launcher per language that a language Feature installs

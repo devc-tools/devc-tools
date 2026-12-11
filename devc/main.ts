@@ -1,5 +1,6 @@
 import {
   attachToContainer,
+  connectionFor,
   type ContainerMount,
   downContainer,
   execInContainer,
@@ -94,6 +95,10 @@ import { openBrowser, openPath } from './web/browser.ts';
 import { parseTimeArgs, runTime } from './time.ts';
 import { gitPush, parseGitArgs, pushPlan } from './git_push.ts';
 import { runWebStartBody, WEB_START_SUBCOMMAND } from './web/host_starts.ts';
+import { defaultHcViaDeps, HC_VIA_SUBCOMMAND, runHcVia } from './hc_via.ts';
+import { pruneHcState } from './hc_machines.ts';
+import { listContainerFolders } from '@devc-tools/core/container.ts';
+import { setLogger } from '@devc-tools/core/log.ts';
 
 const subcommand = Deno.args[0];
 const KNOWN_COMMANDS = new Set(COMMANDS.map((c) => c.name));
@@ -112,10 +117,23 @@ if (subcommand === HERDR_SIDECAR_SUBCOMMAND) {
   await runHerdrSidecarBody();
 }
 
-// `devc web` self-execs with this hidden subcommand in a pane of Herdr session `devcd`, for a
+// `devc web` self-execs with this hidden subcommand in a terminal of herdr-core session `devcd`, for a
 // container start that outlives it (see `web/host_starts.ts`). Never returns.
 if (subcommand === WEB_START_SUBCOMMAND) {
   await runWebStartBody(Deno.args.slice(1));
+}
+
+// herdr-core reaches a devc container's machine through this hidden relay (see `hc_via.ts`):
+// its stdout is herdr-core's line to the container, so core's notices go to stderr. Never
+// returns.
+if (subcommand === HC_VIA_SUBCOMMAND) {
+  setLogger((_level, message) => console.error(message));
+  Deno.exit(
+    await runHcVia(
+      Deno.args.slice(1),
+      defaultHcViaDeps((f, id) => connectionFor(f, id)),
+    ),
+  );
 }
 
 /**
@@ -457,7 +475,7 @@ if (subcommand === 'git') {
   Deno.exit(await gitPush(gitArgs.folder, gitArgs.sha).catch(fail));
 }
 
-// `devc web`: the browser UI for the Herdr sessions in every running devcontainer. Runs until
+// `devc web`: the browser UI for the herdr-core terminals in every running devcontainer. Runs until
 // Ctrl-C. Like `init` and `config`, dispatched before the first-run global-config hook below: it
 // serves every container, not one project, and needs no folder roots.
 if (subcommand === 'web') {
@@ -837,16 +855,28 @@ if (subcommand === 'exec') {
   }
 }
 
-// `devc prune [--dry-run]`: remove devc-bridge key directories and policies that no container —
-// running or stopped — maps to any more. `devc down` removes its own; this is for the ones that
-// leaked (a container removed with `docker rm`, or by another tool).
+// `devc prune [--dry-run]`: remove devc-bridge key directories and policies, and devc's herdr-core
+// machines and state volumes, that no container — running or stopped — maps to any more. `devc
+// down` removes its own bridge files (not the herdr-core ones, which it keeps); this is for the
+// ones that leaked (a container removed with `docker rm`, or by another tool) and for those.
 if (subcommand === 'prune') {
   const dryRun = Deno.args.slice(1).includes('--dry-run');
   const stale = await pruneBridgeFiles(dryRun).catch(fail);
   for (const path of stale) {
     console.log(`${dryRun ? 'would remove' : 'removed'} ${path}`);
   }
-  if (stale.length === 0) console.log('Nothing to prune');
+  // herdr-core machines and state volumes of projects with no container (`hc_machines.ts`).
+  const folders = await listContainerFolders().catch(fail);
+  const hcLines = await pruneHcState(
+    dryRun,
+    folders,
+    Deno.env.get('HOME') ?? '',
+    Deno.env.get('PATH') ?? '',
+  ).catch(fail);
+  for (const line of hcLines) console.log(line);
+  if (stale.length === 0 && hcLines.length === 0) {
+    console.log('Nothing to prune');
+  }
   Deno.exit(0);
 }
 

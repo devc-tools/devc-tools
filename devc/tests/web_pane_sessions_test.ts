@@ -69,7 +69,7 @@ Deno.test('ResumeGate: concurrent resumes of one key run once and share its pane
     await started;
     return {
       ok: true,
-      pane: { pane_id: 'w1:p7', tab_id: 'w1' },
+      pane: { pane_id: 'm/t7' },
       reused: false,
     };
   };
@@ -79,12 +79,12 @@ Deno.test('ResumeGate: concurrent resumes of one key run once and share its pane
   release();
   assertEquals(await first, {
     ok: true,
-    pane: { pane_id: 'w1:p7', tab_id: 'w1' },
+    pane: { pane_id: 'm/t7' },
     reused: false,
   });
   assertEquals(await second, {
     ok: true,
-    pane: { pane_id: 'w1:p7', tab_id: 'w1' },
+    pane: { pane_id: 'm/t7' },
     reused: true,
   });
   await other;

@@ -1,14 +1,17 @@
 // Projects on this machine, the `host` kind of environment (`environment.ts`): a project folder
-// with its own Herdr session (`hostSessionName`), every command run directly, with no Docker.
+// with its own herdr-core session (`hcHostSession`), every command run directly, with no Docker.
 //
 // The PATH every command gets is a login shell's (see {@link HostShell}): devc-desktop started
-// from Finder has a bare environment, and a terminal's PATH is where `herdr`, `gh` and the agents
-// are. A project's files are read and written with Deno's FS calls rather than shell argv, since
-// `find -printf` and `mv -T` are GNU-only. {@link HostSource} finds the sessions by polling
-// `herdr session list --json`. See `.plans/devc-web-host-environments.md` § D3, D4.
+// from Finder has a bare environment, and a terminal's PATH is where `herdr-core`, `gh` and the
+// agents are. A project's files are read and written with Deno's FS calls rather than shell argv, since
+// `find -printf` and `mv -T` are GNU-only. {@link HostSource} finds the running projects by
+// polling their cores' sockets. See `.plans/devc-web-host-environments.md` § D3, D4 and
+// `.plans/devc-web-hc.md` C6.
 
-import { spawn as nodeSpawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { basename, join } from 'jsr:@std/path';
+import { connectHc, hcSocketPath } from '@devc-tools/core/hc.ts';
+import { hcHostSession } from '@devc-tools/core/hc_names.ts';
 import type { ContainerMount } from '@devc-tools/core/container.ts';
 import {
   type ByteProc,
@@ -25,8 +28,8 @@ import {
   type Environment,
   type EnvironmentSource,
   type ExecOutput,
+  type HcPlace,
   hostEnvironmentId,
-  hostSessionName,
   type PrBackend,
   type RunLimits,
   type RunningSession,
@@ -43,10 +46,9 @@ import {
   sortEntries,
 } from './files.ts';
 import { parseRunningOutput, RUNNING_PROBE } from './sessions.ts';
-import { START_SESSION_TRIES, START_SESSION_WAIT_MS } from './herdr_bridge.ts';
 import { hostBuiltins, hostPrBackend } from './pr_host.ts';
 
-/** How often {@link HostSource} lists the Herdr sessions. */
+/** How often {@link HostSource} looks for the projects' cores. */
 export const HOST_POLL_MS = 5000;
 
 /** How long one one-shot command may take before it is killed. */
@@ -63,34 +65,62 @@ export function loginShellFor(shell: string | undefined): string {
     : '/bin/sh';
 }
 
-/** The probe: prints the login shell's PATH, then where `herdr` is (if anywhere). */
-export const PROBE_SCRIPT = 'printf "%s\\n" "$PATH"; command -v herdr || true';
+/** The variables that say where herdr-core's sockets are, read from the login shell. */
+export const HC_ENV_VARS = [
+  'HC_SESSION',
+  'HC_SOCKET',
+  'XDG_RUNTIME_DIR',
+  'XDG_STATE_HOME',
+] as const;
+
+/**
+ * The probe: prints the login shell's PATH, then `E NAME=value` per set {@link HC_ENV_VARS},
+ * then where `herdr-core` is (if anywhere).
+ */
+export const PROBE_SCRIPT = 'printf "%s\\n" "$PATH"; for v in ' +
+  HC_ENV_VARS.join(' ') +
+  '; do eval "x=\\${$v-}"; [ -n "$x" ] && printf "E %s=%s\\n" "$v" "$x"; done; ' +
+  'command -v herdr-core || true';
 
 /** What the login-shell probe found. */
 export interface ShellProbe {
   shell: string;
   path: string;
   /** Absolute, or `''` when there is none. */
-  herdrPath: string;
+  hcPath: string;
+  /** {@link HC_ENV_VARS} as the login shell has them. */
+  hcEnv: Record<string, string>;
 }
 
-/** {@link PROBE_SCRIPT}'s output: line 1 the PATH, the last line `herdr` when absolute. */
+/**
+ * {@link PROBE_SCRIPT}'s output: line 1 the PATH, `E` lines the herdr-core variables, the last
+ * line `herdr-core` when absolute; else `fallbackHc` when that exists (`~/.local/bin/herdr-core`).
+ */
 export function parseProbe(
   stdout: string,
   fallbackPath: string,
-): { path: string; herdrPath: string } {
+  fallbackHc = '',
+): { path: string; hcPath: string; hcEnv: Record<string, string> } {
   const lines = stdout.split('\n').map((l) => l.trim()).filter((l) => l);
   const path = lines[0] ?? '';
   const last = lines.length > 1 ? lines[lines.length - 1] : '';
+  const hcEnv: Record<string, string> = {};
+  for (const line of lines.slice(1)) {
+    const m = /^E ([A-Z_]+)=(.*)$/.exec(line);
+    if (m && (HC_ENV_VARS as readonly string[]).includes(m[1])) {
+      hcEnv[m[1]] = m[2];
+    }
+  }
   return {
     path: path.includes('/') ? path : fallbackPath,
-    herdrPath: last.startsWith('/') ? last : '',
+    hcPath: last.startsWith('/') ? last : fallbackHc,
+    hcEnv,
   };
 }
 
 /**
  * This machine's login shell, probed once and again on each {@link refresh}: the PATH every host
- * command runs with, and the `herdr` on it. Shared by {@link HostSource} and its environments.
+ * command runs with, and the `herdr-core` on it. Shared by {@link HostSource} and its environments.
  */
 export class HostShell {
   readonly shell: string;
@@ -125,12 +155,38 @@ export class HostShell {
         }).output();
         stdout = new TextDecoder().decode(out.stdout);
       } catch { /* no shell, or a slow profile: devc web's own PATH */ }
-      const found = { shell: this.shell, ...parseProbe(stdout, fallback) };
+      const home = Deno.env.get('HOME');
+      const local = home ? `${home}/.local/bin/herdr-core` : '';
+      const found = {
+        shell: this.shell,
+        ...parseProbe(
+          stdout,
+          fallback,
+          local && existsSync(local) ? local : '',
+        ),
+      };
       this.#last = found;
       return found;
     })();
     this.#probe = probe;
     return probe;
+  }
+
+  /**
+   * The environment herdr-core commands and socket lookups go by: devc web's own, then the login
+   * shell's herdr-core variables and PATH.
+   */
+  hcEnv(p: ShellProbe): Record<string, string> {
+    return { ...Deno.env.toObject(), ...p.hcEnv, PATH: p.path };
+  }
+
+  /** Where core `session`'s socket is, by {@link hcEnv}. */
+  socketPath(p: ShellProbe, session: string): string {
+    return hcSocketPath(session, this.hcEnv(p), {
+      platform: Deno.build.os,
+      uid: Deno.uid() ?? 0,
+      home: Deno.env.get('HOME') ?? '/',
+    });
   }
 
   /** `[shell, '-lc', script, ...args]`. */
@@ -411,19 +467,18 @@ export function parseWorktreeList(text: string): string[] {
 export class HostEnvironment implements Environment {
   readonly kind = 'host' as const;
   readonly id: string;
-  readonly herdrSession: string;
+  readonly hc: HcPlace;
   readonly caps = { stop: true, down: false, containerPaths: false };
   readonly files = hostFiles();
   readonly pr: PrBackend;
 
   constructor(
     readonly localFolder: string,
-    base: string,
     private shell: HostShell,
     opts: { home?: string; builtins?: () => Promise<string> } = {},
   ) {
     this.id = hostEnvironmentId(localFolder);
-    this.herdrSession = hostSessionName(base, localFolder);
+    this.hc = { session: hcHostSession(localFolder), machine: null };
     const home = opts.home ?? Deno.env.get('HOME') ?? '.';
     this.pr = hostPrBackend({
       env: this,
@@ -457,29 +512,6 @@ export class HostEnvironment implements Environment {
     return hostRun(x, this.localFolder, this.#path(), input);
   }
 
-  /** Spawned on its own (detached, stdio ignored, not waited for): it outlives devc web. */
-  async runDetached(x: EnvExec): Promise<ExecOutput> {
-    await this.shell.current();
-    const { cwd, env } = this.#opts(x);
-    return await new Promise<ExecOutput>((resolve) => {
-      const child = nodeSpawn(x.cmd[0], x.cmd.slice(1), {
-        cwd,
-        env: { ...Deno.env.toObject(), ...env },
-        detached: true,
-        stdio: 'ignore',
-      });
-      child.once('spawn', () => {
-        child.unref();
-        resolve({ code: 0, stdout: new Uint8Array(), stderr: '' });
-      });
-      child.once(
-        'error',
-        (e) =>
-          resolve({ code: 127, stdout: new Uint8Array(), stderr: String(e) }),
-      );
-    });
-  }
-
   async runLimited(x: EnvExec, limits: RunLimits): Promise<BridgeRun> {
     await this.shell.current();
     return runCapped(x.cmd[0], x.cmd.slice(1), limits, this.#opts(x));
@@ -487,10 +519,6 @@ export class HostEnvironment implements Environment {
 
   loginShell(script: string, ...args: string[]): string[] {
     return this.shell.argv(script, ...args);
-  }
-
-  async herdrPath(): Promise<string> {
-    return (await this.shell.current()).herdrPath;
   }
 
   home(): Promise<string | null> {
@@ -536,43 +564,63 @@ export class HostEnvironment implements Environment {
 // The source
 // ---------------------------------------------------------------------------------------------
 
-/** One `herdr session list --json` session. */
-export interface HerdrSessionInfo {
-  name: string;
-  running: boolean;
-  sessionDir: string;
+/** How long a host project's core may take to answer after `server start`. */
+export const CORE_START_MS = 15_000;
+
+/** How a {@link HostSource} looks at a project's core; tests replace it. */
+export interface HostCoreDeps {
+  /** Whether core `session`'s socket answers. */
+  answers(probe: ShellProbe, session: string): Promise<boolean>;
+  /** Whether core `session` has state on this machine (it ran here before). */
+  exists(probe: ShellProbe, session: string): boolean;
+  /** `herdr-core server start|stop` for `session`, in `cwd`; its exit and stderr. */
+  server(
+    probe: ShellProbe,
+    session: string,
+    verb: 'start' | 'stop',
+    cwd: string,
+  ): Promise<{ code: number; stderr: string }>;
 }
 
-/** `herdr session list --json`'s sessions by name; null for a malformed answer. */
-export function parseSessionList(
-  text: string,
-): Map<string, HerdrSessionInfo> | null {
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  const sessions = (data as { sessions?: unknown } | null)?.sessions;
-  if (!Array.isArray(sessions)) return null;
-  const out = new Map<string, HerdrSessionInfo>();
-  for (const s of sessions) {
-    if (typeof s !== 'object' || s === null) continue;
-    const { name, running, session_dir } = s as Record<string, unknown>;
-    if (typeof name !== 'string' || typeof running !== 'boolean') continue;
-    out.set(name, {
-      name,
-      running,
-      sessionDir: typeof session_dir === 'string' ? session_dir : '',
-    });
-  }
-  return out;
+/** The real {@link HostCoreDeps}, through `shell`. */
+export function hostCoreDeps(shell: HostShell): HostCoreDeps {
+  return {
+    answers: async (probe, session) => {
+      try {
+        const conn = await connectHc(shell.socketPath(probe, session));
+        conn.close();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    exists: (probe, session) => {
+      const env = shell.hcEnv(probe);
+      const state = env.XDG_STATE_HOME ||
+        `${Deno.env.get('HOME') ?? '/'}/.local/state`;
+      return existsSync(`${state}/herdr-core/${session}`);
+    },
+    server: async (probe, session, verb, cwd) => {
+      if (probe.hcPath === '') return { code: 127, stderr: 'no herdr-core' };
+      const out = await hostRun(
+        { cmd: [probe.hcPath, 'server', verb], env: { HC_SESSION: session } },
+        cwd,
+        probe.path,
+      );
+      return { code: out.code, stderr: out.stderr };
+    },
+  };
 }
+
+/** The message for a machine without `herdr-core` (D5's install line). */
+export const NO_HC_MESSAGE =
+  "herdr-core is not installed on this machine (not on your login shell's PATH or in " +
+  '~/.local/bin). Install it: curl -fsSL https://releases.herdr.dev/core/install.sh | sh';
 
 /**
  * The projects on this machine as an {@link EnvironmentSource}. `candidates` are the folders
- * whose effective environment is `host`; each whose Herdr session runs is an environment, one
- * listed but not running is stopped. Polled every {@link HOST_POLL_MS}, and on {@link refresh}.
+ * whose effective environment is `host`; each whose core (`hcHostSession`) answers is an
+ * environment, one with state but no answer is stopped. Polled every {@link HOST_POLL_MS}, and on {@link refresh}.
  */
 export class HostSource implements EnvironmentSource {
   readonly kind = 'host' as const;
@@ -582,23 +630,22 @@ export class HostSource implements EnvironmentSource {
   #stopped = new Map<string, { id: string; localFolder: string }>();
   #timer: ReturnType<typeof setInterval> | undefined;
   #queue: Promise<void> = Promise.resolve();
-  #lastError = '';
+  readonly #core: HostCoreDeps;
   readonly #opts: {
-    session: string;
     candidates: () => string[];
     pollMs: number;
     home?: string;
   };
 
   constructor(opts: {
-    /** The `--session` base: see `hostSessionName`. */
-    session: string;
     candidates: () => string[];
     shell?: HostShell;
     pollMs?: number;
     home?: string;
+    core?: HostCoreDeps;
   }) {
     this.shell = opts.shell ?? new HostShell();
+    this.#core = opts.core ?? hostCoreDeps(this.shell);
     this.#opts = { pollMs: HOST_POLL_MS, ...opts };
   }
 
@@ -624,34 +671,12 @@ export class HostSource implements EnvironmentSource {
   environment(record: { localFolder: string }): HostEnvironment {
     return new HostEnvironment(
       record.localFolder,
-      this.#opts.session,
       this.shell,
       this.#opts.home !== undefined ? { home: this.#opts.home } : {},
     );
   }
 
-  /** The Herdr sessions, or null (no `herdr`, or a failed or malformed answer). */
-  async #list(): Promise<Map<string, HerdrSessionInfo> | null> {
-    const probe = await this.shell.current();
-    if (probe.herdrPath === '') return null;
-    const out = await hostRun(
-      { cmd: [probe.herdrPath, 'session', 'list', '--json'] },
-      '/',
-      probe.path,
-    );
-    if (out.code !== 0) {
-      const message = `herdr session list: ${
-        out.stderr.trim() || `exit ${out.code}`
-      }`;
-      if (message !== this.#lastError) this.#hooks?.onError(message);
-      this.#lastError = message;
-      return null;
-    }
-    this.#lastError = '';
-    return parseSessionList(new TextDecoder().decode(out.stdout));
-  }
-
-  /** Lists the sessions again, one listing at a time. */
+  /** Looks again, one look at a time. */
   refresh(): Promise<void> {
     const next = this.#queue.then(() => this.#refreshOnce());
     this.#queue = next.catch(() => {});
@@ -659,17 +684,20 @@ export class HostSource implements EnvironmentSource {
   }
 
   async #refreshOnce(): Promise<void> {
-    const listing = await this.#list();
+    const probe = await this.shell.current();
     const hooks = this.#hooks;
     if (hooks === null) return;
     const running = new Map<string, string>();
     const stopped = new Map<string, { id: string; localFolder: string }>();
     for (const folder of new Set(this.#opts.candidates())) {
-      const s = listing?.get(hostSessionName(this.#opts.session, folder));
+      const session = hcHostSession(folder);
       const id = hostEnvironmentId(folder);
-      if (s?.running) running.set(id, folder);
-      else if (s) stopped.set(id, { id, localFolder: folder });
+      if (await this.#core.answers(probe, session)) running.set(id, folder);
+      else if (this.#core.exists(probe, session)) {
+        stopped.set(id, { id, localFolder: folder });
+      }
     }
+    if (this.#hooks !== hooks) return;
     for (const id of [...this.#known.keys()]) {
       if (running.has(id)) continue;
       this.#known.delete(id);
@@ -681,84 +709,52 @@ export class HostSource implements EnvironmentSource {
       hooks.onStoppedChange();
     }
     for (const [id, folder] of running) {
-      if (this.#known.has(id)) {
-        // A server that came back between two listings: a `no-session` card reconnects.
-        hooks.onLaunch(id);
-        continue;
-      }
-      const env = new HostEnvironment(
-        folder,
-        this.#opts.session,
-        this.shell,
-        this.#opts.home !== undefined ? { home: this.#opts.home } : {},
-      );
+      if (this.#known.has(id)) continue;
+      const env = this.environment({ localFolder: folder });
       this.#known.set(id, env);
       hooks.onAdd(env);
     }
   }
 
   /**
-   * `herdr --session <name> server`, detached, in the folder, then waits for the listing to show
-   * it running. Throws when there is no `herdr`, or with the server log's tail when it doesn't
-   * come up.
+   * `herdr-core server start` for the project's core, in the folder, then waits for it to answer.
+   * Throws when there is no `herdr-core`, or when it doesn't come up.
    */
   async startProject(
     localFolder: string,
     onLine: (line: string) => void,
   ): Promise<void> {
     const probe = await this.shell.refresh();
-    if (probe.herdrPath === '') {
-      throw new Error(
-        "herdr is not installed on this machine (not on your login shell's PATH)",
-      );
-    }
-    const name = hostSessionName(this.#opts.session, localFolder);
-    const env = new HostEnvironment(
-      localFolder,
-      this.#opts.session,
-      this.shell,
-    );
-    onLine(`herdr --session ${name} server`);
-    const out = await env.runDetached({
-      cmd: [probe.herdrPath, '--session', name, 'server'],
-      cwd: localFolder,
-    });
+    if (probe.hcPath === '') throw new Error(NO_HC_MESSAGE);
+    const session = hcHostSession(localFolder);
+    onLine(`HC_SESSION=${session} herdr-core server start`);
+    const out = await this.#core.server(probe, session, 'start', localFolder);
     if (out.code !== 0) {
-      throw new Error(out.stderr.trim() || 'starting the Herdr server failed');
+      throw new Error(out.stderr.trim() || 'starting herdr-core failed');
     }
-    let last: HerdrSessionInfo | undefined;
-    for (let i = 0; i < START_SESSION_TRIES; i++) {
-      last = (await this.#list())?.get(name);
-      if (last?.running) {
+    const until = Date.now() + CORE_START_MS;
+    while (Date.now() < until) {
+      if (await this.#core.answers(probe, session)) {
         await this.refresh();
         return;
       }
-      await new Promise((r) => setTimeout(r, START_SESSION_WAIT_MS));
+      await new Promise((r) => setTimeout(r, 300));
     }
-    const seconds = Math.round(
-      START_SESSION_TRIES * START_SESSION_WAIT_MS / 1000,
-    );
-    const log = last?.sessionDir
-      ? await Deno.readTextFile(join(last.sessionDir, 'herdr-server.log'))
-        .then((t) => t.trimEnd().split('\n').slice(-10).join('\n'), () => '')
-      : '';
     await this.refresh();
-    throw new Error(`Herdr didn't come up in ${seconds}s.\n${log}`.trimEnd());
+    throw new Error(
+      `herdr-core didn't answer in ${Math.round(CORE_START_MS / 1000)}s.`,
+    );
   }
 
-  /** `herdr session stop <name>`; `false` when it was not running. */
+  /** `herdr-core server stop` for the project's core; `false` when it was not running. */
   async stopProject(localFolder: string): Promise<boolean> {
-    const name = hostSessionName(this.#opts.session, localFolder);
+    const session = hcHostSession(localFolder);
     const probe = await this.shell.current();
-    if (!(await this.#list())?.get(name)?.running) return false;
-    const out = await hostRun(
-      { cmd: [probe.herdrPath, 'session', 'stop', name] },
-      '/',
-      probe.path,
-    );
+    if (!(await this.#core.answers(probe, session))) return false;
+    const out = await this.#core.server(probe, session, 'stop', '/');
     await this.refresh();
     if (out.code !== 0) {
-      throw new Error(out.stderr.trim() || `stopping ${name} failed`);
+      throw new Error(out.stderr.trim() || `stopping ${session} failed`);
     }
     return true;
   }

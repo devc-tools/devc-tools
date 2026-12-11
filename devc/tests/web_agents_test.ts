@@ -1,6 +1,6 @@
 import { assert, assertEquals } from 'jsr:@std/assert';
 import { AGENT_COMMANDS, isAgentId } from '../web/agents.ts';
-import { commandInstalled, type HerdrTarget } from '../web/herdr_bridge.ts';
+import { EnvTerminals, HcHub } from '../web/hc_terminals.ts';
 import { ContainerEnvironment, type DockerRun } from '../web/containers.ts';
 import { parseClientMessage } from '../web/protocol.ts';
 import {
@@ -9,21 +9,24 @@ import {
   terminalIconKind,
 } from '../web/static/lib/agent_icons.js';
 
-/** Container `c1`'s Herdr target, its docker runs going to `run`. */
-const targetOf = (run: DockerRun): HerdrTarget => ({
-  env: new ContainerEnvironment({ id: 'c1', localFolder: '/src/app' }, 'devc', {
-    resolve: () =>
-      Promise.resolve({
-        containerId: 'c1',
-        remoteUser: 'vscode',
-        remoteWorkspaceFolder: '/workspaces/app',
-        remoteEnv: {},
-      }),
-    run,
-  }),
-  herdrPath: '/usr/local/bin/herdr',
-  session: 'devc',
-});
+/** Container `c1`'s terminals, its docker runs going to `run`. */
+const targetOf = (run: DockerRun): EnvTerminals =>
+  new EnvTerminals(
+    new ContainerEnvironment({ id: 'c1', localFolder: '/src/app' }, 'default', {
+      resolve: () =>
+        Promise.resolve({
+          containerId: 'c1',
+          remoteUser: 'vscode',
+          remoteWorkspaceFolder: '/workspaces/app',
+          remoteEnv: {},
+        }),
+      run,
+    }),
+    new HcHub({} as never),
+    {} as never,
+  );
+const commandInstalled = (t: EnvTerminals, command: string) =>
+  t.installed(command);
 
 Deno.test('isAgentId: the four agents, nothing else', () => {
   for (const id of ['claude', 'copilot', 'pi', 'opencode']) {
@@ -71,7 +74,7 @@ Deno.test('parseClientMessage: open_tab takes a known agent, only without reuse'
   }
 });
 
-Deno.test('commandInstalled: command -v in a login shell, the command as an argument', async () => {
+Deno.test('installed: command -v in a login shell, the command as an argument', async () => {
   const calls: string[][] = [];
   const run = (code: number): DockerRun => (args) => {
     calls.push(['docker', ...args]);
@@ -95,7 +98,7 @@ Deno.test('commandInstalled: command -v in a login shell, the command as an argu
   ]);
 });
 
-Deno.test('commandInstalled: docker failing to run counts as not installed', async () => {
+Deno.test('installed: docker failing to run counts as not installed', async () => {
   const run = () => Promise.reject(new Error('no docker'));
   assert(!(await commandInstalled(targetOf(run), 'claude')));
 });

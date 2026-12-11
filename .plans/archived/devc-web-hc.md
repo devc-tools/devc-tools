@@ -2,12 +2,13 @@
 
 Move devc web's and devc-desktop's terminals, panes and agent status from the Herdr TUI (`herdr`
 servers, `remote-api-bridge`, `terminal session control`) to herdr-core (`hc`). Design decision
-5 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md). Every contract below comes
-from the survey, [design/herdr-core-api.md](design/herdr-core-api.md) (read it first: § 2 client
+5 in [design/devc-web-sandboxes.md](../design/devc-web-sandboxes.md). Every contract below comes
+from the survey, [design/herdr-core-api.md](../design/herdr-core-api.md) (read it first: § 2 client
 access, § 4 attach and events, § 5 status), and the user's decisions in its **§ 8**, which this
 plan builds and does not reopen.
 
-**Status: ready** (2026-12-10). D1–D5 below were decided with the user the same day.
+**Status: done** (2026-12-10; phases A–D committed). D1–D5 below were decided with the user the
+same day. The host checks at the end are the user's, on the Mac.
 
 > **Implementing agent:**
 >
@@ -69,51 +70,51 @@ plan builds and does not reopen.
 
 ### Phase A — foundations (no visible change; commit)
 
-- [ ] `devc-core/hc.ts`: the client (C1), with tests (codec, event reducer, connection logic over
+- [x] `devc-core/hc.ts`: the client (C1), with tests (codec, event reducer, connection logic over
       an in-memory duplex; no socket in tests)
-- [ ] Names (C2): machine and session name functions, pure, tested
-- [ ] `devc __hc-via` relay (C3), with tests of its argv and failure messages
-- [ ] Container contributions (C5): login-env file and state volume mounts in
+- [x] Names (C2): machine and session name functions, pure, tested
+- [x] `devc __hc-via` relay (C3), with tests of its argv and failure messages
+- [x] Container contributions (C5): login-env file and state volume mounts in
       `devcContributions`; the login-env writer; devc-config Feature 0.2.0 (state dir, link,
       zshenv hook); `DEVC_CONFIG_FEATURE` pin bumped (the workflow guard keeps them in step)
-- [ ] Machine lifecycle (C4): the pure decision function and its runner, tested; `devc prune`
+- [x] Machine lifecycle (C4): the pure decision function and its runner, tested; `devc prune`
       sweeps orphaned machines and volumes (D2), with `--dry-run` and its help text
 
 ### Phase B — devc web (tell the user first; commit)
 
-- [ ] `Environment` (C6): herdr-core fields replace the Herdr TUI ones, in `environment.ts`,
+- [x] `Environment` (C6): herdr-core fields replace the Herdr TUI ones, in `environment.ts`,
       `containers.ts`, `env_host.ts`
-- [ ] Per-environment terminals (C7): replace `herdr_bridge.ts`'s `ContainerSession` and its
+- [x] Per-environment terminals (C7): replace `herdr_bridge.ts`'s `ContainerSession` and its
       lifecycle/status connections; `SessionHooks` consumers in `server.ts` keep working on the
       translated panes; the leader runs C4
-- [ ] Attach streams (C8) replace `controllers.ts`
-- [ ] Starts and actions (C9): every `pane.*` / `tab.*` / `workspace.*` / `agent.prompt` call in
+- [x] Attach streams (C8) replace `controllers.ts`
+- [x] Starts and actions (C9): every `pane.*` / `tab.*` / `workspace.*` / `agent.prompt` call in
       `server.ts`, `herdr_workspaces.ts` (removed), `host_starts.ts` (`devcd` core session)
-- [ ] Running agents (C10): `sessions.ts` scripts, `pane_sessions.ts`, `RunningSession`
-- [ ] Protocol (C8): `protocol.ts` and its tests; the spec table in
+- [x] Running agents (C10): `sessions.ts` scripts, `pane_sessions.ts`, `RunningSession`
+- [x] Protocol (C8): `protocol.ts` and its tests; the spec table in
       `.plans/archived/devc-web.md` § "Browser ⇄ server WebSocket protocol"
-- [ ] Page: `renderer.js` as an emulator; tiles and host terminal pages on `output`; scroll,
+- [x] Page: `renderer.js` as an emulator; tiles and host terminal pages on `output`; scroll,
       mouse (`term_mouse.js`) and selection client-side; container states (C12); no
       `start_session`
-- [ ] Remove the Herdr TUI path from devc web (design § 6, except `devc herdr` and its sidecar)
+- [x] Remove the Herdr TUI path from devc web (design § 6, except `devc herdr` and its sidecar)
 
 ### Phase C — devc-desktop (commit)
 
-- [ ] `devc-desktop/src/main/herdr.ts` replaced by an hc-based module on the shared client (C11),
+- [x] `devc-desktop/src/main/herdr.ts` replaced by an hc-based module on the shared client (C11),
       session `devca-<hex10>`
-- [ ] IPC and preload (`host-term:*`, `window.hostTerm`, `window.devcHost`): output bytes instead
+- [x] IPC and preload (`host-term:*`, `window.hostTerm`, `window.devcHost`): output bytes instead
       of frames; no scroll/mouse/selection commands (C11)
-- [ ] Host-tile facts relay unchanged in shape, read from the app's core
-- [ ] devc-desktop tests; `build.mjs` alias for the shared client
+- [x] Host-tile facts relay unchanged in shape, read from the app's core
+- [x] devc-desktop tests; `build.mjs` alias for the shared client
 
 ### Phase D — tidy (commit)
 
-- [ ] Docs: `devc/README.md` (devc web needs herdr-core on the Mac; how containers appear in the
+- [x] Docs: `devc/README.md` (devc web needs herdr-core on the Mac; how containers appear in the
       Herdr app), devc-config Feature README, `.plans/design/devc-design.md` if it names Herdr
       TUI sessions for devc web
-- [ ] [devc-web-host-keepawake](devc-web-host-keepawake.md): re-point its touchpoints to C7's
+- [x] [devc-web-host-keepawake](devc-web-host-keepawake.md): re-point its touchpoints to C7's
       `onAgentStatus` source (a note in that plan, no code)
-- [ ] Host checks below handed to the user
+- [x] Host checks below handed to the user
 
 ## Existing touchpoints
 
@@ -364,7 +365,7 @@ again.
 `devcContributions` gains, for every container devc starts (`projectKey` = `merged_config.ts`'s
 key):
 
-- **Login environment:** bind `~/.cache/devc/<projectKey>/login-env.sh` (host) →
+- **Login environment:** bind `~/.cache/devc/projects/<projectKey>/login-env.sh` (host, beside the merged config) →
   `/etc/profile.d/devc-env.sh`, read-only. Created empty before `up`; rewritten **in place**
   (same inode) after `up` (`startContainer`'s `afterUp`) and whenever devc web resolves a
   connection (`connectionFor`). Content: a comment line, then `export K='v'` (POSIX-quoted) for
@@ -545,6 +546,27 @@ No `.gitignore` changes (nothing generated in the repo).
 - The page without a server: agent-browser with a fake WebSocket delivering `output` bytes
   (devc-web skill), checking scrollback, mouse-mode programs and `input_auto`.
 
+## Implementation notes (2026-12-10)
+
+- **Deviations from the contracts.** `RunningSession` (C10) keeps `hcSession` beside
+  `terminal`, so a host project's running agents are matched to its own core session only.
+  `open` sends no display facts (C8's optional `display`): the core's defaults apply. The
+  `devc web --session NAME` flag is still parsed and ignored (documented as such), so existing
+  argument lists (devc-desktop's `desktopWebArgs`) keep working; removing it is the user's call.
+- **devc-desktop** speaks devc-core's client through `src/main/hc_host.ts` (`HostCore`); the
+  `devc-core` alias is in `build.mjs`, the tests' loader and `tsconfig.json`.
+- **Checked in the devcontainer:** devc (`deno task check`, `deno task test`: 1265 passed),
+  devc-desktop (`tsc`, `npm test`: 76 passed, `npm run bundle`), devc-core (`deno test`: the
+  two failures that predate this plan, `default_config_test` materialized and `git_dirs`
+  `cliWorktreeMounts`; `npm run check`, `portability-check`), root `deno fmt --check`,
+  `tests/workflow_guards_test.sh`. End to end against a real herdr-core 0.1.23 session (not the
+  user's): `EnvTerminals` + `StreamManager` (start, type, output, `foreground_cwd`, close →
+  `pane_closed`, removed) and devc-desktop's `HostCore` (shell, attach, input, output, busy,
+  close). devc-core's `npm run build` could not run here (its `node_modules` holds the Mac's
+  esbuild); the same bundle built with Linux esbuild. Not done here: the agent-browser page
+  check with a fake WebSocket, and devc web from the checkout with a stub `docker`; the host
+  checks below cover the page live.
+
 ## Host checks (Mac, for the user)
 
 1. devc web finds the default core the Herdr app uses (G1); `no-hc` shows the hint when
@@ -562,3 +584,9 @@ No `.gitignore` changes (nothing generated in the repo).
 7. devc-desktop: drawer and `/main` host tiles draw, type, resize; host-tile tabs show status.
 8. Two devc web servers (CLI + desktop): one machine per project (only the leader adds).
 9. A long home path: session names fit (C2).
+10. Rebuild devc-desktop (`npm ci` on the Mac, then `npm run build:mac`) and update `devc`; the
+    Containers pane's protocol check passes, and the drawer bundles the new page.
+11. In a browser: scrollback, selection and copy (incl. **Copy as one line** and quote bars),
+    mouse-mode programs (vim, an agent TUI), `input_auto` replies, focus → an agent's finished
+    turn seen, the editor tile, the orchestrator panel, Send task, and a `devcd` start followed
+    across a devc web restart.

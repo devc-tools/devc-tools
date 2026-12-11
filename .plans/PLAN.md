@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc-sbx installable, then devc web on devc-sbx" below in order: devc-sbx is installable ([devc-sbx-install](archived/devc-sbx-install.md) done, 2026-12-10; its release-side checks wait for the first release), devc web work next. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
+Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc-sbx installable, then devc web on devc-sbx" below in order: devc-sbx is installable ([devc-sbx-install](archived/devc-sbx-install.md) done, 2026-12-10; its release-side checks wait for the first release), and devc web runs on herdr-core ([devc-web-hc](archived/devc-web-hc.md) done, 2026-12-10; its host checks are the user's), and devc web keeps the Mac awake while agents work ([devc-web-host-keepawake](archived/devc-web-host-keepawake.md) done, 2026-12-10; its host check is the user's); devc-sbx-json-surface next. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -23,25 +23,21 @@ installable; devc web uses it as a program; Herdr moves to herdr-core everywhere
 stays as it is for devc containers. **Order (2026-12-10): first what makes devc-sbx
 installable on its own; devc web work after.**
 
+devc web on herdr-core: done — [devc-web-hc](archived/devc-web-hc.md) (2026-12-10; see
+Completed). devc web's own keep-awake: done —
+[devc-web-host-keepawake](archived/devc-web-host-keepawake.md) (2026-12-10; see Completed).
+
 devc-sbx standalone: done — [devc-sbx-install](archived/devc-sbx-install.md) (2026-12-10; see
 Completed).
 
 devc web:
 
-1. [devc-web-hc](devc-web-hc.md) — **ready** (2026-12-10; D1–D5 decided). devc web
-   and devc-desktop on herdr-core, from [design/herdr-core-api.md](design/herdr-core-api.md)
-   § 8: containers as machines on the Mac's default core through `devc __hc-via`, today's
-   Herdr TUI sessions as herdr-core sessions one to one (short names), the page's renderer an
-   emulator on raw output. Four phases, a commit each; tell the user before phase B.
-2. [devc-web-host-keepawake](devc-web-host-keepawake.md) — **after 1** (defaults D1–D5). The
-   leader devc web server also runs `caffeinate` while any agent is working, from herdr-core's
-   agent status, covering sandboxes and host projects; the bridge's keep-awake is unchanged.
-3. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready** (its prerequisite
+1. [devc-sbx-json-surface](devc-sbx-json-surface.md) — **ready** (its prerequisite
    [devc-sbx-github-profiles](archived/devc-sbx-github-profiles.md) is done, 2026-12-10: its
    `githubRepos` may hold `owner/<prefix>*` patterns). `devc-sbx ls --json` and
    `devc-sbx connection [NAME]`, versioned JSON for devc web.
-4. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 1 and 3; its third
-   prerequisite, devc-sbx-install, is done). The
+2. [devc-web-sandboxes](devc-web-sandboxes.md) — **not ready** (after 1; its other
+   prerequisites, devc-web-hc and devc-sbx-install, are done). The
    `sandbox` environment kind: discovery by label, exec via `devc-sbx connection`, in-sandbox
    git status, PR recipes and `git push` through the proxy.
 
@@ -278,6 +274,34 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   Host shell I/O never goes through devc web's server.
 
 ### Completed
+
+- [devc-web-host-keepawake](archived/devc-web-host-keepawake.md) (2026-12-10): devc web keeps
+  the Mac awake while agents work, for every environment kind (sandboxes and host projects have
+  no devc-bridge). New `devc/web/keepawake.ts` (`HostKeepawake`, injected clock and spawn) tracks
+  working panes from herdr-core's agent status; the leader server runs
+  `caffeinate -dims -w <pid>` while any pane is `working` and for 5 minutes after, and writes
+  `~/.config/devc/keepawake.json`, which every server watches and sends as a new `keepawake`
+  message (`on` / `off` / `unavailable`; non-darwin never spawns). The host status strip shows
+  one `☕ awake` when devc-bridge or devc web holds it, naming which. devc-bridge's keep-awake is
+  unchanged. Host check for the user: with devc web on the Mac, an agent turn in a sandbox or
+  host project shows `caffeinate` in `pmset -g assertions` and the page on, then off 5 minutes
+  after the turn ends.
+
+- [devc-web-hc](archived/devc-web-hc.md) (2026-12-10): devc web and devc-desktop moved from the
+  Herdr TUI to herdr-core. A shared client in devc-core (`hc.ts`, `hc_names.ts`); each devc
+  container is a machine `devc-<folder>-<hex6>` on the Mac's default core, added by the leader
+  through `devc __hc-via`, kept by `down` and swept by `prune`; the `devc-config` Feature
+  (0.2.0) keeps herdr-core's state on a per-project volume and gives every login shell the
+  container's environment. devc web's terminals are herdr-core terminals (`hc_terminals.ts`,
+  `streams.ts`, `devc.*` labels, host projects on `devch-*` sessions, starts on `devcd`); the
+  page's renderer is an emulator on raw output with its own scrollback, selection and mouse
+  (protocol: `output`, `input_auto`, `focus`; `scroll`, `mouse`, `read_selection`,
+  `start_session` gone). devc-desktop's host terminals use the `devca-*` session through
+  `hc_host.ts`. Host checks for the user: the plan's list 1–11 (default core and `no-hc` hint;
+  a container as a machine in the Herdr app; rebuild keeps terminals; down/up/prune; agent
+  status per agent; container environment; devc-desktop drawer and host tiles after an
+  `npm ci` + rebuild on the Mac; two servers, one machine; a long home path; and the page's
+  scrollback, selection, mouse-mode programs, editor, orchestrator and `devcd` starts live).
 
 - [herdr-core-api-survey](archived/herdr-core-api-survey.md) (2026-12-10): what herdr-core
   (0.1.23, unchanged since the devc-sbx plans) offers devc web and devc-desktop, measured in the

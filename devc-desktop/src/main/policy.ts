@@ -153,12 +153,12 @@ export const DRAWER_MAX_SHARE = 0.85;
 /** The drawer's height before the user has dragged it, as a share of the content height. */
 export const DRAWER_DEFAULT_SHARE = 0.4;
 
-/** The most panes the app's Herdr session holds: no new one past this. */
+/** The most panes the app's herdr-core session holds: no new one past this. */
 export const MAX_SHELLS = 32;
 
 /**
- * Whether `id` can name a pane of the app's Herdr session: what Herdr's ids look like (`w1:p1`),
- * nothing longer. The main process also checks it is in the session's pane list.
+ * Whether `id` can name a terminal of the app's herdr-core session: what its addresses look like
+ * (`t7`), nothing longer. The main process also checks it is in the session's list.
  */
 export function isShellId(id: unknown): id is string {
   return typeof id === 'string' && /^[0-9a-zA-Z:_-]{1,64}$/.test(id);
@@ -171,76 +171,39 @@ export function termSize(n: unknown, fallback: number): number {
     : fallback;
 }
 
-/** A viewport cell from a page: whole numbers from 0 to 999, or null. */
-export function cellOf(v: unknown): { column: number; row: number } | null {
-  const o = v as { column?: unknown; row?: unknown } | null;
-  const ok = (n: unknown) =>
-    typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 1000;
-  return typeof o === 'object' && o !== null && ok(o.column) && ok(o.row)
-    ? { column: o.column as number, row: o.row as number }
-    : null;
-}
-
 /** The most a page may type or paste into a pane at once, as base64. */
 export const MAX_INPUT_B64 = 4 * 1024 * 1024;
 
 /**
- * A pane command from a host page, rebuilt from only the fields Herdr takes, or null: input as
- * base64 (Herdr takes nothing else, Step 0), a resize, a scroll, a mouse event in cells.
+ * A pane command from a host page, rebuilt from only the fields herdr-core takes, or null: input
+ * (typed, or the emulator's own replies) as base64, a resize, a focus change. See C11 in
+ * `.plans/archived/devc-web-hc.md`.
  */
 export function terminalCommand(
   v: unknown,
 ):
-  | { type: 'terminal.input'; bytes: string }
-  | { type: 'terminal.resize'; cols: number; rows: number }
-  | { type: 'terminal.scroll'; direction: 'up' | 'down'; lines: number }
-  | {
-    type: 'terminal.mouse';
-    action: 'down' | 'up' | 'drag' | 'move';
-    button?: 'left' | 'right' | 'middle';
-    column: number;
-    row: number;
-  }
+  | { type: 'input' | 'input_auto'; bytes: string }
+  | { type: 'resize'; cols: number; rows: number }
+  | { type: 'focus'; focused: boolean }
   | null {
   const o = v as Record<string, unknown> | null;
   if (typeof o !== 'object' || o === null) return null;
   switch (o.type) {
-    case 'terminal.input':
+    case 'input':
+    case 'input_auto':
       return typeof o.bytes === 'string' && o.bytes.length <= MAX_INPUT_B64 &&
           /^[A-Za-z0-9+/]*={0,2}$/.test(o.bytes)
-        ? { type: 'terminal.input', bytes: o.bytes }
+        ? { type: o.type, bytes: o.bytes }
         : null;
-    case 'terminal.resize': {
+    case 'resize': {
       const cols = termSize(o.cols, 0);
       const rows = termSize(o.rows, 0);
-      return cols && rows ? { type: 'terminal.resize', cols, rows } : null;
+      return cols && rows ? { type: 'resize', cols, rows } : null;
     }
-    case 'terminal.scroll': {
-      const lines = termSize(o.lines, 0);
-      return (o.direction === 'up' || o.direction === 'down') && lines
-        ? { type: 'terminal.scroll', direction: o.direction, lines }
+    case 'focus':
+      return typeof o.focused === 'boolean'
+        ? { type: 'focus', focused: o.focused }
         : null;
-    }
-    case 'terminal.mouse': {
-      const cell = cellOf(o);
-      const action = o.action;
-      if (
-        cell === null ||
-        !(action === 'down' || action === 'up' || action === 'drag' ||
-          action === 'move')
-      ) return null;
-      const button = o.button;
-      if (
-        button !== undefined && button !== 'left' && button !== 'right' &&
-        button !== 'middle'
-      ) return null;
-      return {
-        type: 'terminal.mouse',
-        action,
-        ...(button !== undefined ? { button } : {}),
-        ...cell,
-      };
-    }
     default:
       return null;
   }
