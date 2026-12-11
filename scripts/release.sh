@@ -593,6 +593,7 @@ gather
 report
 
 if [ "$status_only" -eq 1 ]; then
+  echo
   echo "next      $(next_step)"
   exit 0
 fi
