@@ -5289,6 +5289,9 @@ export async function startWeb(
     // leader that died left behind.
     keepawake.setLeading(true);
     void writeKeepawake(keepawake.state());
+    // Containers discovered before the lock was won skipped C4 (only the leader adds machines),
+    // and a later listing never adds a missing one: look at each again now.
+    for (const session of sessions.values()) void session.run('discovered');
   }, {
     onError: (e) =>
       console.error(
