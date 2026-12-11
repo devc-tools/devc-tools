@@ -601,7 +601,12 @@ handle_failed_run() {
       confirm "Delete tag $tag here and on $REMOTE?" || die "stopped"
       git push --quiet "$REMOTE" ":refs/tags/$tag" || die "deleting $tag on $REMOTE failed"
       if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then git tag -d "$tag" > /dev/null; fi
-      ok "deleted $tag. Commit a fix if one is needed; 'release.sh run' then tags HEAD."
+      ok "deleted $tag"
+      if confirm "Re-cut $tag from HEAD now? (no if a fix has to be committed first)"; then
+        gather
+        return 0
+      fi
+      note "commit the fix, then 'release.sh run' re-cuts $tag from HEAD"
       exit 0
       ;;
     *) die "stopped. 'release.sh run' picks it back up." ;;
@@ -711,13 +716,17 @@ gather
 push_main
 gather
 
-if [ "$binaries_pending" -eq 1 ]; then
+# A loop, not a single pass: a run that fails and has its tag deleted to re-cut comes back here
+# with the binaries in flight again.
+while [ "$binaries_pending" -eq 1 ]; do
+  push_main
+  gather
   run_preflight
   tag_release
   watch_release
   released_now=1
   gather
-fi
+done
 
 if [ "$core_pending" -eq 1 ]; then
   publish_core
