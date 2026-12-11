@@ -92,31 +92,38 @@ done
 
 # --- output and prompts ------------------------------------------------------------------------
 
+# One line per step: `ok` when it is done, `warn` for something to know, `die` to stop. What
+# the bump scripts and the preflight print goes to a log, shown only when one of them fails.
+
 if [ -t 1 ]; then
-  BOLD=$'\033[1m'
+  TTY_OUT=1
+  DIM=$'\033[2m'
+  RED=$'\033[31m'
+  GREEN=$'\033[32m'
+  YELLOW=$'\033[33m'
   PLAIN=$'\033[0m'
 else
-  BOLD=''
+  TTY_OUT=0
+  DIM=''
+  RED=''
+  GREEN=''
+  YELLOW=''
   PLAIN=''
 fi
-step() {
-  echo
-  echo "${BOLD}== $*${PLAIN}"
-}
-info() { echo "   $*"; }
-warn() { echo "   !! $*"; }
+ok() { echo "${GREEN}✓${PLAIN} $*"; }
+warn() { echo "${YELLOW}!${PLAIN} $*"; }
+note() { echo "  ${DIM}$*${PLAIN}"; }
 die() {
-  echo
-  echo "release: $*" >&2
+  echo "${RED}✗${PLAIN} $*" >&2
   exit 1
 }
 
-# Prompts read the terminal rather than stdin, so `release.sh | tee log` still asks.
+# Prompts read the terminal rather than stdin, so `release.sh run | tee log` still asks.
 # RELEASE_SH_TTY replaces the terminal for a test harness feeding the answers from a file.
 TTY_IN="${RELEASE_SH_TTY:-/dev/tty}"
 confirm() { # confirm <question>; default no
   local reply
-  read -r -p "   $1 [y/N] " reply <&3 || return 1
+  read -r -p "? $1 [y/N] " reply <&3 || return 1
   case "$reply" in
     y | Y | yes | YES) return 0 ;;
     *) return 1 ;;
@@ -124,8 +131,38 @@ confirm() { # confirm <question>; default no
 }
 ask() { # ask <prompt> -> the answer on stdout (the prompt goes to the terminal)
   local reply
-  read -r -p "   $1 " reply <&3 || return 1
+  read -r -p "? $1 " reply <&3 || return 1
   printf '%s' "$reply"
+}
+
+LOG_DIR=''
+keep_logs=0
+# A log is only worth keeping when its step failed.
+trap '[ -z "$LOG_DIR" ] || [ "$keep_logs" -eq 1 ] || rm -rf "$LOG_DIR"' EXIT
+# quietly <step> <log-name> <command...>: runs the command with its output in a log. On a
+# terminal a `…` line stands in while it runs. On failure: the log's FAIL lines (the
+# preflight's) or its last lines, and the log's path, then stop.
+quietly() {
+  local msg="$1" log
+  [ -n "$LOG_DIR" ] || LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/release-sh.XXXXXX")"
+  log="$LOG_DIR/$2.log"
+  shift 2
+  [ "$TTY_OUT" -eq 0 ] || printf '%s' "${DIM}… $msg${PLAIN}"
+  if "$@" > "$log" 2>&1; then
+    [ "$TTY_OUT" -eq 0 ] || printf '\r\033[K'
+    ok "$msg"
+    return 0
+  fi
+  [ "$TTY_OUT" -eq 0 ] || printf '\r\033[K'
+  keep_logs=1
+  echo "${RED}✗${PLAIN} $msg failed" >&2
+  if grep -q '^  FAIL' "$log"; then
+    grep '^  FAIL' "$log" | sed 's/^  FAIL /  /' >&2
+  else
+    tail -n 20 "$log" | sed 's/^/  /' >&2
+  fi
+  echo "  full log: $log" >&2
+  exit 1
 }
 
 # --- reading versions --------------------------------------------------------------------------
@@ -275,32 +312,28 @@ release_state() {
 }
 
 report() {
-  step "where things stand"
-  info "$BRANCH        $(git rev-parse --short HEAD), $ahead ahead and $behind behind $upstream"
-  local t
-  if [ -n "$remote_tag_sha" ]; then
-    t="tag $tag is on $REMOTE"
-    case "$(release_state)" in
-      published) t="$t, GitHub release published" ;;
-      unknown) t="$t (release.yml status unknown without gh)" ;;
-      no-run) t="$t, but no release.yml run found for it" ;;
-      running) t="$t, release.yml $run_status" ;;
-      failed) t="$t, release.yml $run_conclusion and no GitHub release" ;;
-    esac
-  elif [ -n "$local_tag_sha" ]; then
-    t="tag $tag exists only locally: in flight"
-  else
-    t="no tag $tag yet: in flight"
-  fi
-  info "binaries    $ver, $t"
-  if [ "$core_on_npm" -eq 1 ]; then
-    info "core        $core_v, on npm"
-  else
-    info "core        $core_v, not on npm: in flight"
-  fi
-  [ -z "$dirty_release" ] || info "uncommitted version files:$dirty_release"
-  [ -z "$dirty_other" ] || info "other uncommitted changes:$dirty_other"
-  [ "$has_gh" -eq 1 ] || info "gh          not installed or not logged in: release.yml cannot be watched"
+  local b c m
+  m="$(git rev-parse --short HEAD)"
+  [ "$ahead" -eq 0 ] || m="$m · $ahead unpushed"
+  [ "$behind" -eq 0 ] || m="$m · $behind behind $upstream"
+  case "$(release_state)" in
+    pending)
+      if [ -n "$local_tag_sha" ]; then b="$tag tagged locally only"; else b="not tagged yet"; fi
+      ;;
+    published) b="$tag released" ;;
+    unknown) b="$tag tagged" ;;
+    no-run) b="$tag tagged, no release.yml run found" ;;
+    running) b="$tag tagged, release.yml $run_status" ;;
+    failed) b="$tag tagged, release.yml $run_conclusion" ;;
+  esac
+  if [ "$core_on_npm" -eq 1 ]; then c="on npm"; else c="not on npm yet"; fi
+  echo "main      $m"
+  echo "binaries  $ver · $b"
+  echo "core      $core_v · $c"
+  # shellcheck disable=SC2086 # counts the words of a path list
+  [ -z "$dirty_release" ] || warn "$(set -- $dirty_release; echo $#) uncommitted version files (a bump not yet committed)"
+  [ -z "$dirty_other" ] || warn "other uncommitted changes:$dirty_other"
+  [ "$has_gh" -eq 1 ] || warn "no gh (or not logged in): release.yml cannot be watched"
 }
 
 next_step() {
@@ -311,13 +344,13 @@ next_step() {
   elif [ "$binaries_pending" -eq 0 ] && [ "$core_pending" -eq 0 ]; then
     case "$(release_state)" in
       running) echo "wait for release.yml on $tag" ;;
-      failed | no-run) echo "deal with release.yml on $tag ('release.sh run' offers a rerun or a re-cut)" ;;
-      *) echo "nothing in flight: 'release.sh run' starts a new release" ;;
+      failed | no-run) echo "deal with release.yml on $tag ('run' offers a rerun or a re-cut)" ;;
+      *) echo "nothing in flight; 'run' starts a new release" ;;
     esac
   elif [ -n "$dirty_release" ]; then
     echo "commit the version bump"
   elif [ "$ahead" -gt 0 ]; then
-    echo "push $ahead commit(s) to $upstream"
+    echo "push $ahead commit(s)"
   elif [ "$binaries_pending" -eq 1 ]; then
     echo "preflight, then tag and push $tag"
   else
@@ -331,15 +364,12 @@ next_step() {
 # --- the steps ---------------------------------------------------------------------------------
 
 start_release() {
-  step "start a release"
   [ -z "$dirty_release" ] ||
-    die "version files are modified, but neither version is in flight:$dirty_release
-release: revert them (git checkout --$dirty_release) or commit them yourself."
+    die "version files are modified, but neither version is in flight. Revert them (git checkout --$dirty_release) or commit them yourself."
 
   suggest "$ver"
-  info "binaries are at $ver (released as $tag)"
   local nv
-  nv="$(ask "new binaries version: [p]atch $next_patch, [m]inor $next_minor, any X.Y.Z[-rc.N], or blank for none:")" ||
+  nv="$(ask "Binaries version: [p]atch $next_patch, [m]inor $next_minor, X.Y.Z, or blank to skip:")" ||
     die "no answer"
   case "$nv" in
     p | patch) nv="$next_patch" ;;
@@ -352,48 +382,36 @@ release: revert them (git checkout --$dirty_release) or commit them yourself."
 
   # Core only moves when it is published, and is only worth publishing when devc-core/ changed
   # since the last release. Its version has tracked the binaries', so that is the suggestion.
-  local cv='' core_changed=1 sugg
-  if git cat-file -e "$remote_tag_sha^{commit}" 2> /dev/null &&
-    git diff --quiet "$remote_tag_sha" HEAD -- devc-core \
+  local cv='' sugg
+  if ! git cat-file -e "$remote_tag_sha^{commit}" 2> /dev/null ||
+    ! git diff --quiet "$remote_tag_sha" HEAD -- devc-core \
       ':!devc-core/package.json' ':!devc-core/package-lock.json'; then
-    core_changed=0
-  fi
-  if [ "$core_changed" -eq 1 ]; then
     suggest "$core_v"
     sugg="${nv:-$next_patch}"
-    info "devc-core/ changed since $tag; @devc-tools/core is at $core_v (on npm)"
-    cv="$(ask "publish core too? new core version ([enter] for $sugg, n for no):")" || die "no answer"
+    cv="$(ask "devc-core/ changed since $tag. Core version: [enter] $sugg, X.Y.Z, or n to skip:")" ||
+      die "no answer"
     case "$cv" in
       '') cv="$sugg" ;;
       n | N | no) cv='' ;;
     esac
     [ -z "$cv" ] || valid_version "$cv" || die "'$cv' does not look like X.Y.Z (or X.Y.Z-suffix)"
-  else
-    info "devc-core/ unchanged since $tag: core stays at $core_v"
   fi
 
   if [ -z "$nv" ] && [ -z "$cv" ]; then
-    info "nothing to release."
+    ok "nothing to release"
     exit 0
   fi
-  if [ -n "$nv" ]; then
-    step "bump the binaries to $nv"
-    RELEASE_SH_DRIVER=1 bash scripts/bump-version.sh "$nv" || die "bump-version.sh failed"
-  fi
-  if [ -n "$cv" ]; then
-    step "bump @devc-tools/core to $cv"
-    RELEASE_SH_DRIVER=1 bash scripts/bump-core-version.sh "$cv" || die "bump-core-version.sh failed"
-  fi
+  [ -z "$nv" ] ||
+    quietly "bump binaries $ver → $nv" bump-version env RELEASE_SH_DRIVER=1 bash scripts/bump-version.sh "$nv"
+  [ -z "$cv" ] ||
+    quietly "bump core $core_v → $cv" bump-core-version env RELEASE_SH_DRIVER=1 bash scripts/bump-core-version.sh "$cv"
 }
 
 commit_bump() {
   [ -n "$dirty_release" ] || return 0
-  step "commit the version bump"
-  # shellcheck disable=SC2086 # word-split on purpose: a list of paths without spaces
-  git --no-pager diff --stat -- $dirty_release
-
-  local f bin=0 core=0 msg
+  local f n=0 bin=0 core=0 msg
   for f in $dirty_release; do
+    n=$((n + 1))
     if in_list "$f" "$BINARY_FILES"; then bin=1; else core=1; fi
   done
   if [ "$bin" -eq 1 ] && [ "$core" -eq 1 ]; then
@@ -403,71 +421,66 @@ commit_bump() {
   else
     msg="@devc-tools/core $core_v"
   fi
-  info "commit message: $msg"
-  confirm "Commit these files?" || die "stopped before committing."
-  # shellcheck disable=SC2086
+  confirm "Commit \"$msg\" ($n version files)?" || die "stopped before committing"
+  # shellcheck disable=SC2086 # word-split on purpose: a list of paths without spaces
   git add -- $dirty_release && git commit --quiet -m "$msg" || die "git commit failed"
+  ok "committed \"$msg\""
 }
 
-# The Features a push touches, each with what publish-feature.yml will make of it. A Feature
-# publishes only when its version moved and it is on features/PUBLISH_ALLOWLIST.txt.
+# Feature lines for a push: the ones that will publish, and a warning for one that changed but
+# kept its version (that change does not publish). Features off PUBLISH_ALLOWLIST.txt never
+# publish, so they are not mentioned.
 feature_notes() {
-  local ids id f old new note
+  local ids id f old new
   ids="$(git diff --name-only "$upstream" HEAD -- features/ | cut -d/ -f2 | sort -u)"
-  [ -n "$ids" ] || return 0
-  info "Features this push touches (publish-feature.yml runs on it):"
   for id in $ids; do
     f="features/$id/devcontainer-feature.json"
     [ -f "$f" ] || continue
+    grep -Eq "^[[:space:]]*$id[[:space:]]*\$" features/PUBLISH_ALLOWLIST.txt || continue
     old="$(git show "$upstream:$f" 2> /dev/null | read_json)"
     new="$(read_json "$f")"
-    if ! grep -Eq "^[[:space:]]*$id[[:space:]]*\$" features/PUBLISH_ALLOWLIST.txt; then
-      note="not on PUBLISH_ALLOWLIST.txt: does not publish"
-    elif [ -z "$old" ]; then
-      note="new, publishes $new"
-    elif [ "$old" = "$new" ]; then
-      note="CHANGED BUT STILL $new: this change does not publish (fine if it is only tests or docs)"
+    if [ "$old" = "$new" ]; then
+      warn "Feature $id changed but is still $new: this change will not publish"
     else
-      note="$old -> $new, publishes"
+      note "Feature $id ${old:-new} → $new will publish"
     fi
-    info "  $id: $note"
   done
 }
 
 push_main() {
   [ "$ahead" -gt 0 ] || return 0
-  step "push $BRANCH"
-  git --no-pager log --oneline "$upstream..HEAD" | sed 's/^/   /'
+  git --no-pager log --format='%h %s' "$upstream..HEAD" | head -5 | cut -c1-90 |
+    while IFS= read -r l; do note "$l"; done
+  [ "$ahead" -le 5 ] || note "… and $((ahead - 5)) more"
   feature_notes
-  confirm "Push these $ahead commit(s) to $upstream?" || die "stopped before pushing."
-  git push "$REMOTE" "$BRANCH" || die "git push failed"
+  confirm "Push $ahead commit(s) to $upstream?" || die "stopped before pushing"
+  git push --quiet "$REMOTE" "$BRANCH" || die "git push failed"
+  ok "pushed $BRANCH"
 }
 
 preflight_done=0
 released_now=0
 run_preflight() {
-  step "preflight (scripts/preflight-core-publish.sh)"
   # shellcheck disable=SC2086 # flags only, never empty-quoted
-  RELEASE_SH_DRIVER=1 bash scripts/preflight-core-publish.sh $preflight_flags ||
-    die "the preflight failed. Fix it on $BRANCH, then run 'release.sh run' again."
+  quietly "preflight" preflight \
+    env RELEASE_SH_DRIVER=1 bash scripts/preflight-core-publish.sh $preflight_flags
   preflight_done=1
 }
 
 tag_release() {
-  step "tag $tag"
   if [ -n "$local_tag_sha" ] && [ "$local_tag_sha" != "$head_sha" ]; then
-    warn "a local tag $tag already exists, at $(git log -1 --format='%h %s' "$local_tag_sha"), not at HEAD"
-    confirm "Delete that local tag (it is not on $REMOTE) and tag HEAD instead?" ||
-      die "stopped: tag $tag is local and not at HEAD."
+    warn "local tag $tag is at $(git log -1 --format='%h %s' "$local_tag_sha"), not HEAD"
+    confirm "Delete it (it is not on $REMOTE) and tag HEAD instead?" ||
+      die "stopped: tag $tag is local and not at HEAD"
     git tag -d "$tag" > /dev/null || die "git tag -d $tag failed"
     local_tag_sha=''
   fi
-  info "HEAD is $(git log -1 --format='%h %s')"
-  confirm "Tag it $tag and push the tag to $REMOTE? This starts release.yml." ||
-    die "stopped before tagging."
+  confirm "Tag $(git log -1 --format='%h "%s"') as $tag and push it (starts release.yml)?" ||
+    die "stopped before tagging"
   if [ -z "$local_tag_sha" ]; then git tag "$tag" || die "git tag $tag failed"; fi
   # One tag by name, never --tags.
-  git push "$REMOTE" "refs/tags/$tag" || die "pushing $tag failed. Run 'release.sh run' again to retry."
+  git push --quiet "$REMOTE" "refs/tags/$tag" || die "pushing $tag failed. 'release.sh run' again retries."
+  ok "pushed tag $tag"
 }
 
 actions_url() { echo "https://github.com/$repo_slug/actions/workflows/release.yml"; }
@@ -475,37 +488,36 @@ actions_url() { echo "https://github.com/$repo_slug/actions/workflows/release.ym
 # A failed run with no GitHub release: nothing is published yet (the proxy image may be, and a
 # re-cut overwrites it), so the tag can still be retried or taken back.
 handle_failed_run() {
-  warn "release.yml for $tag did not succeed${run_conclusion:+ ($run_conclusion)}: ${run_url:-$(actions_url)}"
-  warn "no GitHub release exists for $tag, so it can still be retried or re-cut."
+  warn "release.yml for $tag ${run_conclusion:-failed}, no GitHub release yet: ${run_url:-$(actions_url)}"
   local choice
-  choice="$(ask "[r]erun its failed jobs, [d]elete tag $tag (here and on $REMOTE) to fix and re-cut, or [q]uit?")" ||
-    die "no answer"
+  choice="$(ask "[r]erun failed jobs, [d]elete $tag to fix and re-cut, or [q]uit?")" || die "no answer"
   case "$choice" in
     r | R)
       [ -n "$run_id" ] || die "there is no run to rerun. Check $(actions_url)"
-      gh run rerun "$run_id" --failed --repo "$repo_slug" || die "gh run rerun failed"
+      gh run rerun "$run_id" --failed --repo "$repo_slug" > /dev/null || die "gh run rerun failed"
+      ok "rerunning the failed jobs"
       watch_release
       ;;
     d | D)
-      confirm "Delete tag $tag from $REMOTE and locally?" || die "stopped."
-      git push "$REMOTE" ":refs/tags/$tag" || die "deleting $tag on $REMOTE failed"
+      confirm "Delete tag $tag here and on $REMOTE?" || die "stopped"
+      git push --quiet "$REMOTE" ":refs/tags/$tag" || die "deleting $tag on $REMOTE failed"
       if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then git tag -d "$tag" > /dev/null; fi
-      info "tag $tag deleted. Commit the fix to $BRANCH, then run 'release.sh run' again: it tags the new HEAD."
+      ok "deleted $tag. Commit the fix, then 'release.sh run' tags the new HEAD."
       exit 0
       ;;
-    *) die "stopped. Run 'release.sh run' again when ready." ;;
+    *) die "stopped. 'release.sh run' picks it back up." ;;
   esac
 }
 
+# Polls the run rather than `gh run watch`, whose full-screen refresh is most of a release's
+# output: one line per status change (on a terminal, one line kept up to date).
 watch_release() {
-  step "release.yml for $tag"
   if [ "$has_gh" -eq 0 ]; then
-    info "watch it at $(actions_url)"
-    confirm "Has release.yml for $tag finished green?" ||
-      die "run 'release.sh run' again once it has (or to deal with a failure)."
+    confirm "Is release.yml for $tag green? ($(actions_url))" ||
+      die "'release.sh run' again once it is (or to deal with a failure)"
     return 0
   fi
-  local id='' i
+  local id='' i s c last='' start now
   for i in $(seq 1 20); do
     id="$(gh run list --repo "$repo_slug" --workflow release.yml --branch "$tag" --event push \
       --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2> /dev/null)"
@@ -513,9 +525,25 @@ watch_release() {
     sleep 3
   done
   [ -n "$id" ] || die "no release.yml run appeared for $tag after a minute. Check $(actions_url)"
-  info "watching run $id. Ctrl-C is safe: run 'release.sh run' again to pick the wait back up."
-  if gh run watch "$id" --repo "$repo_slug" --exit-status --interval 30; then
-    info "release.yml is green: https://github.com/$repo_slug/releases/tag/$tag"
+  note "release.yml: https://github.com/$repo_slug/actions/runs/$id (Ctrl-C is safe: 'release.sh run' resumes)"
+  start="$(date +%s)"
+  while :; do
+    read -r s c << EOF
+$(gh run view "$id" --repo "$repo_slug" --json status,conclusion --jq '"\(.status) \(.conclusion)"' 2> /dev/null)
+EOF
+    [ "$s" = completed ] && break
+    now="$(date +%s)"
+    if [ "$TTY_OUT" -eq 1 ]; then
+      printf '\r\033[K%s' "${DIM}… release.yml ${s:-?} ($(((now - start) / 60))m)${PLAIN}"
+    elif [ "$s" != "$last" ]; then
+      echo "… release.yml ${s:-?}"
+    fi
+    last="$s"
+    sleep 20
+  done
+  [ "$TTY_OUT" -eq 0 ] || printf '\r\033[K'
+  if [ "$c" = success ]; then
+    ok "release.yml green: https://github.com/$repo_slug/releases/tag/$tag"
     return 0
   fi
   gather
@@ -525,31 +553,27 @@ watch_release() {
 # For a tag already on origin: make sure its release finished before anything else happens.
 settle_existing_tag() {
   case "$(release_state)" in
-    running) watch_release ;;
-    no-run)
-      warn "$tag is on $REMOTE, but no release.yml run was found for it."
-      watch_release
-      ;;
+    running | no-run) watch_release ;;
     failed) handle_failed_run ;;
   esac
 }
 
 publish_core() {
-  step "publish @devc-tools/core@$core_v"
   # The preflight is what builds and smoke-tests dist/ (an unbuilt dist/ publishes an empty
   # package), so a run that resumes here runs it again.
   [ "$preflight_done" -eq 1 ] || run_preflight
   # With gh, settle_existing_tag or watch_release has already seen it go green; without, a
   # tag cut by this run was asked about in watch_release.
   if [ "$has_gh" -eq 0 ] && [ "$released_now" -eq 0 ]; then
-    confirm "Is release.yml for $tag green? (core is published only after the binaries release)" ||
-      die "run 'release.sh run' again once it is."
+    confirm "Is release.yml for $tag green? (core publishes only after the binaries)" ||
+      die "'release.sh run' again once it is"
   fi
-  confirm "Run npm publish --access public in devc-core/? An npm version can never be reused." ||
-    die "stopped before npm publish."
-  (cd devc-core && npm publish --access public) ||
-    die "npm publish failed. If you are logged out: npm login, then run 'release.sh run' again."
-  info "published: https://www.npmjs.com/package/@devc-tools/core/v/$core_v"
+  confirm "npm publish @devc-tools/core@$core_v? (an npm version can never be reused)" ||
+    die "stopped before npm publish"
+  # Not quietly: npm may ask for a one-time password or a browser login.
+  (cd devc-core && npm publish --access public --loglevel warn) ||
+    die "npm publish failed. If logged out: npm login, then 'release.sh run' again."
+  ok "published @devc-tools/core@$core_v"
 }
 
 # The proxy image has to be public for a released devc-sbx to pull it, and ghcr.io makes a new
@@ -558,10 +582,9 @@ check_proxy_visibility() {
   [ "$has_gh" -eq 1 ] || return 0
   local vis
   vis="$(gh api "/orgs/$repo_owner/packages/container/devc-sbx-proxy" --jq .visibility 2> /dev/null || true)"
-  if [ "$vis" = private ]; then
-    warn "ghcr.io/$repo_owner/devc-sbx-proxy is private, so a released devc-sbx cannot pull it."
-    warn "make it public once: https://github.com/orgs/$repo_owner/packages/container/devc-sbx-proxy/settings"
-  fi
+  [ "$vis" = private ] || return 0
+  warn "ghcr.io/$repo_owner/devc-sbx-proxy is private; released devc-sbx cannot pull it. Make it public once:"
+  note "https://github.com/orgs/$repo_owner/packages/container/devc-sbx-proxy/settings"
 }
 
 # --- main --------------------------------------------------------------------------------------
@@ -570,10 +593,10 @@ gather
 report
 
 if [ "$status_only" -eq 1 ]; then
-  echo
-  info "next: $(next_step)"
+  echo "next      $(next_step)"
   exit 0
 fi
+echo
 
 [ -z "$dirty_other" ] ||
   die "there are uncommitted changes outside the version files. Commit or stash them first."
@@ -605,12 +628,4 @@ if [ "$core_pending" -eq 1 ]; then
 fi
 
 [ "$released_now" -eq 0 ] || check_proxy_visibility
-
-step "done"
-gather
-case "$(release_state)" in
-  published) info "binaries $ver: released, https://github.com/$repo_slug/releases/tag/$tag" ;;
-  unknown) info "binaries $ver: tagged $tag (check the release with gh, or on GitHub)" ;;
-  *) info "binaries $ver: $(release_state)" ;;
-esac
-if [ "$core_on_npm" -eq 1 ]; then info "core $core_v: on npm"; else info "core $core_v: not on npm"; fi
+ok "done"
