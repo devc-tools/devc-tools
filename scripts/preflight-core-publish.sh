@@ -27,8 +27,9 @@
 # builds. The container guard below is the whole reason this check is worth scripting.
 #
 # What it does NOT cover: `git tag` / `git push`. Those are the release's irreversible,
-# outward-facing half and stay a deliberate manual step (see docs/maintainers/releasing.md).
-# This script only reports whether the versions a tag would have to match are consistent.
+# outward-facing half: scripts/release.sh does them, asking first, after running this (with
+# RELEASE_SH_DRIVER set, which leaves out the closing instructions below). Run on its own, this
+# script only reports whether the versions a tag would have to match are consistent.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -223,6 +224,11 @@ fi
 # A binary release stops here: the binaries compile devc-core from source, so the tarball below
 # is only the npm package's concern.
 if [ "$publish_core" -eq 0 ]; then
+  if [ -n "${RELEASE_SH_DRIVER:-}" ]; then
+    echo
+    echo "  All preflight checks passed (core $core_pkg_v already published: not built)."
+    exit 0
+  fi
   echo
   echo '────────────────────────────────────────────────────────────────────────'
   echo "  All preflight checks passed (core $core_pkg_v already published: not built)."
@@ -304,6 +310,13 @@ fi
 # it corresponds to actually built.
 
 cd ..
+
+# scripts/release.sh runs this as one of its steps and does the tag and the publish itself.
+if [ -n "${RELEASE_SH_DRIVER:-}" ]; then
+  echo
+  echo '  All preflight checks passed.'
+  exit 0
+fi
 
 echo
 echo '────────────────────────────────────────────────────────────────────────'

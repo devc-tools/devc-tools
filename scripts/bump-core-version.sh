@@ -111,8 +111,12 @@ echo 'updated:'
 git diff --stat -- devc-core/package.json devc-core/package-lock.json devc/deno.lock \
   devc-bridge/host/deno.lock
 
+# scripts/release.sh runs this as one of its steps and takes the rest from here itself.
+[ -z "${RELEASE_SH_DRIVER:-}" ] || exit 0
+
 echo
-echo 'Next:'
+echo 'Next: bash scripts/release.sh carries on from here (commit, push, preflight, publish).'
+echo 'By hand:'
 echo '  1. Review the diff, commit, and push.'
 echo '  2. On the host: bash scripts/preflight-core-publish.sh'
 echo '  3. Publish (it prints this too): cd devc-core && npm publish --access public'

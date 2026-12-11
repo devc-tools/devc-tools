@@ -113,7 +113,9 @@ if [ -n "$last_tag" ] && ! git diff --quiet "$last_tag" HEAD -- devc-core \
 fi
 
 echo
-if [ "$core_changed" -eq 1 ]; then
+if [ -n "${RELEASE_SH_DRIVER:-}" ]; then
+  : # release.sh asks about core itself
+elif [ "$core_changed" -eq 1 ]; then
   echo "devc-core/ changed since $last_tag (core is at $core_v). Only if you also want to"
   echo "publish @devc-tools/core this release:"
   echo "    bash scripts/bump-core-version.sh <x.y.z>"
@@ -122,8 +124,12 @@ else
   echo "@devc-tools/core: unchanged since ${last_tag:-the last release} — leave it at $core_v."
 fi
 
+# scripts/release.sh runs this as one of its steps and takes the rest from here itself.
+[ -z "${RELEASE_SH_DRIVER:-}" ] || exit 0
+
 echo
-echo 'Next (docs/maintainers/releasing.md):'
+echo 'Next: bash scripts/release.sh carries on from here (commit, push, preflight, tag).'
+echo 'By hand, see docs/maintainers/releasing.md:'
 echo '  1. Review the diff, commit, push.'
 echo '  2. On the host: bash scripts/preflight-core-publish.sh'
 echo "  3. git tag v$new && git push origin v$new"

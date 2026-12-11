@@ -2,6 +2,33 @@
 
 ## Quick steps
 
+On the host:
+
+```sh
+bash scripts/release.sh
+```
+
+It reads where the release stands each time it runs, from the checkout, origin, npm and
+(with `gh`) GitHub. Then it does the next steps, asking before each outward one:
+bump → commit → push → preflight → tag → wait for `release.yml` → `npm publish`.
+Stopping at a prompt, or pressing Ctrl-C while it waits, is safe: run it again
+and it continues from where things stand. `bash scripts/release.sh --status`
+only reports the state and the next step.
+
+- **Starting a release:** it asks for the new binaries version (patch, minor, any
+  `X.Y.Z[-rc.N]`, or none). If `devc-core/` changed since the last tag, it also asks
+  whether to publish core, and at which version.
+- **In flight:** if the binaries' version has no tag on origin, or core's version
+  is not on npm, it finishes that release rather than starting a new one.
+- **A failed `release.yml`** (with `gh`): it offers to rerun the failed jobs, or
+  to delete the tag so you can commit a fix and re-cut. It only offers this while
+  no GitHub release exists for the tag.
+- **Pushing:** it lists the Features the push touches, so a Feature changed
+  without a version bump (which then does not publish) is visible before the push.
+- Without `gh` it cannot watch `release.yml`, so it asks you whether the run is green.
+
+The manual equivalent, which is what the script runs:
+
 1. `bash scripts/bump-version.sh` — it shows the current version and prompts
    for the new one (`X.Y.Z`, or `X.Y.Z-rc.N` for a prerelease); or pass it as
    an argument.
