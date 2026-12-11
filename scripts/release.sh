@@ -323,9 +323,11 @@ gather() {
   npm view @devc-tools/core versions --json > "$d/npm" 2> /dev/null &
   spin_pids="$spin_pids $!"
   if [ "$has_gh" -eq 1 ]; then
-    gh run list --repo "$repo_slug" --workflow release.yml --branch "$tag" --event push --limit 1 \
-      --json databaseId,status,conclusion,url \
-      --jq '.[0] // empty | "\(.databaseId) \(.status) \(if .conclusion == "" then "-" else .conclusion end) \(.url)"' \
+    # Several, with their commits: --branch matches the tag's *name*, so a tag deleted and
+    # re-cut still lists the old tag's runs. The one wanted is picked by commit below.
+    gh run list --repo "$repo_slug" --workflow release.yml --branch "$tag" --event push --limit 20 \
+      --json databaseId,status,conclusion,url,headSha \
+      --jq '.[] | "\(.headSha) \(.databaseId) \(.status) \(if .conclusion == "" then "-" else .conclusion end) \(.url)"' \
       > "$d/run" 2> /dev/null &
     spin_pids="$spin_pids $!"
     (gh release view "$tag" --repo "$repo_slug" > /dev/null 2>&1 && touch "$d/release") &
@@ -377,7 +379,11 @@ EOF
   run_url=''
   gh_release=0
   if [ "$has_gh" -eq 1 ] && [ -n "$remote_tag_sha" ]; then
-    read -r run_id run_status run_conclusion run_url < "$d/run"
+    # The newest run of the tag's commit (gh lists newest first).
+    local sha
+    read -r sha run_id run_status run_conclusion run_url << EOF
+$(grep "^$remote_tag_sha " "$d/run" | head -1)
+EOF
     [ ! -f "$d/release" ] || gh_release=1
   fi
 }
@@ -578,8 +584,16 @@ tag_release() {
     die "stopped before tagging"
   if [ -z "$local_tag_sha" ]; then git tag "$tag" || die "git tag $tag failed"; fi
   # One tag by name, never --tags.
+  # A minute early, for clock skew: watch_release ignores runs created before this, so a commit
+  # re-cut under the same tag is not mistaken for its old, failed run.
+  tag_pushed_at="$(iso_utc $(($(date +%s) - 60)))"
   git push --quiet "$REMOTE" "refs/tags/$tag" || die "pushing $tag failed. 'release.sh run' again retries."
   ok "pushed tag $tag"
+}
+
+tag_pushed_at=''
+iso_utc() { # iso_utc <epoch>: GitHub's createdAt format, with BSD (macOS) or GNU date
+  date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ
 }
 
 actions_url() { echo "https://github.com/$repo_slug/actions/workflows/release.yml"; }
@@ -621,10 +635,16 @@ watch_release() {
       die "'release.sh run' again once it is (or to deal with a failure)"
     return 0
   fi
-  local id='' i s c last='' start now
+  local id='' i s c last='' start now sha
+  # The run is the tag's commit's, created after this run pushed the tag (if it did): --branch
+  # alone also matches the runs of an earlier tag of the same name.
+  sha="$(git rev-parse -q --verify "refs/tags/$tag^{commit}" 2> /dev/null || true)"
+  sha="${sha:-$remote_tag_sha}"
   for i in $(seq 1 20); do
     id="$(gh run list --repo "$repo_slug" --workflow release.yml --branch "$tag" --event push \
-      --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2> /dev/null)"
+      --limit 20 --json databaseId,headSha,createdAt \
+      --jq "[.[] | select(.headSha == \"$sha\" and .createdAt >= \"$tag_pushed_at\")][0].databaseId // empty" \
+      2> /dev/null)"
     [ -n "$id" ] && break
     sleep 3
   done
