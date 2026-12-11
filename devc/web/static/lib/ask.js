@@ -132,7 +132,8 @@ export function askTargets(panes, sessions, root, agentLabels) {
       key: `pane:${p.pane_id}`,
       pane_id: p.pane_id,
       agent: p.agent,
-      label: titles.get(p.pane_id) || p.label,
+      label: titles.get(p.pane_id) || p.label || p.terminal_title_stripped ||
+        p.start_title || '',
     })),
     ...ofRepo.filter((s) => !(s.pane_id && paneIds.has(s.pane_id))).map((
       s,

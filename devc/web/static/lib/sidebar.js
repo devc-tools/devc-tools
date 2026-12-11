@@ -88,9 +88,13 @@ export function splitRepoName(name) {
     : { prefix: name.slice(0, i + 1), base: name.slice(i + 1) };
 }
 
-/** A pane's name: the one it was renamed to, else its title as Herdr reports it, else its folder, else its id. */
+/**
+ * A pane's name: the one the user renamed it to, else the title its program sets (an agent's
+ * live session title), else the name devc gave it at start, else its folder, else its id.
+ */
 export function paneTitle(pane) {
-  return pane?.label || pane?.terminal_title_stripped || basename(pane?.cwd) ||
+  return pane?.label || pane?.terminal_title_stripped || pane?.start_title ||
+    basename(pane?.cwd) ||
     pane?.pane_id ||
     '';
 }

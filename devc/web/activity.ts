@@ -556,7 +556,8 @@ export function paneFacts(
     pane: pane.pane_id,
     terminal: str(pane.terminal_id),
     agent: str(pane.agent),
-    title: str(pane.terminal_title_stripped) ?? str(pane.label),
+    title: str(pane.terminal_title_stripped) ?? str(pane.label) ??
+      str(pane.start_title),
     cwd,
     repo,
     branch: repo === null ? null : branchOf(repo),

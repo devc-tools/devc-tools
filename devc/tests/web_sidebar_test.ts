@@ -142,10 +142,29 @@ Deno.test('labelText joins a label into one line', () => {
   assertEquals(labelText({ name: 'multi', title: '' }), 'multi');
 });
 
-Deno.test('paneTitle prefers a rename, then the terminal title, folder and id', () => {
+Deno.test('paneTitle prefers a rename, then the terminal title, start name, folder and id', () => {
   assertEquals(
     paneTitle({ pane_id: 'p1', label: 'logs', terminal_title_stripped: 'zsh' }),
     'logs',
+  );
+  assertEquals(
+    paneTitle({
+      pane_id: 'p1',
+      label: '',
+      start_title: 'Fix the login bug',
+      terminal_title_stripped: 'Login bug fixed',
+    }),
+    'Login bug fixed',
+  );
+  assertEquals(
+    paneTitle({
+      pane_id: 'p1',
+      label: '',
+      start_title: 'Fix the login bug',
+      terminal_title_stripped: '',
+      cwd: '/workspaces/app',
+    }),
+    'Fix the login bug',
   );
   assertEquals(
     paneTitle({ pane_id: 'p1', label: null, terminal_title_stripped: 'zsh' }),

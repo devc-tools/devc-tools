@@ -44,8 +44,10 @@ export type DevcPane = {
   cwd: string;
   /** The foreground program's folder, else `cwd`. */
   foreground_cwd: string;
-  /** devc's title (`devc.title`), or ''. */
+  /** The user's title (`devc.title`, from **Rename…**), or ''. */
   label: string;
+  /** devc's name for it at start (`devc.start_title`), or ''. */
+  start_title: string;
   terminal_title: string;
   terminal_title_stripped: string;
   /** An `agents.ts` id, or ''. */
@@ -78,7 +80,13 @@ export const STATUS_APPS: Readonly<Record<string, AgentId>> = {
 /** devc's labels on the terminals it starts. */
 export const LABEL_ENV = 'devc.env';
 export const LABEL_REPO = 'devc.repo';
+/** The title the user gave it (**Rename…**): shown over the terminal's own title. */
 export const LABEL_TITLE = 'devc.title';
+/**
+ * The name devc gave it at start (a task, a resumed session, a file, the orchestrator): shown
+ * only until the program sets a title of its own, so an agent's live title wins.
+ */
+export const LABEL_START_TITLE = 'devc.start_title';
 
 /** A title without the spinner or status glyphs an agent puts in front of it. */
 export function stripTitle(title: string): string {
@@ -110,6 +118,7 @@ export function devcPane(t: HcTerminal): DevcPane {
     cwd: t.cwd ?? '',
     foreground_cwd: t.foreground?.cwd || t.cwd || '',
     label: t.labels?.[LABEL_TITLE] ?? '',
+    start_title: t.labels?.[LABEL_START_TITLE] ?? '',
     terminal_title: title,
     terminal_title_stripped: stripTitle(title),
     agent: t.state === 'live' ? paneAgent(t) : '',
@@ -466,7 +475,7 @@ export interface StartTerminal {
   cwd: string;
   /** A shell line run as the program (`exec …`); none: the machine's shell. */
   line?: string;
-  /** devc's title. */
+  /** devc's name for it (`devc.start_title`), shown until the program sets a title. */
   title?: string;
   /** The repo folder (host path) it belongs to. */
   repo?: string;
@@ -782,7 +791,7 @@ export class EnvTerminals {
     const labels: Record<string, string> = { [LABEL_ENV]: this.env.id };
     if (opts.repo !== undefined) labels[LABEL_REPO] = opts.repo;
     if (opts.title !== undefined && opts.title !== '') {
-      labels[LABEL_TITLE] = opts.title;
+      labels[LABEL_START_TITLE] = opts.title;
     }
     const params: Record<string, unknown> = {
       cwd: opts.cwd,

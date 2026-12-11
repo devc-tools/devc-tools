@@ -71,7 +71,7 @@ Deno.test('paneAgent: the status app first, else a known foreground program', ()
 
 Deno.test('devcPane: the C7 shape', () => {
   const pane = devcPane(term('m/t3', {
-    labels: { 'devc.title': 'Fix it' },
+    labels: { 'devc.title': 'Fix it', 'devc.start_title': 'Task' },
     title: '✳ Claude Code',
     status: { app: 'claude-code', state: 'working' },
     foreground: { pid: 11, name: 'claude', argv: ['claude'], cwd: '/w/sub' },
@@ -81,6 +81,7 @@ Deno.test('devcPane: the C7 shape', () => {
     cwd: '/w',
     foreground_cwd: '/w/sub',
     label: 'Fix it',
+    start_title: 'Task',
     terminal_title: '✳ Claude Code',
     terminal_title_stripped: 'Claude Code',
     agent: 'claude',
@@ -342,7 +343,7 @@ Deno.test('a container: the leader adds its machine, terminals start on it', asy
     labels: {
       'devc.env': 'env1',
       'devc.repo': '/src/app',
-      'devc.title': 'Task',
+      'devc.start_title': 'Task',
     },
     no_parent: true,
     on: 'devc-app-1',
