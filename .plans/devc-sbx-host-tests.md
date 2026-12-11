@@ -218,3 +218,28 @@ names the method and path). `up` applies a changed `allow` to a running sandbox.
       (`containerId` the full id `docker ps --no-trunc` shows)
 - [ ] `devc-sbx connection <n> | jq .`, then
       `docker exec -u <remoteUser> -w <remoteWorkspaceFolder> <containerId> pwd` works
+
+## devc web sandboxes ([devc-web-sandboxes](archived/devc-web-sandboxes.md))
+
+On the Mac, with `devc-sbx` on `PATH` (or `DEVC_SBX`) and `devc web` running the checkout's
+server (`--live-yolo`, or an updated `devc`):
+
+- [ ] A host-mode and a volume-mode sandbox (one running, one stopped) are listed as projects with
+      the sandbox mark (title "Runs in a devc-sbx sandbox"); the proxy containers are not
+- [ ] **Start sandbox** on the stopped one runs `devc-sbx up --path <home>` in herdr-core session
+      `devcd` (the output streams in the page; restarting devc web mid-start keeps following it);
+      it then shows as running, its repos listed (volume mode: the workspace's repos and
+      `/host`'s)
+- [ ] Terminals: a new terminal opens on machine `devc-sbx-<name>` in the repo's folder; devc web
+      never adds or updates that machine itself
+- [ ] Files: a repo's tree, open, edit and save, Go to file (volume mode too); the home's own
+      files list from the host
+- [ ] Git: ↑↓ counts, changes to commit, the Commits section, Fetch and Pull, all by the
+      sandbox's git (nothing appears under `~/.cache/devc/web/git` for a sandbox repo)
+- [ ] PR review of a repo listed in `services.github.repos` (an exact name and an `owner/*`
+      pattern) works; a repo not listed says it is not one of the sandbox's GitHub repos
+- [ ] Push of an allowed branch pushes; a push the proxy refuses (the default branch, a
+      workflow change) shows the proxy's refusal as the Push error
+- [ ] **Stop sandbox…** runs `devc-sbx down <name>`; it shows as stopped; there is no Remove item
+- [ ] Without `devc-sbx` anywhere: no sandbox kind and no error line; with a `devc-sbx` whose
+      JSON `version` is newer: one `devc web:` error line and no sandboxes

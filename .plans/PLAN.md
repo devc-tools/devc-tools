@@ -2,7 +2,7 @@
 
 Next: devc-desktop-inpage-host-tiles — run its live checks in devc-desktop (the Mac apps are rebuilt).
 
-Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc-sbx installable, then devc web on devc-sbx" below in order: devc-sbx is installable ([devc-sbx-install](archived/devc-sbx-install.md) done, 2026-12-10; its release-side checks wait for the first release), and devc web runs on herdr-core ([devc-web-hc](archived/devc-web-hc.md) done, 2026-12-10; its host checks are the user's), and devc web keeps the Mac awake while agents work ([devc-web-host-keepawake](archived/devc-web-host-keepawake.md) done, 2026-12-10; its host check is the user's); devc-sbx ls --json and connection exist ([devc-sbx-json-surface](archived/devc-sbx-json-surface.md) done, 2026-12-11; its host checks are the user's); [devc-web-sandboxes](devc-web-sandboxes.md) next, now ready. Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
+Next (devc web on devc-sbx): designed with the user 2026-12-10 in [design/devc-web-sandboxes.md](design/devc-web-sandboxes.md); build the plans under "devc-sbx installable, then devc web on devc-sbx" below in order: devc-sbx is installable ([devc-sbx-install](archived/devc-sbx-install.md) done, 2026-12-10; its release-side checks wait for the first release), and devc web runs on herdr-core ([devc-web-hc](archived/devc-web-hc.md) done, 2026-12-10; its host checks are the user's), and devc web keeps the Mac awake while agents work ([devc-web-host-keepawake](archived/devc-web-host-keepawake.md) done, 2026-12-10; its host check is the user's); devc-sbx ls --json and connection exist ([devc-sbx-json-surface](archived/devc-sbx-json-surface.md) done, 2026-12-11; its host checks are the user's); devc web shows and drives sandboxes ([devc-web-sandboxes](archived/devc-web-sandboxes.md) done, 2026-12-11; its host checks are the user's, and its open question 1 — sandboxes only after a first `devc-sbx up` — is for the user to confirm). That track is built; what stays is [devc-web-outbox](devc-web-outbox.md) (deferred, not designed) and, any time, [core-git-files-split](core-git-files-split.md). Open for the user: the host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) (every devc-sbx plan's host checks, gathered 2026-12-08; plans add theirs there).
 
 > Reading archived plans: they are history, not current behavior. In particular,
 > plans named `devc-tui-*` describe the predecessor tool in `devc-tui/`, which
@@ -34,10 +34,8 @@ devc web:
 
 1. devc-sbx-json-surface: done — [devc-sbx-json-surface](archived/devc-sbx-json-surface.md)
    (2026-12-11; see Completed).
-2. [devc-web-sandboxes](devc-web-sandboxes.md) — **ready** (2026-12-11; its prerequisites
-   devc-sbx-json-surface, devc-web-hc and devc-sbx-install are done). The
-   `sandbox` environment kind: discovery by label, exec via `devc-sbx connection`, in-sandbox
-   git status, PR recipes and `git push` through the proxy.
+2. devc-web-sandboxes: done — [devc-web-sandboxes](archived/devc-web-sandboxes.md)
+   (2026-12-11; see Completed).
 
 Any time (devc only, nothing waits on it): [core-git-files-split](core-git-files-split.md) — the
 git-as-data helpers move out of `devc-core/bridge.ts` into `devc-core/git_files.ts`.
@@ -273,6 +271,20 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
 
 ### Completed
 
+- [devc-web-sandboxes](archived/devc-web-sandboxes.md) (2026-12-11): devc web's third environment
+  kind, `sandbox`: devc-sbx sandboxes, found by `docker events` on `devc-sbx.role=sandbox` and
+  listed by `devc-sbx ls --json` (new `devc/web/env_sbx.ts`; the events loop is now
+  `containers.ts`'s shared `DockerEvents`), exec'd through `dockerExecArgv` over `devc-sbx
+  connection`, terminals on machine `devc-sbx-<name>` (which devc web never manages). A home is
+  the project; its repos are found and read in the sandbox in both modes (new
+  `devc/web/git_env.ts`: status, fetch, pull/reset, history, `git push`; a volume workspace gets
+  the synthetic folder `/.devc-sbx/<name>/workspace`), its files through `docker exec`, PR review
+  runs the `gh-pr-*` recipes in the sandbox for repos its proxy lists, and Push is the sandbox's
+  own `git push` (the proxy decides). Start is `devc-sbx up --path HOME` in `devcd` (`__web-start
+  … -- <argv>`), stop `devc-sbx down NAME`. devc-sbx is `$DEVC_SBX`, else on `PATH`, else the
+  login shell's; none means no kind, silently. Not built: a sandbox commit's files and diffs, New
+  worktree…, volume file tiles following changes. Host checks for the user are in
+  [devc-sbx-host-tests.md](devc-sbx-host-tests.md).
 - [devc-sbx-json-surface](archived/devc-sbx-json-surface.md) (2026-12-11): `devc-sbx ls --json`
   and `devc-sbx connection [NAME]` print one versioned JSON document (`version: 1`) for programs
   such as devc web: the sandboxes with state and full container id, and how to exec into a
