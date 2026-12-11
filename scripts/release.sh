@@ -135,25 +135,75 @@ ask() { # ask <prompt> -> the answer on stdout (the prompt goes to the terminal)
   printf '%s' "$reply"
 }
 
+# A spinner, on a terminal only. Frames are an array, not a string sliced by character: bash
+# 3.2 slices bytes outside a UTF-8 locale, which would cut a braille frame in half.
+SPIN_FRAMES=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+spin_i=0
+spin_pid=''
+spin_frame() { # spin_frame <label>: draws the next frame over the current line, cursor hidden
+  printf '\r\033[K\033[?25l%s %s' "${SPIN_FRAMES[spin_i % 10]}" "${DIM}$1${PLAIN}"
+  spin_i=$((spin_i + 1))
+}
+spin_clear() { printf '\r\033[K\033[?25h'; }
+spin_for() { # spin_for <seconds> <label>: animates for that long, or just sleeps off a terminal
+  local n=$(($1 * 10))
+  if [ "$TTY_OUT" -eq 0 ]; then
+    sleep "$1"
+    return
+  fi
+  while [ "$n" -gt 0 ]; do
+    spin_frame "$2"
+    sleep 0.1
+    n=$((n - 1))
+  done
+}
+
 LOG_DIR=''
 keep_logs=0
-# A log is only worth keeping when its step failed.
-trap '[ -z "$LOG_DIR" ] || [ "$keep_logs" -eq 1 ] || rm -rf "$LOG_DIR"' EXIT
+# On any exit, Ctrl-C included: stop a step still running behind the spinner, give the cursor
+# back, and keep a log only when its step failed. The step is stopped as a whole tree: a
+# script's background job ignores SIGINT, so Ctrl-C never reached it, and killing only its top
+# process would leave npm or deno running on.
+kill_tree() {
+  local child
+  for child in $(pgrep -P "$1" 2> /dev/null); do kill_tree "$child"; done
+  kill "$1" 2> /dev/null
+}
+cleanup() {
+  [ -z "$spin_pid" ] || kill_tree "$spin_pid"
+  [ "$spin_i" -eq 0 ] || spin_clear
+  [ -z "$LOG_DIR" ] || [ "$keep_logs" -eq 1 ] || rm -rf "$LOG_DIR"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 # quietly <step> <log-name> <command...>: runs the command with its output in a log. On a
-# terminal a `…` line stands in while it runs. On failure: the log's FAIL lines (the
+# terminal a spinner stands in while it runs. On failure: the log's FAIL lines (the
 # preflight's) or its last lines, and the log's path, then stop.
 quietly() {
   local msg="$1" log
   [ -n "$LOG_DIR" ] || LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/release-sh.XXXXXX")"
   log="$LOG_DIR/$2.log"
   shift 2
-  [ "$TTY_OUT" -eq 0 ] || printf '%s' "${DIM}… $msg${PLAIN}"
-  if "$@" > "$log" 2>&1; then
-    [ "$TTY_OUT" -eq 0 ] || printf '\r\033[K'
+  local rc
+  if [ "$TTY_OUT" -eq 1 ]; then
+    "$@" > "$log" 2>&1 &
+    spin_pid=$!
+    while kill -0 "$spin_pid" 2> /dev/null; do
+      spin_frame "$msg"
+      sleep 0.1
+    done
+    wait "$spin_pid"
+    rc=$?
+    spin_pid=''
+    spin_clear
+  else
+    "$@" > "$log" 2>&1
+    rc=$?
+  fi
+  if [ "$rc" -eq 0 ]; then
     ok "$msg"
     return 0
   fi
-  [ "$TTY_OUT" -eq 0 ] || printf '\r\033[K'
   keep_logs=1
   echo "${RED}✗${PLAIN} $msg failed" >&2
   if grep -q '^  FAIL' "$log"; then
@@ -533,15 +583,11 @@ $(gh run view "$id" --repo "$repo_slug" --json status,conclusion --jq '"\(.statu
 EOF
     [ "$s" = completed ] && break
     now="$(date +%s)"
-    if [ "$TTY_OUT" -eq 1 ]; then
-      printf '\r\033[K%s' "${DIM}… release.yml ${s:-?} ($(((now - start) / 60))m)${PLAIN}"
-    elif [ "$s" != "$last" ]; then
-      echo "… release.yml ${s:-?}"
-    fi
+    if [ "$TTY_OUT" -eq 0 ] && [ "$s" != "$last" ]; then echo "… release.yml ${s:-?}"; fi
     last="$s"
-    sleep 20
+    spin_for 20 "release.yml ${s:-?} ($(((now - start) / 60))m)"
   done
-  [ "$TTY_OUT" -eq 0 ] || printf '\r\033[K'
+  [ "$TTY_OUT" -eq 0 ] || spin_clear
   if [ "$c" = success ]; then
     ok "release.yml green: https://github.com/$repo_slug/releases/tag/$tag"
     return 0
