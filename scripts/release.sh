@@ -139,7 +139,7 @@ ask() { # ask <prompt> -> the answer on stdout (the prompt goes to the terminal)
 # 3.2 slices bytes outside a UTF-8 locale, which would cut a braille frame in half.
 SPIN_FRAMES=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
 spin_i=0
-spin_pid=''
+spin_pids='' # what the spinner is waiting on; cleanup stops whatever is left of them
 spin_frame() { # spin_frame <label>: draws the next frame over the current line, cursor hidden
   printf '\r\033[K\033[?25l%s %s' "${SPIN_FRAMES[spin_i % 10]}" "${DIM}$1${PLAIN}"
   spin_i=$((spin_i + 1))
@@ -158,8 +158,31 @@ spin_for() { # spin_for <seconds> <label>: animates for that long, or just sleep
   done
 }
 
+# spin_wait <label>: waits until every process in $spin_pids has exited, spinning on a
+# terminal, then empties the list. Exit statuses are the caller's to collect.
+spin_wait() {
+  local pid alive=1
+  while [ "$alive" -eq 1 ]; do
+    alive=0
+    for pid in $spin_pids; do
+      if kill -0 "$pid" 2> /dev/null; then
+        alive=1
+        break
+      fi
+    done
+    [ "$alive" -eq 1 ] || break
+    if [ "$TTY_OUT" -eq 1 ]; then spin_frame "$1"; fi
+    sleep 0.1
+  done
+  [ "$TTY_OUT" -eq 0 ] || [ "$spin_i" -eq 0 ] || spin_clear
+  spin_pids=''
+}
+
 LOG_DIR=''
 keep_logs=0
+work_dir() { # creates the run's scratch directory on first use
+  [ -n "$LOG_DIR" ] || LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/release-sh.XXXXXX")"
+}
 # On any exit, Ctrl-C included: stop a step still running behind the spinner, give the cursor
 # back, and keep a log only when its step failed. The step is stopped as a whole tree: a
 # script's background job ignores SIGINT, so Ctrl-C never reached it, and killing only its top
@@ -170,7 +193,8 @@ kill_tree() {
   kill "$1" 2> /dev/null
 }
 cleanup() {
-  [ -z "$spin_pid" ] || kill_tree "$spin_pid"
+  local pid
+  for pid in $spin_pids; do kill_tree "$pid"; done
   [ "$spin_i" -eq 0 ] || spin_clear
   [ -z "$LOG_DIR" ] || [ "$keep_logs" -eq 1 ] || rm -rf "$LOG_DIR"
 }
@@ -181,25 +205,16 @@ trap 'exit 130' INT TERM
 # preflight's) or its last lines, and the log's path, then stop.
 quietly() {
   local msg="$1" log
-  [ -n "$LOG_DIR" ] || LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/release-sh.XXXXXX")"
+  work_dir
   log="$LOG_DIR/$2.log"
   shift 2
-  local rc
-  if [ "$TTY_OUT" -eq 1 ]; then
-    "$@" > "$log" 2>&1 &
-    spin_pid=$!
-    while kill -0 "$spin_pid" 2> /dev/null; do
-      spin_frame "$msg"
-      sleep 0.1
-    done
-    wait "$spin_pid"
-    rc=$?
-    spin_pid=''
-    spin_clear
-  else
-    "$@" > "$log" 2>&1
-    rc=$?
-  fi
+  local rc pid
+  "$@" > "$log" 2>&1 &
+  pid=$!
+  spin_pids="$pid"
+  spin_wait "$msg"
+  wait "$pid"
+  rc=$?
   if [ "$rc" -eq 0 ]; then
     ok "$msg"
     return 0
@@ -259,7 +274,8 @@ for c in git deno npm; do
   command -v "$c" > /dev/null 2>&1 || die "$c is not on PATH"
 done
 has_gh=0
-if command -v gh > /dev/null 2>&1 && gh auth status > /dev/null 2>&1; then has_gh=1; fi
+# `gh auth token` reads the stored login without a network round trip, unlike `gh auth status`.
+if command -v gh > /dev/null 2>&1 && gh auth token > /dev/null 2>&1; then has_gh=1; fi
 
 if [ "$status_only" -eq 0 ]; then
   if [ -f /.dockerenv ] && [ "$allow_container" -eq 0 ]; then
@@ -281,25 +297,53 @@ upstream="$REMOTE/$BRANCH"
 # --- where things stand ------------------------------------------------------------------------
 
 gather() {
-  git fetch --quiet "$REMOTE" "$BRANCH" ||
-    die "could not fetch $REMOTE. Every decision here depends on what origin has."
-
   ver="$(read_const devc/help.ts)"
   [ -n "$ver" ] || die "could not read VERSION from devc/help.ts"
   tag="v$ver"
   core_v="$(read_json devc-core/package.json)"
   [ -n "$core_v" ] || die "could not read the version from devc-core/package.json"
 
-  # The peeled line (^{}) comes last when the tag is annotated, so tail -1 is always a commit.
-  remote_tag_sha="$(git ls-remote "$REMOTE" "refs/tags/$tag" "refs/tags/$tag^{}" | tail -1 | cut -f1)" ||
-    die "could not list $REMOTE's tags"
+  # Every network call at once, each into its own file, behind one spinner: one after
+  # another they were most of the wait before anything printed. gh's two are asked even
+  # when the tag turns out not to be on origin, and then ignored.
+  work_dir
+  local d="$LOG_DIR/gather"
+  rm -rf "$d" && mkdir -p "$d"
+  (
+    git fetch --quiet "$REMOTE" "$BRANCH" > /dev/null 2>&1
+    echo $? > "$d/fetch.rc"
+  ) &
+  spin_pids="$!"
+  (
+    # The peeled line (^{}) comes last when the tag is annotated, so tail -1 is a commit.
+    git ls-remote "$REMOTE" "refs/tags/$tag" "refs/tags/$tag^{}" > "$d/tag" 2> /dev/null
+    echo $? > "$d/tag.rc"
+  ) &
+  spin_pids="$spin_pids $!"
+  npm view @devc-tools/core versions --json > "$d/npm" 2> /dev/null &
+  spin_pids="$spin_pids $!"
+  if [ "$has_gh" -eq 1 ]; then
+    gh run list --repo "$repo_slug" --workflow release.yml --branch "$tag" --event push --limit 1 \
+      --json databaseId,status,conclusion,url \
+      --jq '.[0] // empty | "\(.databaseId) \(.status) \(if .conclusion == "" then "-" else .conclusion end) \(.url)"' \
+      > "$d/run" 2> /dev/null &
+    spin_pids="$spin_pids $!"
+    (gh release view "$tag" --repo "$repo_slug" > /dev/null 2>&1 && touch "$d/release") &
+    spin_pids="$spin_pids $!"
+  fi
+  spin_wait "checking $REMOTE, npm and GitHub"
+
+  [ "$(cat "$d/fetch.rc" 2> /dev/null)" = 0 ] ||
+    die "could not fetch $REMOTE. Every decision here depends on what origin has."
+  [ "$(cat "$d/tag.rc" 2> /dev/null)" = 0 ] || die "could not list $REMOTE's tags"
+  remote_tag_sha="$(tail -1 "$d/tag" | cut -f1)"
   local_tag_sha="$(git rev-parse -q --verify "refs/tags/$tag^{commit}" 2> /dev/null || true)"
   head_sha="$(git rev-parse HEAD)"
   ahead="$(git rev-list --count "$upstream..HEAD")"
   behind="$(git rev-list --count "HEAD..$upstream")"
 
   local published
-  published="$(npm view @devc-tools/core versions --json 2> /dev/null)"
+  published="$(cat "$d/npm")"
   [ -n "$published" ] || die "could not reach the npm registry. Whether core is in flight is read from it."
   core_on_npm=0
   # grep -F: as a regex, `0.2.1` would also match `0x2y1`.
@@ -333,13 +377,8 @@ EOF
   run_url=''
   gh_release=0
   if [ "$has_gh" -eq 1 ] && [ -n "$remote_tag_sha" ]; then
-    read -r run_id run_status run_conclusion run_url << EOF
-$(gh run list --repo "$repo_slug" --workflow release.yml --branch "$tag" --event push --limit 1 \
-      --json databaseId,status,conclusion,url \
-      --jq '.[0] // empty | "\(.databaseId) \(.status) \(if .conclusion == "" then "-" else .conclusion end) \(.url)"' \
-      2> /dev/null)
-EOF
-    if gh release view "$tag" --repo "$repo_slug" > /dev/null 2>&1; then gh_release=1; fi
+    read -r run_id run_status run_conclusion run_url < "$d/run"
+    [ ! -f "$d/release" ] || gh_release=1
   fi
 }
 
