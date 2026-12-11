@@ -836,13 +836,16 @@ export class EnvTerminals {
     return pane;
   }
 
-  /** `terminal.kill`, then `terminal.rm`. */
+  /**
+   * `terminal.kill`, then `terminal.rm`. Always kills, whatever the cached record says: the core
+   * answers a kill of a finished terminal with success and a kill of a live one only once it has
+   * finished, so `rm` never meets a running one. A failed kill is the error, not `rm`'s
+   * "still running" after it.
+   */
   async close(paneId: string): Promise<void> {
     this.#check(paneId);
     const conn = this.#conn();
-    if (this.#link.terminals.get(paneId)?.state === 'live') {
-      await conn.call('terminal.kill', { terminal: paneId }).catch(() => {});
-    }
+    await conn.call('terminal.kill', { terminal: paneId });
     await conn.call('terminal.rm', { terminal: paneId });
   }
 

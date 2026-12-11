@@ -366,6 +366,24 @@ Deno.test('a container: the leader adds its machine, terminals start on it', asy
     env.addressOf({ session: 's', hcSession: 'whatever', terminal: 't4' }),
     'devc-app-1/t4',
   );
+
+  // Close always kills first, even when the cached record says finished, then removes.
+  core.calls.length = 0;
+  core.answer = () => ({});
+  await env.close('devc-app-1/t1');
+  assertEquals(core.calls.map((c) => c.method), [
+    'terminal.kill',
+    'terminal.rm',
+  ]);
+
+  // A failed kill is the error, and nothing is removed.
+  core.calls.length = 0;
+  core.answer = (method) => {
+    if (method === 'terminal.kill') throw new HcError('refused', 'cannot kill');
+    return {};
+  };
+  await assertRejects(() => env.close('devc-app-1/t1'), HcError, 'cannot kill');
+  assertEquals(core.calls.map((c) => c.method), ['terminal.kill']);
   env.dispose();
 });
 
