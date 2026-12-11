@@ -3,6 +3,7 @@
 
 import {
   build,
+  connection,
   defaultDeps,
   type Deps,
   down,
@@ -42,11 +43,12 @@ Commands:
   down    [NAME]                      stop a sandbox (its volumes and state are kept)
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
   status  [NAME]                      show a sandbox, its workspace and its policy
-  ls                                  list sandboxes
+  ls      [--json]                    list sandboxes
   policy  [SERVICE] [--name NAME] [--config] [--json]
                                       show the rules the proxy enforces (SERVICE: every
                                       group it has, the applied ones marked)
   exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
+  connection [NAME]                   how to reach a running sandbox, as JSON (for programs)
   version                             print the version (also --version)
 
 Options for every command:
@@ -67,9 +69,10 @@ const USAGE_LINE: Record<string, string> = {
   down: 'Usage: devc-sbx down [NAME]',
   rm: 'Usage: devc-sbx rm [NAME] [--yes]',
   status: 'Usage: devc-sbx status [NAME]',
-  ls: 'Usage: devc-sbx ls',
+  ls: 'Usage: devc-sbx ls [--json]',
   policy: POLICY_USAGE_LINE,
   exec: 'Usage: devc-sbx exec [NAME] [-- cmd…]',
+  connection: 'Usage: devc-sbx connection [NAME]',
   version: 'Usage: devc-sbx version',
 };
 
@@ -146,7 +149,13 @@ Shows a sandbox's containers, workspace, repos and policy, and anything in the c
 does not match yet.`,
   ls: `${USAGE_LINE.ls}
 
-Lists every sandbox on this machine: name, mode, state and workspace.`,
+Lists every sandbox on this machine: name, mode, state and workspace.
+
+Options:
+  --json   one JSON document for programs: {"version": 1, "sandboxes": [...]}, each
+           with name, mode, home, folder, state ("running" or "stopped") and
+           containerId (null when there is no sandbox container); a sandbox from an
+           older devc-sbx is only {"name", "older": true}`,
   policy: `${USAGE_LINE.policy}
 
 Shows the rules the sandbox's proxy enforces, in each API's own terms: per service, the
@@ -166,6 +175,16 @@ Needs Docker running.`,
   exec: `${USAGE_LINE.exec}
 
 Opens a login shell in a sandbox. With "-- cmd…", runs cmd and exits with its exit code.`,
+  connection: `${USAGE_LINE.connection}
+
+Prints how to reach a running sandbox as one JSON document, for programs that exec
+into it themselves: version (1), name, mode, home, folder, containerId, remoteUser,
+remoteWorkspaceFolder, remoteEnv, and githubRepos (the services.github.repos keys
+the proxy has rules for, patterns such as "acme/*" as written, sorted). Runs nothing
+in the sandbox. NAME and failures are as for exec.
+
+A program refuses a document whose version it does not know; adding a field keeps
+the version.`,
   version: `${USAGE_LINE.version}
 
 Prints the version (also devc-sbx --version).`,
@@ -198,14 +217,15 @@ const FLAGS: Record<string, string[]> = {
   down: [],
   rm: ['--yes'],
   status: [],
-  ls: [],
+  ls: ['--json'],
   policy: ['--name', '--config', '--json'],
   exec: [],
+  connection: [],
   version: [],
 };
 
 /** Commands whose one argument is a NAME. */
-const TAKES_NAME = ['down', 'rm', 'status', 'exec'];
+const TAKES_NAME = ['down', 'rm', 'status', 'exec', 'connection'];
 /** Commands whose one argument is a SERVICE (the sandbox is then --name). */
 const TAKES_SERVICE = ['policy'];
 
@@ -371,7 +391,7 @@ export async function run(
     case 'status':
       return await status(d, p.name);
     case 'ls':
-      return await ls(d);
+      return await ls(d, { json: p.flags.has('--json') });
     case 'policy':
       return await policyCmd(d, p.service, {
         name: p.name,
@@ -380,6 +400,8 @@ export async function run(
       });
     case 'exec':
       return await exec(d, p.name, p.cmd);
+    case 'connection':
+      return await connection(d, p.name);
   }
   throw unknownCommand(p.command);
 }

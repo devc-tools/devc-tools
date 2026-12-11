@@ -10,6 +10,7 @@ import {
 } from '@std/assert';
 import {
   build,
+  connection,
   down,
   exec,
   herdrAddCommand,
@@ -4032,6 +4033,175 @@ Deno.test('ls: one row per sandbox, sorted; the empty case', async () => {
       SandboxError,
     );
     assertEquals(err.code, 3);
+  });
+});
+
+const FULL_ID = (c: string) => c.repeat(64);
+
+Deno.test('ls --json: one document on stdout, no hints; running, stopped and older records', async () => {
+  await withTemp(async (home) => {
+    const empty = fakeDeps(home, new FakeRunner());
+    assertEquals(await ls(empty, { json: true }), 0);
+    assertEquals(empty.lines, ['{"version":1,"sandboxes":[]}']);
+
+    await writeSandboxRecord(
+      home,
+      hostRecord('acme', '/Users/ana/code/acme/mount'),
+    );
+    await writeSandboxRecord(home, volRecord('scratch'));
+    await writeSandboxRecord(home, volRecord('gone'));
+    await writeSandboxRecord(home, volRecord('old'));
+    await Deno.writeTextFile(
+      statePaths(home, 'old').record,
+      JSON.stringify({ name: 'old', mode: 'volume' }),
+    );
+    const runner = new FakeRunner().on(starts('docker', 'ps'), (c) => {
+      const name = c.args[3].slice('label=devc-sbx.name='.length);
+      if (name === 'gone') return { stdout: '' };
+      const state = name === 'scratch' ? 'exited' : 'running';
+      return {
+        stdout:
+          `${
+            FULL_ID('p')
+          }\tdevc-sbx-${name}-proxy\tproxy\t${state}\tdefault\n` +
+          `${
+            FULL_ID('s')
+          }\tdevc-sbx-${name}-sandbox\tsandbox\t${state}\tdefault\n`,
+      };
+    });
+    const deps = fakeDeps(home, runner);
+    assertEquals(await ls(deps, { json: true }), 0);
+    assertEquals(deps.lines.length, 1);
+    assertEquals(deps.errs, []);
+    assertEquals(JSON.parse(deps.lines[0]), {
+      version: 1,
+      sandboxes: [
+        {
+          name: 'acme',
+          mode: 'host',
+          home: '/Users/ana/code/acme',
+          folder: '/Users/ana/code/acme/mount',
+          state: 'running',
+          containerId: FULL_ID('s'),
+        },
+        {
+          name: 'gone',
+          mode: 'volume',
+          home: '/sbx/gone',
+          folder: '/sbx/gone/mount',
+          state: 'stopped',
+          containerId: null,
+        },
+        { name: 'old', older: true },
+        {
+          name: 'scratch',
+          mode: 'volume',
+          home: '/sbx/scratch',
+          folder: '/sbx/scratch/mount',
+          state: 'stopped',
+          containerId: FULL_ID('s'),
+        },
+      ],
+    });
+    // Full ids: docker ps is asked not to truncate them.
+    assert(
+      runner.find('docker', 'ps').every((c) => c.args.includes('--no-trunc')),
+    );
+  });
+});
+
+/** A runner whose `docker ps` reports both containers running, with full ids. */
+function runningFullIds(): FakeRunner {
+  return new FakeRunner().on(starts('docker', 'ps'), {
+    stdout: `${FULL_ID('p')}\tdevc-sbx-work-proxy\tproxy\trunning\tdefault\n` +
+      `${FULL_ID('s')}\tdevc-sbx-work-sandbox\tsandbox\trunning\tdefault\n`,
+  });
+}
+
+Deno.test('connection: the saved connection, the record and the applied repo keys as JSON', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    assertEquals(await up(fakeDeps(home, healthyRunner()), folder), 0);
+    const paths = statePaths(home, 'work');
+    // The proxy's repo keys: an exact one and a pattern, as written.
+    const applied = (await readApplied(paths.applied))!;
+    applied.config.services.github.repos = {
+      'emeraldwalk/devc-tools': {},
+      'acme/*': {},
+      'Zed/Repo': {},
+    } as typeof applied.config.services.github.repos;
+    await Deno.writeTextFile(paths.applied, JSON.stringify(applied));
+    const saved = JSON.parse(await Deno.readTextFile(paths.connection));
+
+    const runner = runningFullIds();
+    const deps = fakeDeps(home, runner);
+    assertEquals(await connection(deps, 'work'), 0);
+    assertEquals(deps.lines.length, 1);
+    assertEquals(JSON.parse(deps.lines[0]), {
+      version: 1,
+      name: 'work',
+      mode: 'host',
+      home: `${t}/work`,
+      folder,
+      containerId: FULL_ID('s'),
+      remoteUser: saved.remoteUser,
+      remoteWorkspaceFolder: saved.remoteWorkspaceFolder,
+      remoteEnv: saved.remoteEnv,
+      githubRepos: ['Zed/Repo', 'acme/*', 'emeraldwalk/devc-tools'],
+    });
+    assertEquals(saved.remoteUser, 'vscode');
+    // It runs nothing in the sandbox.
+    assertEquals(runner.find('docker', 'exec'), []);
+
+    // From inside the home, no NAME: the sandbox from it, as exec.
+    const inside = fakeDeps(home, runningFullIds());
+    inside.cwd = `${folder}/app`;
+    assertEquals(await connection(inside, undefined), 0);
+    assertEquals(JSON.parse(inside.lines[0]).name, 'work');
+
+    // No applied.json: no repo keys.
+    await Deno.remove(paths.applied);
+    const none = fakeDeps(home, runningFullIds());
+    assertEquals(await connection(none, 'work'), 0);
+    assertEquals(JSON.parse(none.lines[0]).githubRepos, []);
+  });
+});
+
+Deno.test("connection: failures are exec's, with nothing on stdout", async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await workRecord(home, folder);
+    const cases: Array<[string | undefined, string | null, () => FakeRunner]> =
+      [
+        // Stopped.
+        ['work', null, () => new FakeRunner()],
+        // Unknown.
+        [
+          'nope',
+          null,
+          () =>
+            new FakeRunner().on(starts('docker', 'network', 'inspect'), {
+              code: 1,
+            }),
+        ],
+        // No NAME, outside every home.
+        [undefined, t, () => new FakeRunner()],
+      ];
+    for (const [name, cwd, runner] of cases) {
+      const viaExec = fakeDeps(home, runner());
+      const viaConnection = fakeDeps(home, runner());
+      if (cwd !== null) viaExec.cwd = viaConnection.cwd = cwd;
+      const want = await assertRejects(
+        () => exec(viaExec, name, []),
+        SandboxError,
+      );
+      const got = await assertRejects(
+        () => connection(viaConnection, name),
+        SandboxError,
+      );
+      assertEquals([got.code, got.message], [want.code, want.message]);
+      assertEquals(viaConnection.lines, []);
+    }
   });
 });
 

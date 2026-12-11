@@ -871,10 +871,11 @@ devc-sbx build [--path P] [--name NAME]
 devc-sbx down [NAME]                stop a sandbox (its volumes and state are kept)
 devc-sbx rm [NAME] [--yes]          remove a sandbox with its volumes and state (asks first)
 devc-sbx status [NAME]              a sandbox, its workspace, its policy and what it does not match yet
-devc-sbx ls                         every sandbox: name, mode, state, home
+devc-sbx ls [--json]                every sandbox: name, mode, state, home
 devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]
                                     the rules the proxy enforces (SERVICE: every group, applied marked)
 devc-sbx exec [NAME] [-- cmd…]      a shell (or a command) in a sandbox
+devc-sbx connection [NAME]          how to reach a running sandbox, as JSON (for programs)
 devc-sbx version                    the version (also --version)
 ```
 
@@ -933,6 +934,28 @@ Up: acme
 `mount ~/sbx/x/mount at /host · …`), each of your `devc.jsonc` mounts whose repos it froze
 (`mount ~/work/web at /workspaces/web · 1 repo frozen`), the services and Herdr. The full policy is
 in `status`.
+
+### For programs
+
+Programs that drive devc-sbx (devc web, scripts) run it and read JSON; they never read its state
+files. Two commands print exactly one JSON document and a newline on stdout, nothing else there
+(errors on stderr, exit codes as above):
+
+- `devc-sbx ls --json`: `{"version": 1, "sandboxes": [...]}`. Each sandbox has `name`, `mode`
+  (`"host"` or `"volume"`), `home` and `folder` (absolute real paths), `state` (`"running"` when
+  both the proxy and sandbox containers run, else `"stopped"`) and `containerId` (the sandbox
+  container's full Docker id, or `null`). A sandbox made by an older devc-sbx is only
+  `{"name": "…", "older": true}`. No sandboxes: `{"version":1,"sandboxes":[]}`.
+- `devc-sbx connection [NAME]`: how to reach a running sandbox, NAME resolved as for `exec`:
+  `version`, `name`, `mode`, `home`, `folder`, `containerId`, `remoteUser`,
+  `remoteWorkspaceFolder`, `remoteEnv` (what `exec` uses: `docker exec -u <remoteUser> -w
+  <remoteWorkspaceFolder> -e KEY=value … <containerId> …` runs as `devc-sbx exec` does), and
+  `githubRepos`: the `services.github.repos` keys the running proxy has rules for, sorted, a
+  pattern such as `acme/*` as written (`[]` without GitHub). A sandbox that is not running, an
+  unknown NAME, or none outside every home fails as `exec` does, with nothing on stdout.
+
+`version` is `1`. A program refuses a document whose `version` it does not know; adding a field
+keeps the version, removing or changing one bumps it.
 
 ### `up` on a running sandbox
 

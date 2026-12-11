@@ -190,11 +190,12 @@ Commands:
   down    [NAME]                      stop a sandbox (its volumes and state are kept)
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
   status  [NAME]                      show a sandbox, its workspace and its policy
-  ls                                  list sandboxes
+  ls      [--json]                    list sandboxes
   policy  [SERVICE] [--name NAME] [--config] [--json]
                                       show the rules the proxy enforces (SERVICE: every
                                       group it has, the applied ones marked)
   exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
+  connection [NAME]                   how to reach a running sandbox, as JSON (for programs)
   version                             print the version (also --version)
 
 Options for every command:
@@ -245,6 +246,7 @@ Deno.test("help: each command's block with <cmd> --help, -h and help <cmd>; --he
       'ls',
       'policy',
       'exec',
+      'connection',
       'version',
     ]
   ) {
@@ -331,7 +333,7 @@ Deno.test('usage errors: three lines on stderr, exit 2', async () => {
     (await cli(['ls', 'x'])).err,
     [
       'devc-sbx: unexpected argument "x" for ls',
-      'Usage: devc-sbx ls',
+      'Usage: devc-sbx ls [--json]',
       'Run "devc-sbx ls --help" for details.',
     ].join('\n'),
   );

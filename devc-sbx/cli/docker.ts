@@ -266,7 +266,7 @@ export class Docker {
     await this.must(['volume', 'rm', ...names], 'removing the sandbox volumes');
   }
 
-  /** Every container (running or not) labeled with sandbox `name`. */
+  /** Every container (running or not) labeled with sandbox `name`; ids are full ones. */
   async containers(name: string): Promise<ContainerRow[]> {
     const out = await this.must(
       [
@@ -276,6 +276,7 @@ export class Docker {
         `label=${LABEL_NAME}=${name}`,
         '--format',
         `{{.ID}}\t{{.Names}}\t{{.Label "${LABEL_ROLE}"}}\t{{.State}}\t{{.Label "${LABEL_PROFILE}"}}`,
+        '--no-trunc',
       ],
       'listing the sandbox containers',
     );

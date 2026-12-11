@@ -57,6 +57,7 @@ import {
   OlderRecordError,
   readSandboxRecord,
   resolveName,
+  type SandboxMode,
   type SandboxRecord,
   writeSandboxRecord,
 } from './names.ts';
@@ -1986,11 +1987,59 @@ export async function down(
   return EXIT.ok;
 }
 
-/** Lists every sandbox with a record: name, mode, state and workspace. */
-export async function ls(deps: Deps): Promise<number> {
+/**
+ * The version of the JSON documents `ls --json` and `connection` print. A consumer refuses one
+ * it does not know; adding a field keeps it, removing or changing one bumps it.
+ */
+export const JSON_SURFACE_VERSION = 1;
+
+/** One sandbox in `ls --json`; an older record is only its name and `older`. */
+export type LsJsonEntry =
+  | {
+    name: string;
+    mode: SandboxMode;
+    home: string;
+    folder: string;
+    state: 'running' | 'stopped';
+    /** The sandbox-role container's full id, else null. */
+    containerId: string | null;
+  }
+  | { name: string; older: true };
+
+/**
+ * Lists every sandbox with a record: name, mode, state and workspace. With `json`, one JSON
+ * document on stdout (`{version, sandboxes}`) and nothing else, no hints.
+ */
+export async function ls(
+  deps: Deps,
+  opts: { json?: boolean } = {},
+): Promise<number> {
   const docker = new Docker(deps.runner);
   await docker.assertRunning();
   const records = await listSandboxEntries(deps.home);
+  if (opts.json) {
+    const sandboxes: LsJsonEntry[] = [];
+    for (const r of records) {
+      if ('older' in r) {
+        sandboxes.push({ name: r.name, older: true });
+        continue;
+      }
+      const containers = await docker.containers(r.name);
+      const running = ['proxy', 'sandbox'].every((role) =>
+        byRole(containers, role)?.state === 'running'
+      );
+      sandboxes.push({
+        name: r.name,
+        mode: r.mode,
+        home: r.home,
+        folder: r.folder,
+        state: running ? 'running' : 'stopped',
+        containerId: byRole(containers, 'sandbox')?.id ?? null,
+      });
+    }
+    deps.out(JSON.stringify({ version: JSON_SURFACE_VERSION, sandboxes }));
+    return EXIT.ok;
+  }
   if (records.length === 0) {
     deps.out('No sandboxes.');
     for (
@@ -2767,6 +2816,50 @@ export async function sandboxConnection(
     remoteWorkspaceFolder: saved.remoteWorkspaceFolder ?? DEFAULT_TARGET,
     remoteEnv: saved.remoteEnv ?? {},
   };
+}
+
+/** `devc-sbx connection`'s document: how to exec into the running sandbox, and its repo keys. */
+export interface ConnectionJson extends ContainerInfo {
+  version: number;
+  name: string;
+  /** From the sandbox's record; null only when the record is damaged. */
+  mode: SandboxMode | null;
+  home: string | null;
+  folder: string | null;
+  /** `services.github.repos`' keys in `applied.json` (patterns as written), sorted. */
+  githubRepos: string[];
+}
+
+/**
+ * `devc-sbx connection [NAME]`: one JSON document on stdout ({@link ConnectionJson}) for programs
+ * that exec into the sandbox themselves. The NAME and every failure are `exec`'s.
+ */
+export async function connection(
+  deps: Deps,
+  nameArg: string | undefined,
+): Promise<number> {
+  const name = await sandboxName(deps, nameArg);
+  const info = await sandboxConnection(deps, name);
+  let record: SandboxRecord | null = null;
+  try {
+    record = await readSandboxRecord(deps.home, name);
+  } catch { /* damaged: running containers without a readable record */ }
+  const applied = await readApplied(statePaths(deps.home, name).applied);
+  const repos = applied?.config?.services?.github?.repos ?? {};
+  const doc: ConnectionJson = {
+    version: JSON_SURFACE_VERSION,
+    name,
+    mode: record?.mode ?? null,
+    home: record?.home ?? null,
+    folder: record?.folder ?? null,
+    containerId: info.containerId,
+    remoteUser: info.remoteUser,
+    remoteWorkspaceFolder: info.remoteWorkspaceFolder,
+    remoteEnv: info.remoteEnv,
+    githubRepos: Object.keys(repos).sort(),
+  };
+  deps.out(JSON.stringify(doc));
+  return EXIT.ok;
 }
 
 /** A shell (or `cmd`) in the sandbox, through devc-core's `docker exec` argv builder. */

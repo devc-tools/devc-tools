@@ -11,17 +11,17 @@ Nothing in devc changes here; devc-web-sandboxes is the consumer.
 
 ## Checklist
 
-- [ ] `devc-sbx ls --json` (Contracts)
-- [ ] `devc-sbx connection [NAME]` (Contracts)
-- [ ] Both in `main.ts`: `FLAGS` (`ls: ['--json']`, `connection: []`), `connection` in
+- [x] `devc-sbx ls --json` (Contracts)
+- [x] `devc-sbx connection [NAME]` (Contracts)
+- [x] Both in `main.ts`: `FLAGS` (`ls: ['--json']`, `connection: []`), `connection` in
       `TAKES_NAME` (its one argument is a NAME, as for `exec`), usage text and per-command help
-- [ ] Unit tests through the fake runner: `ls --json` with no sandboxes, a running and a stopped
+- [x] Unit tests through the fake runner: `ls --json` with no sandboxes, a running and a stopped
       sandbox, an older record; `connection` for a running sandbox (fields from `connection.json`,
       repos from `applied.json`, including a pattern key such as `acme/*` reported as written), a stopped one (same exit and message as `exec`), no
       `applied.json` (`githubRepos: []`), outside every home without a NAME (as `exec`)
-- [ ] README: a short "For programs" section naming both commands, their JSON and the
+- [x] README: a short "For programs" section naming both commands, their JSON and the
       `version` rule
-- [ ] Validation passes
+- [x] Validation passes
 
 ## Existing touchpoints
 
