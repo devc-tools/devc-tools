@@ -6622,6 +6622,20 @@ function mountTile(tile) {
     if (images.length > 0) attachImages(view, target, images, 'drop');
   });
 
+  // The program's own copy (OSC 52): an agent's selection, made with mouse reporting on, reaches
+  // the clipboard as it sent it.
+  renderer.onClipboard((text) => {
+    view.lastCopy = {
+      text,
+      startColumn: 0,
+      cols: renderer.metrics()?.cols ?? 0,
+      unbarred: null,
+    };
+    writeClipboard(Promise.resolve(text)).catch((e) =>
+      errorToast(`Copy failed: ${e?.message ?? e}`)
+    );
+  });
+
   view.disposeMouse = attachTerminalMouse(termEl, renderer, {
     copy: (text) => {
       const cols = renderer.metrics()?.cols ?? 0;

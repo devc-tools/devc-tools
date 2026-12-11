@@ -11,6 +11,7 @@
 import { Terminal } from './vendor/xterm/xterm.mjs';
 import { FitAddon } from './vendor/xterm/addon-fit.mjs';
 import { placedLinkAt, placeLinks } from './lib/links.js';
+import { osc52Text } from './lib/osc52.js';
 import {
   DEFAULT_THEME,
   terminalTheme,
@@ -32,6 +33,9 @@ export const SCROLLBACK = 1000;
  * @property {(cb: (data: string) => void) => void} onAutoData
  *   The emulator's own replies to the program's queries.
  * @property {(cb: (focused: boolean) => void) => void} onFocus  The terminal gained or lost focus.
+ * @property {(cb: (text: string) => void) => void} onClipboard
+ *   The program set the clipboard (OSC 52): an agent's own selection, made with mouse reporting
+ *   on, when it has no `pbcopy` to run. Queries are never answered.
  * @property {() => void} focus
  * @property {() => void} dispose
  * @property {() => {left: number, top: number, cellWidth: number, cellHeight: number, cols: number, rows: number} | null} metrics
@@ -194,6 +198,14 @@ export function createRenderer(
   term.onData((data) => (userEvent ? onUser : onAuto)(data));
   term.onBinary((data) => onUser(data));
 
+  /** @type {(text: string) => void} */
+  let onClip = () => {};
+  term.parser.registerOscHandler(52, (data) => {
+    const text = osc52Text(data);
+    if (text !== null) onClip(text);
+    return true;
+  });
+
   /**
    * Viewport row `y`'s text and the cell each of its characters starts in.
    * @param {number} y @returns {import('./lib/links.js').Row}
@@ -307,6 +319,9 @@ export function createRenderer(
     },
     onFocus(cb) {
       onFocusChange = cb;
+    },
+    onClipboard(cb) {
+      onClip = cb;
     },
     focus() {
       term.focus();
