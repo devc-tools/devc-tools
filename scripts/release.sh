@@ -363,7 +363,7 @@ gather() {
       dirty_release="$dirty_release $path"
     else
       dirty_other="$dirty_other
-      $line"
+$line"
     fi
   done << EOF
 $(git status --porcelain)
@@ -401,7 +401,7 @@ release_state() {
 }
 
 report() {
-  local b c m
+  local b c m line
   m="$(git rev-parse --short HEAD)"
   [ "$ahead" -eq 0 ] || m="$m · $ahead unpushed"
   [ "$behind" -eq 0 ] || m="$m · $behind behind $upstream"
@@ -421,21 +421,34 @@ report() {
   echo "core      $core_v · $c"
   # shellcheck disable=SC2086 # counts the words of a path list
   [ -z "$dirty_release" ] || warn "$(set -- $dirty_release; echo $#) uncommitted version files (a bump not yet committed)"
-  [ -z "$dirty_other" ] || warn "other uncommitted changes:$dirty_other"
+  if [ -n "$dirty_other" ]; then
+    warn "other uncommitted changes:"
+    printf '%s\n' "$dirty_other" | while IFS= read -r line; do [ -z "$line" ] || note "$line"; done
+  fi
   [ "$has_gh" -eq 1 ] || warn "no gh (or not logged in): release.yml cannot be watched"
 }
 
+# In the order `run` takes things: a tag already on origin is settled before anything else.
 next_step() {
   if [ -n "$dirty_other" ]; then
     echo "commit or stash the changes outside the version files"
+    return
   elif [ "$behind" -gt 0 ]; then
     echo "pull: $BRANCH is behind $upstream"
-  elif [ "$binaries_pending" -eq 0 ] && [ "$core_pending" -eq 0 ]; then
-    case "$(release_state)" in
-      running) echo "wait for release.yml on $tag" ;;
-      failed | no-run) echo "deal with release.yml on $tag ('run' offers a rerun or a re-cut)" ;;
-      *) echo "nothing in flight; 'run' starts a new release" ;;
-    esac
+    return
+  fi
+  case "$(release_state)" in
+    running)
+      echo "wait for release.yml on $tag"
+      return
+      ;;
+    failed | no-run)
+      echo "deal with release.yml on $tag ('run' offers a rerun or a re-cut)"
+      return
+      ;;
+  esac
+  if [ "$binaries_pending" -eq 0 ] && [ "$core_pending" -eq 0 ]; then
+    echo "nothing in flight; 'run' starts a new release"
   elif [ -n "$dirty_release" ]; then
     echo "commit the version bump"
   elif [ "$ahead" -gt 0 ]; then
@@ -443,10 +456,7 @@ next_step() {
   elif [ "$binaries_pending" -eq 1 ]; then
     echo "preflight, then tag and push $tag"
   else
-    case "$(release_state)" in
-      running | failed | no-run) echo "release.yml on $tag has to go green before core is published" ;;
-      *) echo "publish @devc-tools/core@$core_v" ;;
-    esac
+    echo "publish @devc-tools/core@$core_v"
   fi
 }
 
