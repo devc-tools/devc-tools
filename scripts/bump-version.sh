@@ -128,7 +128,7 @@ fi
 [ -z "${RELEASE_SH_DRIVER:-}" ] || exit 0
 
 echo
-echo 'Next: bash scripts/release.sh carries on from here (commit, push, preflight, tag).'
+echo 'Next: bash scripts/release.sh run carries on from here (commit, push, preflight, tag).'
 echo 'By hand, see docs/maintainers/releasing.md:'
 echo '  1. Review the diff, commit, push.'
 echo '  2. On the host: bash scripts/preflight-core-publish.sh'

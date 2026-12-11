@@ -3,8 +3,9 @@
 # comes next — bump, commit, push, preflight, tag, wait for release.yml, npm publish — from
 # wherever the last run (or a step done by hand) left off.
 #
-#   bash scripts/release.sh            # do the next steps, asking before each outward one
-#   bash scripts/release.sh --status   # say where the release stands and what is next; change nothing
+#   bash scripts/release.sh status   # say where the release stands and what is next; change nothing
+#   bash scripts/release.sh run      # do the next steps, asking before each outward one
+#   bash scripts/release.sh          # this help (so does -h / --help)
 #
 # What it releases:
 #   - the binaries — devc, devc-bridge, devc-sbx and devc-sbx's proxy image — on one vX.Y.Z
@@ -33,8 +34,7 @@
 #
 # Every outward step (commit, push, tag, npm publish, deleting a tag) asks first.
 #
-# Options:
-#   --status           report and exit
+# Options (after the command):
 #   --skip-install     passed to the preflight: reuse devc-core/node_modules
 #   --allow-container  run inside the devcontainer anyway (passed to the preflight too)
 #
@@ -51,20 +51,35 @@ cd "$(dirname "$0")/.."
 BRANCH=main
 REMOTE=origin
 
-status_only=0
+# The help: the header block above, everything from line 2 until the first non-comment line.
+usage() { awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"; }
+
+# Doing anything takes a command: with no arguments this only prints the help.
+case "${1:-}" in
+  status) status_only=1 ;;
+  run) status_only=0 ;;
+  '' | -h | --help | help)
+    usage
+    exit 0
+    ;;
+  *)
+    echo "unknown command: $1 (status or run; no arguments for the help)" >&2
+    exit 2
+    ;;
+esac
+shift
+
 allow_container=0
 preflight_flags=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --status) status_only=1 ;;
     --skip-install) preflight_flags="$preflight_flags --skip-install" ;;
     --allow-container)
       allow_container=1
       preflight_flags="$preflight_flags --allow-container"
       ;;
-    # Prints the header block above: everything from line 2 until the first non-comment line.
     -h | --help)
-      awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"
+      usage
       exit 0
       ;;
     *)
@@ -161,12 +176,12 @@ if command -v gh > /dev/null 2>&1 && gh auth status > /dev/null 2>&1; then has_g
 
 if [ "$status_only" -eq 0 ]; then
   if [ -f /.dockerenv ] && [ "$allow_container" -eq 0 ]; then
-    die "this looks like the devcontainer. Run it on the host (the preflight builds against the host's devc-core/node_modules), or pass --status to only look."
+    die "this looks like the devcontainer. Run it on the host (the preflight builds against the host's devc-core/node_modules), or use 'status' to only look."
   fi
   # One descriptor for every prompt, so answers fed from a file are read in order. The braces
   # matter: a bare `exec 3< x 2> /dev/null` would silence stderr for the rest of the script.
   { exec 3< "$TTY_IN"; } 2> /dev/null ||
-    die "no terminal to ask on (each outward step asks first). --status works without one."
+    die "no terminal to ask on (each outward step asks first). 'status' works without one."
 fi
 
 branch="$(git symbolic-ref --quiet --short HEAD)" || die "HEAD is detached. Check out $BRANCH."
@@ -296,8 +311,8 @@ next_step() {
   elif [ "$binaries_pending" -eq 0 ] && [ "$core_pending" -eq 0 ]; then
     case "$(release_state)" in
       running) echo "wait for release.yml on $tag" ;;
-      failed | no-run) echo "deal with release.yml on $tag (release.sh offers a rerun or a re-cut)" ;;
-      *) echo "nothing in flight: release.sh starts a new release" ;;
+      failed | no-run) echo "deal with release.yml on $tag ('release.sh run' offers a rerun or a re-cut)" ;;
+      *) echo "nothing in flight: 'release.sh run' starts a new release" ;;
     esac
   elif [ -n "$dirty_release" ]; then
     echo "commit the version bump"
@@ -434,7 +449,7 @@ run_preflight() {
   step "preflight (scripts/preflight-core-publish.sh)"
   # shellcheck disable=SC2086 # flags only, never empty-quoted
   RELEASE_SH_DRIVER=1 bash scripts/preflight-core-publish.sh $preflight_flags ||
-    die "the preflight failed. Fix it on $BRANCH, then run release.sh again."
+    die "the preflight failed. Fix it on $BRANCH, then run 'release.sh run' again."
   preflight_done=1
 }
 
@@ -452,7 +467,7 @@ tag_release() {
     die "stopped before tagging."
   if [ -z "$local_tag_sha" ]; then git tag "$tag" || die "git tag $tag failed"; fi
   # One tag by name, never --tags.
-  git push "$REMOTE" "refs/tags/$tag" || die "pushing $tag failed. Run release.sh again to retry."
+  git push "$REMOTE" "refs/tags/$tag" || die "pushing $tag failed. Run 'release.sh run' again to retry."
 }
 
 actions_url() { echo "https://github.com/$repo_slug/actions/workflows/release.yml"; }
@@ -475,10 +490,10 @@ handle_failed_run() {
       confirm "Delete tag $tag from $REMOTE and locally?" || die "stopped."
       git push "$REMOTE" ":refs/tags/$tag" || die "deleting $tag on $REMOTE failed"
       if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then git tag -d "$tag" > /dev/null; fi
-      info "tag $tag deleted. Commit the fix to $BRANCH, then run release.sh again: it tags the new HEAD."
+      info "tag $tag deleted. Commit the fix to $BRANCH, then run 'release.sh run' again: it tags the new HEAD."
       exit 0
       ;;
-    *) die "stopped. Run release.sh again when ready." ;;
+    *) die "stopped. Run 'release.sh run' again when ready." ;;
   esac
 }
 
@@ -487,7 +502,7 @@ watch_release() {
   if [ "$has_gh" -eq 0 ]; then
     info "watch it at $(actions_url)"
     confirm "Has release.yml for $tag finished green?" ||
-      die "run release.sh again once it has (or to deal with a failure)."
+      die "run 'release.sh run' again once it has (or to deal with a failure)."
     return 0
   fi
   local id='' i
@@ -498,7 +513,7 @@ watch_release() {
     sleep 3
   done
   [ -n "$id" ] || die "no release.yml run appeared for $tag after a minute. Check $(actions_url)"
-  info "watching run $id. Ctrl-C is safe: run release.sh again to pick the wait back up."
+  info "watching run $id. Ctrl-C is safe: run 'release.sh run' again to pick the wait back up."
   if gh run watch "$id" --repo "$repo_slug" --exit-status --interval 30; then
     info "release.yml is green: https://github.com/$repo_slug/releases/tag/$tag"
     return 0
@@ -528,12 +543,12 @@ publish_core() {
   # tag cut by this run was asked about in watch_release.
   if [ "$has_gh" -eq 0 ] && [ "$released_now" -eq 0 ]; then
     confirm "Is release.yml for $tag green? (core is published only after the binaries release)" ||
-      die "run release.sh again once it is."
+      die "run 'release.sh run' again once it is."
   fi
   confirm "Run npm publish --access public in devc-core/? An npm version can never be reused." ||
     die "stopped before npm publish."
   (cd devc-core && npm publish --access public) ||
-    die "npm publish failed. If you are logged out: npm login, then run release.sh again."
+    die "npm publish failed. If you are logged out: npm login, then run 'release.sh run' again."
   info "published: https://www.npmjs.com/package/@devc-tools/core/v/$core_v"
 }
 

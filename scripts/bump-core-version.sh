@@ -115,7 +115,7 @@ git diff --stat -- devc-core/package.json devc-core/package-lock.json devc/deno.
 [ -z "${RELEASE_SH_DRIVER:-}" ] || exit 0
 
 echo
-echo 'Next: bash scripts/release.sh carries on from here (commit, push, preflight, publish).'
+echo 'Next: bash scripts/release.sh run carries on from here (commit, push, preflight, publish).'
 echo 'By hand:'
 echo '  1. Review the diff, commit, and push.'
 echo '  2. On the host: bash scripts/preflight-core-publish.sh'

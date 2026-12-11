@@ -5,14 +5,14 @@
 On the host:
 
 ```sh
-bash scripts/release.sh
+bash scripts/release.sh run
 ```
 
 It reads where the release stands each time it runs, from the checkout, origin, npm and
 (with `gh`) GitHub. Then it does the next steps, asking before each outward one:
 bump → commit → push → preflight → tag → wait for `release.yml` → `npm publish`.
 Stopping at a prompt, or pressing Ctrl-C while it waits, is safe: run it again
-and it continues from where things stand. `bash scripts/release.sh --status`
+and it continues from where things stand. `bash scripts/release.sh status`
 only reports the state and the next step.
 
 - **Starting a release:** it asks for the new binaries version (patch, minor, any
