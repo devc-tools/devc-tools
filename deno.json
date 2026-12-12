@@ -2,6 +2,10 @@
   // The root holds only shared fmt settings, no dependencies: a deno run from here must not
   // write a stray deno.lock. Each package keeps its own (devc/, devc-core/, devc-bridge/host/).
   "lock": false,
+  "tasks": {
+    // Plan state for .plans/ — see scripts/plans/README.md.
+    "plans": "deno run --allow-read --allow-write --allow-run=git,deno scripts/plans/main.ts"
+  },
   "fmt": {
     "useTabs": false,
     "lineWidth": 80,
