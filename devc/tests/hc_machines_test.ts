@@ -10,6 +10,7 @@ import {
   type HcCli,
   hcPrunePlan,
   machineAction,
+  MachineBackoff,
   machineFolder,
   runMachineAction,
 } from '../hc_machines.ts';
@@ -68,6 +69,45 @@ Deno.test('unreachable because a different core answers: rm then add', () => {
     ),
     { kind: 'none' },
   );
+});
+
+Deno.test('unreachable because hc is gone (a rebuilt container): updated on any trigger', () => {
+  const m = machine({
+    state: 'unreachable',
+    why: `hc is not installed on ${VIA}`,
+  });
+  for (const trigger of ['discovered', 'started', 'listing'] as const) {
+    assertEquals(machineAction([m], FOLDER, trigger), { kind: 'update' });
+  }
+});
+
+Deno.test('MachineBackoff: a run holds listings back, not discoveries or starts', () => {
+  let now = 1_000;
+  const b = new MachineBackoff(60_000, () => now);
+  const update = { kind: 'update' } as const;
+  assertEquals(b.held(FOLDER, update, 'listing'), null);
+  // A failure: held, reporting it again.
+  b.record(FOLDER, update, 'hc machine update x: boom');
+  assertEquals(b.held(FOLDER, update, 'listing'), {
+    error: 'hc machine update x: boom',
+  });
+  assertEquals(b.held(FOLDER, update, 'discovered'), null);
+  assertEquals(b.held(FOLDER, update, 'started'), null);
+  // Another folder is not held.
+  assertEquals(b.held('/other', update, 'listing'), null);
+  // Nothing to run: never held.
+  assertEquals(b.held(FOLDER, { kind: 'none' }, 'listing'), null);
+  // The hold ends with time.
+  now += 60_000;
+  assertEquals(b.held(FOLDER, update, 'listing'), null);
+  // A success holds too (the core still lists the old state until it reconnects), no error.
+  b.record(FOLDER, update, null);
+  assertEquals(b.held(FOLDER, update, 'listing'), { error: null });
+  now += 60_000;
+  assertEquals(b.held(FOLDER, update, 'listing'), null);
+  // A conflict ran nothing: no hold.
+  b.record(FOLDER, { kind: 'conflict', message: 'taken' }, 'taken');
+  assertEquals(b.held(FOLDER, update, 'listing'), null);
 });
 
 Deno.test('the name taken by another target: a conflict, no action', () => {

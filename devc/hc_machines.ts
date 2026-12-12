@@ -35,6 +35,13 @@ export type MachineAction =
 /** The `why` herdr-core gives when the machine's core was replaced (state lost). */
 export const DIFFERENT_CORE = 'a different core answers there';
 
+/**
+ * The `why` herdr-core gives when the via reaches the machine but finds no `hc` there: a rebuilt
+ * container keeps its state volume, but `~/.local/bin/hc` was in the old container's filesystem.
+ * `hc machine update` copies it back.
+ */
+export const NOT_INSTALLED = 'hc is not installed on';
+
 /** Whether `m` is the machine devc adds for `localFolder` (a `--via` through `__hc-via`). */
 export function isProjectMachine(m: HcMachine, localFolder: string): boolean {
   return m.via === true && typeof m.target === 'string' &&
@@ -66,6 +73,10 @@ export function machineAction(
     m.state === 'unreachable' && typeof m.why === 'string' &&
     m.why.includes(DIFFERENT_CORE)
   ) return { kind: 'readd' };
+  if (
+    m.state === 'unreachable' && typeof m.why === 'string' &&
+    m.why.includes(NOT_INSTALLED)
+  ) return { kind: 'update' };
   if (m.state === 'needs_update' || trigger === 'started') {
     return { kind: 'update' };
   }
@@ -146,6 +157,53 @@ export async function runMachineAction(
       return await add();
     }
   }
+}
+
+/** How long an action, once run, is held back from the leader's listings. */
+export const MACHINE_BACKOFF_MS = 60_000;
+
+/**
+ * Holds back an action on listings once it has run: the leader runs C4 on every `machine.list`
+ * poll, so without it an `update` that keeps failing (no network, say) would run every few
+ * seconds, and so would one that worked: herdr-core keeps the old `unreachable` until its next
+ * connect attempt, and each `hc machine update` restarts hc there. A discovery or start (the
+ * Retry button is a discovery) is never held. Per project folder.
+ */
+export class MachineBackoff {
+  readonly #ran = new Map<string, { at: number; error: string | null }>();
+  readonly #ms: number;
+  readonly #now: () => number;
+  constructor(ms = MACHINE_BACKOFF_MS, now: () => number = Date.now) {
+    this.#ms = ms;
+    this.#now = now;
+  }
+
+  /**
+   * Null to run `action` now; else it is held, and `error` is what its last run gave (to report
+   * again in its place).
+   */
+  held(
+    folder: string,
+    action: MachineAction,
+    trigger: MachineTrigger,
+  ): { error: string | null } | null {
+    if (!runs(action) || trigger !== 'listing') return null;
+    const r = this.#ran.get(folder);
+    return r !== undefined && this.#now() - r.at < this.#ms
+      ? { error: r.error }
+      : null;
+  }
+
+  /** What running `action` gave; the hold starts now. */
+  record(folder: string, action: MachineAction, error: string | null): void {
+    if (!runs(action)) return;
+    this.#ran.set(folder, { at: this.#now(), error });
+  }
+}
+
+/** Whether `action` calls the CLI. */
+function runs(action: MachineAction): boolean {
+  return action.kind !== 'none' && action.kind !== 'conflict';
 }
 
 /** `herdr-core machine ls --json`'s machines, or null when it can't be read. */

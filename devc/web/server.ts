@@ -49,7 +49,12 @@ import {
   startHcCore,
   subscribeHc,
 } from '@devc-tools/core/hc.ts';
-import { hcCliAt, machineAction, runMachineAction } from '../hc_machines.ts';
+import {
+  hcCliAt,
+  machineAction,
+  MachineBackoff,
+  runMachineAction,
+} from '../hc_machines.ts';
 import { hcViaCommand } from '../hc_via.ts';
 import { currentRuntime } from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
 import {
@@ -1817,6 +1822,7 @@ export async function startWeb(
   const hostShell = new HostShell();
   // Containers' machines are on the default core: the one the Herdr app shows.
   const defaultSession = defaultHcSession(Deno.env.toObject());
+  const machineBackoff = new MachineBackoff();
   const hub = new HcHub({
     hcPath: async () => (await hostShell.current()).hcPath,
     socketPath: async (session) =>
@@ -1834,12 +1840,17 @@ export async function startWeb(
     ensureMachine: async (folder, machines, trigger) => {
       const probe = await hostShell.current();
       if (probe.hcPath === '') return NO_HC_MESSAGE;
-      return await runMachineAction(
+      const action = machineAction(machines, folder, trigger);
+      const held = machineBackoff.held(folder, action, trigger);
+      if (held !== null) return held.error;
+      const err = await runMachineAction(
         hcCliAt(probe.hcPath, hostShell.hcEnv(probe)),
-        machineAction(machines, folder, trigger),
+        action,
         folder,
         hcViaCommand(selfArgv(currentRuntime()), folder),
       );
+      machineBackoff.record(folder, action, err);
+      return err;
     },
   });
   containerSource = hasDocker
