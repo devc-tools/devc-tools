@@ -90,7 +90,15 @@ devc-bridge2() { _devc_tools_run devc-bridge2 "${DEVC_BRIDGE_MAIN:-}" "$@"; }
 
 devc2() { _devc_tools_run devc2 "${DEVC_MAIN:-}" "$@"; }
 
-sbx2() { _devc_tools_run devc-sbx2 "${DEVC_SBX_MAIN:-}" "$@"; }
+# Started as `sbx2` (exec -a) rather than `deno`, so devc-sbx's help and messages say `sbx2 …`.
+sbx2() {
+  if [ -z "${DEVC_SBX_MAIN:-}" ] || [ ! -f "$DEVC_SBX_MAIN" ]; then
+    echo "sbx2: entrypoint not found ($DEVC_SBX_MAIN); re-source scripts/bash_aliases.sh" >&2
+    return 1
+  fi
+  # Unquoted on purpose: the perms must word-split into separate flags.
+  (exec -a sbx2 deno run $_DEVC_TOOLS_PERMS "$DEVC_SBX_MAIN" "$@")
+}
 
 # Short name for the installed devc-sbx binary on PATH (the released build, not this checkout).
 # `exec -a` starts it under the name `sbx`, so its help and messages say `sbx …`; the subshell
