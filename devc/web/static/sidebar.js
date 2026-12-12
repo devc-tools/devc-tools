@@ -15,16 +15,17 @@ import { focusedTile, inUseState } from './lib/view.js';
 import {
   byName,
   CARD_TOKENS,
+  cardRank,
   collapseTasksState,
   containerLabel,
   dragZones,
   inUseRuns,
   isSidebarScope,
   repoCardKey,
+  repoNeedsGit,
   repoSubruns,
   settleZones,
   SIDEBAR_SCOPES,
-  statusRank,
   ZONE_MIN_HEIGHT,
 } from './lib/sidebar.js';
 import { mediaKind } from './lib/media.js';
@@ -670,9 +671,9 @@ function renderTree() {
 
 /**
  * The In use section: the active repo cards (see `repoCardActive`), each container's in a card of
- * its own under its name, there by repo (see `repoSubruns`), each repo's under its name. Cards come most urgent agent first (see `statusRank`), those with no
- * agent last, then in the layout order of their first tile, then those with none in their
- * container's card order; containers where their first card is. Grouped by tag (the header's
+ * its own under its name, there by repo (see `repoSubruns`), each repo's under its name. Cards come most urgent agent first, then those with a tile, then those
+ * whose repo has work to commit or push, then the rest (see `cardRank`); within each, in the
+ * layout order of their first tile, then those with none in their container's card order; containers where their first card is. Grouped by tag (the header's
  * toggle, `inUseGroup`), a box per card tag under its name, in order of its most urgent card,
  * the untagged after those as urgent; by repo, a box per
  * primary repo with its linked worktrees, whatever their containers; not grouped,
@@ -701,7 +702,16 @@ function inUseRows(cards, only, empty = 'Nothing open') {
   const rank = new Map();
   for (const card of cards.values()) {
     const shown = only ? only(card) : card.active;
-    if (shown) rank.set(card, statusRank(cardPanes(card)));
+    if (shown) {
+      rank.set(
+        card,
+        cardRank({
+          panes: cardPanes(card),
+          tiles: card.tiles.length,
+          needsGit: repoNeedsGit(card.repo),
+        }),
+      );
+    }
   }
   const active = [...rank.keys()].sort((a, b) =>
     (rank.get(a) - rank.get(b)) || (a.firstTile - b.firstTile) ||

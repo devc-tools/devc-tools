@@ -1,6 +1,7 @@
 import { assertEquals } from 'jsr:@std/assert';
 import {
   agentStatus,
+  cardRank,
   cardTag,
   clampSidebarWidth,
   collapseContainersState,
@@ -30,6 +31,7 @@ import {
   repoCardActive,
   repoCardKey,
   repoGitItems,
+  repoNeedsGit,
   repoSubruns,
   savedCardTags,
   savedCardTokens,
@@ -222,6 +224,31 @@ Deno.test('statusRank: the most urgent status first, no agent last', () => {
   assertEquals(rank('idle'), 4);
   assertEquals(rank(null), STATUS_ORDER.length);
   assertEquals(rank(), STATUS_ORDER.length);
+});
+
+Deno.test('cardRank: agents, then a tile, then git work, then the rest', () => {
+  const agent = { agent: 'claude', agent_status: 'idle' };
+  const n = STATUS_ORDER.length;
+  assertEquals(cardRank({ panes: [agent], tiles: 0, needsGit: true }), 4);
+  assertEquals(cardRank({ panes: [], tiles: 1, needsGit: true }), n);
+  assertEquals(cardRank({ panes: [{}], tiles: 2 }), n);
+  assertEquals(cardRank({ panes: [], tiles: 0, needsGit: true }), n + 1);
+  assertEquals(cardRank({ panes: [], tiles: 0 }), n + 2);
+});
+
+Deno.test('repoNeedsGit: changes to commit or commits to push', () => {
+  const changes = { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 };
+  const git = { branch: 'main', upstream: 'origin/main', ahead: 0, behind: 3 };
+  assertEquals(repoNeedsGit(null), false);
+  assertEquals(repoNeedsGit({}), false);
+  assertEquals(repoNeedsGit({ changes, git }), false);
+  assertEquals(repoNeedsGit({ changes: { ...changes, untracked: 1 } }), true);
+  assertEquals(repoNeedsGit({ changes: { ...changes, conflicted: 1 } }), true);
+  assertEquals(repoNeedsGit({ changes, git: { ...git, ahead: 2 } }), true);
+  assertEquals(
+    repoNeedsGit({ git: { ...git, upstream: null, ahead: 1 } }),
+    true,
+  );
 });
 
 Deno.test('clampSidebarWidth keeps a width in range, rounded', () => {
@@ -627,11 +654,12 @@ Deno.test('repoCardKey: one card per repo per container', () => {
   );
 });
 
-Deno.test('repoCardActive: a tile, an untiled agent or a pin', () => {
+Deno.test('repoCardActive: a tile, an untiled agent, git work or a pin', () => {
   const card = { tiles: 0, agents: 0 };
   assertEquals(repoCardActive({ ...card, tiles: 1 }), true);
   assertEquals(repoCardActive({ ...card, agents: 1 }), true);
   assertEquals(repoCardActive({ ...card, pinned: true }), true);
+  assertEquals(repoCardActive({ ...card, needsGit: true }), true);
   assertEquals(repoCardActive({ ...card, pinned: false }), false);
   assertEquals(repoCardActive(card), false);
 });

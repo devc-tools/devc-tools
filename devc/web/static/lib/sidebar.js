@@ -64,6 +64,27 @@ export function statusRank(panes) {
 }
 
 /**
+ * Where an In use card sorts: by its most urgent agent ({@link statusRank}); a card with no
+ * agent after those, one with a tile first, then one whose repo has work to commit or push
+ * (`needsGit`, see {@link repoNeedsGit}), then the rest (pinned ones). Lower first.
+ *
+ * @param {{panes: any[], tiles: number, needsGit?: boolean}} card
+ */
+export function cardRank({ panes, tiles, needsGit = false }) {
+  const status = statusRank(panes);
+  if (status < STATUS_ORDER.length) return status;
+  return status + (tiles > 0 ? 0 : needsGit ? 1 : 2);
+}
+
+/**
+ * Whether a repo has work to commit (any change, staged or not, untracked or conflicted) or
+ * commits to push (`git.ahead`, with or without an upstream). False with no repo or no status.
+ */
+export function repoNeedsGit(repo) {
+  return changesCount(repo?.changes) > 0 || (repo?.git?.ahead ?? 0) > 0;
+}
+
+/**
  * How many of `panes`' agents have each status, most in need of attention first, statuses no
  * agent has left out: a container row's summary.
  *
@@ -252,12 +273,15 @@ export function repoCardKey(localFolder, repoFolder) {
 
 /**
  * Whether a repo card is active (shown in In use, else in Containers): it has a tile or an agent no
- * tile shows, or it is pinned there. A plain shell no tile shows doesn't count, nor do past sessions.
+ * tile shows, its repo has work to commit or push (`needsGit`, see {@link repoNeedsGit}), or it
+ * is pinned there. A plain shell no tile shows doesn't count, nor do past sessions.
  *
- * @param {{tiles: number, agents: number, pinned?: boolean}} card
+ * @param {{tiles: number, agents: number, needsGit?: boolean, pinned?: boolean}} card
  */
-export function repoCardActive({ tiles, agents, pinned = false }) {
-  return tiles > 0 || agents > 0 || pinned;
+export function repoCardActive(
+  { tiles, agents, needsGit = false, pinned = false },
+) {
+  return tiles > 0 || agents > 0 || needsGit || pinned;
 }
 
 /**
