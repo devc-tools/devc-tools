@@ -19,7 +19,7 @@ works without devc web running, which devc web's cannot (decided with the user 2
 Both may hold `caffeinate` at once; that is harmless.
 
 Design: [design/devc-web-sandboxes.md](../design/devc-web-sandboxes.md) (decision 6).
-[keepawake-ping-telemetry](../keepawake-ping-telemetry.md) (the bridge's idle timeout) is unaffected.
+[keepawake-ping-telemetry](keepawake-ping-telemetry.md) (the bridge's idle timeout) is unaffected.
 
 **Status: done** (2026-12-10), built with the defaults D1–D5 below; only the host check at the
 end is left, for the user. (Was: ready once devc-web-hc was done, `devc-web-hc.md`.) Agent status now comes from

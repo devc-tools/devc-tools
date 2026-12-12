@@ -22,7 +22,6 @@ Designed, and every plan in `depends_on` is done.
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) (6 open)
 - [devc-web-lsp-python](devc-web-lsp-python.md) — devc web language servers — Python: `python-lsp` Feature (basedpyright, nearest-project root) (30 open)
 - [git-protect-live-check](git-protect-live-check.md) — git-protect live check — `devc status` and the bridge read the container's mountinfo (6 open)
-- [keepawake-ping-telemetry](keepawake-ping-telemetry.md) — Keepawake ping telemetry — measure inter-ping gaps before touching the idle timeout (9 open)
 
 ## Blocked
 
@@ -190,4 +189,4 @@ How to run them: [devc-web-granted-push](archived/devc-web-granted-push.md#valid
 - 2026-12-12 [devc-web-screenshots](archived/devc-web-screenshots.md) — give an agent a screenshot from devc web
 - 2026-12-12 [devc-web-stage-commit](archived/devc-web-stage-commit.md) — devc web: stage, unstage and commit from the Uncommitted row
 - 2026-12-12 [devc-web-uncommitted-files](archived/devc-web-uncommitted-files.md) — devc web: uncommitted files in the Commits section
-- All 198 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 199 done plans: [archived/INDEX.md](archived/INDEX.md)

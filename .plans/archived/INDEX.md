@@ -2,7 +2,7 @@
 
 # Done plans
 
-Every done plan, newest first (198). Archived plans are history, not current
+Every done plan, newest first (199). Archived plans are history, not current
 behavior. Open work: [../PLAN.md](../PLAN.md).
 
 - 2026-12-12 [bridge-task-add](bridge-task-add.md) — agents add tasks to devc web's task list (1 deferred)
@@ -20,6 +20,7 @@ behavior. Open work: [../PLAN.md](../PLAN.md).
 - 2026-12-12 [devc-web-screenshots](devc-web-screenshots.md) — give an agent a screenshot from devc web (4 deferred)
 - 2026-12-12 [devc-web-stage-commit](devc-web-stage-commit.md) — devc web: stage, unstage and commit from the Uncommitted row
 - 2026-12-12 [devc-web-uncommitted-files](devc-web-uncommitted-files.md) — devc web: uncommitted files in the Commits section
+- 2026-12-12 [keepawake-ping-telemetry](keepawake-ping-telemetry.md) — Keepawake ping telemetry — measure inter-ping gaps before touching the idle timeout
 - 2026-12-11 [devc-sbx-json-surface](devc-sbx-json-surface.md) — `ls --json` and `connection`, for programs that drive devc-sbx (2 deferred)
 - 2026-12-11 [devc-web-sandboxes](devc-web-sandboxes.md) — devc-sbx sandboxes as a devc web environment kind
 - 2026-12-10 [devc-sbx-github-profiles](devc-sbx-github-profiles.md) — named repo rule sets, and `owner/prefix*` repo keys

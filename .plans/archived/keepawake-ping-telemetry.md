@@ -1,5 +1,6 @@
 ---
-status: ready
+status: done
+completed: 2026-12-12
 ---
 
 # keepawake-ping-telemetry — Keepawake ping telemetry — measure inter-ping gaps before touching the idle timeout
@@ -176,43 +177,43 @@ one of the gaps this log measures.
 ## Checklist
 
 -
-  1. [ ] `DEVC_BRIDGE_PING_LOG` parsed in `host/config.ts`, unset = disabled
+  1. [-] `DEVC_BRIDGE_PING_LOG` parsed in `host/config.ts`, unset = disabled — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
 -
-  2. [ ] `ping` and `expire` records written from `host/core.ts` / `host/keepawake.ts`,
-         with `gapMs` computed at write time
+  2. [-] `ping` and `expire` records written from `host/core.ts` / `host/keepawake.ts`,
+     with `gapMs` computed at write time — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
 -
-  3. [ ] One `start` record per launch, carrying `idleMs`
+  3. [-] One `start` record per launch, carrying `idleMs` — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
 -
-  4. [ ] 8 MB rotation to `<path>.1`, one generation
+  4. [-] 8 MB rotation to `<path>.1`, one generation — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
 -
-  5. [ ] Logging failures swallowed after one `log()` line; ping response unaffected
+  5. [-] Logging failures swallowed after one `log()` line; ping response unaffected — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
 -
-  6. [ ] `host/tools/ping-report.ts` + `deno task report`, human and `--json` output
+  6. [-] `host/tools/ping-report.ts` + `deno task report`, human and `--json` output — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
 -
-  7. [ ] README: the env var, the record format, and that it is opt-in diagnostics
+  7. [-] README: the env var, the record format, and that it is opt-in diagnostics — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
 -
-  8. [ ] `docs/testing.md`: how to enable and what to collect
+  8. [-] `docs/testing.md`: how to enable and what to collect — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
 -
-  9. [ ] Five-day run recorded in `## Findings`
+  9. [-] Five-day run recorded in `## Findings` — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
 
 ## Validation
 
-- [ ] `cd devc-bridge/host && deno task check` — clean
-- [ ] `cd devc-bridge/host && deno task test` — existing tests still pass
-- [ ] New test: with `DEVC_BRIDGE_PING_LOG` unset, a ping creates **no** file anywhere
-      under the state dir and the response is still `pong`
-- [ ] New test: with it set, three pings 50 ms apart produce three `ping` lines whose
-      `gapMs` values are `null`, ~50, ~50
-- [ ] New test: a log already larger than 8 MB is rotated to `.1` on the next write,
-      and a pre-existing `.1` is replaced
-- [ ] New test: a write failure (path pointing at an unwritable directory) still
-      returns `pong` and does not throw
-- [ ] `deno run --allow-read tools/ping-report.ts --log <fixture> --json` on a
-      committed fixture emits the documented object with expected percentiles
-- [ ] Manual: `devc-bridge ping test` from inside a container appends one line with
-      `label: "test"`
-- [ ] Manual: after `DEVC_BRIDGE_KEEPAWAKE_IDLE_MS=10000 devc-bridge restart`, one
-      ping then 15 s of silence writes exactly one `expire` record
+- [-] `cd devc-bridge/host && deno task check` — clean — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
+- [-] `cd devc-bridge/host && deno task test` — existing tests still pass — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
+- [-] New test: with `DEVC_BRIDGE_PING_LOG` unset, a ping creates **no** file anywhere
+  under the state dir and the response is still `pong` — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
+- [-] New test: with it set, three pings 50 ms apart produce three `ping` lines whose
+  `gapMs` values are `null`, ~50, ~50 — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
+- [-] New test: a log already larger than 8 MB is rotated to `.1` on the next write,
+  and a pre-existing `.1` is replaced — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
+- [-] New test: a write failure (path pointing at an unwritable directory) still
+  returns `pong` and does not throw — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
+- [-] `deno run --allow-read tools/ping-report.ts --log <fixture> --json` on a
+  committed fixture emits the documented object with expected percentiles — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
+- [-] Manual: `devc-bridge ping test` from inside a container appends one line with
+  `label: "test"` — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
+- [-] Manual: after `DEVC_BRIDGE_KEEPAWAKE_IDLE_MS=10000 devc-bridge restart`, one
+  ping then 15 s of silence writes exactly one `expire` record — waived: not doing: keep-awake has worked fine at the 300 s idle timeout, so there is nothing to measure for (user, 2026-12-12)
 
 ## Relevant Files
 
@@ -237,3 +238,7 @@ _To be filled in after the five-day run. Record the per-family gap table, the ov
 max gap, the expiry count, and an explicit recommendation on
 `DEVC_BRIDGE_KEEPAWAKE_IDLE_MS` — including "leave it at 300 000" if that is what the
 data says._
+
+## Outcome
+
+Not built. The user decided on 2026-12-12 not to do it: devc-bridge's keep-awake (ping and caffeinate) has worked fine at the default 300 s idle timeout, so there is no gap to measure. Every item is waived.
