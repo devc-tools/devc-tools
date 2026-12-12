@@ -240,3 +240,22 @@ required, and a contract change needing a server restart is expected. Change ser
 page together. The one constraint is the live tab: until the new message arrives the page
 just lacks the feature; it must not throw or break the sidebar. Depends on `devc-web-bridge-status` for the
 strip (or creates it if that plan has not landed).
+
+## Outcome
+
+✅ Done, validated by `deno check main.ts`,
+`deno task check`, `deno task test` (new `web_usage_test.ts`: file paths, the file contract
+and malformed files, newest-observation merge, the debounced watch with atomic replaces and a
+dir that appears later and is never created, and `scripts/devc-usage-tap` itself: output
+parsed back, silent, exit 0, never overwriting a good file; `web_host_status_test.ts` gains
+the usage items, ages and reset state) and `deno fmt --check`, and in this container against
+a throwaway `devc web` (stub `docker`, temp `HOME`): a WebSocket client saw `usage` on
+connect and ~200 ms after each tap write, the newer of the two Claude homes winning, and
+headless Chromium showed `5h 55%` in the strip, a window flip to `5h —` on the minute timer
+once its reset passed, and a `<b>` label rendered as text. **Still to be done by the user:**
+the plan's "Verify first" capture of a real status-line input (`rate_limits` shape,
+`resets_at` unit; the tap accepts epoch s, ms or ISO), copying the tap next to
+`statusline.sh` and wiring it in (devc/README.md), and on the macOS host: two containers, use
+one, the strip updates; idle past `resets_at`, it shows reset (needs `--live-yolo` or an
+updated `devc`, since the server changed). Watches `~/.config/devc/.claude/devc-usage.json`
+(every devc container's Claude home) and `${CLAUDE_CONFIG_DIR:-~/.claude}/devc-usage.json`.

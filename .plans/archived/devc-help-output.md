@@ -148,3 +148,10 @@ as written in the design doc for: `config`, `attach`, `claude`, `up`, `exec`,
 - `devc/deno.json` — `check` list + `version` metadata.
 - `devc/tests/help_test.ts` — new: help text + `helpRequested` unit tests.
 - `devc/README.md` — usage examples updated iff already present.
+
+## Outcome
+
+Clap-style
+`--help`/`--version`: structured top-level help with a `Commands:` list,
+`-V`/`--version`, and per-command `devc <cmd> --help` blocks (verbatim from
+the design doc), in a new pure `help.ts` module.

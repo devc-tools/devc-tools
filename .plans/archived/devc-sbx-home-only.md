@@ -352,3 +352,17 @@ Tests (at least):
   refusals, both modes, drift); `main_test.ts` covers the init flag combinations and `up PATH`.
   260 pass, 5 ignored (the Docker e2e tests, updated to make homes but not run here).
 - Nothing was run against Docker; the host checks are in `.plans/devc-sbx-host-tests.md`.
+
+## Outcome
+
+every sandbox is a sandbox
+home made by `devc-sbx init (--host | --volume) [--path P]` (`init --global` writes the global
+starters), which writes `workspace.mode` (home config only, required there) into
+`.devc-sbx/config.jsonc`, plus `devc.jsonc` and `mount/`, never overwriting; refused in `/`,
+`$HOME`, inside a mounted folder, inside or around another home. `mount/` is always mounted and
+frozen: at `workspace.target` (host) or at `/host` beside a volume workspace (volume; the agent
+note names it). `up`/`build` take `--path`/`--name` only; `default`, `up PATH`, homeless records
+and `workspace.source` are removed; an incomplete home or no home is exit 2 pointing at `init`;
+a later mode edit is reported, not applied; older records are refused except by `ls`/`rm`.
+Every record's `mount/` counts as writable for the trust checks. README, design and config
+contract rewritten for homes only; host checks added (nothing run against Docker).

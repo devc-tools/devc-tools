@@ -3,7 +3,7 @@ status: done
 completed: 2026-11-24
 ---
 
-# devc-web-mermaid
+# devc-web-mermaid — devc web Mermaid — Mermaid diagrams in rendered Markdown
 
 ## Checklist
 
@@ -43,3 +43,9 @@ completed: 2026-11-24
 | `devc/web/static/style.css`        | `.md-mermaid`              |
 | `devc/README.md`                   | Markdown bullet            |
 | `.plans/PLAN.md`                   | registration               |
+
+## Outcome
+
+✅ Done: `` ```mermaid `` blocks in rendered
+Markdown (file tiles and diff Previews) are drawn by a vendored Mermaid 12.3.0, loaded on first
+use, as `blob:` SVG images (CSP `img-src 'self' blob:`), on a light card. Live check not run.

@@ -2,7 +2,7 @@
 status: ready
 ---
 
-# git-protect-live-check
+# git-protect-live-check — git-protect live check — `devc status` and the bridge read the container's mountinfo
 
 **Repo:** `devc-tools`
 **Run on:** any checkout for Steps 1–4 and the offline tests; a **host** with Docker (Docker

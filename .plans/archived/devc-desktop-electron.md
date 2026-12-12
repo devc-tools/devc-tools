@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-desktop-electron
+# devc-desktop-electron — devc-desktop on Electron — one window with devc web and a host terminal
 
 - [x] Step 0: measure (§ Step 0) and record the answers here (M1–M3 done; M4 runs in Verify). **Stop and report to the user if
       M4 (the adversarial re-run) leaks anything.**
@@ -379,3 +379,9 @@ Then, under Xvfb with `xdotool`:
 - **Quit:** Cmd+Q leaves nothing running.
 - **Focus attack:** the implementer ships the throwaway attack copy of devc web, run with
   `--live --source`. Typing in the host terminal while it runs must show nothing in its log.
+
+## Outcome
+
+✅ Done: devc-desktop runs on
+Electron, one window holding devc web and an isolated host terminal; verified on Linux under Xvfb
+and by the user on macOS. Closed after the user's check on 2026-10-19.

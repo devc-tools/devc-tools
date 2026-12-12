@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-16
 ---
 
-# bridge-multi-repo-pins
+# bridge-multi-repo-pins — devc-bridge multi-repo pins — `--bridge-repo PATH`, v2 policy, `--repo` selector
 
 Let one container's devc-bridge grant cover more than the primary workspace
 repo. The user names each extra repo explicitly, by host path, on the same
@@ -336,3 +336,21 @@ rules.
 - `docs/bridge-github.md`
 - `skills/copilot-pr-reviewing/SKILL.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done, validated by the devc-core,
+devc and bridge-host tests and checks (v2 round-trips and every malformed case; `--bridge-repo`
+parsing, tilde and refusal cases, the two-line grant, all-or-nothing refusals, the
+`both push to` refusal, per-line refresh, status), the client check, `gh_push_test.sh` (two-repo
+policy, `--repo` selection and refusals, per-remote mirrors, v1 refused, `gh-doctor` `target`
+lines), `gh_pr_review_test.sh` (byte-identical prelude, `--repo` on all four, `--repo` as a
+reply body) and `deno fmt --check`. **The manual devc-dev check is still to be done by the user
+on the host** (`devc up ~/code/tools/devc-dev --bridge-allow gh --bridge-repo
+~/code/tools/devc-tools`, then `gh-doctor` and `gh-push --repo /workspaces/tools/devc-tools`
+inside). `devc up`/`devc build --bridge-allow … --bridge-repo PATH` (repeatable, at most 15,
+explicit host paths only) also pins extra git-protected repo mounts; the policy is 1–16
+five-field lines with a container `target` and shared grants (v1 files fail closed); the bridge
+commands take a leading `--repo <target>`, required once more than one repo is pinned; mirrors
+live at `git/<key>/<owner>/<name>.git`; grant and refresh are all-or-nothing across the pinned
+repos.

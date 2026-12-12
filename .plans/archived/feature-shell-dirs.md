@@ -329,3 +329,88 @@ Checklist for the reversal:
   swap plan.
 - `zsh`/`fish` support. `install.sh` writes bash only; note it as a limitation
   rather than half-implementing it.
+
+## Outcome
+
+Publish
+`ghcr.io/devc-tools/features/shell-dirs`: every `*.sh` in one or two directories
+sourced by every interactive shell, in a defined order, **live** — sourced from
+`~/.bashrc` rather than appended into it, so a file added after the build is
+picked up by the next shell. A bare `{}` is the project layer (the repo's own
+`.devcontainer/shell/`), which is the layer most consumers want; the optional
+personal layer needs a read-only bind the Feature cannot declare, so `userDir` is
+a slot the consumer fills and the README ships the three lines with **no devc
+path in them**. `devc/default/` is untouched, per the copy-don't-move rule.
+The plan's real contract is the **test**: `devc/tests/shell_dirs_test.sh` now runs
+against `features/shell-dirs/install.sh` **unmodified**, so the fence markers, the
+two `*_SHELL_DIR` assignment names, the helper's name and the no-leaks property are
+all pinned in both copies at once — the only thing keeping them from drifting.
+Everything the two copies **do not** share went into siblings, because that harness
+has to keep passing against devc's copy: `test/shell_dirs_guard_test.sh` for the
+`_DEVC_SHELL_DIRS_DONE` skip-guard (confirmed to fail when the skip is neutered,
+which the mere presence of the variable would not have caught), and
+`test/install_options_test.sh` for the half neither block harness reaches — both
+options through to both assignments, the marker guard against a double-append, and
+the refusal path. Two decisions worth the words. `${VAR-default}`, not
+`${VAR:-default}`: an explicitly empty option **disables** its layer, and falling
+back to the default there would be invisible until someone set `projectDir` to `""`
+and got `.devcontainer/shell` anyway. And an option containing `"`, `` ` ``, `$` or
+`\` **fails the build** naming the option, rather than being escaped — the values
+are pasted into a shell assignment, and a silently mangled block sources something
+other than what was asked for. Substitution goes through `awk -v` rather than `sed`
+so a `&` in a path is data, and it is verified with `grep -qxF` afterwards, the same
+fail-loudly shape `node-nvmrc` uses.
+**The ordering hazard is recorded, not papered over.** Features install after the
+Dockerfile, so this block lands _after_ devc's `DEVC_ATTACH` `PROMPT_COMMAND`
+snapshot — a layer that assigns `PROMPT_COMMAND` would clobber `devc attach`'s
+first-prompt clear, where today it is merely overwritten before the snapshot. Not
+fixable from a Feature and not a regression for anyone without a `DEVC_ATTACH`
+block; **the swap plan must move that block after the Feature's append, or make it
+re-assert at the first prompt.** The interim guard is one-sided by construction and
+happens to work (devc runs first and sources; this copy skips), so the README says
+plainly not to enable this Feature in a devc container until devc's own block is
+gone.
+Verified here: both harness invocations (12 checks each, the Feature's copy and
+devc's), the guard harness (10 checks), the options harness (35 checks),
+`tests/features_test.sh` (12 checks, 3 Features in scope — the collection walk
+picked the new directory up with no edit), `tests/workflow_guards_test.sh` (8
+checks) and `deno fmt --check` (125 files). Beyond the plan, **all four
+`devcontainer features test` scripts were executed offline** — against a real
+`~/.bashrc` written by `install.sh` into a temp `HOME`, with the test lib stubbed —
+including their `bash -ic` interactive-shell checks, which is what turns "the block
+is in the file" into "a new shell actually has the alias".
+**Not verified here (no Docker):** every `devcontainer features test` scenario as a
+container. All four are written — the default is the bare `{}` case, and
+`scenarios.json` adds `project_layer` (`remoteEnv.PROJECT_PATH` + a real workspace),
+`both_layers` (user-then-project ordering) and `no_project_layer` (`""` disables) —
+but none has been run under Docker. What that leaves unmeasured is the image build,
+the CLI's `PROJECTDIR`/`USERDIR` option plumbing, and `${containerWorkspaceFolder}`
+substitution inside each scenario's `onCreateCommand`.
+**One decision was reversed immediately after it landed** (see the archived plan's
+Superseded section): "no lifecycle command" became "no mounts". The plan treated
+`PROJECT_PATH` as an unavoidable prerequisite — its own concept boundaries called it
+"the Feature's sharpest usability edge" — and then shipped the edge: a bare `{}`
+with no `remoteEnv` sourced **nothing**, failing the collection's rule that
+`"<feature>": {}` must install cleanly _and do something useful_. The reasoning
+conflated two times. `install.sh` runs at image **build** time, where the workspace
+is genuinely unmounted and its path unknowable — that half was right. A **lifecycle
+hook** runs at create time, where the CLI hands every hook
+`remoteWorkspaceFolder || homeFolder` as its cwd, so the path is simply there; the
+plan never weighed it because it had already ruled out a lifecycle command. So
+`post-create.sh` (the same install-copies-a-script-into-`/usr/local/share` pattern
+`node-nvmrc` uses) resolves a workspace-relative `projectDir` at create time and
+rewrites the block's `PROJECT_SHELL_DIR=` line; `PROJECT_PATH` remains an override,
+preferred when set, so devc and anyone who already wrote the `remoteEnv` line are
+unaffected. **The drift contract survives** — those two assignment lines were
+already the defined parameterization slot, so the block is still verbatim devc's and
+`shell_dirs_test.sh` still passes unmodified against both. Liveness survives too:
+only the path is resolved, contents are still read per shell. The rewrite is scoped
+between this Feature's own markers, because devc's block carries an identically
+named assignment and an unscoped rewrite would edit it. The assumption it rests on
+is **still open question 1** — guarded rather than assumed, since an unset
+`PROJECT_PATH` plus a cwd equal to the home folder is exactly the `|| homeFolder`
+branch, and there the hook declines, names the two things that would fix it, and
+exits 0. The default scenario now **measures** that cwd. Added with it:
+`test/post_create_test.sh` (33 checks, offline) and a `bare_no_env` scenario — one
+line, no `remoteEnv`, a real committed fixture. `version` stays `0.1.0`; nothing had
+been pushed, so nothing had published.

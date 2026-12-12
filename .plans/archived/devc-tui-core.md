@@ -434,3 +434,10 @@ Exit codes: `0` success, `1` runtime error, `2` usage/config error.
 - `scripts/bash_aliases.sh` — add the `devc-tui` shell function
 - `README.md` — add devc-tui to the Tools and Repo layout tables
 - `.plans/PLAN.md` — status index entry
+
+## Outcome
+
+New `devc-tui/` tool: scan a
+configured root for repos and worktrees, and toggle them as bind mounts in
+`.devcontainer/devcontainer.json` plus folders in the `.code-workspace`, via
+comment-fenced managed blocks. Headless CLI + tests.

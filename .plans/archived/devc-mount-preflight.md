@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-26
 ---
 
-# devc-mount-preflight
+# devc-mount-preflight — devc mount preflight — bind mounts checked before the image build, right after `initializeCommand`
 
 **Repo:** `devc-tools`
 **Run on:** any checkout for the code and offline tests; a host with Docker for the last
@@ -262,3 +262,12 @@ New `devc-core/tests/start_container_mount_check_test.ts`, end to end in a child
 - Validating unknown `--mount` keys, compose `volumes`, and Feature-declared mounts.
 - A standalone `devc check` command or a `--skip-mount-check` flag: the check only fails what
   Docker would fail anyway, so there is nothing to opt out of.
+
+## Outcome
+
+a bad bind mount fails before the image
+build instead of after it: malformed specs are refused before `devcontainer up`, and devc appends
+a source-existence check to the merged config's `initializeCommand`, so a missing host path stops
+`up` right after init — before the build and before `devc build` removes the old container.
+The four Docker-host checks were accepted on 2026-10-26 without a run; they will be tested in use
+and re-planned.

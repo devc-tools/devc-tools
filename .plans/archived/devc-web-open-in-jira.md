@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-26
 ---
 
-# devc-web-open-in-jira
+# devc-web-open-in-jira — `devc web` open in Jira — a branch's Jira key opens from terminal, file and repo menus, `"jira"` in config.json
 
 ## Checklist
 
@@ -204,3 +204,12 @@ export function jiraUrl(jira, key) {}
 - [x] Manual: a worktree of that repo on `ab-456-other` shows **Open AB-456 in Jira** on its own nested repo row, not AB-123
 - [x] Manual: `cd` the terminal to a folder outside any repo (or a repo on `main`) — the item is gone from its menus on the next right-click; a repo on `main` has none on its rows
 - [x] Manual: set `"pattern": "("` — devc web prints `devc web: …"jira.pattern" is not a valid regular expression…` once to stderr and the items disappear everywhere; fixing the file brings them back without a restart
+
+## Outcome
+
+when the branch devc web shows for a
+terminal, a file tile or a repo row holds a Jira key (`feature/AB-12345-fix`), its right-click
+menu offers **Open AB-12345 in Jira** (tiles, pane rows, repo rows, In use folder rows).
+`"jira": {"pattern", "url"}` in `~/.config/devc/config.json` sets which keys match (a
+case-insensitive regex) and the browse URL (`{key}`); the server validates it, sends it as a
+`jira` message and re-sends on change. Absent: menus unchanged.

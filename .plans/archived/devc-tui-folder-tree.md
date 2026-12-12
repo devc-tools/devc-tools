@@ -154,3 +154,10 @@ is load-bearing for relative gitdirs.
 
 `devc-tui/model.ts`, `devc-tui/cli.ts`, `devc-tui/jsonc_edit.ts` and the fence
 contract are deliberately untouched.
+
+## Outcome
+
+Make the
+interactive tree mirror the scanned directory layout: worktree groups shown in
+place instead of re-parented under their primary, collapsed by default, and
+the fold column reserved for fold state.

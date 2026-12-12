@@ -75,3 +75,13 @@ Design: [design/devc-web-sandboxes.md](../design/devc-web-sandboxes.md) (decisio
   binary is gitignored).
 - `grep -rn "devc/devcontainer_selfexec" --exclude-dir=archived --exclude-dir=node_modules .`
   finds nothing outside `.plans/PLAN.md`'s history entries.
+
+## Outcome
+
+the
+embedded devcontainer CLI runner (`DevcontainerRunner` re-execing the binary with
+`__devcontainer`) moved from `devc/devcontainer_selfexec.ts` to a top-level
+`devcontainer-selfexec/devcontainer_selfexec.ts`, beside `version-info/`, with no `deno.json`
+of its own (specifiers resolve through the importer's map). Not devc-core: it is Deno-only.
+devc and devc-sbx import it from there; devc-sbx no longer imports from `devc/`. Exports
+unchanged; comments naming the old path updated. No host checks.

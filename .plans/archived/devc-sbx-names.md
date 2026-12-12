@@ -460,3 +460,21 @@ In `devc-sbx/cli`: `deno fmt --check`, `deno lint`, `deno task check`, `deno tas
   `hintLines`); a "Names" section at the end of `commands_test.ts`. `fakeDeps` sets
   `cwd: home` (outside every bind folder). Most existing command tests keep `up(deps, folder)`
   (the bind sandbox `work`); the volume tests use `up(deps, undefined)` (`default`).
+
+## Outcome
+
+a sandbox is a name, not a
+folder. `up` (no PATH) is the volume sandbox `default`, `up PATH` a bind sandbox named after the
+folder, `--name` overrides (`a-z0-9.-`, at most 23); the record `~/.cache/devc-sbx/<name>/sandbox.json`
+fixes mode and folder at creation (a mismatching PATH, a gone folder, `"host"` for a volume
+sandbox: exit 2; labelled resources without a record: `up` exit 1, `build` goes on).
+Containers, network, volumes (`devc-sbx.name`, `devc-sbx.mode` labels), state, hostname and
+the Herdr machine `devc-sbx-<name>` keyed by it; a volume sandbox's devcontainer local folder
+is its state's `devcontainer/` dir. `down`/`rm`/`status`/`reload`/`exec` take `[NAME]` (the
+bind sandbox holding cwd, else `default`; unknown is exit 2); new `devc-sbx ls` and
+`output.ts`'s `hintLines`. `workspace.mode` removed; `workspace.maxRepos` replaces
+`--max-repos`. README, design doc and config contract updated. Verified: `deno fmt --check`,
+`deno lint`, `deno task check`, `deno task test` (184 passed, 5 gated e2e ignored) in
+`devc-sbx/cli`. Not run (host): the plan's Host checks (remove old folder-hash sandboxes and
+`workspace.mode`; `up` / `up ~/code-sbx` / `ls` / `down` / `up --name` / `rm` on Docker) and the
+gated e2e (`DEVC_SBX_E2E=1`), whose invocations now use unique `--name`s.

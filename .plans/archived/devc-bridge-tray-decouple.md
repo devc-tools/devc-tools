@@ -215,3 +215,41 @@ The `(user)` items are the ones whose remaining half is macOS-specific.
 - **A Linux keepawake command** — a `systemd-inhibit` script in `commands/` plus
   a platform-aware default (decision 7). With the tray off the default path,
   that is the last thing keeping the host macOS-only.
+
+## Outcome
+
+Make
+`devc-bridge start` run the bridge as a plain detached background process: no
+`.app`, no `deno desktop`, no LaunchServices, with the menu-bar tray demoted to
+an opt-in extra behind `run --tray`. This is what makes the host binary
+shippable — a compiled binary's `start` used to shell out to
+`deno desktop … main.ts` with a cwd derived from `Deno.mainModule`, which in a
+compiled binary is a virtual `/tmp/deno-compile-*` path, and it needed a `deno`
+on PATH that a released binary must not assume. `start` now relaunches _the
+program it was invoked as_ with the `run` subcommand, detached; one helper
+returns that argv for both modes, keyed off `Deno.build.standalone` — **not** a
+path probe, because a compiled binary can stat its own virtual `main.ts` even
+though nothing it spawns can reach it. Nothing of substance is lost: `core.ts`
+owns the server, dispatch and keepawake, and `tray.ts` already degraded
+headless when `Deno.Tray` is absent. `serve.ts` is deleted — bare `run` is what
+it was — and its opt-in keepawake resolves toward `Config`, which always
+configures it. The settings file goes too: it existed only because `open -g`
+started the tray under launchd without the shell's environment, and a detached
+child inherits that environment directly.
+Verified here, all on Linux with no GUI, which is itself the result: the
+compiled binary's `start`/`status`/`restart`/`stop` on a PATH with **no
+`deno`** (the case that blocked shipping), a `ping` from the client arming and
+expiring a stub keepalive with `status` reporting `active: caffeinate`,
+`DEVC_BRIDGE_KEEPAWAKE_IDLE_MS` taking effect through the inherited environment
+with no `settings.json` written, `run --tray` coming up (headless, as it must
+without `Deno.Tray`), and a new 10-test host suite covering the relaunch argv
+in both modes plus `start`'s detach-and-wait contract. **One real bug was found
+by validating rather than assuming:** `nohup`'s SIG_IGN does not survive Deno's
+own signal setup, so the daemon died when the terminal that started it closed —
+fixed with an explicit SIGHUP listener and pinned by a test. Left for a human,
+all macOS-only: the real `caffeinate(8)`/`pmset` assertions, a container→host
+`ping`, and whether a menu-bar icon actually appears under `deno task dev`
+(this container's `deno desktop` never executes the bundle it builds). Also
+updated [release-and-installer](release-and-installer.md) in the same change,
+as planned: its first checklist item and both `.app` assets are gone (ten
+archives → eight) and its decisions 5 and 6 are marked withdrawn.

@@ -2,7 +2,7 @@
 status: ready
 ---
 
-# devc-feature-lockfile
+# devc-feature-lockfile — devc Feature lockfile — `devc lock` on demand; project-mode starts honor an existing lock
 
 devc keeps its rule of never writing a Feature lockfile on its own. It gains two
 things:

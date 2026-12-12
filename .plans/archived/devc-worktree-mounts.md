@@ -68,3 +68,12 @@ mounted).
 - `devc/deno.json` — `check` task
 - `devc/tests/worktree_test.ts` — new;
   `devc/tests/{mounts_row,config_flow,folder_picker}_test.ts` — extended
+
+## Outcome
+
+Worktree-aware
+`devc config` bind mounts: keep the source target's sub-path relative to the
+configured code root, and for a picked git worktree also mount the primary
+repo's `.git` at the mirror location (only when the worktree uses relative
+paths and the primary lives under the same root). Invalid worktrees are
+flagged live in the folder picker and skip the primary mount.

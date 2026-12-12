@@ -439,3 +439,24 @@ written, then both kept and exit 2), `up` refusing `--net=host` and a missing Cl
 (exit 2, before Docker), then "Docker is not installed" (exit 3). Host checks not run; the
 namespace check under "Host checks" (frozen git metadata against `unshare`) is still to be
 recorded here by the user.
+
+## Outcome
+
+one user-authored devcontainer
+file in `~/.config/devc-sbx/` (`devc.jsonc`, `devc.json`, `devcontainer.jsonc` or
+`devcontainer.json`; more than one is exit 2), merged between devc-sbx's defaults and its
+sandbox layer; devcontainer.json keys only (devc-core now exports `KNOWN_CONFIG_KEYS` /
+`DEVC_ONLY_KEYS`). Guards on the file and again on the devcontainer CLI's merged configuration
+(`read-configuration` with Features, named by id, and the image's metadata) before anything
+starts: network, privileged, SYS_ADMIN and the Docker socket liftable by `"unsafe"` in
+`config.jsonc` (warned every `up`/`status`); devc-sbx's own config/cache files, its env keys,
+image/build/workspace keys, name, labels and owned mount targets never. Host namespaces,
+`--volumes-from`, other devices and repo mounts warned every run. Missing bind sources exit 2
+before Docker. A shared sandbox-only Claude home by a user mount on `~/.claude`; the agent note
+is at `/etc/claude-code/CLAUDE.md`. `init` also writes a starter `devc.jsonc`; `status` names
+the file. Deno tests 94 pass; devc-core 513 pass (2 pre-existing failures). Host checks passed 2026-12-05: the shared Claude home (login kept across sandboxes), a mount
+inside a dotfiles home repo gives no warning. **Still to run by the user:** the remaining host
+checks (init on an existing config, podman-as-docker
+`docker run hello-world`, frozen `.git/config` against `unshare -Urm` with podman installed —
+record the outcome in the plan, a failure goes back to the user — and the `unsafe` and
+`--pid=host` warnings on a real `up`).

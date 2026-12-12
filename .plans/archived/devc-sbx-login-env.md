@@ -93,3 +93,19 @@ not print security warnings that need explaining.
       Claude placeholder reached a Herdr-app terminal (Claude Code worked).
 - [~] Host: `devc-sbx exec -- env | grep -E 'GH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN'` shows the
   placeholders; `git push` from the sandbox works.
+
+## Outcome
+
+the sandbox's environment in
+herdr-core terminals (2026-12-07): herdr-core starts programs with only its login-loaded
+environment (`env_clear`), so `containerEnv` (proxy, placeholders, `NODE_EXTRA_CA_CERTS`,
+`CLAUDE_CONFIG_DIR`) was missing there. `up` now writes devc-sbx's own variables as `export`
+lines to a state file bind-mounted read-only at `/etc/profile.d/devc-sbx-env.sh`, and the
+Dockerfile hooks it into zsh's `zshenv` when zsh is installed. Follow-up: the placeholders moved
+from `containerEnv` to `remoteEnv` (the devcontainer CLI writes `containerEnv` into the image as
+`ENV`, and BuildKit warned `SecretsUsedInArgOrEnv`). `deno task check` and `deno task test` (152
+passed). Host, by the user: `hc run --on <name> env` showed every variable; after the
+follow-up, `up` printed no warning and Claude Code in a Herdr-app terminal worked with no login.
+**Not run (host):** the zsh `$SHELL` case; `devc-sbx exec -- env` shows the placeholders and
+`git push` works after the `remoteEnv` move. Which shell herdr-core's login-env loader runs is
+unconfirmed (not in `unix.rs`); bash login is shown to work.

@@ -441,3 +441,24 @@ headless server") with `export DEVC_BRIDGE_KEEPAWAKE_IDLE_MS=1500`.
 | `host/main.ts`             | **No change.**                                                                |
 | `client/devc-bridge.ts`    | **No change** (response shape is unchanged).                                  |
 | `host/commands/caffeinate` | **No change** (keepalive drives it as-is).                                    |
+
+## Outcome
+
+Activity-driven
+caffeinate: a reserved `ping` builtin in the bridge server starts the
+allowlisted `caffeinate` script on the first ping and stops it after a
+configurable idle timeout (default 5 min — must exceed the longest ping gap
+from long tool runs and permission prompts). Deliberately minimal: a
+re-armed `setTimeout` in a new `host/keepawake.ts` is the whole reaper, the
+existing state-dir marker still drives the tray ○/●, and `main.ts` and the
+client are unchanged. The tray's only change is an async `shutdown` that
+awaits `server.close()` so quitting never leaks a started `caffeinate`.
+Config (`DEVC_BRIDGE_KEEPAWAKE_COMMAND`/`_IDLE_MS`) is always-on for the
+tray; the headless `serve.ts` keeps `ping` opt-in (only enabled when one of
+those vars is set) so §A can test the unconfigured fall-through too.
+§A (in-container) validation fully passes: ping round-trip, start/no-double-
+start/expiry/re-arm/gap-reset, unauthorized-doesn't-arm, `close()` awaits
+stop, fall-through when unconfigured, and the full existing regression
+table. §B (macOS/GUI: real `pmset` assertions, tray icon, a real Claude
+session) was **not run** — no macOS host available in this environment —
+and is left unchecked in the archived plan for a human to verify.

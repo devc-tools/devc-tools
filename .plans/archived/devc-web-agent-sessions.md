@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-20
 ---
 
-# devc-web-agent-sessions
+# devc-web-agent-sessions — `devc web` agent sessions — a Sessions node per container lists and resumes recent agent sessions
 
 A **Sessions** node under each running container in `devc web` lists the 20 most recent agent
 sessions (Claude, Copilot, pi) whose working folder is in one of that project's repos, newest
@@ -259,3 +259,12 @@ Sessions view across all projects.
 - `devc/tests/web_sessions_page_test.ts` (new)
 - `devc/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done: each running
+container's **Sessions** row lists its project's 20 newest Claude, Copilot and pi sessions
+(`list_sessions`: one `docker exec` reading the agent homes in the container, kept to sessions
+whose start `cwd` is in one of its repos) and resumes one in a new terminal at that folder
+(`resume_session`, the folder and title from the server's own last listing), or focuses the
+terminal it was resumed in. Copilot's resume was not run (not signed in where it was built).

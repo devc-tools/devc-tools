@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-14
 ---
 
-# devc-repo-overlay
+# devc-repo-overlay — devc repo overlay — one `devc.jsonc` per git repo, shared by its worktrees
 
 A third overlay level, between the user overlay and the project overlay: one
 `devc.jsonc` per **git repository**, stored under `~/.config/devc/repos/`, and
@@ -240,3 +240,17 @@ nothing written into any checkout.
 - `devc/README.md`
 - `.plans/design/devc-design.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done, validated by devc-core / devc
+host tests and checks (new `repo_test.ts`, including a real `git worktree add` case), core's
+`tsc` and portability checks, and `deno fmt --check` (devc-core's pre-existing
+`cliWorktreeMounts … pinned devcontainer CLI` failure is unrelated). `devc config --repo`'s
+error exits were checked from source with a scratch `HOME`; the three host rows (interactive
+wizard in a scratch repo, `devc status` line, two containers for two worktrees) need Docker
+and a TTY and were not run. A third overlay level between user and project,
+`~/.config/devc/repos/<name>-<hash>/devc.jsonc`, keyed on the repo's canonical common git dir
+(read from `.git` / `commondir`, no git subprocess), so one config applies to the primary
+checkout and every linked worktree with nothing written into any of them. No registry — the
+path is derived. `devc config` now rejects unknown flags.

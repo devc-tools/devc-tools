@@ -388,3 +388,21 @@ clean; `deno task test` 58 passed, 1 ignored (the e2e). devc-core: `deno task ch
 container (`default_config_test` materialized config, `git_dirs_test` cliWorktreeMounts vs the
 pinned CLI). Smoke-run of `main.ts` here: `init`, `audit --accept`, `version`, refusals (exit 2)
 and "Docker is not installed" (exit 3). Host checks not run.
+
+## Outcome
+
+the Deno CLI of devc-sbx
+(`devc-sbx/cli/`, on devc-core): `init`, `up [folder]`, `down`, `status`, `audit`,
+`reload`, `exec`. One global `~/.config/devc-sbx/config.jsonc` (validated, keys named in
+errors) resolved to the proxy's `policy.json` (checked against the shared schema) with a fresh
+placeholder; the `gh auth token` in a 0600 file only the proxy mounts. Internal network, proxy
+sidecar (built from the checkout when missing), CA trusted at image build, the folder mounted at
+its own path (read-only top, each repo and worktree writable, `.git/config`, hooks and worktree
+pointers frozen; found by reading files only), clones volume, git metadata audit at `up`/`down`.
+The sandbox carries its own `--id-label`s (devc-core's `buildUpArgs` gained `idLabels`), so devc
+never sees it; exec goes through devc-core's `dockerExecArgv`. Unit tests over a fake runner (58
+pass). Host e2e passed on 2026-12-05 (`DEVC_SBX_E2E=1` against a throwaway repo: 60 pass).
+Manual `up` on a folder with a repo and worktree passed 2026-12-05 (clone into `/clones`,
+pushes per the rules, placeholder-only `env`, freezes). **Still to run by the user:** a manual
+`up` on a real folder (commit and push from a repo and a worktree, clone into `/clones`, only the
+placeholder in `env`, clean audit at `down`).

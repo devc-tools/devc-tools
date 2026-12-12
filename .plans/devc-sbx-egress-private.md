@@ -329,3 +329,20 @@ In `devc-sbx/cli/`, `deno fmt --check`, `deno lint`, `deno task check` clean; `d
 to `host.docker.internal:8000`, `169.254.169.254`, `localhost`, `127.0.0.1`, `10.0.0.1` and a
 denied host each 403 with the planned reason, the CONNECT to `host.docker.internal:8000` 403.
 Host checks not run.
+
+## Outcome
+
+the proxy refuses tunnels and plain
+HTTP to the user's machine and local network by default: `egress.private` (`"deny"` default)
+classes every address a host resolves to before dialing it by IP (loopback, unspecified,
+multicast and broadcast always refused; RFC 1918, link-local and cloud metadata, CGNAT, IPv6
+ULA/link-local, embedded IPv4, the proxy's own Docker subnets refused under `"deny"`), and the
+`*.docker.internal` names, so DNS rebinding cannot bypass it. `egress.allow` and the new
+`egress.deny` take `host[:port]`; only an exact `host:port` allow entry is a private
+exception. 403 with `devc-sbx: <reason>` naming the entry to add; log lines carry `ip`.
+Schema, Go loader, CLI config, starter text, `policySummary` lines, shared fixtures
+(`fixtures/egress*`), and `up` rebuilds `devc-sbx-proxy:dev` when its source hash label
+differs. Go tests pass (also `-race`; rebinding-style integration test); Deno tests 67 pass.
+Host checks passed 2026-12-05: a host server refused then opened by a `host:port` exception
+and `reload`, the metadata address refused, the open internet still reached, and the proxy
+image rebuilt on `up`.

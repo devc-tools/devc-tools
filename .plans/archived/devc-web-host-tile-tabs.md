@@ -3,7 +3,7 @@ status: done
 completed: 2026-11-12
 ---
 
-# devc-web-host-tile-tabs
+# devc-web-host-tile-tabs — devc web host tile tabs — a host tile's tab reads like a terminal tile's when not `--live`
 
 A host tile's tab in devc web said `host` and nothing else: devc web knows only the slot id the
 app issued. Without `--live` the page is devc's built-in copy, which already opens host shells and
@@ -76,3 +76,11 @@ never under `--live`.
 - `devc/tests/web_host_tiles_test.ts`, `web_desktop_test.ts`, `web_sidebar_test.ts`
 - `devc-desktop/src/main/herdr.ts`, `devc-desktop/src/main/main.ts`, `devc-desktop/tests/herdr.test.ts`
 - `devc/README.md`, `devc-desktop/README.md`
+
+## Outcome
+
+without `--live`, a
+host tile's tab reads like a terminal tile's (folder, title, agent status, repo and branch, then
+`host`): devc-desktop posts each slot's facts from its own Herdr session (`POST
+/desktop/host-tiles`), never the session or a pane id. Under `--live` the tab says `host`. Not
+run: the manual checks on the Mac.

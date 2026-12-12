@@ -3,7 +3,7 @@ status: done
 completed: 2026-11-05
 ---
 
-# devc-ui-themes
+# devc-ui-themes — devc UI themes — Slate, Graphite and the host colors' hues for devc web and the app, picked under View → Theme
 
 Dark color themes for devc web and devc-desktop's own UI (not the host terminals, which keep
 their own **Host Terminal Color**). One palette list, in devc web, used by both: devc web applies
@@ -126,3 +126,10 @@ hardcoded colors in `style.css` stay as they are on every theme.
 ## Archived (2026-11-05)
 
 Archived as complete by the user. Unchecked items above were not run; they are not known to pass.
+
+## Outcome
+
+**View → Theme**: Slate (default),
+Graphite, and solid tints in the six host colors' hues, for devc web (`#…&theme=`, palettes in
+`lib/themes.js`) and the app's own views and window; swatches on Theme and Host Terminal Color.
+Archived by the user with a container terminal's background on a theme not checked.

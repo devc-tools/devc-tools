@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-16
 ---
 
-# bridge-pin-hardening
+# bridge-pin-hardening — devc-bridge pin hardening — refuse the default branch; refresh revokes instead of moving the pin
 
 Two fixes that make the devc-bridge pin (`policy/<key>.conf`: repo, remote,
 branch, grants) change only when the user explicitly grants it, and never cover
@@ -160,3 +160,16 @@ In `devc/bridge.ts` `applyPolicy`, `refresh` mode:
 - `devc/README.md`
 - `docs/bridge-github.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done, validated by the devc host
+tests and check (the branch-switch case now revokes; new origin-changed and unchanged-pin
+cases), `gh_push_test.sh` (new `default branch is refused` cases, including `main` on a
+`master`-default remote still pushing, and the `gh-doctor` `default` finding),
+`gh_pr_review_test.sh` as a regression, the `pin refreshed` grep, and `deno fmt --check`.
+The devc-bridge pin changes only on an explicit `devc up`/`devc build --bridge-allow`:
+`gh-push` refuses (exit 3) when the pinned branch is the remote's default branch, read on every
+push, and `gh-doctor` reports it. Refresh on `attach`/`exec`/… re-checks the pin and revokes
+the policy instead of rewriting it when the repo, origin or branch has changed, since `HEAD`
+is agent-writable; an unchanged pin is not written or logged.

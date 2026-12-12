@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-26
 ---
 
-# devc-web-diff-whole-file
+# devc-web-diff-whole-file — devc web diff whole file — a PR diff tile shows every line, filled from the head; `+` only on patch lines
 
 ## Checklist
 
@@ -219,3 +219,11 @@ filled in from the file at the PR's head (comments still only on the patch's lin
   `.diff-message`
 - `devc/tests/web_diff_test.ts` — tests
 - `devc/README.md` — **Pull requests** section
+
+## Outcome
+
+a **Whole file**
+toggle on PR diff tiles: every line of the file, the gaps between GitHub's hunks filled in from
+the file at the PR's head (no base commit needed), no `@@` bars, highlighting across the file,
+`+` only on the patch's lines. Since viewed diffs whole texts. Falls back to the condensed diff
+with a note.

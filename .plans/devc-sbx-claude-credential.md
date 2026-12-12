@@ -514,3 +514,38 @@ ones).
 11. If `devc.jsonc` sets any of `CLAUDE_CONFIG_DIR`, `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN`
     (e.g. a shared Claude home elsewhere than `/home/vscode/.claude`), `up` now refuses it: mount
     the home on `/home/vscode/.claude` instead.
+
+## Outcome
+
+the Claude credential only in
+the proxy (2026-12-07). Capture pass first, in the dev container with fake tokens only (Claude
+Code 2.1.337's bundled source, pi 1.7.0, opencode 1.19.6; isolated `claude -p` runs behind a
+CONNECT logger): the credential goes to `api.anthropic.com` only (setup token as
+`Authorization: Bearer` + `anthropic-beta: oauth-2025-04-20`, API key as `x-api-key`); nothing
+refuses a value locally, but Claude Code and pi branch on `sk-ant-oat`, so the placeholder
+carries the real prefix; pi reads `ANTHROPIC_OAUTH_TOKEN`/`ANTHROPIC_API_KEY`, opencode only
+`ANTHROPIC_API_KEY`; an env setup token wins over a `.credentials.json` and is inference-only.
+Built: `services.claude.credential` (env, file or command through `credential.ts`; no default;
+kind from `sk-ant-oat01-`/`sk-ant-api03-`; needs claude, pi or opencode in `agents`; its host
+never in `egress.deny`); `up`/`reload` write `secrets/anthropic-credential` (0600) for the
+proxy's `--anthropic-credential-file`; the sandbox gets an own placeholder
+(`sk-ant-oat01-devcsbx_…`) in `CLAUDE_CODE_OAUTH_TOKEN`/`ANTHROPIC_OAUTH_TOKEN` or
+`ANTHROPIC_API_KEY`; `reload` keeps it and refuses a kind change (or adding/removing the
+block); unset, `up` prints one note line. Policy version 2 adds `anthropic { placeholder,
+header, hosts }` (written only with it; hosts `*.anthropic.com` only); the proxy decides host
+first (`CredentialFor`), MITMs `api.anthropic.com` and swaps the exact placeholder in its own
+header there only (other forms 403 in Anthropic's error shape), strips the GitHub placeholder
+there and the Claude one on GitHub hosts and plain HTTP; an allowlist admits the host. Owned env
+keys: the Claude/Anthropic names and `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR` (always
+`/home/vscode/.claude`; the agents Feature's equal value passes). Folded in: `up` on a running
+sandbox says "already up" without reading any credential. No `devc-sbx claude-token` helper
+(user, 2026-12-07). README "Claude without a login", proxy README, design doc (threat model
+item 1 has no exception), the contract's Gaps (none left). Deno tests 141 pass (4 e2e
+ignored); Go tests pass. **Still to run by the user** (plan § Host checks; "real token" ones
+only a real setup token can show): `claude setup-token` into
+`~/.config/devc-sbx/claude-token` (`chmod 600`), `"claude": { "credential": { "file": … } }`
+under `services`, `down`/`up`; claude works without `/login`, env holds only the placeholder,
+no `.credentials.json`; first-run screens, `/status` and `/usage` with a setup token; a mounted
+Claude home with an old login; `reload` after replacing the token; the e2e; and a `devc.jsonc`
+that sets `CLAUDE_CONFIG_DIR` or `ANTHROPIC_*` is now refused (mount a Claude home on
+`/home/vscode/.claude`).

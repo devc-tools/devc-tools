@@ -143,3 +143,10 @@ there), JSON as is. Nothing in it is a DOM object.
    at `/` never sends `view_*` messages, so it is unaffected.
 
 Commit with a message in the repo's style (`devc web: …`).
+
+## Outcome
+
+phase 3:
+`/sidebar` and `/main` serve each half as its own page, paired by a view id in the URL hash
+(`#token=…&view=<id>`); the server relays `view_state`, `view_intent` and `sidebar_intent`
+between them (`web/views.ts`) and keeps each view's last state. `/` stays in-process.

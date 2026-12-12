@@ -633,3 +633,30 @@ Decided with the user, to simplify: features without a concrete use case go.
   outcome's `changed` list are gone. The "Ordering" note above is history.
 - The e2e tests drop their audit steps (the bind-mode run checks the agent-made repos are on the
   host instead). Deno tests: 140 → 123 passed (3 e2e ignored).
+
+## Outcome
+
+`workspace: { "mode", "target" }`:
+**bind** (the default) mounts the folder read-write, its top level included, so agents add
+worktrees, repos and clones beside the others; every repo, worktree and git dir found at `up`
+(bare repos too, now) stays frozen and audited. **volume** mounts a per-sandbox labelled
+volume `devc-sbx-<id>-workspace` at the target (`"host"` refused); the folder only names the
+sandbox; no walk, freezes or audit; `status` lists unpushed work (run in the sandbox). The
+clones volume, `DEVC_SBX_CLONES` and the `clones` key are removed (`clones` is exit 2 saying
+to remove it). New `devc-sbx rm [folder] [--yes]` removes containers, network, `devc-sbx.id`
+volumes and state after listing them (and unpushed work) and asking. Audit snapshot v2: every
+`.git/info/` file, `.gitmodules` and index gitlinks (index v2–4, sha1/sha256 parsed from
+bytes); v1 still read. Step 0 (git, run here): a committed `.gitmodules` + an index gitlink
+make host `git status`/`git diff` run the planted repo's `core.fsmonitor` and hooks; only
+index gitlinks act. Step 1 (from the devcontainer CLI's source, to confirm on Docker): with
+both `workspaceMount` and `workspaceFolder` set, the CLI binds nothing of `--workspace-folder`.
+Threat model item 3 rewritten; README gains the modes table, "Using the folder from your Mac",
+a mid-session audit note and a Claude home section. Deno tests 135 pass (3 e2e ignored).
+**Still to run by the user:** remove `clones` from `~/.config/devc-sbx/config.jsonc` (copy out
+an old `devc-sbx-<id>-clones` volume first if it holds work); the e2e run
+(`DEVC_SBX_E2E=1 DEVC_SBX_E2E_REPO=<owner>/<repo> deno task test`, now three runs incl. volume
+mode, which also checks step 1's mounts); bind mode in ~/code-sbx — create a worktree inside
+the sandbox (`git worktree add ../<repo>.worktrees/x`), push from it, and see the `down` audit
+report it (`devc-sbx audit` mid-session too); volume mode — `"workspace": { "mode": "volume" }`
+in an empty folder, `up`, clone + push inside, `down`/`up` keeps the work, `status` shows
+unpushed work, `devc-sbx rm` names it and removes the volume.

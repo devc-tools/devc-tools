@@ -149,3 +149,12 @@ Fold and collapse state stays in `sidebarState` with its current keys, so nothin
 `static/lib/view.js`, `static/remote.js`, `static/sidebar-page.js`, `static/main-page.js`,
 `devc/web/protocol.ts`, `devc/web/server.ts` (route table near line 397, relays),
 `.plans/archived/devc-web-sidebar-main-routes.md` (the split-page design).
+
+## Outcome
+
+the
+Containers section is `static/containers.js` (`mountContainers`), the repo cards both halves
+draw `static/cards.js`, the task dialog `static/task-dialog.js`; In use and Containers meet
+only through `InUseLink` / `ContainersIntents`, direct on `/` and `/sidebar`, relayed by the
+server to a `/containers` page (`containers_intent`, `inuse_intent`, `view_state`'s `inUse`
+and `pinned`). `/` unchanged; menus close on window blur and scroll when taller than the view.

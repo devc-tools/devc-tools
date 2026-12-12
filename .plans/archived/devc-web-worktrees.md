@@ -453,3 +453,15 @@ deleted, and the `--live` force rule.
 - `devc/tests/web_server_test.ts`
 - `devc/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+a repo card's **New
+worktree…** (from an open PR, an `origin` branch, or a new branch) and **Delete worktree…**,
+using the `<repo>.worktrees/<name>` convention. Git runs in the running environment that mounts
+both folders (`--relative-paths`, git ≥ 2.48), with remote commits brought in through the host
+mirror and a bundle. The host writes `extensions.relativeWorktrees` and the upstream into
+`.git/config` in place (no rename, so protection holds); git older than 2.48 then refuses the
+repo. No project entry or container start; delete keeps the branch, and force is refused for
+the page under `--live`. Not run: the live check on the Mac in a real container, including the
+repair + retry for a worktree made on the host with absolute paths.

@@ -298,3 +298,26 @@ reports no rebuild needed.
   as Docker's `Duplicate mount point`, which names the target.
 - Any change to `devc init`, `devc up`/`build`, the folder pickers, worktree
   resolution, or the user-level `~/.config/devc/devc.jsonc` overlay.
+
+## Outcome
+
+The wizard's
+two managed mount fences (`devc:source`, `devc:skills`) now live in the
+project's `devc.json` overlay instead of the tracked `devcontainer.json`.
+`devc config` writes an existing overlay in place, else creates
+`.devcontainer/devc.jsonc` (or `.devc/devc.jsonc` when the project has no
+`.devcontainer/`) — and no longer writes or scaffolds `.devcontainer/` at all,
+so the standalone invariant is structural rather than conventional. Mount
+specs are re-serialized to the exact form `devcontainer up --mount` accepts
+and validated against the CLI's own regex at load, which drops `readonly` and
+`consistency`: neither is expressible, and every workaround costs `SYS_ADMIN`
+(Docker's default seccomp profile fixes the `mount` allowance at create time,
+so even `docker exec --privileged` cannot restore it) — the archived plan
+records the full investigation. Verified live: `devcontainer up` accepted the
+emitted spec, `devc mounts` listed it `rw`, and a hand-written `readonly`
+overlay mount fails the command naming the file, index and field. No
+migration by design — **the old fences in this repo's
+`.devcontainer/devcontainer.json` still need deleting by hand** (until then
+`~/code/thirdparty/agent-tools` is mounted twice, at two different targets).
+Two pre-existing test failures (`default_config_test.ts:654`,
+`jsonc_edit_test.ts:111`) are unrelated and unchanged.

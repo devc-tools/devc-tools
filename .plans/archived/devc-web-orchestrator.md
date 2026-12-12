@@ -340,3 +340,16 @@ Live, in a running devc web with a container that has `installPiCli` and `instal
   corner button lights with it
 - [~] In a container without Pi, the panel shows `This container needs the agents feature's
       installPiCli and installHerdr.`
+
+## Outcome
+
+a Pi orchestrator per running container,
+in a docked panel on the right of devc web (a button in the tiles' top-right corner,
+devc-desktop **View → Orchestrator**): it routes any prompt to one of the container's repos, asking when more than one
+fits, and starts a worker agent there in a new Herdr pane with the prompt verbatim. Started on
+first open; files copied in from devc on each open, routing notes shared from the host and reread
+every prompt. Its own pane is hidden from In use, terminal rows and Sessions. Not built on Tasks;
+no bridge changes and no Feature changes. Built as planned but for: no settle nudge (it misfired on plain
+questions), `dispatch` takes optional `notes`, the request names the container id, the button moved
+from the full sidebar header to the tiles' corner. The extension,
+launch line and a real dispatch were checked in a container; the panel in a live devc web was not.

@@ -154,3 +154,20 @@ Then ask the user, under `--live-yolo`:
 6. If Herdr doesn't come up, Start Herdr and Open Herdr tab here both show an error toast with
    the log's last lines, not silence. (Hard to cause on demand. The unit tests cover the throw,
    with `runText` stubbed.)
+
+## Outcome
+
+✅ Done: "Open Herdr tab here"
+/ "New Herdr tab here" replace "New shell here" on repo and folder rows. A new `open_tab`
+message starts the container's Herdr session when it has none (never the container), then
+with `reuse` answers with a shell pane (no `agent`) whose `cwd` is that folder
+(`paneAtFolder`, lowest-numbered tab wins), else creates a tab there; the page focuses a tile
+already showing a reused pane, else places it in the focused stack. `startSession` waits about
+15 s and throws `no_session` with the tail of `herdr-server.log` instead of reporting success.
+Confirmed first in a throwaway Herdr session that `cwd` is the shell's directory and
+`foreground_cwd` the foreground process's (`(cd /etc && sleep 30)` from `/var`: `cwd` `/var`,
+`foreground_cwd` `/etc`), and that `tab.create` honours `cwd`. Validated by `deno check
+main.ts`, `deno task check`, `deno task test` (`paneAtFolder`, the `startSession` throw with
+`runText` stubbed, `open_tab` parsing) and `deno fmt --check`. Not exercised end to end against
+a real container from this one. **Still to be done by the user:** the plan's six checks in
+their open tab under `--live-yolo`.

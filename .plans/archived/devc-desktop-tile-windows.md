@@ -343,3 +343,11 @@ re-planned.
   `windows=1`, `open-tile=`)
 - `devc-desktop/README.md`: new `### Tile windows` section
 - `.plans/PLAN.md`
+
+## Outcome
+
+a tile moves to a devcd window of
+its own (**Move to New Window**, or its tab dragged out of the window), a `/main` alone; the
+sidebar stays in the primary window and works every window's tiles. The server merges several
+`/main` pages per view (extra mains' ids prefixed `<main>:`) and routes intents by tile id, or
+to the `/main` focused last. devc-desktop only (`#…&windows=1`).

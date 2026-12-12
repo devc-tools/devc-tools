@@ -3,7 +3,7 @@ status: done
 completed: 2026-11-06
 ---
 
-# devc-web-host-terminal-request
+# devc-web-host-terminal-request — Host terminal request — Open Host Terminal… on a repo card, confirmed in devc-desktop
 
 A repo card's menu in devc web gets **Open Host Terminal…**. The page cannot open a host
 terminal itself. It **asks** devc-desktop, using the same queue as `request_push`. The app
@@ -238,3 +238,13 @@ page cannot draw or focus.
 | `devc-desktop/tests/policy.test.ts`       | `requestsAnswer`, `paneRequest`, `actionCard` tests                    |
 | `devc-desktop/README.md`                  | Host actions and host tiles sections                                   |
 | `.plans/PLAN.md`                          | Pending entry and Development Phases row                               |
+
+## Outcome
+
+**Open Host Terminal…** on a repo card. The page only asks (`request_terminal`, through the
+`request_push` queue). devc-desktop checks the folder's real path itself, warns that the
+shell's prompt and tools run what the folder holds, checks the path again on **Open**, and opens
+a host tile there. A `kinds=` filter on `GET /desktop/requests` keeps older apps working.
+Validated by both packages' checks and the new unit tests. **Not run:** every manual and
+adversarial check in the real app (marked done on the user's say-so); `devc`'s suite has one
+unrelated failure (gitignored `devc-core/dist` output).

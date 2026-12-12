@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-26
 ---
 
-# devc-web-pr-review-depth
+# devc-web-pr-review-depth — devc web PR review depth — side placement, viewed history + changes since viewed, pending reviews
 
 **Repo:** `devc-tools`
 **Run on:** any checkout for the code and offline tests. Step 0 and the live Validation rows need
@@ -415,3 +415,17 @@ above. Facts the code depends on, to confirm while running them:
   the pinned devcontainer CLI computes` (`tests/git_dirs_test.ts`), which fails identically on a
   clean checkout of `main` — unrelated. `shellcheck` was not installed in the session, and the
   harness ran under `jq` only (no `gojq`).
+
+## Outcome
+
+three additions to devc web's PR
+review: threads placed by diff side, with `File comment` and `Was line n` (plus the hunk) for
+outdated ones; a viewed history (every devc web mark recorded with the PR head it was made at,
+in `~/.config/devc/pr-viewed/`, since GitHub keeps no such commit) and a diff tile **Compare**
+showing the changes since a file was last viewed (`gh-pr-file-at`, `diffTexts`); and pending
+reviews — line and block comments and replies added to a review, submitted as Comment only,
+through a new `gh-pr-pending-review` capability. Posting commands take `--as agent|human`
+(default agent, `🤖`-prefixed); devc web posts `--as human`, unprefixed. Step 0 checks the
+GitHub API on a throwaway PR.
+Step 0 and the live checks were accepted on 2026-10-26 without a run; they will be tested in
+use and re-planned.

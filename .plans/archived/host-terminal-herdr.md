@@ -447,3 +447,14 @@ Where the code differs from the contracts above:
 - `devc-desktop/README.md`
 - `devc/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+host terminals are panes of
+the app's own `devc-desktop-<12 hex>` Herdr session (Herdr required), drawn with devc web's
+`renderer.js` and shared `term_mouse.js`; one `host_terminal.ts` and one menu for the drawer and
+host tiles; Close lets go of a pane, Close terminal… ends it; panes outlive the app and
+reattach; Cmd/Ctrl+click opens URLs and project files (`open-host-file`, `locate_host_file`);
+node-pty is gone. Validated by both packages' checks and tests, the client run against real
+Herdr, and the user's look at the Mac build. **Not run:** a Linux real-app run
+(`chrome-sandbox` could not be made setuid here); Step 0 was measured on Linux, not macOS.

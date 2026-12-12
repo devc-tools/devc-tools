@@ -289,3 +289,18 @@ reaches a running `devc web --live` session.
    supervisor swaps servers and the window reconnects with no action from the user.
 4. Close the window, and separately Cmd+Q: no `devc` or `deno` process remains.
 5. Copy page URL, paste into Chrome: the same page connects there.
+
+## Outcome
+
+✅ Done: `devc web` in its own window. A thin
+`deno desktop` app (CEF) in `devc-desktop/` runs `devc web --no-open …` as a child
+(`$DEVC_DESKTOP_DEVC`, else `$DEVC_BIN` as `bash_aliases.sh` exports it for `devc2`, else
+`devc` on `PATH`, else the same from the login shell), shows a status page while it starts
+or after it fails (with Restart), and navigates the window to the `#token` URL the child
+prints, so live mode works unchanged. Closing the window or Cmd+Q (a macOS app menu) stops
+the child first. The page gained **Copy page URL**. devc itself can't be the desktop binary
+(re-executing it starts another GUI instance), and children must not inherit
+`DENO_SERVE_ADDRESS`. Validated by unit tests, an Xvfb run on Linux against `devc2` with a
+stub `docker`, and on macOS: keyboard, clipboard, `--live-yolo` swaps and reloads, closing,
+a Finder launch finding `devc2` through the login shell, and the failure page. Release
+packaging is not done.

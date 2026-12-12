@@ -211,3 +211,22 @@ new files have only the repo-wide `jsr:` import findings every module has); `den
 `devc-core/dist/container.d.ts`, a git-ignored build artifact in this checkout, not the change.
 A smoke run of `devc web` against a stub `docker` and a fake `devc-sbx` showed the running and
 stopped sandboxes as `sandbox` projects and the running one in `containers`.
+
+## Outcome
+
+devc web's third environment
+kind, `sandbox`: devc-sbx sandboxes, found by `docker events` on `devc-sbx.role=sandbox` and
+listed by `devc-sbx ls --json` (new `devc/web/env_sbx.ts`; the events loop is now
+`containers.ts`'s shared `DockerEvents`), exec'd through `dockerExecArgv` over `devc-sbx
+connection`, terminals on machine `devc-sbx-<name>` (which devc web never manages). A home is
+the project; its repos are found and read in the sandbox in both modes (new
+`devc/web/git_env.ts`: status, fetch, pull/reset, history, `git push`; a volume workspace gets
+the synthetic folder `/.devc-sbx/<name>/workspace`), its files through `docker exec`, PR review
+runs the `gh-pr-*` recipes in the sandbox (no devc web gate: the proxy decides), and Push is the sandbox's
+own `git push` (the proxy decides). Start is `devc-sbx up --path HOME` in `devcd` (`__web-start
+… -- <argv>`), stop `devc-sbx down NAME`. devc-sbx is `$DEVC_SBX`, else on `PATH`, else the
+login shell's; none means no kind, silently. A commit's files and diffs, New / Delete worktree
+(new `devc/web/git_worktree_env.ts`: fetch and `gh` in the sandbox) and volume file tiles
+following changes (checked in the sandbox every sweep) were added the same day, and the
+`githubRepos` PR gate removed. Host checks for the user are in
+[devc-sbx-host-tests.md](../devc-sbx-host-tests.md).

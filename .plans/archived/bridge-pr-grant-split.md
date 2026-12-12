@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-21
 ---
 
-# bridge-pr-grant-split
+# bridge-pr-grant-split — devc-bridge PR grant split — read vs write, `gh-pr-reply`, any-thread resolve + `gh-pr-resolve-copilot`
 
 The PR capabilities split cleanly into one read grant and separate write grants. Copilot-only
 becomes its own narrower write grant, and resolved / unresolved becomes a filter on the read,
@@ -201,3 +201,11 @@ and `gh-pr-comments` first.
 | `skills/github-pr-reviewing/SKILL.md`         | grants, `--state unresolved`, keywords              |
 | `.plans/design/devc-design.md`                | capability list                                     |
 | `.plans/PLAN.md`                              | Pending entry and Development Phases row            |
+
+## Outcome
+
+PR grants split by read/write: `gh-pr-read`
+reads (`gh-pr-comments` now lists all threads, with `--state unresolved|resolved|all` and
+`isResolved`; `gh-pr-files`), and every write requires it. `gh-pr-review` becomes `gh-pr-reply`,
+`gh-pr-resolve` resolves any thread, and the new `gh-pr-resolve-copilot` keeps today's
+Copilot-only rule for the review-loop skill. Old policies fail closed with a migration hint.

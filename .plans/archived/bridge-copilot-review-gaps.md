@@ -3,7 +3,7 @@ status: done
 completed: 2026-09-29
 ---
 
-# bridge-copilot-review-gaps
+# bridge-copilot-review-gaps — devc-bridge Copilot review-loop gaps — review body, timeline-sourced `pending`, policy refusal exit codes
 
 Fixes the gaps found in a live run of the `copilot-pr-reviewing` skill against
 deephaven/experiments#3 (the source review lives in the `devc-dev` workspace, `.plans/_ref/copilot-review-loop-gaps.md`, as background only: everything needed is restated here). The loop
@@ -380,3 +380,17 @@ come from the issue timeline, with no GraphQL reviews query.
 - `docs/bridge-github.md`
 - `skills/copilot-pr-reviewing/SKILL.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done, validated by
+`gh_pr_review_test.sh` (203/203 under both jq and gojq), devc-core / devc / devc-bridge host
+tests and checks, and `deno fmt --check`; the four live rows (B21, B22, the push poll and the
+skill re-run on PR #3) are not run yet. Fixes from a live
+`copilot-pr-reviewing` run that called a PR clean when Copilot's findings were only in
+its review body. `gh-pr-comments` gains `copilotReview.body`, and all of `copilotReview`
+comes from the issue timeline, so `pending` and `commit` can no longer disagree. Host
+grant refusals exit 2 for a malformed or unreadable policy, name the problem, and never
+suggest a lossy one-capability `--bridge-allow`. The guide documents the reply/resolve
+output lines. The skill triages body findings, checks for an open PR in preflight, and
+expects `pending:` on review-on-push repos. **Runs after bridge-gh-capabilities.**

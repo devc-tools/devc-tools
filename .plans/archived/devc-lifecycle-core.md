@@ -193,3 +193,11 @@ Command surface and flags per design's per-command sections. Notable details:
   `devc/tui/{app,state,render}.ts`, and the tests/fixtures listed above.
 - Kept for later phases: `devc/jsonc_edit.ts`, `devc/tui/{term,keys}.ts`,
   `devc/tests/{jsonc_edit_test,helpers}.ts`.
+
+## Outcome
+
+Replace the
+fence-based tool with the container-lifecycle CLI
+(`up`/`attach`/`claude`/`exec`/`mounts`/`stop`/`down`/`status`) + bundled
+default, ported from the reference `@devcontainers/cli`+`docker`
+implementation (tmux-attach and `.devc` overlay dropped).

@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-26
 ---
 
-# devc-web-lsp-typescript
+# devc-web-lsp-typescript — devc web language servers — TypeScript: `typescript-lsp` Feature (deno lsp / TS 7 / vtsls by repo)
 
 ## Checklist
 
@@ -425,3 +425,11 @@ Docker scenarios (`test/scenarios.json`, image `mcr.microsoft.com/devcontainers/
 - `devc/README.md` — the **Language servers** bullet names `typescript-lsp` as the Feature for
   TS/JS
 - `.plans/PLAN.md` — status
+
+## Outcome
+
+after devc-web-lsp-core: a
+`typescript-lsp` Feature (private Node, vtsls 0.3.0) for TypeScript, Node, Deno and Bun:
+the nearest marker picks the runtime, and the launcher runs `deno lsp` for a Deno root, the
+workspace's own TypeScript ≥ 7 (`tsc --lsp`, which `bun init` projects get), or vtsls on the
+workspace's TypeScript (bundled 5.9.3 without one), overridable per project.

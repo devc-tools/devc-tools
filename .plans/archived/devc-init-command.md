@@ -159,3 +159,11 @@ Options:
 - `devc/README.md` — command table + `init` notes
 - `.plans/design/devc-design.md` — top-level help block + `init` section
 - `.plans/PLAN.md` — registration
+
+## Outcome
+
+Add a non-interactive
+`devc init [PATH]` that scaffolds the bundled default `.devcontainer/` into a
+project verbatim — the same files `devc config` writes on first creation,
+minus the wizard and minus the two managed mount fences. Refuses to clobber an
+existing config, and never triggers the first-run global-config wizard.

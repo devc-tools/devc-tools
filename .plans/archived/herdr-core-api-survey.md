@@ -140,3 +140,15 @@ The output is `.plans/design/herdr-core-api.md` with these sections:
 
 The design doc exists with every section filled, every inventory row mapped, and the user has
 been shown the gaps and decisions (the implementing agent ends by listing them for the user; it does not answer them itself).
+
+## Outcome
+
+what herdr-core
+(0.1.23, unchanged since the devc-sbx plans) offers devc web and devc-desktop, measured in the
+devcontainer with a loopback machine and written up in
+[design/herdr-core-api.md](../design/herdr-core-api.md): a documented, growth-only JSON-RPC API on
+the user's Unix socket (no auth; framed mode for attach); events for terminals on every machine
+but none for machine state; raw-output attach with many viewers; agent status only from OSC
+7501 (Claude Code and pi report it: idle, working, done, blocked with kind). Every Herdr TUI use
+in devc web and devc-desktop mapped; gaps G1–G14 (no rename, no workspaces, no focus, renderer
+rewrite, terminal environment, …) with recommendations, for the user. No host checks.

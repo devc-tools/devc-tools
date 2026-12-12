@@ -2,7 +2,7 @@
 status: in-progress
 ---
 
-# devc-web-light-mode
+# devc-web-light-mode — devc web light mode — light palettes for every theme; follows the OS, View → Appearance in the app
 
 Light mode for devc web and devc-desktop's own UI. Mode (dark or light) is separate from the
 theme: every theme of devc-ui-themes (`.plans/archived/devc-ui-themes.md`) gets a light palette

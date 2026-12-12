@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web-sidebar-collapse-all
+# devc-web-sidebar-collapse-all — `devc web` sidebar Collapse all — on the Tasks and Containers headings, at every level
 
 The user asked for two things in the `devc web` sidebar: a **Collapse all** control, and
 expand/collapse state that survives a reload. The second one is already done. Every row that
@@ -193,3 +193,12 @@ what is saved or to its defaults.
 - `devc/README.md`
 - `.plans/devc-web-sidebar-collapse-all.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done: a
+**Collapse all** hover icon (VS Code's stacked squares with a minus) on the **Tasks** and
+**Containers** headings closes every row under that heading, at every level, and saves that
+(`devc-web-sidebar-v1`, already saved per browser for every collapsible row). Validated by
+`deno task check`, `deno task test`, `deno fmt --check` and headless Chromium with a fake
+WebSocket (29 checks, including a reload); the user confirmed it in their tab.

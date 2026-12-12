@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-26
 ---
 
-# devc-web-file-palette
+# devc-web-file-palette — devc web file palette — ⌘P / Ctrl+Alt+P fuzzy-finds a file in the focused repo (`find_files`, gitignore-aware walk)
 
 ## Checklist
 
@@ -287,3 +287,14 @@ shortcut listener. `main-page.js` and `sidebar-page.js` do not call it.
 - `devc/tests/web_server_test.ts`
 - `devc/tests/web_page_split_test.ts`
 - `devc/README.md`
+
+## Outcome
+
+**⌘P** (Mac) / **Ctrl+Alt+P** (elsewhere)
+opens a palette that fuzzy-finds a file in the focused tile's repo and opens it in a file tile
+(Enter: preview, ⌘/Ctrl+Enter: to the right). Files come from a new `find_files` message: a
+host Deno FS walk with devc's own `.gitignore` matcher (the host never runs git in a repo),
+skipping `.git` and nested repos, capped at 50 000. Empty query lists open and recent files.
+Files only, on `/` only (not the VS Code embedding's split pages); commands are a later source.
+Lint (226 existing problems) and the six browser checks were accepted on 2026-10-26 without a
+run; they will be tested in use and re-planned.

@@ -189,3 +189,10 @@ picker, then skills root(s). Each selected absolute path is stored folded to
   `devc/tests/wizard_render_test.ts` — deleted (Phase 5).
 - `devc/deno.json` — update `check`/`build` file lists (Phase 5).
 - `devc/README.md` — update keybinding docs if present (Phase 5).
+
+## Outcome
+
+Replace the
+full-screen sidebar wizard (mnemonic `N`/`B`/`A` keys) with a modern inline
+sequential flow plus a multi-select, type-to-filter folder picker, zero new
+dependencies, on the existing `tui/term.ts`+`tui/keys.ts`.

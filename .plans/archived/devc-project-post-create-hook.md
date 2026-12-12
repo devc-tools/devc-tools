@@ -224,3 +224,34 @@ between the fences, run it against temp dirs with `PROJECT_ROOT` re-pointed via
 No change needed to `devc/default/Dockerfile` (`COPY scripts/` is wholesale,
 followed by `chmod -R 0755`) or to `installBundledAssets` in
 `devc/default_config.ts` (it exec-bits every `scripts/*.sh` via `readDir`).
+
+## Outcome
+
+Restore the project create-time hook as `devc-post-create.sh`, found at
+`.devc/` then `.devcontainer/` (first-hit-wins, the overlay's own order) and
+run last by `post-create.sh` via a new `scripts/project-hook.sh` step.
+`devc-container-feature` dropped the old hook because the top-level
+`postCreateCommand` was then free; `devc-drop-feature` gave that slot back to
+devc's own baseline and its `post-create.user.sh` replacement never shipped,
+leaving **zero-config projects with no create-time extension point at all** —
+the overlay cannot express a command, since only three keys have a
+`devcontainer up` flag and adding one would mean rewriting the project's
+`devcontainer.json`. A script the baseline _calls_ composes additively by
+construction, so the "does this override `devcontainer.json`?" question never
+arises. Deliberate change from the old behavior: **existence selects,
+executability is enforced** — a present-but-non-executable hook (or a dangling
+symlink) fails the create naming the path instead of being silently skipped,
+and never falls through to the other location. The fence the shell test
+extracts encloses the whole body including `set -e` and the `cd`; putting them
+outside it let the block pass without them, which the tests caught. Verified
+end-to-end without a rebuild: the step discovered this repo's own hook, built
+and installed the `devc-bridge` client, and `devc-bridge ping test` returned
+`pong` on the client's built-in defaults — which also confirms the `containerEnv`
+key deleted from `.devc/devc.json` was pure redundancy (the overlay never
+supported it; it warned and dropped it). Then confirmed on a **real rebuild**:
+the client is installed by `postCreateCommand` → `post-create.sh` →
+`project-hook.sh` → `.devc/devc-post-create.sh` (its mtime falls after PID 1's
+start, so it is the hook's work, not the earlier direct run), `ping` returns
+`pong`, and the project still has no `.devcontainer/` — zero-config extension
+works end to end. One pre-existing unrelated test failure
+(`jsonc_edit_test.ts:111`) is unchanged.

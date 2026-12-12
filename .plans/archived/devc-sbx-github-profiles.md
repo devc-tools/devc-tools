@@ -306,3 +306,18 @@ Phase 2 — wildcard repo keys (proxy and CLI)
   - `"acme/*": "readonly"` with a real org: fetching and `gh repo view` an unlisted org repo
     work, a push is refused with `(via acme/*)`
   - an exact entry overriding the pattern for one repo
+
+## Outcome
+
+named repo rule
+sets under `services.github.profiles`; a repo entry names one (`"acme/api": "work"`) or uses one
+with overrides that replace its keys (`{ "use": "work", "workflows": true }`), expanded in the
+CLI so `policy.json` never sees them. Names resolve on the merged config (a home may use a
+global profile; a home file alone is checked for syntax only); a home's profile replaces the
+global one whole and `up`/`status` print `profile "work" redefined by …`. The policy view shows
+`acme/api (profile work)` and points group `config` keys at the profile's `allow`. Then repo
+keys ending in `*` (`acme/*`, `acme/svc-*`): the proxy's `Policy.Repo()` takes the exact key,
+else the longest matching prefix, returning a copy named for the requested repo; refusals say
+`(via acme/*)`, log lines and API verdicts carry `via`. CLI `matchRepo` runs the same shared
+`repo-keys` fixture; `servicesSummary` counts patterns. README covers profiles and the cost of
+a wildcard; host checks added to devc-sbx-host-tests.md (none run).

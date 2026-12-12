@@ -497,3 +497,15 @@ Docs:
 - `.plans/design/devc-design.md` — §"No hidden abstraction", §"Configuration
   precedence"
 - `.plans/PLAN.md` — status entry and phase row
+
+## Outcome
+
+Reintroduce a
+`devc.json` overlay (`mounts`/`additionalFeatures`/`remoteEnv` →
+`--mount`/`--additional-features`/`--remote-env`) that merges onto whichever
+base config is in play, in project mode as well as zero-config — the reference
+implementation only ever consulted it when the project had no
+`devcontainer.json`. Adds a user-level `~/.config/devc/devc.json` applying to
+every project, and a sparse `~/.config/devc/templates/` that overrides bundled
+assets per file and is re-applied every run, so a devc upgrade keeps shipping
+its new defaults.

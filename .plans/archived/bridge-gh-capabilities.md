@@ -3,7 +3,7 @@ status: done
 completed: 2026-09-29
 ---
 
-# bridge-gh-capabilities
+# bridge-gh-capabilities — devc-bridge `gh-*` capability and command names, `--bridge-allow gh`, GitHub-only push
 
 Every devc-bridge capability and built-in command moves to one `gh-` naming
 convention, `--bridge-allow` gains `gh` / `gh-*` for "all of them", and push
@@ -235,3 +235,16 @@ becomes `Start with: devc-bridge gh-doctor`.
 - `.github/workflows/release.yml`
 - `skills/copilot-pr-reviewing/SKILL.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done, validated by
+`gh_push_test.sh` (149/149), `gh_pr_review_test.sh` (159/159), devc-core / devc / devc-bridge
+host tests and checks, a compiled client's `help` / `help guide`, and `deno fmt --check`
+(devc-core's pre-existing `cliWorktreeMounts … pinned devcontainer CLI` failure is unrelated).
+The live host check needs the new build on the macOS host and was not run. Every capability
+and built-in is now `gh-*`; `--bridge-allow gh` / `'gh-*'` expand in devc to the explicit
+list; push and doctor are GitHub-only (no SSH transport, `GIT_ALLOW_PROTOCOL=file:https`),
+refused at grant/refresh time via devc-core's `isGitHubRemote`, whose shape table the push
+harness also asserts against every script's `parse_remote` (which now also refuses a
+one-segment path such as `https://github.com/o`). The agent guide is `docs/bridge-github.md`.

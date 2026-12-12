@@ -184,3 +184,21 @@ Then ask the user, under `--live-yolo`:
 3. Choose an agent that isn't installed in that container: a toast says so, and no tab opens.
 4. Terminal rows show the right logo per agent, and a terminal glyph for plain shells.
 5. The Layout section's tile rows show the same icons, and file tiles a file icon.
+
+## Outcome
+
+✅ Done: the Terminals
+row's **+** opens a menu (Terminal, Claude, Copilot, Pi, OpenCode). `open_tab` gained an
+optional `agent` id: the server maps it to a command through `AGENT_COMMANDS`
+(`web/agents.ts`), refuses with `not_installed` when `command -v` fails in a login shell (no
+tab made), else creates the tab and types the command without `exec`. Terminal rows and
+terminal tiles' Layout rows lead with an icon: the agent's own mark (Lobe Icons 1.95.1, MIT,
+vendored in `static/vendor/agent-icons/`, path data inlined in `static/lib/agent_icons.js`
+because the server doesn't serve `.svg`; a test keeps them identical), a generic agent glyph,
+or a terminal glyph; file tiles get a file glyph. Validated by `deno check main.ts`,
+`deno task check`, `deno task test` (agent ids, the `open_tab` parser, `commandInstalled`'s
+argv and failure, icon kinds, marks vs files) and `deno fmt --check`, and in a headless page
+with a fake WebSocket: each agent's icon on its row and in Layout, the file glyph, the menu's
+five items under the +, and Claude sending `open_tab` with `agent: 'claude'`. **Not
+verified:** an agent actually starting in a real container, the `not_installed` toast end to
+end, and the icons in the user's tab.

@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-26
 ---
 
-# devc-web-editable-viewer
+# devc-web-editable-viewer — `devc web` editable viewer — file tiles edit and save through `write_file`
 
 ## Checklist
 
@@ -109,3 +109,10 @@ dirty: boolean (getter)    // !doc.eq(cleanDoc)
 - `devc/tests/web_container_files_test.ts`, `devc/tests/web_files_test.ts`, `devc/tests/web_server_test.ts` (protocol parsing)
 - `devc/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+the file viewer becomes the editor:
+the same CodeMirror view, editable while the file's container runs, saved with Ctrl/⌘+S through a
+new `write_file` message that writes inside the container as the remote user and refuses with
+`conflict` when the file's bytes changed since they were read (SHA-256 `hash` on reads).

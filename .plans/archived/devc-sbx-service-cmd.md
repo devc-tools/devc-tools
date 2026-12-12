@@ -245,3 +245,19 @@ jira" (or "service github") for each group's meaning.`, naming the service the k
   error.
 - `.plans/design/devc-sbx-cli-surface.md` (the `--help` block the tests copy) gained the command
   too. Running `deno fmt` on `github.json` rewrapped its long rule lines.
+
+## Outcome
+
+`devc-sbx service
+[NAME]` shows, from the config alone (the defaults with none; no Docker, no credential read),
+one service's settings and every group its `allow` can hold, one line each with what it allows,
+the allowed ones marked `✓`; no NAME lists the services. Both catalogs gain `descriptions` (one
+line per group), which the proxy's loader checks (exactly the groups, one line, at most 70
+characters, lower-case first, no final period) and matching ignores. An unknown group in
+`allow` ends with `Run "devc-sbx service jira" for each group's meaning.` (`github` for GitHub);
+the starter config points at the command beside the `allow` keys. README § Seeing a service's
+options, the config contract, the services and CLI surface designs updated. Verified:
+`gofmt -l`, `go vet`, `go test ./...` in `devc-sbx/proxy`; `deno fmt --check`, `deno lint`,
+`deno task check`, `deno task test` in `devc-sbx/cli`. Not run: the by-hand check against the
+real config, now under Credentials and `services` in
+[devc-sbx-host-tests.md](../devc-sbx-host-tests.md).

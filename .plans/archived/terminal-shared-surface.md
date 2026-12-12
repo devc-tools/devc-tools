@@ -239,3 +239,9 @@ drawer's send `host-term:command` to the host view; the tile's call `slotCommand
 - `devc-desktop/README.md` (host terminal and host tile sections; the security section's
   description of what the host views are granted)
 - `.plans/PLAN.md`
+
+## Outcome
+
+Superseded — never built;
+replaced by host-terminal-herdr, which shares terminal code at the Herdr level once host
+terminals run on Herdr.

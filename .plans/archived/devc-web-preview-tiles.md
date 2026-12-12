@@ -137,3 +137,19 @@ Then ask the user, in their open tab:
 2. Double-click the italic tab: it sticks (upright); the next click opens a new italic tab.
 3. Type into a preview terminal: it sticks.
 4. Files behave the same.
+
+## Outcome
+
+✅ Done: VS Code-style preview
+tiles. A click on a terminal or file no tile shows opens it in the focused stack's preview
+tile (italic tab title and Layout row), switching a terminal in place or swapping the tile
+(`tiling.replace`) when the kind changes, else a new preview tile in that stack.
+Double-clicking the tab or sidebar row, typing or pasting, dragging (`itemDropped`) or **Keep
+open** pins it; Ctrl/Cmd-click and menu items that name a place open pinned tiles.
+`preview: true` rides in the component state (`tileContent`, `previewFromState`), so it
+survives a reload. Validated by `deno task check`, `deno task test` (`previewFromState`,
+`tileContent` with the flag) and `deno fmt --check`, and in a headless page with a fake
+WebSocket: pinned A, click B (italic second tab), click C (replaces B), double-click the tab
+(upright), click D (new italic), type into D (upright), a file preview replaced by a terminal
+preview and back, the italic Layout row, and previews surviving a reload. **Not verified:**
+pinning by drag and by the Keep open item, and anything in the user's tab.

@@ -227,3 +227,22 @@ Implemented 2026-12-09.
 
 Verified: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` (240 passed, 5
 ignored, after the follow-up) in `devc-sbx/cli`. Host checks are in `.plans/devc-sbx-host-tests.md`.
+
+## Outcome
+
+a
+writable bind mount in devc-sbx's `devc.jsonc` (`mounts`, `-v`, `--mount`) whose source is (or
+holds) a git repo is frozen like the workspace folder: `planFolder` (new `forMount` option) runs
+on the source at its target (host layout when target = source), in both workspace modes, with
+the folder's refusals naming the file and the setting (new `devc-sbx/cli/user_mounts.ts`). The
+freezes join the sandbox layer after the workspace's, become owned targets and trees for other
+user and Feature mounts, and get their missing `hooks` dirs. `up` and
+`status` print `mount ~/work/web at /workspaces/web · 1 repo frozen`. The "git repo, no
+freezes" warning is gone (an older `warnings.json`'s is dropped); a Feature's (or the image's)
+writable bind that reaches a repo is refused. README § Your mounts of git repos: frozen; design
+updated. Verified: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` (238
+passed, 5 ignored) in `devc-sbx/cli`. Not run: the host checks, gathered in
+[devc-sbx-host-tests.md](../devc-sbx-host-tests.md). Follow-ups in the plan's notes (new repos under
+a user mount are not a `needs build:` item). Follow-up (same day): `up` no longer writes the
+relative-worktree keys into repos on its own; on a terminal it asks `[y/N]` (a no is remembered),
+and warns about each repo still lacking them with the by-hand commands.

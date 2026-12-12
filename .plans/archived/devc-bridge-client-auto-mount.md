@@ -3,7 +3,7 @@ status: done
 completed: 2026-09-29
 ---
 
-# devc-bridge-client-auto-mount
+# devc-bridge-client-auto-mount — devc auto-mounts the host's devc-bridge client read-only into bridge-enabled containers
 
 devc automatically bind-mounts the host's installed container client
 (`~/.config/devc-bridge/client/`) **read-only** over the Feature's client
@@ -194,3 +194,15 @@ What still has to be handled, and how this plan handles it:
 - `install.sh` (the `DEVC_BRIDGE_CLIENT_DIR` header comment only)
 - `docs/manual-verification.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done,
+validated by devc-core / devc / devc-bridge host tests and `deno fmt --check`
+(devc-core's pre-existing `cliWorktreeMounts … pinned devcontainer CLI` failure is
+unrelated and reproduces on the untouched tree). The macOS/Docker checks are in
+`docs/maintainers/manual-verification.md` §18 and need the host. devc bind-mounts the host's
+installed container client (`~/.config/devc-bridge/client/`) read-only over the
+Feature's client dir in every bridge-enabled container, when it is a host-arch Linux
+ELF and the project is not Compose. Opt out with `"bridgeClientMount": false`.
+`devc status` and `devc-bridge status` report which client is in play.

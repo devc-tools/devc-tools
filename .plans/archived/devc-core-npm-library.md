@@ -223,3 +223,22 @@ subprocess library.
       compiled binary invoked by its own absolute path) ran the same pipeline to
       the same `spawn docker ENOENT` failure. The "round trip" itself is the one
       piece still gated on a Docker daemon this sandbox does not have.
+
+## Outcome
+
+✅ Done.
+`devc`'s lifecycle logic (start/rebuild/stop/down, status, mounts, exec, the
+`devc.json` overlay, the config wizard's pure helpers) moved to a new
+top-level `devc-core/`, written against `node:` builtins so the exact same
+source runs on Deno and Node — verified via `deno task test` (189 tests) and
+a real `npm pack` + scratch-project `node` smoke run (`npm run smoke`), no
+Deno/`devcontainer`/`devc` on `PATH`. Publishes to npm as `@devc-tools/core`.
+`devc` itself is unchanged — same `deno compile` binary (280 tests total
+across both packages, matching the pre-split count exactly), same
+`install.sh`, same Docker-only prerequisite, consuming `devc-core` from
+source via one `@devc-tools/core/` import-map entry. The split follows the
+TTY: `main.ts`/`tui/` and the new `attach.ts` stay Deno-only CLI;
+`container.ts` was cut in half at `attachToContainer`, and the devcontainer
+CLI now runs through a `DevcontainerRunner` seam (a plain Node child process
+by default, a hidden self-exec subcommand in the CLI's compiled binary — see
+`devc/devcontainer_selfexec.ts`).

@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-21
 ---
 
-# bridge-skip-unpinnable-repos
+# bridge-skip-unpinnable-repos — bridge skip unpinnable repos — pin the candidates that pass, error only when none do
 
 A `--bridge-allow` grant considers n candidate repos: the workspace repo, then
 each `--bridge-repo` in command-line order. Each candidate is checked on its
@@ -203,3 +203,12 @@ candidate is its argument as typed.
 - `devc/README.md`
 - `devc-bridge/README.md`
 - `docs/bridge-github.md`
+
+## Outcome
+
+a `--bridge-allow` grant
+checks the workspace repo and each `--bridge-repo` on its own: ones failing a per-repo
+precondition (no `origin`, detached `HEAD`, not GitHub, protection not in force) are skipped
+with `devc: --bridge-allow: not pinning <label>: <reason>`, and the grant fails only when none
+pass. Container-wide checks, `--bridge-repo` eligibility errors and same-repo conflicts stay
+hard errors; refresh still revokes whole. No `--bridge-repo` → unchanged.

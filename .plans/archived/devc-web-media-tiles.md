@@ -152,3 +152,13 @@ export function defaultView(path)
   - A link with `target=_blank` opens in the system browser, as `setWindowOpenHandler` directs.
   - A plain link navigates the iframe only, and never the devc view. The main frame's
     `will-navigate` guard does not cover subframes, so confirm this by hand and note it.
+
+## Outcome
+
+✅ Done: file tiles take
+`view: 'media'` (`static/lib/media.js`: `mediaKind`, `defaultView`, `fileView`; saved only
+when it differs from the default). Images open as images (fit/1:1, checkerboard, pixelated when
+enlarged, size line); HTML and SVG gain **Preview** / **Preview to the right** (HTML in a
+sandboxed iframe), media tiles **Open as text** and **Reload**, all through the existing
+`/preview/` URLs; a save reloads the file's renderings. The devc-desktop iframe check (links,
+popups) is still to be done by hand.

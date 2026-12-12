@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web-workspace-paths
+# devc-web-workspace-paths — `devc web` workspace paths — repo rows under `/workspaces`, window title, Files shortcuts
 
 Three asks for `devc web`, all about where things are inside the container:
 
@@ -273,3 +273,15 @@ It builds on the current sidebar (`devc/web/static/app.js`). Other open `devc we
 - `devc/README.md`
 - `.plans/devc-web-workspace-paths.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done: repo rows are
+named by their path under `/workspaces` (`RepoView.name` from the mount's container path);
+the window title is `<main repo>:<branch> — <pane title> — devcd` (the repo holding the
+active pane's directory or file, its branch as last read, the pane's terminal title as its
+tab shows it; devc-desktop's window follows it); a container's **Files** row lists
+`/workspaces` and the remote user's home (`containers` field `home`) first. Validated by
+`deno task check`, `deno task test`, devc-desktop `npm run check` / `npm test`, unit tests
+and headless Chromium with a fake WebSocket; the user confirmed the Files rows in a real
+container and the title in devc-desktop.

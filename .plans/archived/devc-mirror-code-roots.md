@@ -312,3 +312,12 @@ Read from the embedded CLI's `dist/spec-node/devContainersSpecCLI.js` (0.88.0), 
   primary git dir, which (mirroring the CLI) is null once both workspace keys are set — so every
   mirrored worktree container was refused bridge grants. It now prefers
   `merged.workspaceMirror.commonDir`; covered by a mirrored case in `devc/tests/bridge_test.ts`.
+
+## Outcome
+
+opt-in `"mirrorCodeRoots": true` in
+the global config mounts a project under a code root at `/workspaces/<path under the root>`
+(`~/code/tools/ggg` → `/workspaces/tools/ggg`) even as the primary workspace, so it matches
+its path as an extra `devc:source` row. A runtime merged-config layer (`workspaceMount` +
+`workspaceFolder`, plus the primary `.git` mount for worktrees, which the CLI stops adding
+once both keys are set); `devc init` is unchanged. `devc status` reports it.

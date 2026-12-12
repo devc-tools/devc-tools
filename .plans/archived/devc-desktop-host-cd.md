@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-desktop-host-cd
+# devc-desktop-host-cd — devc-desktop host cd — the host terminal's right-click `cd`s to devc web's active pane folder
 
 Right-click in the host terminal shows **`cd <host path>`**, the host folder behind devc web's
 active terminal pane. Clicking it types `cd '<path>'` into the host shell.
@@ -306,3 +306,13 @@ real `node:fs/promises` ones in main and fakes in tests. It returns
 | `devc-desktop/README.md`            | host terminal section, threat model additions                                  |
 | `devc/README.md`                    | Security: `/desktop/` routes                                                   |
 | `.plans/PLAN.md`                    | Pending entry and Development Phases row                                       |
+
+## Outcome
+
+✅ Done: right-click in the host
+terminal offers `cd <host folder>` for devc web's focused terminal pane. The page reports its
+active pane over `/ws` (`active_pane`); devc-desktop asks `GET /desktop/active-folder`
+(Bearer token, no `Origin`), which reads the pane's `cwd` live from Herdr (`pane.get`) and maps
+it through the bind mounts. Main verifies it (realpath inside the mount, a directory, a
+printable name) before showing a label of at most 80 characters and typing `cd '<path>'`.
+Verified on Linux (Xvfb) and on macOS by the user, adversarial checks included.

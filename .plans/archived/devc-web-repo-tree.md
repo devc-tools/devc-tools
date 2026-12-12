@@ -169,3 +169,17 @@ Then ask the user to check, in their open tab:
 4. Open a file from the second repo: the editor opens in the container on the right path.
 5. Reload: the same repos and folders are still open.
 6. A stopped project under "Not running": expanding it lists its files straight away.
+
+## Outcome
+
+✅ Done: a muted `✓` (in sync) / `•`
+(no upstream) mark and a `✓` rollup; the Files node replaced by per-repo file trees on each
+repo row (a stopped project lists its folder's files under its own row); `list_dir` /
+`open_file` take a `root` checked against the project's repo folders. Validated by
+`deno task check`, `deno task test` (marks and rollup, `root` parsing, `isProjectRepo`, a
+sibling-repo listing with escapes refused) and `deno fmt --check`, and in headless Chromium
+against the live page with a fake WebSocket (repo rows and marks, sibling-repo `list_dir` /
+`open_file` carrying `root`, the stopped project's files, `rootsOpen` saved, collapsed
+rollup). The server's `unknown repo` refusal is tested only through `isProjectRepo`, not
+end to end. **Still to be done by the user:** the plan's checks in their open tab (needs
+`--live-yolo` or an updated `devc`).

@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web
+# devc-web — `devc web` — browser UI for in-container Herdr sessions over `docker exec`
 
 `devc web`: a host-side web UI for the Herdr sessions running **inside** devcontainers.
 One loopback HTTP + WebSocket server on the host finds every running devcontainer,
@@ -696,3 +696,11 @@ images have the Agents Feature with `installHerdr: true`:
 - `ghostty-web` behind the renderer interface, once it has passed 1.0.
 - `remote-api-bridge` is undocumented. If a Herdr release drops it, the fallback is a
   small Node or Python relay to the socket, run through `docker exec`.
+
+## Outcome
+
+✅ Done: `devc web` serves a loopback-only, token + Host/Origin
+checked page for the Herdr sessions in running devcontainers, over `docker exec`
+(remote-api-bridge events, per-pane `terminal session control` streams), with xterm.js tiles,
+agent badges, pane management and mouse forwarding. Closed by the user on 2026-10-19; the
+remaining manual Validation items were accepted from day-to-day use, not re-run one by one.

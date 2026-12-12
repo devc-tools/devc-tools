@@ -131,3 +131,10 @@ between the two lists and their entries. On Apply/save, write `config.json`
 - `devc/tests/{global_config,wizard_state,wizard_render}_test.ts` — new tests.
 - `devc/tests/helpers.ts` — reused for headless key scripting.
 - `devc/deno.json` — `check` list update.
+
+## Outcome
+
+Global user config
+(`codeRoots`/`skillsRoots` at `~/.config/devc/config.json`), first-run flow,
+and the reusable step-based wizard TUI shell (reusing
+`tui/term.ts`+`tui/keys.ts`) with the Global config step.

@@ -176,3 +176,15 @@ is a tag only on GitHub; delete unchecked; no quarantine left), `TestWorkflowsKe
 `TestNewGuardedPaths` and 18 `fixtures/workflows` cases. In `devc-sbx/cli/`, `deno fmt
 --check`, `deno lint`, `deno task check` clean; `deno task test` 59 passed, 1 ignored (the e2e).
 Host checks: none new (the proxy image build is unchanged).
+
+## Outcome
+
+a per-repo `"workflows"`
+switch in the proxy's policy (schema, Go loader, CLI config), default `false`: a push (branch or
+tag, force rules included; never a delete) that brings a version of a file under
+`.github/workflows/` or `.github/actions/` that is neither the default branch's nor the ref's
+current one on GitHub is refused, as `gh-push` does. Checked with plumbing tree diffs in the
+check clone; a per-push check session fetches the clone and indexes the pack into the
+quarantine once. Reason and a `"workflows"` log field name the paths. Shared fixtures in
+`devc-sbx/schema/fixtures/workflows/` (new optional `guarded` case key). Go tests pass
+(integration test through real git); Deno tests 59 pass. No new host checks.

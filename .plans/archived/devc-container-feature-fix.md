@@ -261,3 +261,11 @@ the copy already includes `features/` recursively — it does.)
 - Deleted: `devc/default/features/devc/tmux.conf`.
 - `devc/default_config.ts` — flat materialize + zero-config transform.
 - `devc/tests/{default_config_test,wizard_apply_test}.ts` — updated assertions.
+
+## Outcome
+
+Fix
+zero-config `devc up`: a local Feature can't load from devc's out-of-tree
+bundled config, so the bundled default carries its baseline itself (Dockerfile
+build-time + top-level postCreateCommand runtime) while `devc config` projects
+keep the composable Feature. Also drops in-container tmux.

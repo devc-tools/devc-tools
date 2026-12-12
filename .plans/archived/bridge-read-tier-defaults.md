@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-21
 ---
 
-# bridge-read-tier-defaults
+# bridge-read-tier-defaults — devc-bridge read tier — `gh-pr-read`/`gh-pr-files`, `gh-pr-viewed`, `bridgeDefaultAllow` in config.json
 
 Two changes to devc-bridge's grants, so that devc web can show a PR through a container's
 bridge without the user typing a review grant on every start:
@@ -345,3 +345,13 @@ then:
 | `skills/github-pr-reviewing/SKILL.md`         | grant needed to read vs reply                                         |
 | `.plans/design/devc-design.md`                | capability list                                                       |
 | `.plans/PLAN.md`                              | Pending entry and Development Phases row                              |
+
+## Outcome
+
+new capabilities `gh-pr-read`
+(`gh-pr-comments`, which `gh-pr-review` still enables too, and a new `gh-pr-files`: the pinned
+PR's changed files, patches and Viewed state) and `gh-pr-viewed` (new `gh-pr-viewed`, requires
+`gh-pr-read`). A built-in runs when any of its capabilities is granted. `"bridgeDefaultAllow"`
+in `~/.config/devc/config.json` is what `devc up`/`devc build` grant without `--bridge-allow`
+(never read from a devc config layer; a default that can't pin logs and doesn't fail);
+`--bridge-allow none` grants nothing. Refresh paths still never create a policy.

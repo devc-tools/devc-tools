@@ -109,3 +109,19 @@ Then ask the user, in their open tab:
    row goes away.
 3. Kill pane… from a tile's own menu: that tile closes.
 4. Type `exit` in another shell: its tile still shows "Pane gone" (unchanged, out of scope).
+
+## Outcome
+
+✅ Done: the
+sidebar's Projects heading reads **Containers** and the tile menu's item **Reveal in
+Containers** (`revealInContainers`), with the section's comments and `devc/README.md` to match;
+the `projects` message, Add project…, Not running and the saved sidebar keys are unchanged.
+Kill pane… now awaits `pane.close` through `call` and, on success, closes every pane tile
+showing that pane; on failure it toasts `Close terminal failed: <message>` (today's text) and
+leaves the tiles. The server's `close` handler was confirmed a no-op for a pane it has no
+stream for. Validated by `deno task check`, `deno task test` (387 passed), `deno fmt --check`,
+and headless Chromium with a fake WebSocket: the Containers heading with Add project… on hover
+and right-click; Reveal in Containers flashing the pane row; Kill from the pane row menu and
+the tile menu (`ok: true`) closing both tiles showing the pane and keeping the other; the
+hover trash button with `ok: false` toasting and keeping the tiles; a cancelled `confirm`
+sending nothing. **Still to be done by the user:** the plan's checks in their open tab.

@@ -202,3 +202,11 @@ All of it is page code (`devc/web/static/`). No server or protocol change.
   paragraphs after it)
 - `.plans/design/devc-web-ux/14-implementation-tracking.md` — F17–F20 rows and exceptions
 - `.plans/PLAN.md` — status and phase row
+
+## Outcome
+
+one repo card (a repo or worktree in one
+container) used by both sidebar sections: active cards (a tile, an untiled agent, or a session in
+the last 24 h) sit under their container in In use, the rest under it in Containers. A card's
+terminals always show; toggles add its past sessions, PR and file tree. The container tabs go:
+a container card keeps its header and gains a Files row.

@@ -150,3 +150,11 @@ After a successful apply, exactly one of these three outcomes:
 | `devc/tests/config_flow_test.ts`  | post-apply prompt cases                           |
 | `.plans/design/devc-design.md`    | `build` section + help block + config apply steps |
 | `.plans/PLAN.md`                  | status entry + phase row                          |
+
+## Outcome
+
+Add a top-level
+`devc build` (recreate the container, `--no-cache` to drop the layer cache)
+and make `devc config` change-aware: it prompts for a rebuild only when the
+apply actually altered `devcontainer.json`, so toggling folders back to their
+original state prints "no changes" instead.

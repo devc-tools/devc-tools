@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-26
 ---
 
-# devc-web-lsp-core
+# devc-web-lsp-core — devc web language servers — core: lsp-client, host multiplexer, file watching, launcher contract
 
 ## Checklist
 
@@ -739,3 +739,15 @@ edit files outside devc web all the time, so the host watches:
   project's `devcontainer.json`") replaced by per-project `language-servers.json`, Feature
   options as container-wide defaults
 - `.plans/PLAN.md` — status
+
+## Outcome
+
+language intelligence for devc web's file editor,
+language-agnostic part: `@codemirror/lsp-client` in the viewer, `lsp_*` messages, and a host-side
+multiplexer that is the one LSP client of each server in the container (cached `initialize`,
+full-text sync, id remapping, pull→push diagnostics). Host-side `Deno.watchFs` feeds
+`workspace/didChangeWatchedFiles`. It defines the `devc-lsp-<language> describe|serve`
+launcher contract the language Features implement (`--root`/`--options`, `options`). Servers
+start on file open and stop after 30 idle minutes. Per-project root overrides and settings
+live in `~/.config/devc/repos/<key>/language-servers.json`, edited from **Language server
+settings…**; Feature options are only container-wide defaults.

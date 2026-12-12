@@ -3,7 +3,7 @@ status: done
 completed: 2026-11-05
 ---
 
-# devc-desktop-host-tiles
+# devc-desktop-host-tiles — devc desktop host tiles — host terminals as Golden Layout tiles over devc web's slots; a host color
 
 Host terminals that sit in devc web's Golden Layout as tiles of their own, beside container
 panes, files and diffs, without giving devc web any more reach into them than it has into the
@@ -368,3 +368,13 @@ symmetric and moves no focus.
 ## Archived (2026-11-05)
 
 Archived as complete by the user. Unchecked items above were not run; they are not known to pass.
+
+## Outcome
+
+host terminals as
+tiles in devc web's Golden Layout: **New Host Tile** adds a `host` tile to `/main`, covered by an
+app-owned `WebContentsView` placed from the rectangles the page reports; devc web draws the tab
+and controls geometry only. An ambiguous press (a slot just appeared or vanished there) mutes the
+view pressed. A user-picked host color; splits and End Shell in the tile's menu; shells move
+between the drawer and the main area. Archived by the user with the macOS adversarial checks,
+a devc web dialog over a tile, maximize and a layout reset not run.

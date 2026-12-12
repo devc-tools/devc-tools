@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-16
 ---
 
-# devc-web-sidebar-resize
+# devc-web-sidebar-resize — `devc web` sidebar — resizable and hideable
 
 - [x] `clampSidebarWidth` in `devc/web/static/lib/sidebar.js`, with tests in `devc/tests/web_sidebar_test.ts`
 - [x] Saved sidebar state gains `width` and `hidden` (same `localStorage` key, old values still load)

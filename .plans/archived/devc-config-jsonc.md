@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-21
 ---
 
-# devc-config-jsonc
+# devc-config-jsonc — devc global config as JSONC — `config.jsonc` before `config.json`, comment-keeping saves
 
 devc's global config can be `~/.config/devc/config.jsonc`, a JSON file with comments and
 trailing commas, instead of `~/.config/devc/config.json`. When `config.jsonc` exists it is the
@@ -207,3 +207,11 @@ Decisions made during implementation, where the plan left a gap:
 | `docs/bridge-github.md`                           | file name                                                       |
 | `.plans/design/devc-design.md`                    | Global user configuration                                       |
 | `.plans/PLAN.md`                                  | Pending entry and Development Phases row                        |
+
+## Outcome
+
+the global config may be
+`~/.config/devc/config.jsonc` (comments, trailing commas); it wins over `config.json` when it
+exists (never merged; one stderr notice that `config.json` is ignored). Saves to a `.jsonc`
+splice only the changed wizard arrays, keeping comments byte for byte; an invalid file loads
+empty with a notice. devc-desktop reads it by the same rule.

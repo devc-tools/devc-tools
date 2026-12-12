@@ -164,3 +164,18 @@ Also record:
   it is the first case under Jira groups in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md)): with `allow: ["issue.read", "comment.add"]`, `acli jira workitem
   comment create` works and `workitem edit` is refused (the proxy log has the reason; acli prints
   a generic error); with `issue.delete` absent, `workitem delete` is refused.
+
+## Outcome
+
+Jira's `allow` groups
+beyond `issue.read`, as `proxy/catalog/jira.json` data from a capture pass of acli
+1.3.42-stable: `issue.create` (also `create-bulk`, `clone`), `issue.edit` (also `assign`),
+`issue.transition`, `issue.delete`, `issue.archive`, `comment.add`, `comment.edit` (also
+`--edit-last`), `comment.delete`, `worklog.add`/`edit`/`delete` and `attachment.add` (REST
+only), `attachment.delete`, `watcher.delete`, `link.add`, `link.delete`. Catalog tests check
+each group's captured requests pass with it and with no other; the CLI accepts the names (its
+starter config lists them). README § Jira groups, the config contract (Gap closed) and the
+services design updated. Verified: `gofmt -l`, `go vet`, `go test ./...` in `devc-sbx/proxy`;
+`deno fmt --check`, `deno lint`, `deno task check`, `deno task test` in `devc-sbx/cli`. Not
+run: the by-hand checks on a Jira machine, now under Jira in
+[devc-sbx-host-tests.md](../devc-sbx-host-tests.md).

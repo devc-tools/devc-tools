@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web-pinned-hide-save-primary
+# devc-web-pinned-hide-save-primary — `devc web` empty Pinned hidden; task dialog: Save primary, send icons in header
 
 Two page-only changes to `devc web`, after [devc-web-tasks-actions](devc-web-tasks-actions.md)
 (both edit `app.js`; implement this one on top of it):
@@ -173,3 +173,12 @@ changes to the Tasks section or other dialogs.
 - `.plans/devc-web-tasks.md`
 - `.plans/devc-web-pinned-hide-save-primary.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done:
+the sidebar has no Pinned section while nothing is pinned (so **New note…** needs one pin
+first), and the New task dialog's footer is **Cancel**, **Save** (primary) with the two sends
+as `plan` / `implement` icons in its header. Validated by `deno task check`, `deno task test`,
+`deno fmt --check` and headless Chromium with a fake WebSocket; the user confirmed the hidden
+Pinned section in their tab (the dialog's new header and footer were not mentioned).

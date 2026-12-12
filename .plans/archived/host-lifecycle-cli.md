@@ -81,3 +81,9 @@ Paths are relative to `devc-bridge/` (this tool was later renamed from
 - `host/deno.json` — task changes
 - `host/core.ts`, `host/token.ts`, `host/serve.ts` — unchanged (imported)
 - `README.md`, `docs/testing.md`, `.gitignore` — docs/ignore updates
+
+## Outcome
+
+Single self-contained
+`devc-bridge` executable with `start`/`stop`/`status`/`restart` background
+lifecycle and zero-setup config/command seeding.

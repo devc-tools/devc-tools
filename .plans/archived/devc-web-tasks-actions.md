@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web-tasks-actions
+# devc-web-tasks-actions — `devc web` task actions — new task from a folder, send/delete icons on task rows, dialog focus ring
 
 Three changes to the Tasks section [devc-web-tasks](devc-web-tasks.md) added to `devc web`:
 
@@ -194,3 +194,9 @@ entries, any server or protocol change.
 - `.plans/devc-web-tasks.md`
 - `.plans/devc-web-tasks-actions.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done: **New task here…** on
+folders, hover Send: plan / Send: implement / Delete… icons on task rows, and the accent focus
+border on the dialog's dropdowns. Closed after the user's check on 2026-10-19.

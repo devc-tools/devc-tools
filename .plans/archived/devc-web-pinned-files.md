@@ -206,3 +206,23 @@ Then ask the user to check, in their open tab and in the devc-desktop window:
   **Pin file** item, were checked in code only. Under `devc web --live` the installed server does
   not know the new messages: the Pinned section shows "No pinned files" and pinning reports
   "unknown message type" until the user runs `--live-yolo` or an updated `devc`.
+
+## Outcome
+
+✅ Done: notes as pinned files. A
+**Pinned** section at the top of the sidebar, stored server-side in
+`~/.config/devc/pinned-files.json` (tolerant read, atomic write, watched so another devc web's
+changes are broadcast); `pinned_files` on connect and after every change. `pin_file` /
+`unpin_file` / `rename_pin` manage them; `open_pinned` reuses the pin's last editor pane while
+its session's snapshot lists it, else makes one as `open_file` does. A click closes the tiles
+showing the pane (never the pane) or opens it in the focused stack; a stopped container opens
+the file read-only with a **Start** toast. **New note…** creates `.plans/notes.md` (or
+`NOTES.md`), pins and opens it; **Pin file** / **Unpin file** on repo file rows, file tiles and
+pinned editor tiles; Ctrl+Alt+N (Cmd+Alt+N on a Mac) toggles the first pin from the capture
+phase. Validated by `deno task check`, `deno task test`, `deno fmt --check`, the checkout's
+server driven by a WebSocket client (stub `docker`, scratch `HOME`), and headless Chromium with
+a fake WebSocket (New note…, toggle reusing the same pane, the shortcut from a focused terminal
+on both platforms, reload, menus, the read-only path). **Not verified:** the plan's six checks
+in the user's tab and the devc-desktop window (unsaved Helix text surviving a toggle, the
+shortcut in real browsers and on a real Mac, both windows agreeing, a real stopped
+container); the new messages need `--live-yolo` or an updated `devc`.

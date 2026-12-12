@@ -138,3 +138,11 @@ dirs; that is `devc-config-wizard`'s concern, not this one.)
 - `devc/default/tmux.conf` — relocated under the Feature (or kept image-level).
 - `devc/default_config.ts` / `devc/tests/default_config_test.ts` —
   feature-materialization assertion.
+
+## Outcome
+
+Repackage the
+baseline setup (Claude CLI, `.claude` volume/symlink, shell additions) as a
+custom devcontainer Feature so a project's own top-level `postCreateCommand`
+composes instead of clobbering it; make skills opt-in in the zero-config
+default.

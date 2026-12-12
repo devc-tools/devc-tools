@@ -177,3 +177,10 @@ New rows get the default container path + default read-only for that step.
 - `devc/tests/{mounts_row,wizard_apply,wizard_project_state}_test.ts` — new
   tests.
 - `devc/deno.json` — `check` list update.
+
+## Outcome
+
+The four-step
+`devc config` project wizard writing `.devcontainer/` via two comment-fenced
+mount blocks (`devc:source`/`devc:skills`) over the kept `jsonc_edit.ts`;
+opt-in per-folder skills with a remembered last-selection seed.

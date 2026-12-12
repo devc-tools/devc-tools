@@ -634,3 +634,21 @@ In `devc-sbx/cli`: `deno fmt --check`, `deno lint`, `deno task check`, `deno tas
 - **README**: the "Upgrading an older config", removed-keys and `clones` paragraphs and the
   `unsafe` aside are gone; new "Output" and "`up` on a running sandbox" subsections under
   Commands; Herdr rewritten for the `herdr` key; exit codes say a declined `rm` is 0.
+
+## Outcome
+
+every command's output
+as the CLI-surface doc: `--help`/`-h`/`help [cmd]`, per-command help, `--version`, usage errors
+with the usage line; progress and build logs on stderr, results on stdout under
+`Up:`/`Already up:`/`Rebuilt:`/`Down:`/`Not running:`/`Removed:`/`Status:` with hint rows
+(column 24); short `up` summary; `up` on a running sandbox converges (policy and changed
+credentials live, one SIGHUP, acli re-login, `needs build:` items) against `applied.json`
+(`config_diff.ts`), `reload` removed; `herdr` key (`prompt`/`auto`/`off`), `hc machine
+add/update/rm`; `rm` listing with unpushed work, declined is exit 0; `status` with
+`config changed:`/`needs build:`; `config.jsonc:` error format, old-layout refusals removed;
+README and design docs updated. Verified: `deno fmt --check`, `deno lint`, `deno task check`,
+`deno task test` (200 passed, 5 ignored) in `devc-sbx/cli`. Not run (host): `hc machine --help`
+shows `rm`; `herdr: "prompt"` adds the machine and `rm` removes it; `"off"` prints the hint; a
+push-rule change applied live by `up`; a new Claude/Jira token gives `credential updated`;
+adding `services.jira` shows `needs build` and `build` applies it; `devc-sbx up | cat` shows
+only results.

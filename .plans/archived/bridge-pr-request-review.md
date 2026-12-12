@@ -3,7 +3,7 @@ status: done
 completed: 2026-09-29
 ---
 
-# bridge-pr-request-review
+# bridge-pr-request-review — devc-bridge `pr-request-review` — ask Copilot to re-review the current head
 
 A new built-in, `devc-bridge pr-request-review`, asks Copilot to review the
 container's PR at its current head. Without it an unattended fix → push → poll
@@ -178,3 +178,18 @@ itself starts the review).
 - `devc-bridge/README.md`
 - `devc/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done,
+validated by `pr_review_test.sh`, `git_push_test.sh`, devc-core / devc / devc-bridge host
+tests and `deno fmt --check` (devc-core's pre-existing `cliWorktreeMounts … pinned
+devcontainer CLI` failure is unrelated). The live org-repo check (`devc-bridge/docs/testing.md`
+B19) needs the host on the new build and was not run. `devc-bridge pr-request-review`
+asks Copilot to review the PR's current head (REST `requested_reviewers`), idempotent
+(`pending:` / `up to date:` spend nothing), behind a new `pr-request-review` capability
+that requires `pr-review`. Unblocks an unattended review loop on repos without
+review-on-push. GitHub behaviour verified on the personal repo (the POST response
+never lists Copilot; a request while pending is a no-op; pending shows only in the
+issue timeline); also fixes `pr-comments`' `copilotReview.pending`, which was always
+`false` before.

@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-21
 ---
 
-# devc-web-pr-review
+# devc-web-pr-review — devc web PR review — sidebar PR tree + Viewed, diff tiles with threads, all through the container's bridge
 
 Review a GitHub pull request in devc web, entirely through the containers' devc-bridge. This
 replaces the earlier `devc-desktop-pr-review` design, which had a devc-desktop panel running host
@@ -407,3 +407,12 @@ only be stubbed (`web_pr_review_test.ts`'s fake `docker`).
 | `devc/README.md`                         | Pull requests bullet, Security note                                   |
 | `docs/bridge-github.md`                  | devc web uses these commands                                          |
 | `.plans/PLAN.md`                         | replace `devc-desktop-pr-review`'s entry and row                      |
+
+## Outcome
+
+after bridge-pr-grant-split: a **Pull
+request** row under each repo of a running container shows the pinned branch's PR as a tree of
+changed files with Viewed checkboxes, and a click opens a `diff` tile with its review threads.
+Every read and write is a `devc-bridge` command in that container, enabled by the host-only
+policy's grants (read on every message). devc web never runs `gh`, and devc-desktop doesn't
+change. Replaces the devc-desktop panel design.

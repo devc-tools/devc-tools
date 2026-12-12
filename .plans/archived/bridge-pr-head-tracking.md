@@ -228,6 +228,12 @@ The rest of each recipe acts on the PR found, as today.
 
 ## Outcome
 
+the pin gains an optional PR head
+(`<owner>/<name>:<branch>`) read from the branch's tracking config (`branch.<b>.remote` /
+`.merge`) in the frozen repo config, written as an optional sixth policy field. The `gh-pr-*`
+recipes try it before `<origin>:<local branch>`, so a PR from another fork (`gh pr checkout`)
+or a local branch named differently from its remote one is found. `gh-push` is unchanged. Live check against a real PR not run.
+
 Implemented as specified. devc-core bridge tests (incl. new parsePrHead/round-trip cases),
 devc bridge tests (81), devc-bridge host tests (51), gh_pr_review_test (638, gojq and jq) and
 gh_push_test (332) pass; checks pass. Unrelated failures seen in full runs: devc-core

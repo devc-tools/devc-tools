@@ -3,7 +3,7 @@ status: done
 completed: 2026-09-28
 ---
 
-# devc-bridge-push-via-gh
+# devc-bridge-push-via-gh — devc-bridge `git-push` over HTTPS with gh's credential — one host setup
 
 `git-push` to a GitHub remote goes over HTTPS with `gh`'s credential, so one
 host setup — `gh auth login` — covers `git-push`, `git-doctor` and every `pr-*`
@@ -92,3 +92,15 @@ helper.
 - `docs/bridge-git-push.md`
 - `devc-bridge/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done,
+offline-tested (`git_push_test.sh` 115/115, `pr_review_test.sh` 118/118) and
+verified live: from a container with an empty ssh agent, `git-doctor` reported
+`via gh credentials` and `git-push` published to
+`git@github.com:bmingles/private-repo-spike.git` through `gh`. A GitHub remote is
+now always pushed over HTTPS with `gh auth git-credential` as git's only helper
+and no user/system git config, so `gh auth login` is the one host setup for push
+and PR review; other remotes are unchanged. `git-doctor` probes the same way and
+no longer has an ssh-agent section.

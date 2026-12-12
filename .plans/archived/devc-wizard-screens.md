@@ -119,3 +119,11 @@ Per-screen labels (verbatim from the mockups):
 - `devc/README.md` — `devc config` section describing the picker.
 - `.plans/design/devc-design.md` — superseded wizard-layout section.
 - `.plans/PLAN.md` — status + phase row.
+
+## Outcome
+
+Re-skin the
+folder-picker screens to the mockups in `.plans/design/wizard/` (screen
+banner, Title Case section headings, no mid divider, `>` filter line, `◎`
+pinned marker), and retire the superseded sidebar/step-table wizard
+description in the design doc.

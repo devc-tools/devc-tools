@@ -264,3 +264,31 @@ Two edits, in the same commit that lands this:
   the statically-declared Features to exact pins the way `devc-config` is pinned
   would remove that constraint — at the cost of a devc release per Feature bump.
   A real question, deliberately not reopened here.
+
+## Outcome
+
+— ✅ Done, code complete and offline-tested; the two Docker-needed items in
+the plan's own Validation list are unrun (no Docker in this environment),
+same standing as [devc-embedded-devcontainer-cli](devc-embedded-devcontainer-cli.md)
+below.
+
+`git-container-config` `0.2.0` drops `identityIncludePath` for a fixed
+`identity/gitconfig` mount point, the same change `agents` `0.2.0` made to
+`seedDir`/`claudeJsonDir` and the `bash-config` `dirs/user` shape: mount onto
+a known path rather than tell the Feature where you mounted. Its four
+remaining options (`lfsFilters`, `lfsSkipSmudge`, `worktreeRelativePaths`,
+`safeDirectory`) are all behavior switches, none naming a path. Landed
+before [devc-swap-baseline-features](devc-swap-baseline-features.md), as
+required — devc consumed neither Feature yet, so the breaking change was
+free. That plan's Contracts and mounts section were amended in the same
+pass to declare a bare `{}` and retarget the identity bind.
+
+`install.sh` now creates `identity/` empty at build time instead of baking
+the option; `post-create.sh`'s step 1 collapsed to a single `-f` test
+against the fixed path, and the named-but-missing-file warning is gone (a
+fixed mount point can't distinguish "nothing mounted" from "mounted empty").
+`test/git_config_test.sh`'s identity cases re-key onto placing a file at
+`$SHARE/identity/gitconfig` via a sed-rewritten hook copy, the same
+technique `agents`' `claude_json_test.sh` uses for `SEED`; all 42 checks
+pass. `test/test.sh` and `test/scenarios.json`/`mounted_identity.sh` (both
+Docker-only) were updated to match but not run here.

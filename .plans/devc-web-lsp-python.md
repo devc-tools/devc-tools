@@ -3,7 +3,7 @@ status: ready
 depends_on: [devc-web-lsp-core]
 ---
 
-# devc-web-lsp-python
+# devc-web-lsp-python — devc web language servers — Python: `python-lsp` Feature (basedpyright, nearest-project root)
 
 ## Checklist
 

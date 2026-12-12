@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web-projects
+# devc-web-projects — `devc web` projects — list stopped projects; start, stop, pin from the page
 
 - [x] `devc/projects.ts`: the projects file (pinned + recent), with tests
 - [x] CLI start paths record each project they start (`devc/container.ts` `startContainer`)
@@ -259,3 +259,9 @@ Then ask the user to check:
 5. `devc up` some other project from a terminal. It should appear in the list.
 6. Start a project from the page whose ancestor-repo guard would prompt. It should fail with the
    guard's message, not hang.
+
+## Outcome
+
+✅ Done: `devc web` lists projects that aren't
+running (stopped, not created) and starts, stops, pins and forgets them from the page. Closed
+after the user's check on 2026-10-19.

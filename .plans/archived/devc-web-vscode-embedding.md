@@ -70,3 +70,10 @@ Commit with a message in the repo's style (`devc web: …`).
 - The tests are in `devc/tests/web_live_test.ts` (where `routeStatic`'s are), not
   `web_server_test.ts`.
 - Validation 2 (curl against a real server) and 3 (the user's restart) were not run here.
+
+## Outcome
+
+phase 5,
+devc-tools' half: `/sidebar` and `/main` (and their `/safe/` forms) send `frame-ancestors
+vscode-webview: vscode-file:` so devc-vscode's view and Simple Browser can frame them; every
+other response keeps `'none'`.

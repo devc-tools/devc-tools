@@ -249,3 +249,14 @@ In this devcontainer (no Docker: image pulls are covered by the fake-runner test
   the image and starts the sandbox; `devc-sbx policy` works
 - [~] Before a release exists: a locally built binary with
   `DEVC_SBX_PROXY_IMAGE=devc-sbx-proxy:dev` (built once from the checkout) starts a sandbox
+
+## Outcome
+
+devc-sbx as a `deno compile`
+binary released with devc-tools for the four targets (VERSION in lockstep, `--version` with
+build info); `install.sh` installs it by default (`sbx`) and the release publishes
+`install-devc-sbx.sh` (the same script stamped `DEVC_DEFAULT_TOOLS='sbx'`). The release
+builds and pushes `ghcr.io/devc-tools/devc-sbx-proxy:<version>` (amd64 and arm64, jobs
+`sandbox-proxy-image` and `sandbox-proxy-image-tag`), which a compiled devc-sbx pulls and
+never builds (`DEVC_SBX_PROXY_IMAGE` overrides); a running proxy on another image is a
+`needs build:` item. Release-side checks in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md).

@@ -204,3 +204,12 @@ Where the code settled a detail the contracts left open, or departs from them:
   Never touch the user's own Herdr session or panes.
 - Cockpit: `deno task status` and the dashboard render with and without a rollup folder (use a
   temp folder of fixture rollups).
+
+## Outcome
+
+the
+activity-tracking proposal's v1: while devc web runs, the server logs agent status, pane
+title/repo/branch, page input and page visibility (new `page_state` message) to
+`~/.config/devc/activity/` (JSONL), rolls each day up by container/repo/branch/agent into
+`rollup/YYYY-MM-DD.json`, and `devc time` reports it. No session-id hook. The cockpit dashboard
+reads the rollups when they are mounted.

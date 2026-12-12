@@ -134,3 +134,9 @@ Neither tool understands the other's form.
 `devc-tui/scan.ts`, `devc-tui/skills.ts`, `devc-tui/jsonc_edit.ts` and
 `devc-tui/tui/*` are untouched, as is every `target=` and the workspace
 `folders` array.
+
+## Outcome
+
+Home directory
+support: expand `~`/`$HOME` in host-side config values, and write mount
+`source=` paths under home as `${localEnv:HOME}/...`.

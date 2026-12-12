@@ -31,6 +31,22 @@ same day. The host checks at the end are the user's, on the Mac.
 
 ## Outcome
 
+devc web and devc-desktop moved from the
+Herdr TUI to herdr-core. A shared client in devc-core (`hc.ts`, `hc_names.ts`); each devc
+container is a machine `devc-<folder>-<hex6>` on the Mac's default core, added by the leader
+through `devc __hc-via`, kept by `down` and swept by `prune`; the `devc-config` Feature
+(0.2.0) keeps herdr-core's state on a per-project volume and gives every login shell the
+container's environment. devc web's terminals are herdr-core terminals (`hc_terminals.ts`,
+`streams.ts`, `devc.*` labels, host projects on `devch-*` sessions, starts on `devcd`); the
+page's renderer is an emulator on raw output with its own scrollback, selection and mouse
+(protocol: `output`, `input_auto`, `focus`; `scroll`, `mouse`, `read_selection`,
+`start_session` gone). devc-desktop's host terminals use the `devca-*` session through
+`hc_host.ts`. Host checks for the user: the plan's list 1–11 (default core and `no-hc` hint;
+a container as a machine in the Herdr app; rebuild keeps terminals; down/up/prune; agent
+status per agent; container environment; devc-desktop drawer and host tiles after an
+`npm ci` + rebuild on the Mac; two servers, one machine; a long home path; and the page's
+scrollback, selection, mouse-mode programs, editor, orchestrator and `devcd` starts live).
+
 - devc web and devc-desktop speak herdr-core's socket API (one shared client in `devc-core`);
   no `herdr` binary, server or `remote-api-bridge` is used by either.
 - Each devc container is a herdr-core **machine** on the Mac's default core (beside devc-sbx's

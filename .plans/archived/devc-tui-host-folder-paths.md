@@ -102,3 +102,10 @@ changes here.
 
 `devc-tui/scan.ts`, `devc-tui/jsonc_edit.ts`, `devc-tui/tui/*` and the fence
 syntax are untouched; `derive`'s and `readSelection`'s signatures do not change.
+
+## Outcome
+
+Fix the
+`devc-tui:folders` fence, which writes container paths into a workspace file
+VS Code opens on the host: write host paths relative to the workspace file,
+and move the selection read-back with them.

@@ -285,3 +285,9 @@ Paths are relative to `devc-bridge/` (this tool was later renamed from
   install
 - `icons/idle.png`, `icons/active.png`, `icons/app.png` — tray/app icons
 - `README.md` — setup, trust-boundary warning, hook wiring example
+
+## Outcome
+
+Loopback-TCP + token
+bridge letting a devcontainer invoke allowlisted host scripts (e.g.
+`caffeinate`), with a Deno Desktop menu-bar tray showing idle/active state.

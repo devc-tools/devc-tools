@@ -281,3 +281,20 @@ Choices the plan left open:
   build anyway, so a running sandbox's list is current.
 - **Hints** for a home sandbox keep the existing `--name` forms (`devc-sbx up --name proj`),
   which work from anywhere.
+
+## Outcome
+
+sandbox homes. A folder holding
+`.devc-sbx/` is a home: bare `devc-sbx up` anywhere under it starts the sandbox named after it,
+mounting its `mount/` (`workspace.source`, home config only) at `workspace.target`, or a volume
+when that is absent at creation. The home's `config.jsonc` is merged over the global one
+(objects key by key, lists and values replace, a GitHub repo entry and a `credential` replaced
+whole; errors name their file), its `devc.jsonc` layered with devc's merge. The home is in
+`sandbox.json` (and label `devc-sbx.home`), so every command on that sandbox reads the same
+config; `status`/`exec` find it from anywhere in the home. `up PATH` at or in a home is exit 2.
+Trust: a home inside a folder any sandbox mounts writable (bind folders, `devc.jsonc` binds now
+recorded in `workspace.json`) is refused, and no mount may reach a recorded home's `.devc-sbx/`.
+New `devc-sbx/cli/home.ts`. README § Sandbox homes; config contract and design updated.
+Verified: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test` (257 passed,
+5 ignored) in `devc-sbx/cli`. Not run: the host checks, in
+[devc-sbx-host-tests.md](../devc-sbx-host-tests.md).

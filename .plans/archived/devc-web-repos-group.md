@@ -140,3 +140,18 @@ Then ask the user, in their open tab:
    Retry. "Not running" lists only stopped projects.
 4. A stopped project whose repos have no upstream shows `•`, not `✓`.
 5. Reload: the Repos rows you left open are still open.
+
+## Outcome
+
+✅ Done: under an expanded
+container with several repos, a collapsible **Repos** row (collapsed by default, the
+`gitRollup` mark while collapsed, open state in `sidebarState.reposOpen`); a repo's worktrees
+then its files hide behind its chevron. Running containers without a usable Herdr stay in the
+main list, expandable, with Start Herdr / Retry; "Not running" holds only projects without a
+running container. `gitRollup` gives `•` when no repo has an upstream. Validated by
+`deno task check`, `deno task test` (`gitRollup`) and `deno fmt --check`, and in headless
+Chromium against the checkout's page with a fake WebSocket shaped like the user's sidebar dump
+(Repos at depth 1, repos at 2, a worktree at 3 before its parent's files, no Repos row for a
+single repo, the `no-session` container under Projects with Start Herdr / Retry, Retry not
+toggling the row, click and Enter toggling Repos, `reposOpen` saved). **Still to be done by
+the user:** the plan's five checks in their open tab.

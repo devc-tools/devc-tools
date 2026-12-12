@@ -232,3 +232,13 @@ devcontainer where this was implemented (2026-11-12); everything else passed the
   asserted read argv for the new `GIT` prefix
 - `devc/README.md` — changes-to-commit paragraph
 - `.plans/PLAN.md` — status
+
+## Outcome
+
+the `● n` reads cost
+~100% of a container's CPU on Docker Desktop's gRPC FUSE (76 s per `git status`, piling up
+because a host-side timeout leaves git running). `core.checkStat=minimal` (76 s → 2 s), an
+in-container `timeout -k 2 10` for containers, and reads only for repos marked dirty by host
+file events, agent idle/done, devc's own git actions or a 5-minute sweep, and only while a
+page is connected. The page is unchanged. The four manual checks on the Mac (pgrep count, CPU, edit/commit
+latency, no reads with no client) were not run.

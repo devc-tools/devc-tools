@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web-task-default
+# devc-web-task-default — `devc web` task default — a pin in the task dialog sets the default project, repo and agent
 
 A **default route and agent for new tasks** in `devc web`, set from the task dialog with a pin
 icon. Today a new task starts on the focused tile's project, that project's first repo, and the
@@ -224,3 +224,10 @@ anywhere outside the dialog, a default for the Sent list or New note.
 - `.plans/devc-web-tasks.md`
 - `.plans/devc-web-task-default.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done: a pin in the task dialog
+makes its Project, Repo and Agent the default for new tasks (`localStorage`
+`devc-web-task-default-v1`); row sends use the default's agent. Closed after the user's check on
+2026-10-19.

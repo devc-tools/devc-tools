@@ -3,7 +3,7 @@ status: done
 completed: 2026-09-29
 ---
 
-# core-version-bump-script
+# core-version-bump-script — `@devc-tools/core` version bump script — keeps the consumer deno.lock files in step
 
 `@devc-tools/core`'s version lives in four files: `devc-core/package.json`,
 `devc-core/package-lock.json`, and the `workspace.links` entry
@@ -101,3 +101,14 @@ Run in a throwaway `git worktree` so the real tree is untouched:
 - `scripts/bump-version.sh`
 - `README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done, validated
+in a throwaway worktree (usage/format/same/already-published refusals; a 0.4.0 → 0.4.1
+bump touching exactly `devc-core/package.json`, `package-lock.json` and one `links` line
+in each of `devc/deno.lock` and `devc-bridge/host/deno.lock`, with `deno check --frozen`
+green after and red on a stale lock). The full `preflight-core-publish.sh` run, including
+its new lock guards, needs the host. `scripts/bump-core-version.sh` moves core's version
+everywhere it lives; `bump-version.sh` and preflight now point at it instead of a bare
+`npm version`.

@@ -181,3 +181,10 @@ page scripts, no DOM):
    in as few saves as possible, so the tab is never left on a half-made split.
 
 Commit with a message in the repo's style (`devc web: …`).
+
+## Outcome
+
+phase 2 of
+running the sidebar and the tiling area as separate pages: `app.js` split into `ui.js`,
+`client.js`, `menus.js`, `tiles.js` (`mountTiles`) and `sidebar.js` (`mountSidebar`); the tiling
+area reaches the sidebar only through `SidebarIntents`, and `app.js` composes both for `/`.

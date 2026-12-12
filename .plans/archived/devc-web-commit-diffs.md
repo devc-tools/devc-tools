@@ -317,3 +317,14 @@ The left side's share of the text width is per browser (`devc-web-pr-diff-split-
   - the PR list's diffs still work, including comments and Viewed;
   - in devc-desktop, the same from `/sidebar` and from the Containers pane;
   - drag a split diff's separator, in a PR diff and a commit diff, and reload.
+
+## Outcome
+
+a repo card's Commits
+row expands to its changed files (a merge's against its first parent), and a click opens one in
+a read-only diff tile (`<file> · <short sha>`), read from the host's mirror: no bridge grant, a
+stopped container works. `commit_files`, `commit_diff`, `commit_file_at` (`git_commit.ts`);
+`DiffRef.sha` and `diffSource`, which devc-show-local-diff extends. Also the split view's
+separator: full height, dragged to resize, kept per browser. Marked complete by the user on
+2026-11-04 **without the manual Validation run**: automated tests and a fake-socket browser check
+only.

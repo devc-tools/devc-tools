@@ -3,7 +3,7 @@ status: done
 completed: 2026-09-28
 ---
 
-# devc-bridge-agent-help
+# devc-bridge-agent-help — devc-bridge agent help — local `help`/guide, real `git-doctor` transport probe, BrokenPipe-safe client
 
 Three fixes found by an agent's first run of the bridge PR loop from inside a
 container with no prior knowledge of the bridge:
@@ -134,3 +134,15 @@ still exits with the script's exit code. No stack trace, no extra message.
 - `devc-bridge/README.md`
 - `features/devc-bridge/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done, offline-tested
+(`git_push_test.sh` 93/93, `pr_review_test.sh` 118/118) and the client validated
+from inside a bridge-enabled container. Three fixes from an agent's first cold run
+of the bridge PR loop: the client answers `help` / `--help` / `-h` / no-args
+locally and serves the embedded agent guide (`help guide`, `docs/bridge-git-push.md`
+compiled in with `--include`); `git-doctor` no longer fails on an empty ssh agent
+and instead probes the pinned remote with a read-only, BatchMode, time-bounded
+`git ls-remote`; the client no longer crashes with `BrokenPipe` when its output
+reader exits early.

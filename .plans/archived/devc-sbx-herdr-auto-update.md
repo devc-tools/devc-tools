@@ -86,3 +86,13 @@ first row. Nothing here changes exit codes: `up` succeeds whatever `hc` does.
 - `devc-sbx/cli/tests/commands_test.ts`
 - `devc-sbx/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+`up` and
+`build` ask `hc machine ls --json` whether the sandbox is added (a `--via` machine of its name
+whose `target` execs this folder). Added: `up` runs `hc machine update <name>` and prints
+`herdr: updated <name> in Herdr` (on failure, the reason and the manual command). Not added: only
+the `add` line. `hc` missing or unreadable: both lines. `up`'s exit code never depends on `hc`.
+Host: a rebuild of an added sandbox updated it (the user, 2026-12-07). Not run (host): a
+sandbox not added prints only the `add` line; with `hc` off `PATH`, both lines.

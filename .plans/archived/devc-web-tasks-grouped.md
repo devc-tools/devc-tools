@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web-tasks-grouped
+# devc-web-tasks-grouped — `devc web` grouped tasks — one collapsible node per project + repo route, `not routed` last
 
 The Tasks section of `devc web` lists every task flat, each with its route dimmed after the
 title. This plan groups the tasks under one collapsible node per **project + repo** route
@@ -181,3 +181,14 @@ or protocol change.
 - `.plans/devc-web-tasks.md`
 - `.plans/devc-web-tasks-grouped.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done: the Tasks section
+groups tasks under one collapsible node per project + repo route (`project` /
+`project · repo`, with a count), in the order of each route's first task, with a last
+`not routed` node; task rows sit under them without their dimmed route; a routed node offers
+**New task here…**; closed nodes are kept as `taskGroupsClosed`. Validated by
+`deno task check`, `deno task test`, `deno fmt --check`, `groupTasks` unit tests and headless
+Chromium with a fake WebSocket (14 checks, including a reload); the user confirmed it in their
+tab.

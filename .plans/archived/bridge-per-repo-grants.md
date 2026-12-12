@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-21
 ---
 
-# bridge-per-repo-grants
+# bridge-per-repo-grants — devc-bridge per-repo default grants — `bridgeRepoAllow` map, per-line policy grants
 
 Per-repo default grants, and the policy format change they need:
 
@@ -338,3 +338,13 @@ Implementation decisions where the plan left room (2026-10-21):
 | `docs/bridge-github.md`                       | per-repo grants, `gh-doctor` output                                    |
 | `.plans/design/devc-design.md`                | policy format                                                          |
 | `.plans/PLAN.md`                              | Pending entry and Development Phases row                               |
+
+## Outcome
+
+`"bridgeRepoAllow"` in
+`~/.config/devc/config.json` maps a repo (every checkout of it, by git common dir) to its own
+default grants (`[]` = no default). Without `--bridge-allow`, the workspace repo and each (now
+bare-allowed) `--bridge-repo` get their entry else `bridgeDefaultAllow`, and other mounted repos
+with a non-empty entry are pinned too; with the flag, only the flags count. Policy grants become
+per line: the bridge passes a built-in when any line grants it, and the script enforces the
+selected line's grants.

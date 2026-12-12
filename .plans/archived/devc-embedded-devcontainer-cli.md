@@ -156,3 +156,31 @@ Still needs Docker, which this environment does not have either:
 - [~] One cross-compiled target (`DEVC_TARGET=aarch64-apple-darwin deno task
       build:release`) — the package has zero dependencies and no native code, so
   it should cross-compile like the rest of the graph
+
+## Outcome
+
+✅ Done, code complete; two items in the plan's own Validation list need a
+real Docker host and are unrun, the same standing
+[devc-inject-project-hook](devc-inject-project-hook.md) below is
+filed under. (It sat in **Pending** for a while on the stricter reading that
+those two items had to clear first — moved here on 2026-08-26 to match how
+every other Docker-blocked plan in this file is filed.)
+
+`devc` depends on `@devcontainers/cli` as a pinned npm package embedded by
+`deno compile` (`devc/deno.json` pins `0.88.0`; `devc/devcontainer_selfexec.ts`
+is the hidden `__devcontainer` subcommand that re-execs the binary, since the
+CLI ships no programmatic API) instead of shelling out to a `devcontainer` on
+`PATH` — `docker` becomes the only prerequisite. Landed in
+`27130c2 devc: embed the devcontainer CLI instead of finding one on PATH`.
+
+The from-source path is tested and green, and — as of 2026-08-24, in an
+environment with `deno compile` and npm registry access — so is the compiled
+one: `./devc __devcontainer --version` prints the pinned `0.88.0` from a real
+compiled binary, and a zero-config `devc up` / `devc init` round-trips through
+the embedded CLI with `node`, `npm`, `devcontainer` and `deno` all off `PATH`,
+failing only where a Docker daemon would be needed. **Still unrun:** the same
+round trip against a real Docker daemon, and one cross-compiled target.
+
+It also widens devc to an unscoped `--allow-run`, forced by the host
+`initializeCommand`'s `/bin/sh -c` moving inside devc's own sandbox; the plan
+argues that trade, and reverses a note in `install.sh` that had refused it.

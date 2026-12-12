@@ -266,3 +266,30 @@ Then ask the user to check, in their open tab, with `export EDITOR=hx` in their 
   the work; under `--live` (not `--live-yolo`) its installed server does not know `create_file`
   yet, so **New file…** shows the server's "unknown message type" under the row until it runs
   `--live-yolo` or an updated `devc`.
+
+## Outcome
+
+✅ Done: editing files in containers,
+first-class. A new `helix` Feature (0.1.0) installs Helix's release binary and runtime under
+`/usr/local/lib/helix` (`hx` on `PATH`, `HELIX_RUNTIME` set, no language servers, no
+`EDITOR`, not in devc's baseline); the user picks it with `export EDITOR=hx`. `create_file`
+creates a file (noclobber) or folder inside the container as the remote user, confining a
+repo path's parent; folder, repo and Files rows get **New file…** / **New folder…** (an inline
+name row, `exists` shown under it, a new file opening in the editor); `open_file` names its
+pane after the file (`pane.rename`). Step 0 measured Helix through a throwaway Herdr 0.9.5
+pane driven like devc web's server: truecolor (Herdr sets `COLORTERM`), every key tried
+arrives, click and drag work, the wheel does not scroll Helix, no OSC 52 reaches the client,
+bracketed paste lands as typed, `deno lsp` attaches via `.helix/languages.toml`;
+`Ctrl+Alt+N` is free for devc-web-pinned-files. Validated by `deno task check`, `deno task
+test`, `deno fmt --check`, the Feature's offline install harness and a real install run, and
+headless Chromium with a fake WebSocket (the inline row, errors, Escape, the messages sent,
+re-listing and opening). **Not verified:** the Feature's Docker scenario test (no Docker
+here), the browser's own key handling (`Ctrl+W`, Mac `Option`), and the three checks in the
+user's tab (Helix in a tile named after the file, New file/New folder against a real
+container and its owner, `exists`); `create_file` needs `--live-yolo` or an updated `devc`.
+**Superseded since:** the `helix` Feature was removed before it was ever published, in favour
+of a non-modal `micro` Feature (0.1.0, SHA-256 verified), and `open_file`'s fallback is now
+`$EDITOR`, else the first of `micro`, `nano` and `vi` that is installed. Once
+`ghcr.io/devc-tools/features/micro:0` was published, devc's baseline
+(`devc-core/default/devcontainer.json`) declared it, so every devc container has micro from
+its next rebuild.

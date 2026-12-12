@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web-worktree-git-marks
+# devc-web-worktree-git-marks — `devc web` worktree git marks — local fetch timeout, per-folder broadcast, `?` with the reason
 
 Worktree rows under **Repos › some-repo** in `devc web`'s sidebar show no push/pull mark (`↑n`,
 `↓n`, `✓`, `•`). They should show one, as their repo's row does. And when a status can't be
@@ -153,3 +153,10 @@ changed still calls it zero times. `refresh`'s coalescing (`#again`) stays as it
 - `devc/tests/web_projects_test.ts`
 - `.plans/devc-web.md` — `projects` row of the protocol table: `repos: [{folder, name, worktreeOf, git?, gitProblem?}]`, with `gitProblem` described as "why `git` is `null` for a folder that is a repo (`detached HEAD`, a timed-out or failed git call)"
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done: local fetches
+into the mirror get 10 minutes, the watch broadcasts per folder, and a worktree whose status can't
+be read keeps its row with a muted `?` naming the reason. Closed after the user's check on
+2026-10-19.

@@ -328,3 +328,17 @@ Manual, on the host, with a copy of the checkout so real files aren't broken:
 - `devc-core/default_config.ts`: `CONFIG_DIR`
 - `devc/README.md`, `.plans/devc-web.md` (protocol section), `.plans/PLAN.md`
 - `devc/tests/web_server_test.ts` and the existing args tests
+
+## Outcome
+
+✅ Done, validated by `deno task check`,
+`deno task test` (new `web_live_test.ts`: token file, generations, snapshot, `/safe/`
+routing) and `deno fmt --check`, and by the plan's manual steps in a Linux devcontainer with a
+stub `docker` and headless Chromium. **The manual run on the macOS host with real containers
+and open panes is still to be done by the user.** `devc web --source DIR` (or
+`DEVC_WEB_SOURCE`) supervises a `deno run` child serving a checkout: page edits reload the tab
+(CSS swaps in place), server `.ts` edits restart the child after a `deno check` gate, and a
+crash falls back to the built-in server in-process. The token persists in
+`~/.config/devc/web-token` (`--new-token`); `boot.js` shows an error overlay with **Load last
+good** (`/safe/`, the last-rendered snapshot). Protocol gains `hello`, `static_changed`,
+`client_ready`.

@@ -153,3 +153,27 @@ stops setting it.
 - `.plans/design/devc-sbx.md` (checked: its example has no comment describing the TUI; unchanged)
 - `devc-sbx/cli/tests/helpers.ts` (`fakeDeps` gains `self`)
 - `.plans/PLAN.md`
+
+## Outcome
+
+sandboxes as Herdr machines
+(2026-12-07). `herdr: true` no longer installs the Herdr TUI: the agents Feature drops
+`installHerdr` and is added only for a non-empty `agents`. `up` creates a labelled
+`devc-sbx-<id>-herdr-core` volume (both workspace modes) mounted at
+`/home/vscode/.local/state/herdr-core`, the Dockerfile makes that directory (and missing
+parents) owned by `/home/vscode`'s owner, mode 700, and the summary prints
+`herdr: add it to Herdr once: hc machine add --name <name> --install --via '<self> exec <folder> -- sh -c'`
+and `herdr: after a rebuild: hc machine update <name>` (name by hc's `clean_name`; `<self>` the
+compiled binary or `deno run … main.ts`). `exec` needed no change (no `-t` without a terminal,
+nothing of its own on stdout). Starter config comment, README "Herdr" section and
+devc-sbx-config.md `### herdr` updated. `deno task check` and `deno task test` (148 passed) in
+devc-sbx/cli. **Not run (host):** `up` prints the two lines, the volume is listed by label and
+`~/.local/state/herdr-core` is the remote user's, `drwx------`; pasting the `hc machine add`
+line, `hc machine ls` connected, `hc run --bg --on <name> --keep --name w sh` and
+`hc read <name>/w`, the Herdr app opening a terminal; `echo hi | devc-sbx exec <folder> -- cat |
+od -c` is exactly `h i \n`; `down`/`up` then `hc machine update <name>` reconnects, `w` comes
+back as a fresh shell, the app keeps its spaces and tabs; `rm` removes the volume; `herdr: false`
+prints no `herdr:` lines and makes no volume (moot since the follow-up). Follow-up
+(2026-12-07): the `herdr` key is removed (exit 2, "removed; every sandbox is a Herdr machine
+now"): every sandbox gets the volume, the Dockerfile step and the two `herdr:` lines. Host: remove
+`"herdr"` from `~/.config/devc-sbx/config.jsonc` before the next `up`.

@@ -246,3 +246,15 @@ the `devc config` wizard on first creation, not embedded.
 - `.plans/design/devc-design.md` — rewrite Feature section; remove OCI
   open-decision; fix lines 31 & 369
 - `.plans/PLAN.md` — register this plan
+
+## Outcome
+
+Remove the local
+devcontainer Feature entirely; deliver the baseline via the bundled Dockerfile
+(build-time) + a top-level `postCreateCommand` running
+`scripts/post-create.sh` (create-time), so zero-config and `devc config`
+projects share one transform-free `.devcontainer/` shape. Composition is
+preserved by the developer editing the project's own `post-create.sh` — the
+`post-create.user.sh` hook that plan proposed was dropped before it shipped,
+and no such file exists. Publishing a standalone OCI feature is explicitly
+dropped as a goal.

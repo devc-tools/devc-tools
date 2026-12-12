@@ -136,3 +136,12 @@ In `devc-sbx/cli/`: `deno fmt --check`, `deno lint`, `deno task check`, `deno ta
 - [~] `devc-sbx ls --json | jq .` with a running and a stopped sandbox: states and ids right
 - [~] `devc-sbx connection <n> | jq .`, then
   `docker exec -u <remoteUser> -w <remoteWorkspaceFolder> <containerId> pwd` works
+
+## Outcome
+
+`devc-sbx ls --json`
+and `devc-sbx connection [NAME]` print one versioned JSON document (`version: 1`) for programs
+such as devc web: the sandboxes with state and full container id, and how to exec into a
+running one plus its `githubRepos` (the applied `services.github.repos` keys, patterns as
+written). `docker ps` ids are now untruncated; README has a "For programs" section. Host
+checks for the user are in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md).

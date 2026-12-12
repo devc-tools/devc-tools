@@ -155,3 +155,15 @@ removes it.
   worktree fence tests must stay green unchanged
 - `.plans/design/devc-design.md` — Step 2 wording
 - `.plans/design/wizard/workspace-config.txt` — screen mockup
+
+## Outcome
+
+Show
+the auto-added primary repo `.git` mount in the source picker's
+`Source Folders` list the moment its worktree is picked, marked `◎` and inert
+(the picks cursor skips it) so it cannot be unticked while a worktree
+requiring it is picked. One shared helper backs both the picker display and
+the written fence, so they cannot disagree (introduced here as
+`impliedPrimaryMounts`; since replaced by `resolvePickedMounts` — see
+[devc-picker-free-navigation](devc-picker-free-navigation.md)).
+Display-only: the fence contents are unchanged.

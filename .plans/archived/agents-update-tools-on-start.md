@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# agents-update-tools-on-start
+# agents-update-tools-on-start — `agents` `updateToolsOnStart` — update installed agent CLIs at container start
 
 **Repo:** `devc-tools`
 **Run on:** any checkout for everything offline (Steps 1–4, offline Validation); a **host** with
@@ -305,3 +305,10 @@ Read but **not** changed:
 - `tests/features_test.sh` — manifest guards only; it does not run harnesses, so nothing is registered there
 - `devc-core/default/devcontainer.json` — devc's bundled config enables `agents` without setting
   this option, so it gets the default `true`
+
+## Outcome
+
+✅ Done: `agents` option
+`updateToolsOnStart` (default `true`) updates each installed agent CLI from a `postStartCommand`,
+one log line per tool, 120 s cap, never fails the start (agents 0.8.0). Closed by the user on
+2026-10-19; the host-side Validation items and `shellcheck` were not run here.

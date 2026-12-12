@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-container-connection
+# devc-container-connection — devc container connection — one `docker exec` path with `remoteEnv` for the CLI and devc web
 
 **Repo:** `devc-tools`
 **Run on:** any checkout for Steps 1–5 and the offline tests; a **host** with Docker for Step 0
@@ -324,3 +324,11 @@ export function loginShellArgv(script?: string, ...args: string[]): string[];
    right directory from the page.
 5. If you run `devc web --live-yolo` from this checkout, the server restarts on save. An
    already-running Herdr server keeps its old environment until it is restarted (step 1).
+
+## Outcome
+
+✅ Done: one way to reach a
+devcontainer: `connectionFor` (no `up`, same `remoteEnv` as `startContainer`,
+`remoteUser`/workspace folder from `devcontainer read-configuration --container-id`) and one
+`dockerExecArgv`/`loginShellArgv` builder for `exec`, `attach`, the Herdr watcher and every web
+exec. Closed after the user's check on 2026-10-19.

@@ -3,7 +3,7 @@ status: done
 completed: 2026-11-12
 ---
 
-# devc-web-trusted-host-actions
+# devc-web-trusted-host-actions — devc web trusted host actions — no HOST drawer confirm for Push and host terminals when not `--live`
 
 Two of devc web's host features wait for a confirmation in devc-desktop's HOST drawer even when
 devc web is not `--live`: **Push** on a repo with no usable `gh-push` grant (`request_push`) and
@@ -84,3 +84,10 @@ branch → `now`; trusted page → `user`; devc-desktop → `confirm`; else unav
 - `devc/tests/web_granted_push_test.ts`, `devc/tests/web_desktop_test.ts`, `devc/tests/git_push_test.ts`, `devc/tests/web_push_plan_test.ts`, `devc/web/static/lib/push_plan.js`
 - `devc-desktop/src/main/launch.ts`, `devc-desktop/src/main/main.ts`, `devc-desktop/tests/`
 - `devc/README.md`, `devc-desktop/README.md`
+
+## Outcome
+
+without `--live`, Push on
+a repo with no `gh-push` grant (and a granted push's exit-3 waiver) runs on devc web's server
+after an in-page plan dialog instead of devc-desktop's HOST drawer, and devc-desktop opens
+Open Host Terminal… requests at once. Under `--live` nothing changes. Not run: the manual checks on the Mac.

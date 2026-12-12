@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-26
 ---
 
-# devc-web-lsp-diff-hover
+# devc-web-lsp-diff-hover — devc web language servers — diff hover: hover + go to definition in PR diff tiles (view documents)
 
 ## Checklist
 
@@ -297,3 +297,11 @@ null (deleted), 2 → 2, 3 → null (changed), 4 → 4; identical texts map ever
 - `devc/tests/web_diff_test.ts`
 - `devc/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+after devc-web-lsp-core: hover and
+Ctrl/Cmd+click go to definition in a pull request's diff tile, on added and context rows,
+from the PR head's text. The host gains **view documents** (`devc/openView`,
+`devc/closeView`, `devc/viewStale`) so a diff never replaces an editor's text or closes its
+document; no hover while an open tile holds unsaved edits to the file.

@@ -336,3 +336,15 @@ Validation run here: `gofmt -l .` empty, `go vet ./...` and `staticcheck ./...` 
 `go test ./...` (also with `-race`) passes, `go build ./cmd/devc-sbx-proxy` succeeds and the
 binary was smoke-run (start, `ca-cert`, a refused api.github.com request through it, reload on
 file change and SIGHUP with a bad policy kept, SIGTERM). Host checks (docker build/run) not run.
+
+## Outcome
+
+the Go proxy of devc-sbx
+(`devc-sbx/proxy/`, stdlib only): MITM of github.com with a CA in its state dir, the
+sandbox's placeholder swapped for the real token only where per-repo rules allow, git push rules
+(branch/tag patterns, default branch only by `"default": true`, force/delete per rule,
+all-or-nothing) with fast-forward checks in blobless check clones and a quarantine, refusals as
+git report-status, JSON decision log, egress open/allowlist tunnels; api.github.com and
+uploads.github.com refused. Policy schema and shared fixtures in `devc-sbx/schema/`;
+Dockerfile; CI job in `release.yml`. Go tests pass (integration test: real git through the proxy
+against git-http-backend). Host check done 2026-12-05: the image was built and run by devc-sbx-cli's host e2e.

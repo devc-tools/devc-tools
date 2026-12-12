@@ -177,3 +177,18 @@ Then ask the user to check, in their open tab:
 5. A large log (> 2 MiB) and a binary show the message overlay, not garbage.
 6. Edit the file on the host, then Reload from the tile menu: the new content shows.
 7. Reload the page: file tiles come back with their content.
+
+## Outcome
+
+✅ Done: a `file` tile (second
+Golden Layout component type, state a `FileRef`) showing a file read-only in vendored
+CodeMirror 6 (one 1.3 MB bundle, `scripts/vendor-codemirror.sh`); `read_file` reads the host
+side (confined to a repo root, 2 MiB cap, NUL-sniffed binary refused). Clicking a file opens
+or focuses its tile; "Open in editor" moved to the row and tile menus. Validated by
+`deno task check`, `deno task test` (`readProjectFile`, `read_file` parsing, `fileRefFromState`
+/ `tileContent`, `languageFor`) and `deno fmt --check`, and in headless Chromium against the
+checkout's page with a fake WebSocket (highlighted `.ts` / `Dockerfile` / `.md`, no duplicate
+tile, Ctrl-F, typing ignored, the `too_large` overlay, tab-menu Reload, a drag to the right
+edge, tiles restored on reload, no `open` / `resize` sent). The server's `read_file` handler
+is not tested end to end. **Still to be done by the user:** the plan's checks in their open
+tab (needs `--live-yolo` or an updated `devc` for `read_file`).

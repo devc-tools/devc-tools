@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web-tasks
+# devc-web-tasks — `devc web` tasks — a host-side task list, sent one-way to an agent with a known session id
 
 A task list in `devc web`: write down a to-do whenever it comes up, then later send it to an
 agent in the project it belongs to, either to **write a plan** or to **implement** it. Sending
@@ -272,3 +272,11 @@ starting a stopped container from Send, choosing a subfolder.
 - `devc/README.md`
 - `.plans/devc-web.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+✅ Done: a task list in `devc web`
+(`~/.config/devc/tasks.json`), optionally routed to a project and repo and sent one-way to Claude,
+Copilot or pi to plan or implement; the task file goes to `/tmp/devc-tasks/<uuid>.md` and the uuid
+is the session id, so a Sent entry reopens the pane or resumes the session. Closed after the
+user's check on 2026-10-19.

@@ -402,3 +402,78 @@ case. `deno task check && deno task test` and `deno fmt --check` green.
 3. **Nested multiplexers inside the container.** A `tmux` inside the container
    makes `tpgid` point at `tmux`, not the agent, and the kind becomes `null`.
    Whether to unwrap one level is worth deciding only if it comes up.
+
+## Outcome
+
+✅ Done, code
+complete and offline-tested; the six Docker+Herdr-needed items in the
+plan's own Validation list are unrun (no Docker, no Herdr pane in this
+environment), same standing as other entries below.
+
+A `devc attach`/`devc claude` running in a [Herdr](https://herdr.dev) pane
+now shows the agent actually running _inside_ the container, with Herdr's
+own idle/working/blocked status, and shows none when the container shell
+is at a bare prompt — gated entirely on environment (`HERDR_ENV=1`,
+`HERDR_AGENT` unset, `DEVC_HERDR_AGENT` not `off`), no new CLI flag. New
+`devc/herdr.ts` holds the gate (`herdrMode`), the command-line → Herdr-kind
+mapping (`herdrAgentKindFor`, 18 kinds), `sidecarArgv` (mirrors
+`devcontainerArgv`'s self-exec shape), the watcher script builder, and the
+spawn/rotate/kill lifecycle (`startHerdrSidecar`). `main.ts` dispatches the
+hidden `__herdr-sidecar` subcommand beside `__devcontainer`; `attach.ts`
+emits the `DEVC_HERDR_WATCH` marker env var, starts the watcher + sidecar
+seeded from `options.command`, and tears both down in its existing
+`finally` alongside `resetColors()`.
+
+**One deliberate deviation from the plan's literal watcher script**: the
+plan's pseudocode reads the marker id via `id=$1` on a `sh -c '<script>'
+<id>` invocation, but a single trailing operand to `sh -c` becomes `$0`,
+not `$1` (verified empirically here — `sh -c 'echo $0 $1' foo` prints
+`foo` with `$1` empty). `herdrWatcherScript` bakes the id directly into
+the `grep` pattern at build time instead (it's a `crypto.randomUUID()`,
+always shell-safe to splice in unquoted), sidestepping the off-by-one
+entirely while keeping every other parsing detail — `tpgid` via
+`cut -d')' -f2-`, reading `/proc/<tpgid>/cmdline` never `ps -g`, the two
+`exit 0` self-termination arms — verbatim from the plan.
+
+New `devc/tests/herdr_test.ts` (22 cases): the gate's three modes, every
+`herdrAgentKindFor` case the plan's Validation section names (interpreter
+re-take, `gh copilot`, a kind whose manifest id differs from its command
+name, shell/empty/unlisted → `null`), `sidecarArgv`'s both branches with a
+test that fails if `--allow-env` is dropped, the watcher script containing
+the marker and both `exit 0` arms, the rotator's kill-before-spawn
+ordering (below), and the sidecar body actually exiting 0 on stdin EOF
+(spawns the real `__herdr-sidecar` subcommand with closed stdin — provable
+without Docker).
+
+**Same-day follow-up, user-reported**: "notable lag" in a real Herdr pane
+when an agent showed up or switched. Root cause was a deviation from the
+plan's own "Rotation and teardown" section — kill the current child and
+_await its status_ before spawning the new one, sequential — that the
+first pass got backwards: it spawned the new sidecar immediately and
+killed the old one asynchronously in the background, so for a brief
+window two sidecars asserted different `HERDR_AGENT` values in the same
+process group, exactly the "undefined, resolves unpredictably" double-
+assertion case the plan's own measurement #3 warns about. Fixed with
+`createSidecarRotator`, which chains every kind change onto one pending
+promise so a kill is always fully awaited before the next spawn. 5 of the
+22 test cases above are regression tests for this ordering (fake
+spawn/kill functions, an artificially slow kill, and the `stop()`-races-a-
+fresh-transition edge case). See the plan doc's own follow-up note for the
+full account.
+
+Verified here, offline: `cd devc && deno task check && deno task test`
+(113 passed, up from 91 — **red → green**); `deno fmt --check` (169 files,
+clean).
+
+**Not verified here (no Docker, no Herdr):** all six Docker+Herdr-needed
+items in the plan's own Validation list — the main case (agent appears/
+disappears with a live Claude session), rotation between two agents, the
+`HERDR_AGENT=claude` deference regression guard, the `DEVC_HERDR_AGENT=off`/
+`=<kind>` switches, no leaked `__herdr-sidecar`/watcher process after
+ctrl+c or `SIGKILL`, and the pane staying clean under a full-screen agent.
+All added to `docs/maintainers/manual-verification.md` §10 for the next Docker+Herdr
+session.
+
+`devc/README.md` gained a "Herdr integration" subsection under
+`## How it works`, documenting the three env vars and that state still
+comes from Herdr's own manifests.

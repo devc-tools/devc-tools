@@ -134,3 +134,10 @@ a file from). A synthetic `dragstart` reads `effectAllowed` back as `none`; real
    next restart.
 
 Commit with a message in the repo's style (`devc web: …`).
+
+## Outcome
+
+phase 4: rows dragged from a
+`/sidebar` page into a `/main` page by native drag and drop (`application/x-devc-web-tile`, a
+pane or file ref), landing right, below or in the stack of the tile under the pointer; and the
+server replays a view's last `setZen` to a reloaded `/main`.

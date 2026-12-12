@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web-golden-layout
+# devc-web-golden-layout — `devc web` Golden Layout tiling — drag/drop, stacks, nesting
 
 Replace `devc web`'s hand-written tiling area (a binary split tree in `app.js`) with
 [Golden Layout](https://github.com/golden-layout/golden-layout) 2.6.0. That gives the page real
@@ -272,3 +272,10 @@ Manual (macOS host, two running devcontainers with Herdr sessions):
 - `devc/web/static/style.css`: theme overrides, dead CSS removed
 - `devc/tests/web_layout_test.ts` (new)
 - `devc/README.md`, `.plans/devc-web.md`: docs
+
+## Outcome
+
+✅ Done: `devc web` tiles with
+vendored Golden Layout 2.6.0 (drag/drop onto edges and stacks, nesting, maximise/close,
+`localStorage` persistence), `layout.js` the only importer. Closed by the user on 2026-10-19; the
+remaining manual Validation items were accepted from day-to-day use, not re-run one by one.

@@ -340,3 +340,30 @@ binary arrives from the installer or from `build:client`.
 No change to `devc/default/Dockerfile` (`COPY scripts/` is wholesale with
 `chmod -R 0755`) or to `installBundledAssets` (it exec-bits every
 `scripts/*.sh`).
+
+## Outcome
+
+Ship the devc-bridge
+container client by **read-only bind mount** from devc's bundled
+`devcontainer.json`, so every devc container gets it with no per-project
+wiring — the current `.devc/devc-post-create.sh` builds from source that only
+exists in this repo, so it cannot be the distribution mechanism. The mounts
+must live in `devcontainer.json` rather than a `devc.json` overlay because
+only verbatim string mounts there can carry `readonly`. Mounts the client's
+_directory_ (a file mount pins the inode, so a rebuilt client would go stale)
+into devc's namespace, plus an unconditional PATH symlink that heals the
+moment the host builds the client — shell-init healing does not work, since
+devc's `~/.bashrc` additions sit after Ubuntu's non-interactive guard and
+`devc claude` runs `bash -lc`. A host-side placeholder keeps the dangling link
+self-explanatory. Nothing is built on the fly: the mount source is a
+destination that the release installer (typical user) or `deno task build:client`
+(dev) writes to, so `start` needs no embedded source, arch derivation or
+build-failure handling. Also hardens the existing `run/` mount to `readonly`,
+which closes a live issue: it is writable today, and `stop` `Deno.kill`s
+whatever PID a container can write into `run/tray.pid`. **Requires migration**
+— this repo's overlay mounts the same target (Docker fails on duplicate mount
+points) and its `.devc/devc-post-create.sh` is deleted, leaving devc-tools
+consuming the bridge like any other project.
+Merged and in use; its remaining end-to-end checks were deliberately not run
+standalone, because [devc-bridge-feature](devc-bridge-feature.md) replaces
+this mechanism and re-tests the same behaviors more thoroughly.

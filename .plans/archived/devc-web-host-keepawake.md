@@ -135,3 +135,17 @@ ones there. `devc/web/protocol.ts` validates only browser → server messages.
 
 - [~] With devc web running on the Mac, start an agent turn in a sandbox (or a host project): `pmset -g assertions` lists
   `caffeinate`; 5 minutes after the turn ends it is gone; the page shows on, then off
+
+## Outcome
+
+devc web keeps
+the Mac awake while agents work, for every environment kind (sandboxes and host projects have
+no devc-bridge). New `devc/web/keepawake.ts` (`HostKeepawake`, injected clock and spawn) tracks
+working panes from herdr-core's agent status; the leader server runs
+`caffeinate -dims -w <pid>` while any pane is `working` and for 5 minutes after, and writes
+`~/.config/devc/keepawake.json`, which every server watches and sends as a new `keepawake`
+message (`on` / `off` / `unavailable`; non-darwin never spawns). The host status strip shows
+one `☕ awake` when devc-bridge or devc web holds it, naming which. devc-bridge's keep-awake is
+unchanged. Host check for the user: with devc web on the Mac, an agent turn in a sandbox or
+host project shows `caffeinate` in `pmset -g assertions` and the page on, then off 5 minutes
+after the turn ends.

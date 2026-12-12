@@ -172,3 +172,21 @@ validated manually against a live container, not with a new automated test.
 | `devc/container.ts` | `attachToContainer` returns the exit code instead of throwing on non-zero.                |
 | `devc/main.ts`      | `attach()` gains try/catch around `attachToContainer`, matching `exec`'s pattern.         |
 | `devc/README.md`    | `attach`/`claude` bullet documents the same exit-code contract `exec`'s bullet documents. |
+
+## Outcome
+
+Stop crashing
+on detach: `attachToContainer` now resolves to the attached shell/command's
+own `docker exec` exit code (e.g. 130, an ordinary signal-driven shell exit)
+instead of throwing on any non-zero code, mirroring `execInContainer`'s
+existing contract; `main.ts`'s `attach()` wraps the call in try/catch,
+exiting with that code on success or printing `devc: …` + exit 125 on a
+real infra failure, matching `exec`'s pattern exactly. `devc/README.md`'s
+`attach`/`claude` bullet documents the same contract the `exec` bullet
+already did. `deno check`/`deno fmt --check`/`deno lint` are clean (30
+pre-existing, unrelated `no-import-prefix` lint findings elsewhere in the
+repo are unchanged by this work). The plan's live-Docker validation steps
+(attaching to a real container and observing `exit`/`exit 130`/a non-zero
+`devc claude` exit/an infra-failure `PATH` case/`--build`+`--no-clear`
+regression) were **not run** — no Docker available in this environment —
+and are left unchecked in the archived plan for a human to verify.

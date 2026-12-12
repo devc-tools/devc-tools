@@ -3,7 +3,7 @@ status: done
 completed: 2026-11-20
 ---
 
-# devc-web-outline
+# devc-web-outline — devc web outline — sidebar Outline of a TS/JS file's tests and declarations, click to jump
 
 ## Checklist
 
@@ -348,6 +348,12 @@ Also:
 - `devc/README.md`
 
 ## Outcome (2026-11-20)
+
+an **Outline** section in the devc web sidebar,
+below Projects, for the most recently focused TS/JS file tile: its tests (`describe` / `it` /
+`test`, `Deno.test`, `t.step`, nested) and top-level declarations, from CodeMirror's Lezer tree
+in the page. Clicking a row moves the tile to that line; the row at the cursor is highlighted.
+Relayed in `view_state` (`outline`) with a `revealLine` intent, so `/sidebar` pages work too.
 
 Implemented; every agent-runnable check above passed. The four **(human)** checks were not run:
 the devcontainer has no Docker and no project to open a file tile from, so the wiring between

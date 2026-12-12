@@ -131,3 +131,20 @@ Then ask the user, in their open tab:
 3. A one-repo container still has a Repos row.
 4. Right-click a folder: "Open terminal here" / "New terminal here". Right-click a terminal row:
    "Close terminal…". No "pane" or "Herdr tab" left in menus, buttons or overlays.
+
+## Outcome
+
+✅ Done: every running
+container lists a **Terminals** group first (open by default, the agents' most urgent status
+while collapsed, kept as `terminalsClosed`; "No terminals" when empty) and a **Repos** group
+second, now on every container whatever its repo count. Herdr spaces get no rows: terminals
+are listed in Herdr's order, the space named in the tooltip when there are several.
+User-visible "pane" / "Herdr tab" / "shell" wording became "terminal" (Open / New terminal
+here, New terminal, Close terminal…, Rename terminal, Terminal closed, the split and stack
+items, the empty-tile hints), all from `LABELS` in `app.js`; code and protocol keep `pane`.
+Validated by `deno task check`, `deno task test` and `deno fmt --check`, and in a headless
+page with a fake WebSocket: row order and depths, a two-space container's tooltips, "No
+terminals", a one-repo Repos row, no Terminals row on a `no-session` container, the
+collapsed rollup badge, `terminalsClosed` written to `localStorage`, and the new menu
+wording. **Not verified:** the collapsed state surviving a real reload (the harness reseeds
+storage on load), and anything on screen in the user's tab.

@@ -3,7 +3,7 @@ status: ready
 depends_on: [devc-web-lsp-typescript, devc-web-lsp-python]
 ---
 
-# devc-web-lsp-java
+# devc-web-lsp-java — devc web language servers — Java: `java-lsp` Feature (JDT LS, no repo writes, Gradle build/reload actions)
 
 ## Checklist
 

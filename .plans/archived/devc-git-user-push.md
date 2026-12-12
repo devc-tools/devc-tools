@@ -124,3 +124,14 @@ only.
   the branch was the default branch, which only the user's modes reach.
 - Verified offline only (local bare remote, stub `gh`); a real push to GitHub is the first caller's
   (`devc-desktop-host-actions`) manual validation.
+
+## Outcome
+
+`devc git push-plan <folder>`
+prints a `PushPlan` (tip, new commits, default branch, guarded workflow paths, LFS,
+fast-forward) and `devc git push <folder> --sha <sha>` pushes exactly that SHA, refusing a moved
+branch, an LFS pointer and a non-fast-forward, never forcing; `gh-push`'s own recipe in a user
+mode chosen only by `DEVC_PUSH_MODE`, which the bridge strips from every script (`clearEnv`), so
+git never runs in the repo and no agent reaches the mode. Policy under
+`~/.cache/devc/push-policy/`. Offline harness and devc tests; a real GitHub push is left to
+devc-desktop-host-actions' manual validation.

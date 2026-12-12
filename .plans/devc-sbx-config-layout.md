@@ -165,3 +165,19 @@ Implemented 2026-12-06. Choices the decisions left open:
 Validation run here: in `devc-sbx/cli/`, `deno fmt --check`, `deno lint`, `deno task check`
 clean; `deno task test` 113 passed, 0 failed, 2 ignored (the e2e tests). Go untouched (the
 policy file is unchanged).
+
+## Outcome
+
+`config.jsonc` reordered: sandbox
+settings first, alphabetical (`agents`, `clones`, `egress`, `git`, `herdr`, `image`,
+`workspace`) with `unsafe` last on purpose, then `services` (`github` first; `claude`, `jira`
+later). `github` moved to `services.github` (same contents); `paths` folded into
+`workspace.target`, which now **defaults to `/workspaces`** (reversing workspace-paths' host
+default; `"host"` keeps the folder at its own path). Old top-level `github` and `paths` are
+exit 2 naming where they went; no silent migration. Absolute worktree links are refused under
+a target, naming the worktree and suggesting `git worktree repair --relative-paths` or
+`"workspace": { "target": "host" }`. Starter config rewritten with Sandbox/Services headings;
+`up`/`status` print `workspace: …`. Deno tests 113 pass (2 e2e ignored). **Still to run by
+the user:** upgrade `~/.config/devc-sbx/config.jsonc` (move `github` under `services`; rename
+`paths` to `workspace` or remove it) or regenerate it with `init`; then `up` on `~/code-sbx`
+with defaults gives `/workspaces`.

@@ -3,7 +3,7 @@ status: done
 completed: 2026-11-24
 ---
 
-# devc-web-markdown-preview
+# devc-web-markdown-preview — devc web Markdown preview — rendered Markdown in file and diff tiles, a general renderer registry
 
 ## Checklist
 
@@ -137,3 +137,11 @@ Every check of whether a diff can be previewed goes through `renderedKind`. A la
 | `devc/tests/web_layout_test.ts`       | `DiffRef.view`                                                         |
 | `devc/README.md`                      | "Files and editing"                                                    |
 | `.plans/PLAN.md`                      | registration                                                           |
+
+## Outcome
+
+✅ Done: Markdown is a
+media kind beside HTML and SVG (**Preview** / **Preview to the right** / **Open as text**),
+rendered in-page through the bundled `marked`, sanitized; diff tiles get **Preview**
+(`DiffRef.view: 'media'`): the new side rendered, changed blocks barred, removals marked.
+`lib/rendered.js` is the renderer registry for further kinds. Live check not run.

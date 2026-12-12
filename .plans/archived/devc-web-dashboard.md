@@ -141,3 +141,11 @@ the area empty; the header button reopens it.
 - Reloading a dashboard tile when its file changes on disk (the button reloads it)
 - A dashboard per project, or several dashboards
 - A config-file setting for the dashboard (`config.json`): marking a pin replaces it
+
+## Outcome
+
+one pinned file marked as the
+**dashboard** (`dashboard: true` in `pinned-files.json`, so each machine has its own; new
+`set_dashboard` message): a header button opens it in a file tile (a media view for HTML), and
+devc web opens it by itself into an empty tiling area. A pin's menu also gains **Preview** /
+**Open in browser**.

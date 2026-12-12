@@ -164,3 +164,27 @@ passed, 3 ignored (e2e, gated). `cd devc-sbx/proxy && go test ./...`: pass.
    `GH_SBX_TOKEN=$(gh auth token) devc-sbx up` the sandbox starts and pushes; with the variable
    unset, `up` fails with `services.github.credential: the environment variable GH_SBX_TOKEN is
    not set in this terminal…` (exit 3).
+
+## Outcome
+
+config in line with the contract
+([design/devc-sbx-config.md](design/devc-sbx-config.md), 2026-12-07). `egress` is
+`{ allow, deny }`: `allow` defaults to `["*"]` (any public host); a list without `"*"` is an
+allowlist (GitHub stays reachable); private addresses only through an exact `host:port`;
+`deny` wins. The CLI maps it onto the unchanged policy file (`"*"` → mode `open`, else
+`allowlist`; `private` always `deny`; `read: true` for every listed repo); the proxy's only
+change is its refusal hint (no more `or set egress.private to "allow"`), shared fixtures to
+match. `egress.mode`, `egress.private` and a repo's `read` are exit 2 with the contract's
+messages (`private: "allow"` is gone). `services.github.credential`: one of `env`, `file`
+(`~` expands; refused with `chmod 600 <path>` when group/others have any bit) or `command`
+(argv, no shell); default `gh auth token` with its old messages; read at `up` and `reload`;
+one token; never printed. Shared module `devc-sbx/cli/credential.ts` for
+devc-sbx-claude-credential (whose plan now adopts `credential`, kind from the prefix). Starter
+config, README ("The GitHub credential"), design doc and the contract's Gaps updated. Deno
+tests 131 pass (3 e2e ignored); Go tests pass. **Still to run by the user:** edit
+`~/.config/devc-sbx/config.jsonc` — remove `egress.mode` and `egress.private` if present (an
+allowlist keeps `allow` without `"*"`; open egress is `"*"` in `allow` or no `allow`), and
+any repo's `"read"`; `up` in `~/code-sbx` with the defaults works (`other sites: open`, local
+network refused, a push works); `"credential": { "env": "GH_SBX_TOKEN" }` under
+`services.github`: `GH_SBX_TOKEN=$(gh auth token) devc-sbx up` works, and with the variable
+unset `up` fails naming `services.github.credential` and `GH_SBX_TOKEN` (exit 3).

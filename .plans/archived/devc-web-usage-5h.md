@@ -108,3 +108,17 @@ Then ask the user, in their open tab:
 1. The strip shows only the 5h window, as percentage / time to reset.
 2. Hovering shows one row per window.
 3. The time ticks down within a minute or two.
+
+## Outcome
+
+✅ Done: the host status strip's usage
+item shows only the 5h window (picked by its `5h` label, else the source's first window) as
+used / time to reset, `33%/3h10m` (`—` once reset), and its tooltip has one row per window
+(`5h 33%/3h10m`, `7d 18%/6d4h`, the agent's name first when there are several sources); `high`
+still looks at every window not yet reset. `usageItems` in `devc/web/static/lib/host_status.js`
+rewritten, its tests and `devc/README.md` to match. Validated by `deno task check`,
+`deno task test` and `deno fmt --check`, and in headless Chromium (agent-browser, the
+checkout's `devc/web/static` over `python3 -m http.server`, a fake WebSocket and a fake clock):
+the strip read `33%/3h10m` with a two-line title, and after moving the clock past the 5h reset
+the page's one-minute re-render showed `—` with state `reset` and the `7d` row still in the
+tooltip. **Still to be done by the user:** the plan's checks in their open tab.

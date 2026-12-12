@@ -255,3 +255,9 @@ the baseline selection and prints the changed paths on the message line.
   `tests/tui_keys_test.ts`, `tests/tui_app_test.ts` — new
 - `devc-tui/README.md` — keybindings + layout sample
 - `.plans/PLAN.md` — status index entry
+
+## Outcome
+
+The interactive checkbox folder tree
+on top of the core: scrollable tri-state tree, filter, skills section, writing
+through the same apply path as the CLI.

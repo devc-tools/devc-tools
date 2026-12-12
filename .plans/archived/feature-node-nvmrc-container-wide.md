@@ -535,3 +535,101 @@ repair at the workspace root while `.nvmrc` moves fails 2 checks in
 - **zsh or fish support.** With no startup file written, there is nothing left to
   port — the PATH entry reaches them already, which is the point.
 - **Retiring `shell-dirs`, or swapping devc onto any published Feature.**
+
+## Outcome
+
+— **not a split; a rework of a published Feature, and a breaking one.**
+`node-nvmrc` 0.1.0 selected the pinned Node in every _interactive bash_ shell,
+which is measurably the wrong audience: the `~/.bashrc` block it appended sits
+below the stock `case $- in *i*) ;; *) return;; esac` guard, so `bash -lc`,
+`sh -c`, `docker exec`, task runners and editor extension hosts got nothing
+from it, and a coding-agent CLI's tool shell is non-interactive zsh inheriting
+a PATH frozen when the CLI launched — one Node version for the whole session
+regardless of `cd`. What had been carrying the Feature was an accident:
+`nvm install` runs `nvm use` implicitly, repointing `$NVM_DIR/current`, which
+the _upstream node Feature's_ `containerEnv` happens to put on PATH. That
+symlink is container-global, so the `cd` hook actively fought the primary goal.
+0.2.0 keeps the create-time half and replaces the shell half with this
+Feature's **own** `containerEnv` PATH entry (`<share>/pin/bin`, a user-owned
+subdirectory beside a root-owned `post-create.sh`, the same split `bash-config`
+uses for `dirs/`) plus a symlink the create hook points at `$NVM_BIN` — nvm's
+own exported variable, so no version string is parsed anywhere. `autoUseOnCd`,
+the `devc:nvm-use` fence, the `cd` override and `nvm_use_test.sh` are
+**removed, not deprecated**; per-directory switching is dropped as a goal
+rather than half-served, and `projectDir` replaces it for the case that comes
+up — **one** pin, just not necessarily at the workspace root, with the whole
+hook relocating (the `.nvmrc` lookup _and_ the `node_modules` repair, one `cd`,
+both halves following one option). That makes the existing `[ -f .nvmrc ]`
+guard load-bearing rather than belt-and-braces: `nvm install` otherwise walks
+_up_ the tree and would pin the workspace root's version while appearing to
+honor the option. Two long-standing defects went with it — `nvmDir` **and**
+`projectDir` are now validated before baking (unvalidated,
+`nvmDir='/opt/n"; touch /tmp/PWNED; :"'` injected into the baked assignment
+_and passed the verify grep_, because the grep was built from the same
+unescaped value), and the bake moved from `sed` to `awk -v` + `grep -qxF`, the
+fix `shell-dirs` had already made after copying this Feature. `devc/` is
+untouched, devc's own unconditional `cd` override included.
+**One correction to the plan, recorded rather than worked around silently.**
+Its validation list claims an empty `projectDir` pins the `${VAR-}` vs
+`${VAR:-}` distinction and "fails if written the other way". It does not, and
+cannot: `projectDir`'s default is the **empty string**, and with an empty
+default the two forms are behaviorally identical — both yield `""` whether the
+variable is unset or set-but-empty. Confirmed by rewriting `install.sh` to
+`${PROJECTDIR:-}` and re-running the harness: ALL PASS. (`shell-dirs`, the
+precedent the plan cites, has a **non-empty** default, where the forms really
+do differ — that is what was carried over without re-checking.) Both forms are
+still written as specified, because the form documents the intent and survives
+someone later giving the option a default; what pins it is two checks instead
+of one — a source-form assertion that `${…-}` is literally used, plus the
+behavioral assertion that an empty value bakes as `PROJECT_DIR=""`, which is
+the one with teeth and fails the moment a non-empty default appears (confirmed:
+`${PROJECTDIR:-.}` fails 3 checks).
+Verified here, offline: the two new harnesses —
+`test/install_options_test.sh` (102 checks: every option through to the baked
+hook, the ten refusal cases across both path options, the injection case, a
+bake that cannot take, the four-file agreement on the `SHARE_DIR` literal with
+the manifest's `containerEnv` and `postCreateCommand` included, and that **no**
+startup file is created or appended to under any option combination) and
+`test/post_create_test.sh` (65 checks against a temp `SHARE_DIR`, a fake
+`nvm.sh` that exports `NVM_BIN` and logs its cwd, and a stubbed `sudo` that
+logs the cwd it was called from — the symlink and its second-run idempotency
+including the `pin/bin/bin` nesting `ln -sfn` prevents, every `projectDir`
+resolution, and the grading of all five failure paths). Plus
+`tests/features_test.sh` (18 checks, 4 Features) and `deno fmt --check` (131
+files). `bash-config`'s and `shell-dirs`' own harnesses still pass unchanged,
+which is the copy-don't-move rule holding. **Three deliberate breaks were run
+to prove the tests are tests**, as the plan demands: reverting the bake to
+`sed` + `grep -q` fails 3 checks (the `&` and `|` cases), leaving the
+`node_modules` repair at the workspace root while the `.nvmrc` lookup moves
+fails the both-directories-exist case, and — unasked for — weakening the
+`[ -f .nvmrc ]` guard so nvm could walk up fails 6.
+**Not verified here (no Docker):** every `devcontainer features test` scenario
+as a real container. All five are written — the default is the bare `{}` case
+on a base image with no nvm (the hostile one, and where the **inert** PATH
+entry is asserted), and `scenarios.json` carries `with_nvmrc` (rewritten to
+assert through `bash -c`, `sh -c`, `bash -lc` and `env -i PATH=…` rather than
+`bash -lic`), `no_nvmrc` (`pin/bin` absent, a dangling PATH entry shadowing
+nothing), `project_subdir` (`packages/app/.nvmrc` pinning 20 with **no root
+`.nvmrc`**) and `pin_outranks_current` — but none has been run. What that
+leaves unmeasured, specifically: **the image build itself** (nothing has run
+`install.sh` as root into a real `/usr/local/share`, so the `chown` of `pin/`
+to `$_REMOTE_USER` — the step that lets an unprivileged hook create a symlink
+there at all — is untested against a real remote user); **the `containerEnv`
+merge ordering**, which is the whole precedence claim and cannot be measured
+offline — whether `installsAfter` really lands this Feature's `ENV` line after
+the node Feature's, so `pin/bin` sits ahead of `…/nvm/current/bin`; and **the
+CLI's option plumbing** — that `projectDir` reaches `install.sh` as
+`PROJECTDIR`, that `""` survives as an empty string rather than being dropped,
+and that `${containerWorkspaceFolder}` substitutes inside each scenario's
+`onCreateCommand`. `pin_outranks_current` is the only scenario that can isolate
+the ordering: it moves nvm's global symlink to the other installed version
+after create and asks a fresh `bash -c 'node -v'`, because every other scenario
+would pass by accident — `nvm install` leaves `current` on the pinned version
+at create time, so both PATH entries agree until something disturbs one.
+Also still open, and still what `with_nvmrc` measures: the cwd of a
+Feature-declared `postCreateCommand` (`design/devc-feature-split.md` open
+question 1). `docs/maintainers/manual-verification.md` needs no change — nothing about
+publishing moves. **`node-nvmrc` is on `features/PUBLISH_ALLOWLIST`, so the
+push that merges this to `main` publishes 0.2.0 to ghcr.io**, breaking any
+consumer pinned to `:0` who passes `autoUseOnCd` or relies on the `cd` hook;
+`:0` is the documented license for that while the Feature is pre-1.0.

@@ -315,3 +315,65 @@ Feature's own `install.sh`.
 - **A Linux keepawake command.** `Keepawake` dispatches `start`/`stop` to an
   allowlisted _script_, so this is a `systemd-inhibit` script in `commands/` plus
   a platform-aware default — no engine change.
+
+## Outcome
+
+Repackage the container half
+of devc-bridge as a published devcontainer Feature, so any project (devc or
+not) opts in with one line, and devc's bundled config consumes the same
+Feature instead of carrying its own mounts — one mechanism, not two. Two
+assumptions were tested rather than assumed, with a throwaway Feature under
+`test/`: `${localEnv:HOME}` **is** substituted in Feature mounts, and a mount
+written as a **string** is passed through verbatim so `readonly` survives
+(`RW=false`), while the object form is re-serialized and drops it. The string
+form is unspecified by the published schema, so the probe is kept as a
+regression harness. Features cannot declare `initializeCommand`, so the
+Feature cannot create its own mount sources: standalone users must install the
+host bridge first (documented), while devc keeps its own host-side hook and
+stays inert-when-absent. Docker Compose is out of scope — the string form
+emits the wrong syntax there — which is why the pidfile also moves out of
+`run/`, making a writable token mount harmless rather than a way to feed
+`devc-bridge stop` an arbitrary PID.
+Merged. Verified here: `deno task check`/`test` (269/269) and repo-wide
+`deno fmt --check` clean, the Feature's `install.sh` symlink harness (moved
+from devc's tests and retargeted) passing all five cases, devc's other four
+shell harnesses unchanged, and a new unit test pinning the two mounts to the
+**string** form with `readonly`. Left for a human, all needing Docker or a
+real host: the `devcontainer features test` scenario (written, not run), a
+standalone non-devc project reaching `pong`, a devc project with no
+duplicate-mount error, the two failed `touch`es, the never-installed-bridge
+difference between the devc and standalone paths, live client healing, and
+`stop` against the moved pidfile. **The Feature must be published before
+devc's bundled config is used**, this repo's own container included: that
+config is materialized into a cache dir, so it can only reference a published
+ref. Deviations recorded in the archived plan: `:0` rather than `:1` (a 0.1.0
+publish has no `1` tag), and a staging wrapper for `devcontainer features
+test`, which insists on a `src/`+`test/` collection layout that
+`features publish` does not.
+**Partly superseded — two of this plan's decisions were reversed after it
+landed** (`b513800`, `0d46b51`), so read the paragraphs above as history:
+
+1. **devc's bundled config does _not_ consume the Feature.** Putting a Feature
+   ref in the bundled default made every `devc up` anywhere depend on that ref
+   resolving — so an unpublished (or renamed, or yanked) Feature breaks devc
+   for everyone, and it broke it immediately, since nothing was published.
+   devc-bridge is now opt-in via `additionalFeatures` in a user-level
+   `~/.config/devc/devc.json` or a project-level `devc.json`, which the
+   overlay already supported. `devc/tests/default_config_test.ts` asserts the
+   **absence** of the Feature from the default; the test covering the
+   Feature's own readonly string mounts is unchanged.
+2. **devc no longer pre-creates the mount sources.** The
+   `devc:bridge-placeholder` fence in `initialize-command.sh` (and
+   `devc/tests/initialize_command_test.sh` with it) is deleted: a host that
+   never uses the bridge should not carry directories for it, and the host
+   bridge seeds `~/.config/devc-bridge/` itself on `start`
+   (`devc-bridge/host/config.ts`). So the "devc stays inert / standalone
+   fails" asymmetry above is gone — installing the host bridge first is now
+   the same prerequisite for everyone, which is what "one mechanism" should
+   have meant in the first place.
+
+   Unchanged by this: the Feature itself, its mounts, and the requirement to
+   publish it before any `ghcr.io/...` ref resolves. Pre-publish testing goes
+   through a project whose own `.devcontainer/devcontainer.json` references
+   `./features/devc-bridge` — a relative local path resolves against that
+   file's folder, and needs no overlay and no registry.

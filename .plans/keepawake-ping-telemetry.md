@@ -2,7 +2,7 @@
 status: ready
 ---
 
-# keepawake-ping-telemetry
+# keepawake-ping-telemetry — Keepawake ping telemetry — measure inter-ping gaps before touching the idle timeout
 
 Record every keepawake ping the host bridge receives, and report the distribution of
 **gaps between pings**, so the idle timeout can be set from measurement instead of

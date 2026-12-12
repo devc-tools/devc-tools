@@ -316,3 +316,28 @@ Deviations and choices (the design doc's "As built" section has the user-facing 
 - **The CLI checks catalog params by hand** (an unknown or missing param, Jira's `cloudId` not a
   UUID) as well as group names, mirroring the proxy.
 - `schema.ts` gained `oneOf` and `dependentRequired` for the new schema.
+
+## Outcome
+
+the service model of
+[design/devc-sbx-services.md](../design/devc-sbx-services.md). Every service's `credential` is
+`{ source, target? }` (the flat keys are unknown keys); any name besides `github`, `claude`,
+`jira` is a custom service with `credential.target` (env names; `"bearer"`, `{ header }` or
+`{ basic }`), `hosts` and `allow` method/path rules; Jira's `write` became `allow` groups from
+`proxy/catalog/jira.json` (`issue.read` only), none by default. The policy (version 1 only)
+replaces its `anthropic` and `jira` blocks with a `credentials` list; one proxy credentials
+handler (segment-aware path matcher, catalog groups and `public` rules, swap in the entry's
+auth form, every other placeholder stripped, the egress address check on its upstream)
+replaces the Anthropic and Jira ones; `--service-credentials-dir` replaces their flags. The CLI
+keeps a placeholder per service across `up`, writes `secrets/services/<service>` and a
+read-only `/run/devc-sbx/services/<service>` per service, applies sources, hosts and `allow`
+live and lists added/removed services and a changed `target` under `needs build:`; `up`'s
+`services:` line names each service's access (`(no access)`), `status` lists hosts, auth
+form, env names and rules. README, proxy README and design docs updated. Verified: `deno fmt
+--check`, `deno lint`, `deno task check`, `deno task test` (208 passed, 5 gated e2e ignored) in
+`devc-sbx/cli`; `gofmt -l`, `go vet ./...`, `go test ./...` in `devc-sbx/proxy` (Go 1.27 in
+the dev container). Not run (host): the gated e2e (Claude and Jira updated to the new config),
+and by hand: Claude through the proxy; Jira reads with `allow: ["issue.read"]` and everything
+refused with none; a custom bearer-token service with one GET rule passing and another path
+refused; a `target.env` change under `needs build:`. Existing `config.jsonc` files need
+`credential` moved under `source` and Jira's `write` replaced by `allow`.

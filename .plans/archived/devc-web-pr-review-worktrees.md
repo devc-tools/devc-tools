@@ -318,3 +318,10 @@ Accepted 2026-11-24 by the user, who confirmed the feature works on a real fork/
 - `devc/tests/web_sidebar_test.ts`
 - `devc/tests/web_server_test.ts`
 - `devc/web/static/ui.js`
+
+## Outcome
+
+the New worktree dialog lists
+PRs from the repo they target (`gh-resolved` base, else `upstream`, else `origin`); a PR worktree
+tracks the PR's head branch as `gh pr checkout` does (a fork's URL), so Fetch/Pull work and the
+card finds its PR; **Reset to PR** for a rebased PR (`git reset --keep`, confirmed).

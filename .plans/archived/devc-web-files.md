@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-19
 ---
 
-# devc-web-files
+# devc-web-files — `devc web` files — a Files node browses each container's filesystem and opens files in `$EDITOR`
 
 - [x] Server: `list_dir` (project files, confined) and `list_host_dir` (folder picker, opening on `codeRoots`), with tests
 - [x] Server: `open_file`: a new shell running `$EDITOR` on the file, built on `createShell`
@@ -177,3 +177,9 @@ Then ask the user to check:
    `.devcontainer/`, pin it, and it appears as "not created".
 7. In the picker, "Parent folder" walks above a code root, and a pasted absolute path re-roots
    the tree there.
+
+## Outcome
+
+✅ Done: a Files node browses each container's
+filesystem and opens files in the container's `$EDITOR` in a new pane; Add project… picks folders
+from `codeRoots`. Closed after the user's check on 2026-10-19.

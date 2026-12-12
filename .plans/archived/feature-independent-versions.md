@@ -408,3 +408,76 @@ first, and a silently changed rule is worse than a marked one.
   relocated one, and this plan is already reversing a decision. Separate plan.
 - Republishing or retagging anything. Nothing is published yet.
 - Feature-level changelogs.
+
+## Outcome
+
+**Reversed a
+stated decision**, `design/devc-feature-split.md`'s "One repo, one tag" (now
+struck through there, with a pointer here): every Feature republished at the
+repo's version on every `v*` tag. The
+decision that was borrowed from ([release-and-installer](release-and-installer.md)
+decision 8) is about the **installer** resolving one version across the eight
+tarballs it fetches, and it never mentions Features — nothing in the repo
+needs the coupling, since `devc` detects devc-bridge by Feature name at any tag
+(`default_config_test.ts:857-860` pins bare, `:0`, `:1` and `:0.1.0` all
+matching). What it costs is churn (a byte-identical `node-nvmrc` gets a new
+digest because devc's tmux handling changed), misleading semver (`:0.1` freezes
+forever when devc goes 0.2.0, so anyone pinned to it silently stops getting
+fixes), and a one-line Feature fix needing a full four-runner binary release.
+Each Feature gets its own `version`, and publishing moves to a push on `main`
+under `features/` — measured safe: `@devcontainers/cli@0.88.0` skips a version
+already in the registry and only advances the floating tags when the new
+version is the max satisfying one, so a run that changes nothing publishes
+nothing. **Nothing is published yet, so there is no migration** — both Features
+keep `0.1.0` and stop moving in lockstep from here. The 40-line inline version
+guard leaves YAML for `tests/features_test.sh`, which takes most of
+`tests/workflow_guards_test.sh` with it: the `awk` that scrapes the guard's
+`run:` block out of the workflow by indentation, and the checks asserting the
+extracted bash iterates a glob and names no Feature, exist only because the
+guard was not callable. `guards_both` stays — whether a publish step is gated
+on both the ref and `!inputs.dry_run` can only be read off the YAML, and it
+guards the one mistake here that cannot be walked back. One guard is **added**,
+covering a hazard the tag trigger was accidentally handling: `devc-bridge`'s
+`FEATURE_VERSION` becomes `DEVC_TOOLS_RELEASE` (it names a release to download
+from, not a Feature version — the two were only ever equal because the rule
+forced it), and publishing checks that release exists. That guard is **why the
+workflow publishes one Feature per matrix job** rather than the collection in
+one command: `features publish ./features` is all-or-nothing, so devc-bridge's
+unmet pin would block `node-nvmrc` — which downloads nothing and pins nothing —
+until a devc release was tagged, reintroducing in CI the exact coupling this
+plan removes. Measured to make that possible: `features publish` accepts a
+single Feature directory and lands on the identical `ghcr.io/<ns>/<id>` ref.
+The cost is recorded, not hidden — every run also pushes a
+`devcontainer-collection.json` describing only what that run packaged, which
+nothing here reads. Explicitly **not** adopted from
+`devcontainers/feature-starter`: `generate-docs` and its documentation PR — its
+table would be generated from the manifest `description` paragraphs and read
+worse than the hand-written ones, and it commits docs _after_ publishing, so
+the README in the published artifact would sit permanently one release behind.
+Verified here: `tests/features_test.sh` (8 checks on this tree, plus a
+synthesized collection covering an empty glob, an `id`/directory mismatch, a
+non-semver `version` and a missing `name` — **all three offenders reported in
+one run**, not just the first), `tests/workflow_guards_test.sh` (5 checks, and
+confirmed to fail when the `Publish` gate is edited down to the ref alone), the
+installer harness (ALL PASS), `install_download_test.sh` against the renamed
+constant, both other Feature harnesses, and `deno fmt --check` (122 files). The
+workflow was parsed as real YAML and its `Discover Features` step **executed**
+against this tree, emitting `["devc-bridge","node-nvmrc"]`; a throwaway
+`features/zz-throwaway/` appeared in both the matrix and the guard with no edit
+to either, which is the walk-don't-enumerate property. Both Features were
+packaged **individually** — the CLI logs `Packaging single feature...` — which
+is the single-Feature mode the per-Feature matrix rests on, and the resulting
+`devcontainer-collection.json` listed only `["node-nvmrc"]`, confirming the
+recorded cost rather than assuming it. **The decoupling itself is pinned by a
+test:** with a `gh` stub reporting _every_ release missing,
+`--feature node-nvmrc --check-release-pins` passes while `--feature devc-bridge`
+fails naming `v0.1.0` — a Feature that fetches nothing cannot be blocked by one
+that does.
+**Not verified here (no Actions):** the workflow has never run. Two things need
+a real dispatch, both in `docs/maintainers/manual-verification.md` §1 and §3 — a dry run
+from `main` showing `node-nvmrc`'s matrix job green beside `devc-bridge`'s
+failing pin guard with `fail-fast: false` holding, and a real publish of
+`node-nvmrc` **with no devc release tagged**, followed by a no-change re-run
+that must print `Version 0.1.0 already exists, skipping` and push nothing.
+Until a stable `v0.1.0` exists, `devc-bridge`'s job is expected to be red; that
+is the pin guard working, and it no longer holds `node-nvmrc` back.

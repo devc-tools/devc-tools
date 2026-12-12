@@ -177,3 +177,12 @@ restart with devc web open.
 - `devc/tests/web_pane_sessions_test.ts` (new)
 - `devc/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+terminal tiles store
+the agent session running in their pane (`PaneRef.session`, metadata only) and, when the pane is
+gone because the container was rebuilt or restarted, resume that session in a new pane in place.
+A new `pane_sessions` message carries each pane's session; `resume_session` gains in-flight dedupe
+so many tiles or windows converge on one pane. A pane closed while the container ran stays closed.
+Live rebuild/restart checks not run.

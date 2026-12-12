@@ -456,3 +456,120 @@ tag, but nothing in this repo references them any more.
 Both corrections are folded into the same completed entry in `.plans/PLAN.md`
 rather than treated as a separate plan — nothing had shipped to a user under
 either the old design or the old name.
+
+## Outcome
+
+✅ Done,
+code complete and unit-tested; the Docker-host items in the plan's own
+Validation list are unrun (see below). Its blocking precondition —
+`project-hook` being published — had already cleared by the time this plan
+was picked up: confirmed with an anonymous `ghcr.io` tag-list pull returning
+`["0","0.1","0.1.0","latest"]`, and `agents`, `bash-config` and
+`git-container-config` had likewise been published and added to
+`features/PUBLISH_ALLOWLIST.txt` since [feature-project-hook](feature-project-hook.md)'s
+own entry below was written — `features/README.md` is corrected accordingly.
+devc now contributes the Feature (pinned at an **exact** `0.1.0`, not the
+floating `:0` every other bundled Feature uses — guarded by a new
+`tests/workflow_guards_test.sh` check against the manifest's own `version`)
+to every `devcontainer up`, via `overlay.ts`'s new
+`withBaselineFeatures(overlay, declaredInConfig)`, called from
+`startContainer` once the in-play config is resolved. It skips injecting
+when the overlay already names a Feature of the same name
+(`declaresFeatureNamed`, generalized out of `declaresBridgeFeature`, which is
+now a one-line wrapper over it) at **any** tag, or when the in-play config's
+own `features` already does (`loadDeclaredFeatureIds`, mirroring
+`loadResolvedRemoteEnv`'s forgiving-parse-degrades-to-`[]` shape) — closing
+the double-install hazard the pinned CLI's exact-string
+`--additional-features` dedupe would otherwise open. `DevcOverlay` gains a
+fourth key, `baselineFeatures` (default `true`), the one key where
+`mergeOverlays` is a **veto** (`user.baselineFeatures && project.baselineFeatures`)
+rather than project-wins, stated in both the doc comment and
+`devc/README.md`. This is also the swap:
+`devc-core/default/scripts/project-hook.sh` is deleted, `post-create.sh`
+drops its line, and the bundled `devcontainer.json`'s `postCreateCommand`
+becomes `onCreateCommand` so devc's baseline (agents-setup, git-setup,
+bashrc-additions) still precedes the Feature-declared `postCreateCommand`
+the CLI would otherwise run first.
+
+**Two corrections made on user review, before this landed on `main`, both
+folded into this same entry rather than left as a separate follow-up.**
+First: the plan's own contract said the bundled `devcontainer.json` should
+_also_ declare the Feature directly in its own `features` (not redundant
+with the dynamic injection, the plan argued, because it is what keeps
+`devc init` output standalone once `devc` is uninstalled). **Reversed.** The
+bundled config does **not** declare it — injection via
+`--additional-features` is the _only_ delivery route now, deliberately,
+because what this Feature does (running a `devc-post-create.sh` a project
+committed for devc's own convention) is devc-specific to begin with, unlike
+every other Feature this repo bundles for a plain devcontainer project. The
+cost is accepted explicitly: a `devc init`-scaffolded project run later with
+`devc` uninstalled no longer runs the hook. Second: **the Feature is renamed
+`project-hook` → `devc-config`**, following the same
+directory-plus-every-reference move this collection already made twice for
+`agents` (see [feature-claude-config](feature-claude-config.md)) —
+directory, manifest `id`/`name`, the `SHARE_DIR` namespace
+(`/usr/local/share/devc-features/devc-config/`), the fence marker
+(`devc:project-hook` → `devc:devc-config`), the pin constant
+(`PROJECT_HOOK_FEATURE` → `DEVC_CONFIG_FEATURE`), the shared test harness
+(`devc/tests/project_hook_test.sh` → `devc_config_test.sh`), and every doc
+reference moved together. `project-hook` was already published to ghcr.io
+at the time of the rename (unlike `agents`' earlier renames, which happened
+pre-publish) — those tags are orphaned rather than un-published, since
+nothing can retract an OCI tag; `devc-config` is the current and only
+supported id, and `features/PUBLISH_ALLOWLIST.txt` swaps the name rather
+than adding a second one.
+
+**The named trap has its own test, and it caught a real design gap in its
+own first draft.** `isEmptyOverlay` must be called on the user's own
+overlay, never the post-injection effective one — after injection the
+overlay is (almost) never empty, so testing the effective one would make the
+`computeContainerWorkspaceFolder` skip branch dead and pay for its git
+subprocesses on every `up`/`exec` forever, silently.
+`devc-core/tests/start_container_trap_test.ts` proves it with no Docker: a
+fake `DevcontainerRunner` stands in for `devcontainer up`, and a fake `git`
+shim on `PATH` turns "did `computeContainerWorkspaceFolder` run" into an
+observable — `--show-cdup` is the one flag only it asks for, while
+`isGitWorktree` (which always runs) never does. **The first version of the
+test silently passed for the wrong reason**: it exercised the zero-config
+path, where the bundled config (at that point) declared the Feature in its
+own `features`, so `withBaselineFeatures` always skipped injecting it there
+and `effective` never diverged from `overlay` — the trap would go
+undetected. A project config that says nothing about the Feature is the
+only case where injection actually adds something, which is what makes
+`overlay` and `effective` different enough for the test to tell apart —
+still true, and now the _only_ case that does, since the bundled config
+never declares it at all post-correction. Confirmed both directions with a
+deliberate revert (`isEmptyOverlay(effectiveOverlay)`): the test failed,
+naming the unwanted `--show-cdup` call; restored, green again.
+
+Verified here, offline: `cd devc-core && deno task check && deno task test`
+(242 passed — new cases cover baseline injection under a user's
+`additionalFeatures`, name-match suppression at any tag, config-declared
+suppression, the `baselineFeatures: false` veto surviving a project's
+`true`, a non-boolean warning and defaulting rather than failing, and
+`withBaselineFeatures` not mutating its argument; 3 pre-existing
+`node-setup.sh` failures unrelated to this plan, confirmed via `git stash`
+against `main` before this branch's changes); `cd devc && deno task check &&
+deno task test` (91 passed, unaffected); `bash devc/tests/devc_config_test.sh
+features/devc-config/post-create.sh` (8 cases, now the only copy — devc's
+own copy is deleted); `bash tests/workflow_guards_test.sh` (the new pin
+guard confirmed to fail, naming both values, when a deliberate break set
+`overlay.ts`'s `DEVC_CONFIG_FEATURE` to `0.2.0` while the manifest stayed
+`0.1.0`; restored, ALL PASS); `bash tests/features_test.sh`; `deno fmt
+--check`.
+
+**Not verified here (no Docker):** every Docker-dependent item in the
+plan's own Validation list — project mode end-to-end (a repo with its own
+`.devcontainer/devcontainer.json` and an executable
+`.devc/devc-post-create.sh`, `.devcontainer/` byte-identical afterward),
+zero-config running the hook exactly once, the ordering proof (a hook
+seeing git identity and `~/.claude` already set up), the double-install
+case (a project pinning `:0.2.0` while devc injects `:0.1.0`, hook running
+once), `baselineFeatures: false` emitting no `--additional-features` arg,
+and — **inverted from the plan's original claim by the correction above** —
+confirming `devc init` output does **not** run the hook once `devc` is
+uninstalled. Also unmeasured, per the plan's own open questions: whether an
+existing container picks up the injected Feature without `--rebuild`,
+one-time rebuild churn on first upgrade, and offline-build behavior with
+`baselineFeatures: false` as the air-gapped escape hatch. All added to
+`docs/maintainers/manual-verification.md` §8 for the next Docker-host session.

@@ -272,3 +272,20 @@ Implemented unattended (no Docker, no `gh`). Choices made where the plan left on
 Validation run here: in `devc-sbx/cli/`, `deno fmt --check`, `deno lint`, `deno task check`
 clean; `deno task test` 111 passed, 0 failed, 2 ignored (the two e2e tests). devc-core not
 touched. Host checks not run.
+
+## Outcome
+
+optional `paths.target` in
+`config.jsonc` (revised 2026-12-06 from `paths.mode`/`codeRoots`): unset, the host layout
+(unchanged); set (e.g. `"/workspaces"`), the folder `up` is given mounts at the target and
+everything in it at `<target>/<path in the folder>`, so Claude session keys match devc's.
+Target validated (plain absolute path; not `/` or under /bin /boot /dev /etc /home /lib* /opt
+/proc /root /run /sbin /sys /tmp /usr /var; not overlapping `clones.path`). Exit 2: absolute
+worktree/gitdir/commondir links in the folder (`git worktree repair --relative-paths`), a git
+dir outside the folder, two sources on one target. Guards follow the mapped targets and
+substitute `${containerWorkspaceFolder}` as the CLI does; `up` and `status` print the layout
+(`status` flags a running sandbox with another). Deno tests 111 pass (2 e2e ignored; a gated
+target e2e). **Still to run by the user:** the host checks (`up` in a folder of repos with
+relative worktrees; `pwd` is `/workspaces`; repos at `/workspaces/<rel>`; `claude --resume` in
+a repo lists its devc sessions (devc's Claude home mounted); commit+push from a worktree; clean
+audit at `down`; and the e2e with `DEVC_SBX_E2E=1`).

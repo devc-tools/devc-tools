@@ -149,3 +149,15 @@ replies `result {ok: true, result: {}}`. A throw from `revealOnHost` → `fail(c
   container-only path (`/etc/hosts` under Files) shows no Reveal. Menus show dividers, with no
   doubled or edge dividers when conditional items are missing (for example a container file,
   which has no Pin).
+
+## Outcome
+
+✅ Done: context
+menus take `null` items as dividers, dropping edge and doubled ones (`trimDividers` in
+`static/lib/menu.js`), and the file, folder, file-tile, pin, terminal-tile and project menus are
+grouped with them; `pathMenuItems` split into `copyPathItems` and `hostOpenItems`. A new
+`reveal_path` message (repo or container addressing, resolved and confined by the same
+`hostPathFor` as `open_in_code`) runs `revealOnHost` from `web/reveal.ts`: `open -R` on macOS,
+`explorer /select,` on Windows, FileManager1 over D-Bus then `xdg-open` on the parent elsewhere.
+`hello` carries `hostOs`, which labels the item **Reveal in Finder**, **Reveal in File Explorer**
+or **Open containing folder**; it appears wherever **Open in Code** does.

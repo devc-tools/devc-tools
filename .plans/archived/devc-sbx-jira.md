@@ -455,3 +455,16 @@ Unset: no line (unlike Claude, no sandbox has its own Jira login by default).
 ## .gitignore
 
 Nothing new: secrets live under `~/.cache/devc-sbx/`.
+
+## Outcome
+
+`services.jira` (`credential`,
+`site`, `email`, `write`): Atlassian's `acli` installed in the sandbox from its apt repository
+and logged in with a placeholder API token; the proxy MITMs `api.atlassian.com` and swaps the
+placeholder inside `Authorization: Basic` only under the site's Jira paths
+(`/ex/jira/<cloudId>/`, `/cli/<cloudId>/api/v1/jira/`; the CLI reads the cloud id from the
+site's `/_edge/tenant_info`). `write: false` (default) lets through only GET/HEAD/OPTIONS and
+acli's three search POSTs. acli chosen over the Teamwork Graph CLI for now. Verified: Deno
+suite here; Go (`gofmt`, `vet`, `test`) on the Mac in Docker; reads, refused writes and the
+token's absence from the sandbox by hand with `devc-sbx2`. Not run: the automated gated e2e
+(`DEVC_SBX_E2E=1` with `DEVC_SBX_E2E_JIRA_*`; see the plan).

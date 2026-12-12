@@ -124,3 +124,19 @@ Countdown ("awake, 3m left"): add a `keepawake-status` request to the bridge's T
 protocol that returns `KeepawakeStatus`, authenticated with the shared run token
 (`<base>/run/token`, host-readable). devc web would then query it on each state-dir
 change and at a slow cadence while active.
+
+## Outcome
+
+✅ Done, validated by
+`deno check main.ts`, `deno task check`, `deno task test` (new `web_bridge_status_test.ts`:
+paths and overrides, pidfile liveness, markers, the debounced watch, dirs that appear later
+and are never created; new `web_host_status_test.ts`: strip items) and `deno fmt --check`,
+and in this container against a throwaway `devc web` (stub `docker`, temp
+`DEVC_BRIDGE_BASE`): a WebSocket client saw `bridge_status` on connect and within ~200 ms of
+each marker and pidfile change, and headless Chromium showed the strip update live with a
+marker named `<b>odd` rendered as text. **Still to be done by the user on the macOS host:**
+the strip flips to "awake" within a second of a real keepawake ping and back after
+`DEVC_BRIDGE_KEEPAWAKE_IDLE_MS` (needs `--live-yolo` or an updated `devc`, since the server
+changed). `web/bridge_status.ts` reads devc-bridge's state dir and pidfile (no devc-bridge
+change); the sidebar's foot gains a one-line host status strip (`bridge ●` / `bridge ○ off`,
+`☕ awake`, other markers verbatim) that devc-web-usage extends.

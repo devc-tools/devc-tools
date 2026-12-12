@@ -168,3 +168,14 @@ mounted at a mirroring location.
 - `devc/tests/mounts_row_test.ts` — `defaultTarget` regression cover
 - `.plans/design/devc-design.md` — Steps 2 + 3
 - `devc/README.md` — if it states the constraint
+
+## Outcome
+
+Make
+the configured roots a shortcut list rather than a boundary: `←` walks to the
+real parent everywhere and wraps to the shortcut list at `/`, so any folder
+can be picked. Roots stay unselectable. Because that makes out-of-root
+worktrees reachable, `resolveWorktree` stops calling them invalid and instead
+mirrors both the worktree's and the primary `.git`'s container targets from a
+shared base — the configured root when it holds the primary, else their common
+ancestor (what the devcontainer CLI does for a worktree project).

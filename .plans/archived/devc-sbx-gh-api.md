@@ -429,3 +429,34 @@ so keeping it costs nothing at run time. `capture/github/` stays with it.
 - The gated e2e tests.
 - GitHub's real answers to the proxy's node and PR lookups. The queries were validated against
   the public schema and tested against a fake GitHub only.
+
+## Outcome
+
+`gh` and the GitHub API through
+the proxy. api.github.com and uploads.github.com are judged per request by
+`proxy/catalog/github.json`:
+
+- **Groups**: account-level `user.read` (identity `viewer`, `/user`) and `search.read` in
+  `services.github.allow`. Per repo: `repo.read` for every read, plus PR, issue, Actions and
+  release write groups.
+- **REST**: rules bound to the request's listed repo; an unlisted repo gets no API access.
+- **GraphQL**: one operation per document; nested selections walked in-repo or foreign
+  (identity fields only). Node ids are resolved proxy-side with the real token, and mutations
+  are grouped by the resolved type.
+- **Search** scoped by `repo:`, else `search.read`.
+- **API ref changes**: merges and auto-merge into any base are checked as a push, the
+  workflow check included. `--delete-branch` and release tags need their rules. Contents and
+  git-data writes are in no group.
+- **CLI**: both `allow`s validated against the catalog, written to the policy, applied live,
+  shown in `status` and the `services:` line.
+- **Capture switch**: kept as a hidden dev switch.
+- **Docs**: README, proxy README and design docs updated; config contract Gap closed.
+
+Verified:
+
+- In `devc-sbx/cli`: `deno fmt --check`, `deno lint`, `deno task check`, `deno task test`
+  (216 passed, 5 gated e2e ignored).
+- In `devc-sbx/proxy`: `gofmt -l`, `go vet ./...`, `go test ./...` (fixtures from the
+  capture's request shapes; an integration test with a fake GitHub and real check clones).
+
+Not run (host): the gated e2e, and real `gh` in a sandbox (the plan's Validation).

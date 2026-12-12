@@ -3,7 +3,7 @@ status: done
 completed: 2026-10-16
 ---
 
-# devc-web-copy-on-select
+# devc-web-copy-on-select — `devc web` copy on select — plain drag copies via `pane.selection.read`
 
 - [x] `web/selection.ts`: pure viewport→content conversion, with tests in `devc/tests/web_selection_test.ts`
 - [x] `protocol.ts` accepts `read_selection`, with tests in `devc/tests/web_server_test.ts` (or wherever message validation is tested today)

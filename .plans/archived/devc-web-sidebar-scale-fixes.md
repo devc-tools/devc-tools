@@ -151,3 +151,12 @@ The CONTAINERS heading gets a chevron and collapses like Tasks. Saved as `contai
 - `devc/README.md` — the `devc web` paragraph naming the Tasks row (line ~294), if its wording changes
 - `.plans/design/devc-web-ux/14-implementation-tracking.md`, `.plans/design/devc-web-ux/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+from a live review with ~20
+containers: Tasks as its own top-level section, chevrons that stay centered, In use repo rows that
+open terminals and tasks, one In use group per folder across containers (container shown on each
+row inside instead), Claude sessions already running in a pane hidden from In use and reused by
+`resume_session` (Claude's `~/.claude/sessions/<pid>.json` + `HERDR_PANE_ID`), labels that truncate
+from the right, and a collapsible Containers section.

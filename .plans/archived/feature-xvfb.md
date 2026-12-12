@@ -406,3 +406,21 @@ go to `/tmp`).
 - **The Godot agent tooling** (editor bridge, runtime bridge, screenshot command) — a
   separate plan in the game project; this Feature only makes rendering possible.
 - **Changing `godot`'s manifest or `installDependencies`** — README cross-link only.
+
+## Outcome
+
+✅ Done, in `PUBLISH_ALLOWLIST.txt` at `0.1.0`.
+New `features/xvfb/`: Xvfb plus the libraries GUI programs need to render into it, as option
+groups (X11 libs, Mesa software OpenGL and a base font by default; Vulkan/lavapipe and
+imagemagick/xdotool opt-in; free-form `extraPackages` with a `t64` name fallback), and
+`xvfb-ensure`, which starts or reuses a persistent display and prints one `export DISPLAY`
+line. Opt-in start at container start; deliberately no `DISPLAY` in `containerEnv`.
+Validated by both offline harnesses, the collection guards and `deno fmt --check`, and in a
+real container built from it (Ubuntu 24.04): the default, start-on-start and Godot-render
+scenario scripts pass as written, Godot renders through llvmpipe and (with `vulkan`) lavapipe,
+Aseprite's GUI paints, and `devc-vscode`'s `vscode-test` suite passes with the README's
+Electron list. **`run-features-test.sh` itself was never run** (no Docker there), so the
+`debian` scenario has not run on a real bookworm base — the fallback it exists for was
+exercised on noble instead. Also bumps `godot` to `0.1.1` for its new "Rendering frames"
+README section, which carries a fix for a volume name its README, create-time warning and
+tests still spelled the old way.

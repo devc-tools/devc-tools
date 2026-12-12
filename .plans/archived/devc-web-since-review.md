@@ -3,7 +3,7 @@ status: done
 completed: 2026-11-10
 ---
 
-# devc-web-since-review
+# devc-web-since-review — devc web since review — Compare from your latest review's commit; the newest of tick and review wins
 
 **Repo:** `devc-tools`
 **Run on:** any checkout for the code and offline tests. Step 0 and the live Validation rows need
@@ -221,3 +221,12 @@ live Validation rows (also `devc-bridge/docs/testing.md` B32) are still to do on
   `deno fmt --check` is clean on every touched file (one archived plan, untouched, is not);
   `shellcheck` is not installed. The Mac apps were rebuilt (`ui.js` is in the Containers pane's
   bundle).
+
+## Outcome
+
+a PR file's **Compare** also offers
+`Since your review <age> · <sha>`: the file at the commit of your latest Approve / Request
+changes (`gh-pr-files` gains `pr.myReview`; `COMMENTED` is left out, since replies create those).
+The newest of your last Viewed tick and your last review is the default starting point, so it
+also covers files marked Viewed on github.com.
+Accepted 2026-11-10 with Step 0 and the live checks to be tested on real PRs.

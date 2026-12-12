@@ -133,3 +133,13 @@ export function hostTerminalOptions(
   (`terminalTheme`)
 - `devc-desktop/README.md` (Host Terminal Color, light mode)
 - `.plans/PLAN.md`
+
+## Outcome
+
+View → Host Terminal Color
+is a theme choice (Same as Theme, or any theme; saved values carried over), and the drawer and
+host tiles are themed with it in the current mode exactly as devc web is, terminal palette and
+contrast included, following View → Appearance live. Validated by `npm run check`, `npm test`
+(new `hostThemeOf`/`hostTheme`/`hostTerminalOptions` tests), the plan's greps and the user's
+look at the Mac build. **Not run:** a Linux real-app run (`chrome-sandbox` could not be made
+setuid here).

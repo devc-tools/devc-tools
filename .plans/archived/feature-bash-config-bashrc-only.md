@@ -289,3 +289,40 @@ instead of needing its own container scenario
   unwritten for other shells.
 - **Any edit to `shell-dirs` or devc's baseline.** Neither references the
   login-profile half of `bash-config`; nothing here touches them.
+
+## Outcome
+
+— **not a split; a narrowing of an unpublished Feature, and a 0.2.0.**
+`bash-config` 0.1.0 sourced both `bashrc_*.sh` from `~/.bashrc` and
+`profile_*.sh` from the login profile, but the login-profile half was never
+reaching the audience it was meant to cover: measured in this container,
+the coding-agent tool shell is non-interactive zsh, and `bash-config`'s own
+table already said a plain `bash -c` gets neither block regardless. Real
+terminals in a devcontainer are plain interactive bash, so `bashrc_*.sh`
+was already the only pathway reached day to day. 0.2.0 deletes
+`profile_*.sh`, `_bash_config_kind`, and the
+`~/.bash_profile`/`~/.bash_login`/`~/.profile` chain-detection in
+`install.sh` — the one piece of this Feature its own comments called
+genuinely destructive to get wrong — leaving a Feature that is explicitly
+cosmetic-scope only (prompt, aliases, functions), with behavior-critical
+needs still pointed at `containerEnv`/`remoteEnv` as the README already
+said. The appended `~/.bashrc` block shrinks from two lines to one; the
+once-per-shell dedup guard's key shrinks from `kind@path` to `path` alone,
+keeping only its real remaining job (`dirs/user` and `dirs/project`
+resolving to the same physical directory). Not on
+`features/PUBLISH_ALLOWLIST`, so no external consumer existed to break, and
+`version` moved to `0.2.0` anyway, on this repo's usual rule of bumping in
+the commit that changes a Feature's shape.
+Verified here, offline: `test/init_test.sh`, `test/install_options_test.sh`
+and `test/post_create_test.sh` (rewritten to drop every profile-kind case
+and the `dash` re-run, which existed only because `~/.profile` used to be
+dash-read), plus `tests/features_test.sh` and `deno fmt --check`, all
+passing. **Not verified here (no Docker):** `test/run-features-test.sh` and
+its scenarios — `test.sh` (the default scenario) was rewritten too, and one
+bug was caught by inspection rather than by running it: a first draft
+asserted `~/.profile` does not exist, which would have failed against the
+real base image, which ships `~/.profile` regardless of this Feature;
+fixed to assert the file carries no `bash-config` block instead. The
+`login_shell` scenario is deleted outright, with no replacement — the
+ceiling it used to assert under Docker (a login shell gets nothing) is now
+asserted offline instead.
