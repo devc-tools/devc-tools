@@ -16,7 +16,7 @@ A shared Claude home makes it worse: every sandbox can read the token.
 
 This plan applies the GitHub pattern to Claude: `up` reads the credential on the host from
 `services.claude.credential` (an env variable, a file or a command; the config contract,
-[design/devc-sbx-config.md](design/devc-sbx-config.md)) and gives it only to the proxy; the sandbox gets a placeholder; the proxy
+[design/devc-sbx-config.md](../design/devc-sbx-config.md)) and gives it only to the proxy; the sandbox gets a placeholder; the proxy
 MITMs the Anthropic hosts and swaps the placeholder there only. Design:
 `.plans/design/devc-sbx.md` (its "Later" rule: each credential has its own placeholder, decided
 host-first, swapped only on its own hosts). After devc-sbx-proxy-git and devc-sbx-cli
@@ -79,7 +79,7 @@ user's own mounts, with no special handling; this plan follows that).
 
 ## Adopted from the config contract (2026-12-07)
 
-The config contract ([design/devc-sbx-config.md](design/devc-sbx-config.md), § `credential` and
+The config contract ([design/devc-sbx-config.md](../design/devc-sbx-config.md), § `credential` and
 § `services.claude`) replaces this plan's `auth` / `credentialCommand` draft:
 
 - **`services.claude.credential`**, exactly one of `{ "env": "NAME" }`, `{ "file": "path" }`

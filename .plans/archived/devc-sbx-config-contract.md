@@ -6,10 +6,10 @@ completed: 2026-12-07
 # devc-sbx-config-contract — config in line with the contract
 
 Brings `~/.config/devc-sbx/config.jsonc` in line with the agreed contract,
-[design/devc-sbx-config.md](design/devc-sbx-config.md) (the source of truth; this plan closes its
+[design/devc-sbx-config.md](../design/devc-sbx-config.md) (the source of truth; this plan closes its
 "Gaps" for egress, `read`, the GitHub credential and the starter config). Claude credential
 support stays in [devc-sbx-claude-credential](devc-sbx-claude-credential.md), which reuses this
-plan's credential-source module. Design: [design/devc-sbx.md](design/devc-sbx.md).
+plan's credential-source module. Design: [design/devc-sbx.md](../design/devc-sbx.md).
 
 ## Decided with the user (2026-12-07)
 
@@ -168,7 +168,7 @@ passed, 3 ignored (e2e, gated). `cd devc-sbx/proxy && go test ./...`: pass.
 ## Outcome
 
 config in line with the contract
-([design/devc-sbx-config.md](design/devc-sbx-config.md), 2026-12-07). `egress` is
+([design/devc-sbx-config.md](../design/devc-sbx-config.md), 2026-12-07). `egress` is
 `{ allow, deny }`: `allow` defaults to `["*"]` (any public host); a list without `"*"` is an
 allowlist (GitHub stays reachable); private addresses only through an exact `host:port`;
 `deny` wins. The CLI maps it onto the unchanged policy file (`"*"` → mode `open`, else

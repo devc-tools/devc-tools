@@ -13,7 +13,7 @@ The sandbox gets Atlassian's official CLI, `acli` (developer.atlassian.com/cloud
 to the user's Jira Cloud site with a **placeholder** API token. The real token is read on the host
 and held only by the proxy, which MITMs `api.atlassian.com` and swaps the placeholder there, on the
 site's Jira paths only. With `"write": false` (the default) only reads pass. Same pattern as
-[devc-sbx-claude-credential](../devc-sbx-claude-credential.md); design:
+[devc-sbx-claude-credential](devc-sbx-claude-credential.md); design:
 [design/devc-sbx.md](../design/devc-sbx.md) ("Later": each credential has its own placeholder, decided
 host-first); config: [design/devc-sbx-config.md](../design/devc-sbx-config.md) § `services.jira`.
 

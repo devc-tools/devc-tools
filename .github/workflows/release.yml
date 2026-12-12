@@ -181,7 +181,7 @@ jobs:
       - name: workflow publish guards
         run: bash tests/workflow_guards_test.sh
 
-  # devc-sbx-proxy (Go, its own module; see .plans/devc-sbx-proxy-git.md). Checked
+  # devc-sbx-proxy (Go, its own module; see .plans/archived/devc-sbx-proxy-git.md). Checked
   # here so a release is never cut from a tree where it is red; sandbox-proxy-image builds and
   # publishes its image only after this passes. The integration test needs git with
   # git-http-backend, which the runner's git has.

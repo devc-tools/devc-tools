@@ -16,7 +16,7 @@ tests/fixtures/mount-substitution/.devcontainer/devcontainer-lock.json
 tests/fixtures/node-modules-volume/node_modules/
 tests/fixtures/node-modules-volume/package-lock.json
 tests/fixtures/node-modules-volume/.devcontainer/devcontainer-lock.json
-# devc-sbx-proxy: a local `go build` output and dist dir (see .plans/devc-sbx-proxy-git.md)
+# devc-sbx-proxy: a local `go build` output and dist dir (see .plans/archived/devc-sbx-proxy-git.md)
 devc-sbx/proxy/devc-sbx-proxy
 devc-sbx/proxy/dist/
 # devc-sbx-gh-api capture pass output (devc-sbx/capture/github/capture.sh): repo data
