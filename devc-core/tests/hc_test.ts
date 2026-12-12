@@ -155,7 +155,13 @@ Deno.test('applyHcEvent: created, merges, finished, removed', () => {
     )?.status?.state,
     'working',
   );
-  assertEquals(applyHcEvent(map, ev('turn', 'm/t1', { turn: 2 }))?.turn, 2);
+  // A turn event's `state` is the status word it ended on (as herdr-core 0.1.23 sends it); the
+  // terminal stays live.
+  const turned = applyHcEvent(
+    map,
+    ev('turn', 'm/t1', { state: 'done', turn: 2 }),
+  );
+  assertEquals([turned?.turn, turned?.state], [2, 'live']);
   const fin = applyHcEvent(
     map,
     ev('finished', 'm/t1', { exit_code: 3, reason: 'exited' }),

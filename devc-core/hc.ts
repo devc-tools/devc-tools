@@ -790,7 +790,8 @@ export async function subscribeHcWith(
 /**
  * Applies one event to `terminals` (keyed by address), as herdr-core's events describe a change:
  * `created`/`restarted` carry the whole record; `removed` deletes it; `finished` ends it (status
- * and foreground cleared); `foreground` replaces the foreground; `status`, `turn`, `title`,
+ * and foreground cleared); `foreground` replaces the foreground; `turn` takes only its count
+ * (its `state` is a status word, not the terminal's); `status`, `title`,
  * `labels` (the whole map), `size`, `keep`, `lost` and anything else merge their fields; `doc`
  * is ignored. Pure apart from the map.
  *
@@ -835,6 +836,10 @@ export function applyHcEvent(
     };
   } else if (ev.type === 'restarted') {
     rec = { ...old, ...data, state: 'live' } as HcTerminal;
+  } else if (ev.type === 'turn') {
+    // `{state, turn}`: that `state` is the status word the turn ended on, not the terminal's
+    // live/finished, so only the count is taken.
+    rec = typeof data.turn === 'number' ? { ...old, turn: data.turn } : old;
   } else {
     rec = { ...old, ...data } as HcTerminal;
   }
