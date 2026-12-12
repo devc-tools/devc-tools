@@ -183,7 +183,7 @@ jobs:
 
       # The .plans/ tool's own tests; its `check` runs in the guards above.
       - name: plans tool — test
-        run: deno test --allow-read --allow-write --allow-run scripts/plans/
+        run: deno test --allow-read --allow-write --allow-run --allow-env tests/plans.test.mjs
 
   # devc-sbx-proxy (Go, its own module; see .plans/archived/devc-sbx-proxy-git.md). Checked
   # here so a release is never cut from a tree where it is red; sandbox-proxy-image builds and

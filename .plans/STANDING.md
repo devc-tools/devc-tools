@@ -1,4 +1,4 @@
-<!-- Hand-written. `deno task plans index` embeds everything below the H1 into PLAN.md. -->
+<!-- Hand-written. `plans index` embeds everything below the H1 into PLAN.md. -->
 
 # Standing rules
 
@@ -6,8 +6,8 @@
 
 - **PLAN.md, DEFERRED.md and archived/INDEX.md are generated.** Change a plan's state in its
   frontmatter (`status`, `depends_on`, `completed`) and checkboxes, then run
-  `deno task plans index`; `deno task plans check` is the contract. See
-  `scripts/plans/README.md`.
+  `deno task plans index`; `deno task plans check` is the contract. Usage and the contract:
+  the header of [plans.mjs](plans.mjs) (it also runs on Node: `node .plans/plans.mjs …`).
 - **Checkboxes:** `[ ]` open, `[x]` done, `[~]` deferred (done for now, still outstanding),
   `[-]` waived (`— waived: reason`). A plan is done, and can be archived, only with no `[ ]`
   left: `deno task plans defer <slug>` turns what is left into `[~]` and marks it done;

@@ -3,8 +3,8 @@
   // write a stray deno.lock. Each package keeps its own (devc/, devc-core/, devc-bridge/host/).
   "lock": false,
   "tasks": {
-    // Plan state for .plans/ — see scripts/plans/README.md.
-    "plans": "deno run --allow-read --allow-write --allow-run=git,deno scripts/plans/main.ts"
+    // Plan state for .plans/ — usage in the header of .plans/plans.mjs (also runs on node).
+    "plans": "deno run --allow-read --allow-write --allow-run=git --allow-env .plans/plans.mjs"
   },
   "fmt": {
     "useTabs": false,

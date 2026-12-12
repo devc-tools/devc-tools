@@ -204,7 +204,7 @@ echo
 echo '.plans/ state is consistent and its generated index is current'
 # Not a publishing guard, but this is the harness CI runs on every release, and a stale
 # hand-edited PLAN.md is the failure that drifts silently: agents read it, not the plans.
-# Contract and commands: scripts/plans/README.md.
+# Contract and commands: the header of .plans/plans.mjs.
 plans_check() {
   local out
   out="$(deno task -q plans check 2>&1)" && return 0
