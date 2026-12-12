@@ -227,6 +227,61 @@ test('index: sections, caps, links, determinism', () => {
   assert.deepEqual(renderAll([...plans].reverse(), standing), out);
 });
 
+test('check: an old layout is named in one line, not listed as problems', () => {
+  for (
+    const [setup, sign] of [
+      [
+        (/** @type {string} */ P) => fs.mkdirSync(path.join(P, 'pending')),
+        'pending/',
+      ],
+      [
+        (/** @type {string} */ P) => fs.mkdirSync(path.join(P, 'implemented')),
+        'implemented/',
+      ],
+      [
+        (/** @type {string} */ P) =>
+          fs.writeFileSync(path.join(P, 'plan.md'), '# Plans\n'),
+        'plan.md',
+      ],
+      [
+        (/** @type {string} */ P) =>
+          fs.writeFileSync(path.join(P, 'x.md'), '# x\n'),
+        'no plan has frontmatter',
+      ],
+    ]
+  ) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'plans-legacy-'));
+    try {
+      const P = path.join(root, '.plans');
+      fs.mkdirSync(P);
+      fs.copyFileSync(SCRIPT, path.join(P, 'plans.mjs'));
+      /** @type {(P: string) => void} */ (setup)(P);
+      const res = run(root, 'check');
+      assert.equal(res.code, 1);
+      assert.equal(res.out.trim().split('\n').length, 1, res.out);
+      assert.match(res.out, /old layout/);
+      assert.ok(res.out.includes(/** @type {string} */ (sign)), res.out);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+  // One plan missing frontmatter among plans that have it is a slip, not the old layout.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'plans-slip-'));
+  try {
+    const P = path.join(root, '.plans');
+    fs.mkdirSync(P);
+    fs.copyFileSync(SCRIPT, path.join(P, 'plans.mjs'));
+    fs.writeFileSync(path.join(P, 'a.md'), '---\nstatus: ready\n---\n\n# a\n');
+    fs.writeFileSync(path.join(P, 'b.md'), '# b\n');
+    const res = run(root, 'check');
+    assert.equal(res.code, 1);
+    assert.doesNotMatch(res.out, /old layout/);
+    assert.match(res.out, /b\.md: no frontmatter/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // ---------------------------------------------------------------------------------------------
 // The command line end to end, in a scratch repo with a copy of the script (the way a project
 // carries it), run from a subdirectory to prove the working directory does not matter.
@@ -236,7 +291,11 @@ function run(cwd, ...args) {
   const deno = typeof globalThis.Deno !== 'undefined';
   const cmd = deno ? process.execPath : 'node';
   const argv = deno ? ['run', '-A', 'PLANS', ...args] : ['PLANS', ...args];
-  const script = path.join(cwd, '..', '..', '.plans', 'plans.mjs');
+  let dir = cwd;
+  while (!fs.existsSync(path.join(dir, '.plans', 'plans.mjs'))) {
+    dir = path.dirname(dir);
+  }
+  const script = path.join(dir, '.plans', 'plans.mjs');
   try {
     const out = execFileSync(
       cmd,

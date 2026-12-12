@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// plans 0.1.0 — plan state for `.plans/`. One file, no dependencies: runs on Node 18+ or Deno.
+// plans 0.2.0 — plan state for `.plans/`. One file, no dependencies: runs on Node 18+ or Deno.
 //
 //   node .plans/plans.mjs <command>        deno run -A .plans/plans.mjs <command>
 //
@@ -45,6 +45,12 @@
 // its line in the plan to [x] (done) or [-] … — waived: reason, then run `index`. A [~] never
 // fails `check`, however old.
 //
+// CHECK is the gate to run before starting work: `ok` means the contract below holds. A
+// `.plans/` on the OLD LAYOUT (a `pending/` or `implemented/` folder, a lower-case `plan.md`
+// index, or plans none of which have frontmatter) fails with one line saying so instead of a
+// list of problems: it needs migrating (the plan-orchestrating skill's migrating.md), not
+// fixing. Any other failure lists its problems: not a safe starting point until they are fixed.
+//
 // CHECK fails on: a stale or hand-edited generated file; a plan without frontmatter, with an
 // unknown key or status, `completed` missing or malformed on a done plan (or set on one that is
 // not); an archived plan that is not done; a done plan with [ ] left; a depends_on naming no
@@ -61,7 +67,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import process from 'node:process';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 export const STATUSES = ['pending', 'ready', 'in-progress', 'done'];
 export const GENERATED = ['PLAN.md', 'DEFERRED.md', 'archived/INDEX.md'];
 export const STANDING = 'STANDING.md';
@@ -779,9 +785,43 @@ function index(plansDir) {
   }
 }
 
+/**
+ * Signs that `.plans/` predates this tool. Names are compared exactly, so a generated `PLAN.md`
+ * is never mistaken for the old `plan.md` on a case-insensitive disk.
+ * @param {string} plansDir @param {Plan[]} plans @returns {string[]}
+ */
+export function legacyLayout(plansDir, plans) {
+  /** @type {string[]} */
+  const signs = [];
+  let names = /** @type {fs.Dirent[]} */ ([]);
+  try {
+    names = fs.readdirSync(plansDir, { withFileTypes: true });
+  } catch { /* no .plans/ */ }
+  for (const d of ['pending', 'implemented']) {
+    if (names.some((e) => e.isDirectory() && e.name === d)) signs.push(`${d}/`);
+  }
+  if (names.some((e) => e.isFile() && e.name === 'plan.md')) {
+    signs.push('plan.md');
+  }
+  const real = plans.filter((p) => p.slug !== 'plan');
+  if (real.length && real.every((p) => !p.front)) {
+    signs.push('no plan has frontmatter');
+  }
+  return signs;
+}
+
 /** @param {string} plansDir */
 function check(plansDir) {
   const plans = listPlans(plansDir);
+  const legacy = legacyLayout(plansDir, plans);
+  if (legacy.length) {
+    console.error(
+      `plans check: old layout (${
+        legacy.join(', ')
+      }): migrate it, see migrating.md in the plan-orchestrating skill; do not fix piecemeal`,
+    );
+    return 1;
+  }
   const standing = readOrNull(path.join(plansDir, STANDING));
   /** @param {string} p */
   const exists = (p) =>
@@ -808,7 +848,9 @@ function check(plansDir) {
   }
   for (const p of problems) console.error(p);
   if (problems.length) {
-    console.error(`plans check: ${problems.length} problem(s)`);
+    console.error(
+      `plans check: ${problems.length} problem(s) — not a safe starting point: assess and fix these before starting work`,
+    );
     return 1;
   }
   console.log(`plans check: ok (${plans.length} plans)`);
