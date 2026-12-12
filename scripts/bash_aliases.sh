@@ -8,6 +8,8 @@
 #   devc2 config | up | attach | claude | exec | build | mounts | stop | down | status
 #   sbx2 init | up | build | down | rm | status | ls | policy | exec | version   (devc-sbx)
 #
+# `sbx` is the exception: a short name for the *installed* `devc-sbx` on PATH, not source.
+#
 # On macOS, `devcd` opens the built devc-desktop app (devc-desktop/dist/<arch>/devcd.app).
 #
 # The from-source tools carry a `2` suffix so they don't shadow the installed `devc` /
@@ -89,6 +91,9 @@ devc-bridge2() { _devc_tools_run devc-bridge2 "${DEVC_BRIDGE_MAIN:-}" "$@"; }
 devc2() { _devc_tools_run devc2 "${DEVC_MAIN:-}" "$@"; }
 
 sbx2() { _devc_tools_run devc-sbx2 "${DEVC_SBX_MAIN:-}" "$@"; }
+
+# Short name for the installed devc-sbx binary on PATH (the released build, not this checkout).
+sbx() { command devc-sbx "$@"; }
 
 # macOS only: opens devc-desktop's built app for this Mac's CPU, as `npm run build:mac` in
 # devc-desktop/ packs it (dist/mac-arm64/ for Apple silicon, dist/mac/ for Intel).
