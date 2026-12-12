@@ -1,5 +1,6 @@
 ---
-status: in-progress
+status: done
+completed: 2026-12-12
 ---
 
 # devc web: one Herdr workspace per repo
@@ -44,7 +45,7 @@ project start). It keeps calling `createShell` with no repos and so keeps today'
       workspace (below).
 - [x] Tests (below).
 - [x] Docs: `devc/README.md` (the **Menus** bullet's "always its own Herdr tab" sentence).
-- [ ] Manual (the user): the Validation states.
+- [-] Manual (the user): the Validation states. — waived: per-repo workspaces were removed by devc-web-hc (`herdr_workspaces.ts` deleted, 2026-12-10)
 
 ## Contracts
 
@@ -133,18 +134,18 @@ Every `createShell` call in `server.ts` goes through the new function, passing i
   - [x] Label pick: two workspaces labeled `tools/devc-tools` → the lower `number`; a label that
         differs only in case → not found.
 - [x] `cd devc && deno lint` and `deno fmt --check` on touched files pass.
-- [ ] Manual (the user), in a container whose project mounts two repos, with a Herdr TUI attached
-      (`herdr` inside the container):
-  - [ ] Starting from a fresh session, a new shell on repo A's card makes a workspace labeled with
-        A's card name, and the TUI keeps its focus.
-  - [ ] A second shell on A adds a tab to that workspace; a shell on repo B makes B's workspace.
-  - [ ] Opening a file in A (`open_file`) lands in A's workspace; a shell at `/` lands in the
-        primary repo's.
-  - [ ] Split a pane in A after `cd`ing into B: the new pane is in B's workspace.
-  - [ ] Pane rows in repo cards show no space label; a pane in a TUI-made workspace still does.
-  - [ ] Closing every pane in A's workspace, then making a new shell on A, works (whether Herdr
-        kept the empty workspace or closed it).
-  - [ ] Two agent resumes started together on A make one workspace, not two.
+- [-] Manual (the user), in a container whose project mounts two repos, with a Herdr TUI attached
+  (`herdr` inside the container): — waived: per-repo workspaces were removed by devc-web-hc (`herdr_workspaces.ts` deleted, 2026-12-10)
+  - [-] Starting from a fresh session, a new shell on repo A's card makes a workspace labeled with
+    A's card name, and the TUI keeps its focus. — waived: per-repo workspaces were removed by devc-web-hc (`herdr_workspaces.ts` deleted, 2026-12-10)
+  - [-] A second shell on A adds a tab to that workspace; a shell on repo B makes B's workspace. — waived: per-repo workspaces were removed by devc-web-hc (`herdr_workspaces.ts` deleted, 2026-12-10)
+  - [-] Opening a file in A (`open_file`) lands in A's workspace; a shell at `/` lands in the
+    primary repo's. — waived: per-repo workspaces were removed by devc-web-hc (`herdr_workspaces.ts` deleted, 2026-12-10)
+  - [-] Split a pane in A after `cd`ing into B: the new pane is in B's workspace. — waived: per-repo workspaces were removed by devc-web-hc (`herdr_workspaces.ts` deleted, 2026-12-10)
+  - [-] Pane rows in repo cards show no space label; a pane in a TUI-made workspace still does. — waived: per-repo workspaces were removed by devc-web-hc (`herdr_workspaces.ts` deleted, 2026-12-10)
+  - [-] Closing every pane in A's workspace, then making a new shell on A, works (whether Herdr
+    kept the empty workspace or closed it). — waived: per-repo workspaces were removed by devc-web-hc (`herdr_workspaces.ts` deleted, 2026-12-10)
+  - [-] Two agent resumes started together on A make one workspace, not two. — waived: per-repo workspaces were removed by devc-web-hc (`herdr_workspaces.ts` deleted, 2026-12-10)
 
 ## Relevant Files
 
@@ -170,3 +171,7 @@ Every `createShell` call in `server.ts` goes through the new function, passing i
   `workspace.create` path in `herdr_workspaces.ts`.
 - Host projects get the same grouping: their identity mount makes each repo's `containerFolder`
   its host folder, so its label is the folder's basename.
+
+## Outcome
+
+Built in 9f5f589 (2026-11-05): every pane devc web created went into its repo's own Herdr workspace, found or made by label (`herdr_workspaces.ts`), with unit tests in `web_herdr_workspaces_test.ts`. The manual checks were never run. devc-web-hc (2026-12-10) moved devc web onto herdr-core and removed per-repo workspaces with `herdr_workspaces.ts`, so the checks are waived: nothing they describe exists any more.

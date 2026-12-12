@@ -8,22 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [bridge-task-add](bridge-task-add.md) — agents add tasks to devc web's task list (1 open)
-- [devc-desktop-containers-column](devc-desktop-containers-column.md) — devc-desktop: Containers in a trusted pane below devc web's sidebar (8 open) — blocked by [devc-desktop-host-actions](devc-desktop-host-actions.md)
-- [devc-desktop-host-actions](devc-desktop-host-actions.md) — devc-desktop: host actions — push and container starts confirmed in the HOST drawer (4 open)
-- [devc-desktop-inpage-host-tiles](devc-desktop-inpage-host-tiles.md) — devc-desktop: host tiles drawn in devc web's page (4 open)
 - [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (97 open)
-- [devc-web-git-changes](devc-web-git-changes.md) — devc web: changes to commit (1 open)
-- [devc-web-git-fetch](devc-web-git-fetch.md) — devc web: Fetch (1 open) — blocked by [devc-web-git-changes](devc-web-git-changes.md)
-- [devc-web-git-pull](devc-web-git-pull.md) — devc web: fast-forward Pull, and a faded mark for commits not yet fetched (7 open) — blocked by [devc-web-git-fetch](devc-web-git-fetch.md)
-- [devc-web-granted-push](devc-web-granted-push.md) — devc web: Push with no confirmation, under the container's own `gh-push` grant (8 open)
-- [devc-web-herdr-workspaces](devc-web-herdr-workspaces.md) — devc web: one Herdr workspace per repo (9 open)
-- [devc-web-host-environments](devc-web-host-environments.md) — devc web: environments — devcontainers and this machine (3 open)
-- [devc-web-light-mode](devc-web-light-mode.md) — devc web light mode — light palettes for every theme; follows the OS, View → Appearance in the app (4 open)
-- [devc-web-push-arrow](devc-web-push-arrow.md) — devc web: one Push — the ↑N mark and the menu item are the same action (7 open) — blocked by [devc-web-granted-push](devc-web-granted-push.md)
-- [devc-web-screenshots](devc-web-screenshots.md) — give an agent a screenshot from devc web (4 open)
-- [devc-web-stage-commit](devc-web-stage-commit.md) — devc web: stage, unstage and commit from the Uncommitted row (1 open) — blocked by [devc-web-uncommitted-files](devc-web-uncommitted-files.md)
-- [devc-web-uncommitted-files](devc-web-uncommitted-files.md) — devc web: uncommitted files in the Commits section (1 open) — blocked by [devc-web-git-changes](devc-web-git-changes.md)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -124,73 +109,85 @@ mount, and no string mount).
 
 ## Deferred checks
 
-Items marked `[~]` — done for now, still outstanding: 278 in 79 plans.
+Items marked `[~]` — done for now, still outstanding: 314 in 87 plans.
 Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newest
 5 plans are listed item by item; all are in [DEFERRED.md](DEFERRED.md).
 
-### [devc-sbx-json-surface](archived/devc-sbx-json-surface.md) — 2026-12-11
+### [bridge-task-add](archived/bridge-task-add.md) — 2026-12-12
 
-How to run them: [devc-sbx-json-surface](archived/devc-sbx-json-surface.md#validation).
+How to run them: [bridge-task-add](archived/bridge-task-add.md#validation).
 
-- `devc-sbx ls --json | jq .` with a running and a stopped sandbox: states and ids right
-- `devc-sbx connection <n> | jq .`, then
+- Manual: restart the bridge, run `devc up --bridge-allow gh,task-add` on a GitHub repo, then
 
-### [devc-sbx-install](archived/devc-sbx-install.md) — 2026-12-10
+### [devc-desktop-containers-column](archived/devc-desktop-containers-column.md) — 2026-12-12
 
-How to run them: [devc-sbx-install](archived/devc-sbx-install.md#validation).
+How to run them: [devc-desktop-containers-column](archived/devc-desktop-containers-column.md#validation).
 
-- Release dry run (`workflow_dispatch`, `dry_run`): the `release-<tag>` artifact holds the
-- After the first real release: make the `devc-sbx-proxy` package public on ghcr.io (the
-- On the Mac: `install-devc-sbx.sh` installs only `devc-sbx`; in a home, `devc-sbx up` pulls
-- Before a release exists: a locally built binary with
+- **Requests.** **Push…** on a repo card's menu in the pane: a card under the pane's HOST strip
+- **`--live`.** With `desktopWebArgs: ["--live"]`: Start, Add project and its folder picker
 
-### [devc-web-host-keepawake](archived/devc-web-host-keepawake.md) — 2026-12-10
+### [devc-desktop-host-actions](archived/devc-desktop-host-actions.md) — 2026-12-12
 
-How to run them: [devc-web-host-keepawake](archived/devc-web-host-keepawake.md#validation).
+How to run them: [devc-desktop-host-actions](archived/devc-desktop-host-actions.md#validation).
 
-- With devc web running on the Mac, start an agent turn in a sandbox (or a host project): `pmset -g assertions` lists
+- **Start** on a stopped container: the toast says `asked devc-desktop…`. The drawer stays shut
+- **Push…** on a container repo's card menu: the card shows branch → remote, the SHA and the
+- With `desktopDevc: "devc2"`, the push card says devc runs from the checkout.
+- A hostile page: in devc web's developer tools, send `request_push` every 100 ms. Within 10 s
 
-### [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md) — 2026-12-08
+### [devc-web-git-pull](archived/devc-web-git-pull.md) — 2026-12-12
 
-How to run them: [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md#validation).
+How to run them: [devc-web-git-pull](archived/devc-web-git-pull.md#validation).
 
-- By hand on the Jira machine (not run here: no Jira site or Docker in the build container;
+- Manual (the user): the states and clicks under Validation, on a container project and a
+- Manual, on a container project and a host project, with a second clone pushing to the same
+- Push 2 from the other clone. Within 5 min (or after a `devc web` restart), the card shows
+- Click `↓2`: the mark clears (a level repo shows no mark since 0454952; it showed `✓`
+- With an agent mid-turn in the project, Pull toasts `Pull failed: an agent is working in
+- With a local commit (`↑1 ↓1`), the `↓1` is not clickable and the menu has no Pull.
+- Under `--live`, Pull works the same.
 
-### [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md) — 2026-12-08
+### [devc-web-granted-push](archived/devc-web-granted-push.md) — 2026-12-12
 
-How to run them: [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md#validation).
+How to run them: [devc-web-granted-push](archived/devc-web-granted-push.md#validation).
 
-- By hand (host case): `devc-sbx service` and `devc-sbx service jira` against the user's real
+- Manual (the user): the Validation states, against a real container and GitHub repo.
+- Manual (the user), a container with `devc up --bridge-allow gh-push` on a non-default pinned
+- Commit in the container. **Push** shows with no devc-desktop. Clicking it shows the spinner,
+- Click again → `up to date: …`.
+- Check out another branch in the container: **Push** goes away within one git-watch refresh.
+- Commit a change under `.github/workflows/` on the pinned branch. **Push** fails with
+- A container without the grant: no **Push**, and **Push…** works as before.
 
 ### Older
 
+- [devc-web-light-mode](archived/devc-web-light-mode.md): 4 deferred (2026-12-12)
+- [devc-web-push-arrow](archived/devc-web-push-arrow.md): 7 deferred (2026-12-12)
+- [devc-web-screenshots](archived/devc-web-screenshots.md): 4 deferred (2026-12-12)
+- [devc-sbx-json-surface](archived/devc-sbx-json-surface.md): 2 deferred (2026-12-11)
+- [devc-sbx-install](archived/devc-sbx-install.md): 4 deferred (2026-12-10)
+- [devc-web-host-keepawake](archived/devc-web-host-keepawake.md): 1 deferred (2026-12-10)
+- [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md): 1 deferred (2026-12-08)
+- [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md): 1 deferred (2026-12-08)
 - [devc-sbx-herdr-auto-update](archived/devc-sbx-herdr-auto-update.md): 2 deferred (2026-12-07)
 - [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md): 6 deferred (2026-12-07)
-- [devc-sbx-jira](archived/devc-sbx-jira.md): 1 deferred (2026-12-07)
-- [devc-sbx-login-env](archived/devc-sbx-login-env.md): 2 deferred (2026-12-07)
-- [devc-web-tile-session-restore](archived/devc-web-tile-session-restore.md): 4 deferred (2026-11-25)
-- [devc-web-markdown-preview](archived/devc-web-markdown-preview.md): 1 deferred (2026-11-24)
-- [devc-web-mermaid](archived/devc-web-mermaid.md): 1 deferred (2026-11-24)
-- [devc-web-orchestrator](archived/devc-web-orchestrator.md): 13 deferred (2026-11-23)
-- [bridge-pr-head-tracking](archived/bridge-pr-head-tracking.md): 1 deferred (2026-11-20)
-- [devc-web-outline](archived/devc-web-outline.md): 4 deferred (2026-11-20)
-- 64 older plans with 234 deferred: [DEFERRED.md](DEFERRED.md)
+- 72 older plans with 261 deferred: [DEFERRED.md](DEFERRED.md)
 
 ## Recently done
 
-- 2026-12-11 [devc-sbx-json-surface](archived/devc-sbx-json-surface.md) — `ls --json` and `connection`, for programs that drive devc-sbx
-- 2026-12-11 [devc-web-sandboxes](archived/devc-web-sandboxes.md) — devc-sbx sandboxes as a devc web environment kind
-- 2026-12-10 [devc-sbx-github-profiles](archived/devc-sbx-github-profiles.md) — named repo rule sets, and `owner/prefix*` repo keys
-- 2026-12-10 [devc-sbx-home-only](archived/devc-sbx-home-only.md) — every sandbox is a sandbox home, made by `init`
-- 2026-12-10 [devc-sbx-install](archived/devc-sbx-install.md) — devc-sbx as a compiled, released, installable binary
-- 2026-12-10 [devc-web-hc](archived/devc-web-hc.md) — devc web and devc-desktop on herdr-core
-- 2026-12-10 [devc-web-host-keepawake](archived/devc-web-host-keepawake.md) — devc web keeps the Mac awake while agents work
-- 2026-12-10 [herdr-core-api-survey](archived/herdr-core-api-survey.md) — what herdr-core offers a program like devc web
-- 2026-12-10 [shared-devcontainer-selfexec](archived/shared-devcontainer-selfexec.md) — the embedded devcontainer CLI runner in its own module
-- 2026-12-09 [devc-sbx-homes](archived/devc-sbx-homes.md) — a sandbox that lives in a folder: its config beside its workspace
-- 2026-12-09 [devc-sbx-policy-cmd](archived/devc-sbx-policy-cmd.md) — `devc-sbx policy [SERVICE]`: the ruleset the proxy enforces
-- 2026-12-09 [devc-sbx-user-mount-freezes](archived/devc-sbx-user-mount-freezes.md) — freeze the git repos that `devc.jsonc` bind mounts reach
-- 2026-12-08 [devc-sbx-gh-api](archived/devc-sbx-gh-api.md) — `gh` and the GitHub API through the proxy
-- 2026-12-08 [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md) — Jira `allow` groups beyond `issue.read`
-- 2026-12-08 [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md) — `devc-sbx service [NAME]`: a service's settings and what it may be allowed
-- All 183 done plans: [archived/INDEX.md](archived/INDEX.md)
+- 2026-12-12 [bridge-task-add](archived/bridge-task-add.md) — agents add tasks to devc web's task list
+- 2026-12-12 [devc-desktop-containers-column](archived/devc-desktop-containers-column.md) — devc-desktop: Containers in a trusted pane below devc web's sidebar
+- 2026-12-12 [devc-desktop-host-actions](archived/devc-desktop-host-actions.md) — devc-desktop: host actions — push and container starts confirmed in the HOST drawer
+- 2026-12-12 [devc-desktop-inpage-host-tiles](archived/devc-desktop-inpage-host-tiles.md) — devc-desktop: host tiles drawn in devc web's page
+- 2026-12-12 [devc-web-git-changes](archived/devc-web-git-changes.md) — devc web: changes to commit
+- 2026-12-12 [devc-web-git-fetch](archived/devc-web-git-fetch.md) — devc web: Fetch
+- 2026-12-12 [devc-web-git-pull](archived/devc-web-git-pull.md) — devc web: fast-forward Pull, and a faded mark for commits not yet fetched
+- 2026-12-12 [devc-web-granted-push](archived/devc-web-granted-push.md) — devc web: Push with no confirmation, under the container's own `gh-push` grant
+- 2026-12-12 [devc-web-herdr-workspaces](archived/devc-web-herdr-workspaces.md) — devc web: one Herdr workspace per repo
+- 2026-12-12 [devc-web-host-environments](archived/devc-web-host-environments.md) — devc web: environments — devcontainers and this machine
+- 2026-12-12 [devc-web-light-mode](archived/devc-web-light-mode.md) — devc web light mode — light palettes for every theme; follows the OS, View → Appearance in the app
+- 2026-12-12 [devc-web-push-arrow](archived/devc-web-push-arrow.md) — devc web: one Push — the ↑N mark and the menu item are the same action
+- 2026-12-12 [devc-web-screenshots](archived/devc-web-screenshots.md) — give an agent a screenshot from devc web
+- 2026-12-12 [devc-web-stage-commit](archived/devc-web-stage-commit.md) — devc web: stage, unstage and commit from the Uncommitted row
+- 2026-12-12 [devc-web-uncommitted-files](archived/devc-web-uncommitted-files.md) — devc web: uncommitted files in the Commits section
+- All 198 done plans: [archived/INDEX.md](archived/INDEX.md)

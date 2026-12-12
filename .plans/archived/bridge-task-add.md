@@ -1,5 +1,6 @@
 ---
-status: in-progress
+status: done
+completed: 2026-12-12
 ---
 
 # bridge-task-add — agents add tasks to devc web's task list
@@ -252,7 +253,11 @@ reads `Added by an agent`. The rest of the row is unchanged.
       everywhere; lint is clean in `devc-bridge/host`, `devc-bridge/client` and every new source
       file — the only findings in changed files are `no-import-prefix` / `no-unversioned-import`
       on the `jsr:@std/*` imports every test file in `devc` and `devc-core` uses)
-- [ ] Manual: restart the bridge, run `devc up --bridge-allow gh,task-add` on a GitHub repo, then
-      in the container run `devc-bridge task-add $'Fix the flaky test\n\nDetails…'`. It prints an
-      id; the open devc web page shows `🤖 Fix the flaky test` in that repo's tasks within a
-      second, unqueued; and Send still works from the page
+- [~] Manual: restart the bridge, run `devc up --bridge-allow gh,task-add` on a GitHub repo, then
+  in the container run `devc-bridge task-add $'Fix the flaky test\n\nDetails…'`. It prints an
+  id; the open devc web page shows `🤖 Fix the flaky test` in that repo's tasks within a
+  second, unqueued; and Send still works from the page
+
+## Outcome
+
+Built in bbb216d (2026-10-26): a granted `devc-bridge task-add [--repo <path>] <text>` built-in adds a task to devc web's task list, routed to the selected repo and shown with 🤖. Deferred: the manual end-to-end check through a restarted bridge.

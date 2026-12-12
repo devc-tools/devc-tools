@@ -1,5 +1,6 @@
 ---
-status: in-progress
+status: done
+completed: 2026-12-12
 ---
 
 # devc-web-light-mode — devc web light mode — light palettes for every theme; follows the OS, View → Appearance in the app
@@ -27,7 +28,7 @@ both modes.
       `nativeTheme.themeSource`, its own views and native colors in the current mode, its
       renderer CSS on tokens (§ devc-desktop)
 - [x] `devc/README.md`, `devc-desktop/README.md`
-- [ ] Validation (below)
+- [~] Validation (below)
 
 ## Palettes
 
@@ -201,18 +202,18 @@ finds the dark values. The light values are read from the `:root` inside
       `themes.js`).
 - [x] `cd devc-desktop && npm run check && npm test` pass.
 - [x] `deno fmt --check` on every touched file.
-- [ ] Browser, no devc-desktop: devc web in Chromium with DevTools' **Emulate CSS media feature
-      prefers-color-scheme: light**, then dark: the page, an open container terminal (its
-      contents kept) and a file viewer switch live; screenshots of `/` in light mode with the
-      sidebar, a terminal, a viewer and a diff tile open, for the user.
-- [ ] **Not run** (no Docker here, so devc-desktop's devc web cannot start): Linux, real app under Xvfb (as devc-ui-themes, through a temporary key since the menu bar is
-      unreachable): Light and Dark switch `/main`, `/sidebar`, the status strip, the Containers
-      pane, the title bar, the rail and the drawer's frame live, for at least Slate, Graphite and
-      Amber; host terminals keep the host color; the choice survives a restart. Screenshots for
-      the user.
-- [ ] The Mac apps built (`npm run build:mac`: done, `dist/mac/devcd.app` and
-      `dist/mac-arm64/devcd.app`), and the user's look on macOS, including System
-      following the OS appearance switch.
+- [~] Browser, no devc-desktop: devc web in Chromium with DevTools' **Emulate CSS media feature
+  prefers-color-scheme: light**, then dark: the page, an open container terminal (its
+  contents kept) and a file viewer switch live; screenshots of `/` in light mode with the
+  sidebar, a terminal, a viewer and a diff tile open, for the user.
+- [~] **Not run** (no Docker here, so devc-desktop's devc web cannot start): Linux, real app under Xvfb (as devc-ui-themes, through a temporary key since the menu bar is
+  unreachable): Light and Dark switch `/main`, `/sidebar`, the status strip, the Containers
+  pane, the title bar, the rail and the drawer's frame live, for at least Slate, Graphite and
+  Amber; host terminals keep the host color; the choice survives a restart. Screenshots for
+  the user.
+- [~] The Mac apps built (`npm run build:mac`: done, `dist/mac/devcd.app` and
+  `dist/mac-arm64/devcd.app`), and the user's look on macOS, including System
+  following the OS appearance switch.
 
 ## Relevant Files
 
@@ -231,3 +232,7 @@ finds the dark values. The light values are read from the `:root` inside
 | `devc-desktop/src/renderer/menu.css`    | `color-scheme`, `--shadow`                                    |
 | `devc-desktop/README.md`                | View → Appearance                                             |
 | `.plans/PLAN.md`                        | Status entry and phase row                                    |
+
+## Outcome
+
+Built in a59eafe (2026-11-05): a light palette for every theme, following the OS, with View → Appearance in devc-desktop; the Mac apps were built. Deferred: the browser check with emulated `prefers-color-scheme`, the real app under Xvfb, and trying the built Mac app.

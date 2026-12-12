@@ -1,5 +1,6 @@
 ---
-status: in-progress
+status: done
+completed: 2026-12-12
 ---
 
 # devc web: Push with no confirmation, under the container's own `gh-push` grant
@@ -33,7 +34,7 @@ Nothing changes in the policy format, in `gh-push`, in the bridge, or in devc-de
 - [x] Tests: protocol parsing, the server handler's checks and outcomes, `pushGrant`, the menu
       items (sidebar test).
 - [x] Docs: `devc/README.md`, `devc-bridge/README.md`, `devc-desktop/README.md` (below).
-- [ ] Manual (the user): the Validation states, against a real container and GitHub repo.
+- [~] Manual (the user): the Validation states, against a real container and GitHub repo.
 
 **2026-11-05:** `devc-web-push-arrow` replaced this plan's page side. `RepoView.pushGrant` became
 `push` / `pushUnavailable`, the separate **Push…** item is gone, and `↑N` is the same action as
@@ -186,7 +187,7 @@ as untrusted text: capped, and shown with `toast`'s text only.
 ## Validation
 
 - [x] `cd devc && deno task check` passes.
-- [ ] `cd devc && deno task test` passes, including new tests:
+- [x] `cd devc && deno task test` passes, including new tests:
   - [x] `parseClientMessage` accepts `push_repo` with the three strings, and refuses a missing or
         empty `id`, `localFolder` or `folder`.
   - [x] `pushGrant`: `true` for a running container whose policy line for the repo grants
@@ -204,16 +205,16 @@ as untrusted text: capped, and shown with `toast`'s text only.
   - [x] Sidebar test: the menu has **Push** only when `pushGrant`, and **Push…** only with
         `desktopChannel`; with both, both show, Push first.
 - [x] `deno fmt --check` on every touched file.
-- [ ] Manual (the user), a container with `devc up --bridge-allow gh-push` on a non-default pinned
-      branch:
-  - [ ] Commit in the container. **Push** shows with no devc-desktop. Clicking it shows the spinner,
-        then `pushed: …`, and `↑N` clears.
-  - [ ] Click again → `up to date: …`.
-  - [ ] Check out another branch in the container: **Push** goes away within one git-watch refresh.
-  - [ ] Commit a change under `.github/workflows/` on the pinned branch. **Push** fails with
-        gh-push's `refused: … changes .github/workflows/…`, and **Push…** (with devc-desktop) still
-        offers the confirmed push.
-  - [ ] A container without the grant: no **Push**, and **Push…** works as before.
+- [~] Manual (the user), a container with `devc up --bridge-allow gh-push` on a non-default pinned
+  branch:
+  - [~] Commit in the container. **Push** shows with no devc-desktop. Clicking it shows the spinner,
+    then `pushed: …`, and `↑N` clears.
+  - [~] Click again → `up to date: …`.
+  - [~] Check out another branch in the container: **Push** goes away within one git-watch refresh.
+  - [~] Commit a change under `.github/workflows/` on the pinned branch. **Push** fails with
+    gh-push's `refused: … changes .github/workflows/…`, and **Push…** (with devc-desktop) still
+    offers the confirmed push.
+  - [~] A container without the grant: no **Push**, and **Push…** works as before.
 
 ## Relevant Files
 
@@ -239,3 +240,7 @@ as untrusted text: capped, and shown with `toast`'s text only.
 - `devc/README.md` — devc web git paragraph; `--desktop-channel` paragraph.
 - `devc-bridge/README.md` — § Publishing a branch (`gh-push`).
 - `devc-desktop/README.md` — the "page can only ask" passage.
+
+## Outcome
+
+Built in 12f5e0c (2026-11-05): a repo card's menu gets Push, which runs `devc-bridge gh-push --repo <target>` in the container with no confirmation while the container's `gh-push` grant covers the checked-out branch; e63942c made `↑N` the same action. `deno task check` passed; `deno task test` passed on 2026-12-12 (1312 passed, 0 failed). Push has been used since (the 2026-12-02 fixes dcff0c4 and 571fb86 came from it), but the manual checks on a granted container's pinned branch were not recorded and are deferred.

@@ -15,7 +15,7 @@ Changed 2026-11-01: this plan used to add a `LocalDiffRef` and a `local-diff` ti
 the `diff` tile and `DiffRef`, and the non-PR path `devc-web-commit-diffs` builds, so tile handling
 isn't written twice. "Local diff tile" below means a diff tile whose source is `'changes'`.
 
-Changed 2026-11-04: [devc-web-uncommitted-files](devc-web-uncommitted-files.md) builds the
+Changed 2026-11-04: [devc-web-uncommitted-files](archived/devc-web-uncommitted-files.md) builds the
 `'changes'` source first, for `changes: 'HEAD'` only: `DiffRef.changes`, `diffSource`'s
 `'changes'`, the tile's loading, title, Whole file and a 15 s self-reload (which
 replaces the reload-on-change below: there is no file-change signal to reuse), and the

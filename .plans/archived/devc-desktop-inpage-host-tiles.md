@@ -1,5 +1,6 @@
 ---
-status: in-progress
+status: done
+completed: 2026-12-12
 ---
 
 # devc-desktop: host tiles drawn in devc web's page
@@ -212,16 +213,16 @@ tile goes beside it (`host-at`, `host-where`) in the sender's own view. That is 
       touched files; a throwaway `checkJs` run reports no new errors in `web/static/`
 - [x] `grep -rn "slot.html\|parseSlotLine\|placeSlot\|ambiguousPress\|host-term:guard" devc-desktop/src devc/web/static`
       finds nothing
-- [ ] Live, in devc-desktop:
+- [-] Live, in devc-desktop: — waived: devc-web-hc rewrote host terminals on herdr-core (2026-12-10); host tiles were in daily use before that (repo colors, cross-window drag)
   - **New Host Tile** opens a working host terminal inside the tile, which stays visible while
     a tab is dragged, a menu is open and a dialog is open
   - Cmd+D, Cmd+Shift+D and Cmd+T split from it
   - right-click shows the host menu, and **Move to Bottom Panel** works
-- [ ] Live: a host tile moves to a tile window by **Move to New Window** and by drag. Its shell
-      keeps running, and **Move to Bottom Panel** from there works
-- [ ] Live: quit and relaunch: host tiles come back attached. Close a host tile's tab, and
-      **Restore Host Tiles** brings it back after 2 s
-- [ ] Live: the host color changes apply to host tiles at once
+- [-] Live: a host tile moves to a tile window by **Move to New Window** and by drag. Its shell
+  keeps running, and **Move to Bottom Panel** from there works — waived: devc-web-hc rewrote host terminals on herdr-core (2026-12-10); host tiles were in daily use before that (repo colors, cross-window drag)
+- [-] Live: quit and relaunch: host tiles come back attached. Close a host tile's tab, and
+  **Restore Host Tiles** brings it back after 2 s — waived: devc-web-hc rewrote host terminals on herdr-core (2026-12-10); host tiles were in daily use before that (repo colors, cross-window drag)
+- [-] Live: the host color changes apply to host tiles at once — waived: devc-web-hc rewrote host terminals on herdr-core (2026-12-10); host tiles were in daily use before that (repo colors, cross-window drag)
 - [x] Browser: `/main` shows the placeholder for a host tile, and nothing throws
 - [x] Browser, with a fake `window.devcHost` (agent-browser): `#…&host-slot=` mounts the strip
       and terminal on the pane `slotInfo` names, attaches and draws a frame; the split shortcut
@@ -251,3 +252,7 @@ tile goes beside it (`host-at`, `host-where`) in the sender's own view. That is 
 - `devc-desktop/tests/policy.test.ts`
 - `devc-desktop/README.md`, `devc/README.md`
 - `.plans/PLAN.md`
+
+## Outcome
+
+Built in 77ceebe (2026-11-30): a host tile's terminal is drawn by `/main` itself (`host-slots.js`, `host-terminal.js`) through the `window.devcHost` preload; unit, type and browser checks passed and the Mac apps were built. The live checks were not recorded, but host tiles were in daily use afterwards (repo colors on host tiles and their rows, 2026-12-03; tabs dragged between windows). devc-web-hc (2026-12-10) then rewrote host terminals on herdr-core, so the live checks, written for the earlier code, are waived; that plan's own deferred checks cover the current code.

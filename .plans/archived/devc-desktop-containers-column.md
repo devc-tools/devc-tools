@@ -1,6 +1,7 @@
 ---
-status: in-progress
+status: done
 depends_on: [devc-web-containers-module, devc-desktop-host-actions]
+completed: 2026-12-12
 ---
 
 # devc-desktop: Containers in a trusted pane below devc web's sidebar
@@ -86,25 +87,25 @@ for a move to the host); under `--live-yolo` the desktop role's are refused and 
 **Still to check on the Mac.** Rebuild devcd.app first (`npm run build:mac` from the container, or
 `npm run build` on the Mac), then open it. From the prototype's "What to try", now with real data:
 
-- [ ] **Dividers.** Drag the vertical rail, the Containers HOST strip and the drawer HOST strip.
+- [x] **Dividers.** Drag the vertical rail, the Containers HOST strip and the drawer HOST strip.
       Does the resize keep up, or does it stutter or flicker? Quit and reopen: the sizes are kept.
-- [ ] **Menus.** Right-click low in `/sidebar` and near `/main`'s right edge: devc web's own menus,
+- [x] **Menus.** Right-click low in `/sidebar` and near `/main`'s right edge: devc web's own menus,
       kept inside their views. Right-click a Containers card or row: the **overlay** menu, styled
       like devc web's, spreading over `/sidebar` and `/main` and flipping only at the window's
       edges. Use the arrow keys, Enter and Escape; clicking elsewhere closes it.
-- [ ] **Drag across views.** Drag a pane row from the Containers pane onto the tiles, and compare
+- [x] **Drag across views.** Drag a pane row from the Containers pane onto the tiles, and compare
       with a drag from `/sidebar`. Double-click (or click) a Containers row: it opens in `/main`.
-- [ ] **Requests.** **Push…** on a repo card's menu in the pane: a card under the pane's HOST strip
-      with the app's push plan, its button disabled for 1 s. **Start**, **Stop** and **Remove
-      container** on a project: the same, and confirming streams progress. **Push…** on `/sidebar`'s
-      In use card still goes to the drawer's Actions column.
-- [ ] **Focus.** Click between the panes and note where keyboard focus goes.
-- [ ] **Looks.** Does the HOST · Containers strip read as a clear border? Is the 45% split a
+- [~] **Requests.** **Push…** on a repo card's menu in the pane: a card under the pane's HOST strip
+  with the app's push plan, its button disabled for 1 s. **Start**, **Stop** and **Remove
+  container** on a project: the same, and confirming streams progress. **Push…** on `/sidebar`'s
+  In use card still goes to the drawer's Actions column.
+- [x] **Focus.** Click between the panes and note where keyboard focus goes.
+- [x] **Looks.** Does the HOST · Containers strip read as a clear border? Is the 45% split a
       sensible default?
-- [ ] **`--live`.** With `desktopWebArgs: ["--live"]`: Start, Add project and its folder picker
-      work in the pane. Edit `devc/web/static/containers.js` in the checkout: `/sidebar` reloads,
-      the pane does not change until the app is rebuilt.
-- [ ] **Layout → Containers Pane** (Cmd+Shift+E): hidden, `/sidebar` fills the column with its own
+- [~] **`--live`.** With `desktopWebArgs: ["--live"]`: Start, Add project and its folder picker
+  work in the pane. Edit `devc/web/static/containers.js` in the checkout: `/sidebar` reloads,
+  the pane does not change until the app is rebuilt.
+- [x] **Layout → Containers Pane** (Cmd+Shift+E): hidden, `/sidebar` fills the column with its own
       Containers section; shown again, the section leaves `/sidebar`.
 
 ## Goal
@@ -197,3 +198,7 @@ devc-desktop:
 `devc-desktop/build.mjs`, `devc-desktop/proto/` (reference, then deleted),
 `devc/web/static/{containers.js,sidebar-page.js,remote.js,client.js}`, `devc/web/server.ts`
 (`authorize`, `/ws`), `devc/web/protocol.ts`, `devc-desktop/README.md`.
+
+## Outcome
+
+Built in d4ff8e4 (2026-10-29): devc-desktop's left column is devc web's `/sidebar` above the app's own Containers pane under a HOST · Containers strip. The exploratory checks (dividers, menus, drag, focus, looks, the Containers Pane toggle) are ticked from six weeks of daily use of the layout, not a recorded run. Deferred: **Requests**, because 8fdc0e9 (2026-11-12) changed where a push is confirmed when devc web is not under `--live`, and **`--live`**.

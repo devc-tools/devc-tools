@@ -1,5 +1,6 @@
 ---
-status: in-progress
+status: done
+completed: 2026-12-12
 ---
 
 # devc-web-screenshots — give an agent a screenshot from devc web
@@ -208,22 +209,22 @@ attached one at a time, in order (one `call({type: 'attach_image', …})` each).
 - [x] `web_input_test.ts`: `pastePaths(['/a/b.png'])` is `'\x1b[200~/a/b.png\x1b[201~'`;
       `pastePaths(['/a/b.png', "/x y/it's.png"])` is
       `'\x1b[200~/a/b.png \'/x y/it\'\\\'\'s.png\'\x1b[201~'`
-- [ ] Manual, Chrome, a container project with Claude Code in a pane (the checked items ran in
-      devc-desktop, whose views are Chromium):
+- [~] Manual, Chrome, a container project with Claude Code in a pane (the checked items ran in
+  devc-desktop, whose views are Chromium):
   - [x] Copy a screenshot (macOS Cmd+Ctrl+Shift+4, or Windows Win+Shift+S) and Cmd/Ctrl+V in
         the pane: `[Image #1]` appears, and the file exists under `~/.cache/devc/images/` in the
         container with mode `600`
-  - [ ] Copy cells from a spreadsheet and paste: the text is pasted, no image is attached
+  - [~] Copy cells from a spreadsheet and paste: the text is pasted, no image is attached
   - [x] Drop two PNGs and a `.txt` on the pane: two images are attached in one paste, and one
         "Skipped 1 file" toast shows
   - [x] Drag a tile's tab across the pane onto another stack: the layout drag still works, and
         the pane shows no drop highlight
   - [x] Ask Claude Code what the attached image shows: it describes it
-- [ ] Manual, a host project (this machine): paste an image; the file is under the host's
-      `~/.cache/devc/images/`
+- [~] Manual, a host project (this machine): paste an image; the file is under the host's
+  `~/.cache/devc/images/`
 - [x] Manual, devc-desktop: a screenshot pasted from the OS tool and a dropped PNG are both
       attached
-- [ ] Manual, Firefox: paste and drop work
+- [~] Manual, Firefox: paste and drop work
 
 ## Relevant Files
 
@@ -243,3 +244,7 @@ attached one at a time, in order (one `call({type: 'attach_image', …})` each).
 - `devc/tests/web_host_env_test.ts`
 - `devc/tests/web_server_test.ts`
 - `devc/tests/web_input_test.ts`
+
+## Outcome
+
+Built in 4aad43a (2026-10-29): paste an image into a terminal, or drop image files on it, and devc web writes each file and gives the agent its path. The checks in devc-desktop were run and recorded (209b392). Deferred: pasting spreadsheet cells, pasting into a host project, and Firefox.

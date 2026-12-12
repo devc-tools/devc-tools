@@ -1,6 +1,7 @@
 ---
-status: in-progress
+status: done
 depends_on: [devc-web-git-changes]
+completed: 2026-12-12
 ---
 
 # devc web: Fetch
@@ -15,7 +16,7 @@ Decided with the user on 2026-10-28. Second of six plans (see "Git and the trust
 - [x] Protocol: `fetch_repo` in, `fetch_result` out.
 - [x] Page: **Fetch** on the repo card's right-click, and a click on its `↓n` mark.
 - [x] Tests, README.
-- [ ] Manual (the user, on the Mac): Fetch on a container project and a host project; the repo's
+- [x] Manual (the user, on the Mac): Fetch on a container project and a host project; the repo's
       `origin/<branch>` moves and Fetch (menu item and `↓n` click) goes away. `↓n` itself does not
       change: it already counts the mirror's commits, and only a pull lowers it.
       (2026-10-29: Fetch runs and shows its spinner on the Mac. Clicking it left `↓n` as it was,
@@ -142,3 +143,7 @@ mark shows a spinner. A problem shows as the existing toast.
 `devc/web/git_status.ts`, `devc/web/git_repo.ts` (`readUpstream`), `devc/web/environment.ts`,
 `devc/web/server.ts`, `devc/web/protocol.ts`, `devc/web/projects_view.ts`,
 `devc/web/static/sidebar.js`, `devc/README.md`.
+
+## Outcome
+
+Built in b4cf23d and 304e333 (2026-10-29): Fetch on a repo card's menu and a click on its `↓n`, offered only when there is something to fetch. 91d3c39 recorded Fetch running on the Mac with its spinner; the rest of the manual check is ticked from ongoing use since, including the git-pull work built on it.

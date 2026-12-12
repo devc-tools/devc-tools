@@ -2,8 +2,84 @@
 
 # Deferred checks
 
-Every `[~]` item, newest plan first: 278 in 79 plans. Run them, then tick
+Every `[~]` item, newest plan first: 314 in 87 plans. Run them, then tick
 `[x]` in the plan, or waive with `[-] … — waived: reason`.
+
+### [bridge-task-add](archived/bridge-task-add.md) — 2026-12-12
+
+How to run them: [bridge-task-add](archived/bridge-task-add.md#validation).
+
+- Manual: restart the bridge, run `devc up --bridge-allow gh,task-add` on a GitHub repo, then
+
+### [devc-desktop-containers-column](archived/devc-desktop-containers-column.md) — 2026-12-12
+
+How to run them: [devc-desktop-containers-column](archived/devc-desktop-containers-column.md#validation).
+
+- **Requests.** **Push…** on a repo card's menu in the pane: a card under the pane's HOST strip
+- **`--live`.** With `desktopWebArgs: ["--live"]`: Start, Add project and its folder picker
+
+### [devc-desktop-host-actions](archived/devc-desktop-host-actions.md) — 2026-12-12
+
+How to run them: [devc-desktop-host-actions](archived/devc-desktop-host-actions.md#validation).
+
+- **Start** on a stopped container: the toast says `asked devc-desktop…`. The drawer stays shut
+- **Push…** on a container repo's card menu: the card shows branch → remote, the SHA and the
+- With `desktopDevc: "devc2"`, the push card says devc runs from the checkout.
+- A hostile page: in devc web's developer tools, send `request_push` every 100 ms. Within 10 s
+
+### [devc-web-git-pull](archived/devc-web-git-pull.md) — 2026-12-12
+
+How to run them: [devc-web-git-pull](archived/devc-web-git-pull.md#validation).
+
+- Manual (the user): the states and clicks under Validation, on a container project and a
+- Manual, on a container project and a host project, with a second clone pushing to the same
+- Push 2 from the other clone. Within 5 min (or after a `devc web` restart), the card shows
+- Click `↓2`: the mark clears (a level repo shows no mark since 0454952; it showed `✓`
+- With an agent mid-turn in the project, Pull toasts `Pull failed: an agent is working in
+- With a local commit (`↑1 ↓1`), the `↓1` is not clickable and the menu has no Pull.
+- Under `--live`, Pull works the same.
+
+### [devc-web-granted-push](archived/devc-web-granted-push.md) — 2026-12-12
+
+How to run them: [devc-web-granted-push](archived/devc-web-granted-push.md#validation).
+
+- Manual (the user): the Validation states, against a real container and GitHub repo.
+- Manual (the user), a container with `devc up --bridge-allow gh-push` on a non-default pinned
+- Commit in the container. **Push** shows with no devc-desktop. Clicking it shows the spinner,
+- Click again → `up to date: …`.
+- Check out another branch in the container: **Push** goes away within one git-watch refresh.
+- Commit a change under `.github/workflows/` on the pinned branch. **Push** fails with
+- A container without the grant: no **Push**, and **Push…** works as before.
+
+### [devc-web-light-mode](archived/devc-web-light-mode.md) — 2026-12-12
+
+How to run them: [devc-web-light-mode](archived/devc-web-light-mode.md#validation).
+
+- Validation (below)
+- Browser, no devc-desktop: devc web in Chromium with DevTools' **Emulate CSS media feature
+- **Not run** (no Docker here, so devc-desktop's devc web cannot start): Linux, real app under Xvfb (as devc-ui-themes, through a temporary key since the menu bar is
+- The Mac apps built (`npm run build:mac`: done, `dist/mac/devcd.app` and
+
+### [devc-web-push-arrow](archived/devc-web-push-arrow.md) — 2026-12-12
+
+How to run them: [devc-web-push-arrow](archived/devc-web-push-arrow.md#validation).
+
+- Manual (the user): the Validation states.
+- Manual (the user):
+- Granted container, pinned branch with no upstream: `↑N` shows after a commit. A click
+- Same container, a commit under `.github/workflows/`, inside devc-desktop: clicking `↑N`
+- No grant, inside devc-desktop: `↑N` click and menu Push both open the drawer's push card.
+- No grant, plain browser: `↑N` is not clickable, its tooltip gives the reason, and the menu
+- **Commits** button opens the section; `↑N` never does.
+
+### [devc-web-screenshots](archived/devc-web-screenshots.md) — 2026-12-12
+
+How to run them: [devc-web-screenshots](archived/devc-web-screenshots.md#validation).
+
+- Manual, Chrome, a container project with Claude Code in a pane (the checked items ran in
+- Copy cells from a spreadsheet and paste: the text is pasted, no image is attached
+- Manual, a host project (this machine): paste an image; the file is under the host's
+- Manual, Firefox: paste and drop work
 
 ### [devc-sbx-json-surface](archived/devc-sbx-json-surface.md) — 2026-12-11
 

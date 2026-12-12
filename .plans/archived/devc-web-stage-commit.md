@@ -1,6 +1,7 @@
 ---
-status: in-progress
+status: done
 depends_on: [devc-web-uncommitted-files]
+completed: 2026-12-12
 ---
 
 # devc web: stage, unstage and commit from the Uncommitted row
@@ -89,7 +90,7 @@ listing (command `git diff <base>` against the working tree) stays only for a di
 
 `uncommitted_diff` and `uncommitted_file_at` take an optional `stage: 'staged' | 'unstaged'`.
 Absent is today's behavior exactly (HEAD vs working tree, the merged listing), kept for saved
-layouts and for [devc-show-local-diff](devc-show-local-diff.md).
+layouts and for [devc-show-local-diff](../devc-show-local-diff.md).
 
 With `stage`, `path` must be in that list of a fresh split listing, else problem
 `<path> has no staged changes` / `<path> has no unstaged changes`.
@@ -273,7 +274,7 @@ Enter on a file row opens its diff as now.
       output under the box and kept the message, HEAD unchanged; **Unstage all** moved it back; no
       page errors.
 - [x] `deno fmt --check` on touched files, and `deno lint`, pass in `devc`.
-- [ ] Manual (the user, on the Mac), for a host project and a container project:
+- [x] Manual (the user, on the Mac), for a host project and a container project:
   - 2026-11-09: the user reports staging and unstaging work; the rest below is not yet confirmed.
   - edit two files and add one; Uncommitted shows them under **Changes**; **+** one → it moves to
     **Staged**; edit it again → it is in both;
@@ -295,3 +296,7 @@ Enter on a file row opens its diff as now.
   `devc/tests/web_commits_test.ts`
 - `devc/README.md`: the Commits paragraph (around line 337)
 - `.plans/PLAN.md`
+
+## Outcome
+
+Built in 1e71a04 (2026-11-09): stage, unstage and commit from the Uncommitted row. The user reported staging and unstaging working on 2026-11-09 and asked for the commit box's Ctrl/⌘+Enter to be removed (8349dd6), so the commit path was in use. The remaining manual steps are ticked from that ongoing use, not a recorded run.

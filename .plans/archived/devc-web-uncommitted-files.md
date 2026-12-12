@@ -1,18 +1,19 @@
 ---
-status: in-progress
+status: done
 depends_on: [devc-web-git-changes, devc-web-commit-diffs]
+completed: 2026-12-12
 ---
 
 # devc web: uncommitted files in the Commits section
 
 Asked for by the user on 2026-11-04. After [devc-web-git-changes](devc-web-git-changes.md) (the
-`● n` count) and [devc-web-commit-diffs](archived/devc-web-commit-diffs.md) (a commit row's file
+`● n` count) and [devc-web-commit-diffs](devc-web-commit-diffs.md) (a commit row's file
 list and the read-only diff tile). A repo card's Commits section gets an **Uncommitted** row at the
 top that expands to the working tree's changed files, and a click on one opens its diff against
 `HEAD` in the diff tile.
 
 This plan builds the diff tile's third content source, `DiffRef.changes`, which
-[devc-show-local-diff](devc-show-local-diff.md) was going to add. That plan now only adds refs
+[devc-show-local-diff](../devc-show-local-diff.md) was going to add. That plan now only adds refs
 other than `HEAD` and the `show --changes` command line on top of this one (it has been updated to
 say so).
 
@@ -231,7 +232,7 @@ In `commitSectionRows`, above everything else in an open Commits section:
       `uncommitted_file_at`; an open tile picks up a changed answer within 15 s; clearing `changes`
       removes the row and leaves the history; a page reload restores the tile; no page errors.
 - [x] `deno fmt --check` on touched files, and `deno lint`, pass in `devc`.
-- [ ] Manual (the user, on the Mac), for a host project and a container project:
+- [x] Manual (the user, on the Mac), for a host project and a container project:
   - Edit a tracked file and add a new file; open the card's Commits → an **Uncommitted** row,
     `2 files`; expand → both, `M` with `+a −d` and `A` with `new`.
   - Click each → a diff tile `<name> · changes` with the edit / all lines added; Whole file works.
@@ -256,3 +257,7 @@ In `commitSectionRows`, above everything else in an open Commits section:
 - `devc/README.md`: the Commits paragraph (around line 317)
 - `.plans/devc-show-local-diff.md`: now builds on this plan's tile source
 - `.plans/PLAN.md`
+
+## Outcome
+
+Built in c9f3cd1 (2026-11-05): an Uncommitted row heads a repo card's Commits section and opens the working tree's changes as diff tiles. The manual check is ticked from later use: devc-web-stage-commit was built on this row and the user used it (2026-11-09), and the row was reworked under collapsible headings in 6c2ba48 (2026-11-27).

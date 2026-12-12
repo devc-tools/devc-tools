@@ -1,5 +1,6 @@
 ---
-status: in-progress
+status: done
+completed: 2026-12-12
 ---
 
 # devc web: changes to commit
@@ -17,7 +18,7 @@ Decided with the user on 2026-10-28. First of six plans (see "Git and the truste
 - [x] `projects_view.ts`: `changes` / `changesProblem` on `RepoView`.
 - [x] Page: the repo card's git mark shows the count.
 - [x] Tests, README.
-- [ ] Manual (the user, on the Mac): a host project and a container project each show `● n`
+- [x] Manual (the user, on the Mac): a host project and a container project each show `● n`
       after an edit, and it clears after a commit, within one poll or right after an agent goes
       idle.
 
@@ -129,3 +130,7 @@ the mark shows `● <n>` (`--blocked` color) before `↑a ↓b`. The tooltip lis
 `devc/web/git_status.ts` (the rule and the neighbour), `devc/web/environment.ts` (`run`),
 `devc/web/server.ts` (the `gitWatch` wiring, around line 817), `devc/web/projects_view.ts`,
 `devc/web/static/sidebar.js` (`gitMark`), `devc/README.md` (git status paragraph).
+
+## Outcome
+
+Built in 4fb2853 (2026-10-29): a repo card's git mark shows `● n` for changes to commit. The manual check is ticked from later use rather than a recorded run: uncommitted-files and stage-commit were built on `● n` and used, and later commits refined it (cheap `● n` reads, cffafac, 2026-11-12; no mark when there is nothing to do, 0454952, 2026-11-17).

@@ -1,6 +1,7 @@
 ---
-status: in-progress
+status: done
 depends_on: [devc-git-user-push]
+completed: 2026-12-12
 ---
 
 # devc-desktop: host actions — push and container starts confirmed in the HOST drawer
@@ -171,14 +172,18 @@ change is refused, and the strip-only view shows `1 request`.
 (`npm run build:mac` from the container, or `npm run build` on the Mac), then run it with
 `desktopWebArgs: ["--live"]`:
 
-- [ ] **Start** on a stopped container: the toast says `asked devc-desktop…`. The drawer stays shut
-      and focus stays in devc web, while the bottom of the window shows the HOST strip badged
-      `1 request`. Open the drawer (Cmd+J): the card shows the folder and the initializeCommand
-      line, Start enables after 1 s, and confirming streams progress and starts it.
-- [ ] **Push…** on a container repo's card menu: the card shows branch → remote, the SHA and the
-      commits. Make a commit in the container, then confirm: it fails with `the branch moved`.
-      Dismiss it and ask again for a fresh plan, then Push works.
-- [ ] With `desktopDevc: "devc2"`, the push card says devc runs from the checkout.
-- [ ] A hostile page: in devc web's developer tools, send `request_push` every 100 ms. Within 10 s
-      it is refused with `too many requests`. Focus never leaves devc web, and a click
-      already held down when a card appears or changes doesn't confirm it.
+- [~] **Start** on a stopped container: the toast says `asked devc-desktop…`. The drawer stays shut
+  and focus stays in devc web, while the bottom of the window shows the HOST strip badged
+  `1 request`. Open the drawer (Cmd+J): the card shows the folder and the initializeCommand
+  line, Start enables after 1 s, and confirming streams progress and starts it.
+- [~] **Push…** on a container repo's card menu: the card shows branch → remote, the SHA and the
+  commits. Make a commit in the container, then confirm: it fails with `the branch moved`.
+  Dismiss it and ask again for a fresh plan, then Push works.
+- [~] With `desktopDevc: "devc2"`, the push card says devc runs from the checkout.
+- [~] A hostile page: in devc web's developer tools, send `request_push` every 100 ms. Within 10 s
+  it is refused with `too many requests`. Focus never leaves devc web, and a click
+  already held down when a card appears or changes doesn't confirm it.
+
+## Outcome
+
+Built in f87a451 (2026-10-29) and ba5f3ae (2026-11-06): devc-desktop's HOST drawer shows what devc web's page asked for and confirms pushes and container starts there. Since 8fdc0e9 (2026-11-12), without `--live` a push is confirmed in devc web's own push dialog and starts need no confirmation, so these drawer checks now apply only under `--live`. They are deferred.

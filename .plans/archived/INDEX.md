@@ -2,9 +2,24 @@
 
 # Done plans
 
-Every done plan, newest first (183). Archived plans are history, not current
+Every done plan, newest first (198). Archived plans are history, not current
 behavior. Open work: [../PLAN.md](../PLAN.md).
 
+- 2026-12-12 [bridge-task-add](bridge-task-add.md) — agents add tasks to devc web's task list (1 deferred)
+- 2026-12-12 [devc-desktop-containers-column](devc-desktop-containers-column.md) — devc-desktop: Containers in a trusted pane below devc web's sidebar (2 deferred)
+- 2026-12-12 [devc-desktop-host-actions](devc-desktop-host-actions.md) — devc-desktop: host actions — push and container starts confirmed in the HOST drawer (4 deferred)
+- 2026-12-12 [devc-desktop-inpage-host-tiles](devc-desktop-inpage-host-tiles.md) — devc-desktop: host tiles drawn in devc web's page
+- 2026-12-12 [devc-web-git-changes](devc-web-git-changes.md) — devc web: changes to commit
+- 2026-12-12 [devc-web-git-fetch](devc-web-git-fetch.md) — devc web: Fetch
+- 2026-12-12 [devc-web-git-pull](devc-web-git-pull.md) — devc web: fast-forward Pull, and a faded mark for commits not yet fetched (7 deferred)
+- 2026-12-12 [devc-web-granted-push](devc-web-granted-push.md) — devc web: Push with no confirmation, under the container's own `gh-push` grant (7 deferred)
+- 2026-12-12 [devc-web-herdr-workspaces](devc-web-herdr-workspaces.md) — devc web: one Herdr workspace per repo
+- 2026-12-12 [devc-web-host-environments](devc-web-host-environments.md) — devc web: environments — devcontainers and this machine
+- 2026-12-12 [devc-web-light-mode](devc-web-light-mode.md) — devc web light mode — light palettes for every theme; follows the OS, View → Appearance in the app (4 deferred)
+- 2026-12-12 [devc-web-push-arrow](devc-web-push-arrow.md) — devc web: one Push — the ↑N mark and the menu item are the same action (7 deferred)
+- 2026-12-12 [devc-web-screenshots](devc-web-screenshots.md) — give an agent a screenshot from devc web (4 deferred)
+- 2026-12-12 [devc-web-stage-commit](devc-web-stage-commit.md) — devc web: stage, unstage and commit from the Uncommitted row
+- 2026-12-12 [devc-web-uncommitted-files](devc-web-uncommitted-files.md) — devc web: uncommitted files in the Commits section
 - 2026-12-11 [devc-sbx-json-surface](devc-sbx-json-surface.md) — `ls --json` and `connection`, for programs that drive devc-sbx (2 deferred)
 - 2026-12-11 [devc-web-sandboxes](devc-web-sandboxes.md) — devc-sbx sandboxes as a devc web environment kind
 - 2026-12-10 [devc-sbx-github-profiles](devc-sbx-github-profiles.md) — named repo rule sets, and `owner/prefix*` repo keys

@@ -1,6 +1,7 @@
 ---
-status: in-progress
+status: done
 depends_on: [devc-web-git-fetch]
+completed: 2026-12-12
 ---
 
 # devc web: fast-forward Pull, and a faded mark for commits not yet fetched
@@ -24,8 +25,8 @@ successful fetch. This plan replaces `toFetch` with a count, and adds Pull.
 - [x] Page: split `↓` into a normal (pull) mark and a faded (fetch) mark; Pull in the repo card's
       menu and on a click of the normal `↓`; tooltips as below; collapsed rollup unchanged.
 - [x] Tests (unit, sidebar, protocol), README.
-- [ ] Manual (the user): the states and clicks under Validation, on a container project and a
-      host project.
+- [~] Manual (the user): the states and clicks under Validation, on a container project and a
+  host project.
 
 **2026-10-29:** implemented; everything but the manual check is done (`deno task check`, the
 full `deno task test`, `deno fmt --check`). Choices beyond the contracts:
@@ -236,17 +237,18 @@ with the same look as today. `sum` parses the digits of `+<n>` too.
       `↓1` gives a single `↓4`.
 - [x] Unit (`tests/web_server_test.ts`): `pull_repo` parses like `fetch_repo`, and rejects the
       same bad shapes with `bad_request`.
-- [ ] Manual, on a container project and a host project, with a second clone pushing to the same
-      branch:
-  - [ ] Push 2 from the other clone. Within 5 min (or after a `devc web` restart), the card shows
-        a faded `↓2` and the menu offers Fetch, not Pull. Click the faded `↓2`: it turns into a
-        normal `↓2`, and the menu now offers Pull, not Fetch.
-  - [ ] Click `↓2`: the mark goes to `✓`. `git log -1` in the repo shows the pushed commit, and
-        the files changed on disk.
-  - [ ] With an agent mid-turn in the project, Pull toasts `Pull failed: an agent is working in
-        this project: pull when it is idle`.
-  - [ ] With a local commit (`↑1 ↓1`), the `↓1` is not clickable and the menu has no Pull.
-  - [ ] Under `--live`, Pull works the same.
+- [~] Manual, on a container project and a host project, with a second clone pushing to the same
+  branch:
+  - [~] Push 2 from the other clone. Within 5 min (or after a `devc web` restart), the card shows
+    a faded `↓2` and the menu offers Fetch, not Pull. Click the faded `↓2`: it turns into a
+    normal `↓2`, and the menu now offers Pull, not Fetch.
+  - [~] Click `↓2`: the mark clears (a level repo shows no mark since 0454952; it showed `✓`
+    when this was written). `git log -1` in the repo shows the pushed commit, and the files
+    changed on disk.
+  - [~] With an agent mid-turn in the project, Pull toasts `Pull failed: an agent is working in
+    this project: pull when it is idle`.
+  - [~] With a local commit (`↑1 ↓1`), the `↓1` is not clickable and the menu has no Pull.
+  - [~] Under `--live`, Pull works the same.
 
 ## Relevant files
 
@@ -267,3 +269,7 @@ with the same look as today. `sum` parses the digits of `+<n>` too.
   `devc/tests/web_projects_test.ts` (its `GitStatus` literal)
 - `devc/README.md`: the repo card paragraph (↓ / faded ↓ / Pull)
 - `.plans/devc-web-git-fetch.md`: note that its `toFetch` was replaced here
+
+## Outcome
+
+Built in 79ab55a (2026-10-29): Pull from a repo card, and a faded `↓` for commits only the host's mirror has fetched; unit tests for `pull_repo` pass. The manual checks were not recorded and are deferred. One was reworded on 2026-12-12: since 0454952 a level repo shows no mark, not `✓`.

@@ -1,6 +1,7 @@
 ---
-status: in-progress
+status: done
 depends_on: [devc-web-granted-push]
+completed: 2026-12-12
 ---
 
 # devc web: one Push — the ↑N mark and the menu item are the same action
@@ -50,7 +51,7 @@ Decisions:
 - [x] Page: `↑N` clickable or read-only; one **Push** menu item; the toasts below.
 - [x] Tests (below).
 - [x] Docs: `devc/README.md`, `devc-desktop/README.md`, `devc-bridge/README.md`.
-- [ ] Manual (the user): the Validation states.
+- [~] Manual (the user): the Validation states.
 
 **2026-11-05:** implemented. Everything but the manual check is done: `deno task check`; the full
 `deno task test` (1026 passed, plus the one unrelated `devc-core/dist` failure); `deno fmt --check`
@@ -200,15 +201,15 @@ there as before (`not granted: …`). The page sends `request_push` for that rou
   - [x] Sidebar: `pushPull` with `upstream: null, ahead: 3` → one `↑3` mark; with `ahead: 0` →
         null. `repoGitItems` order `push`, `pull`, `fetch`.
 - [x] `deno fmt --check` on every touched file.
-- [ ] Manual (the user):
-  - [ ] Granted container, pinned branch with no upstream: `↑N` shows after a commit. A click
-        pushes with no confirmation, and `↑N` clears within ~15 s of the toast.
-  - [ ] Same container, a commit under `.github/workflows/`, inside devc-desktop: clicking `↑N`
-        shows `needs your confirmation in devc-desktop: …`, and the HOST drawer has the push card.
-  - [ ] No grant, inside devc-desktop: `↑N` click and menu Push both open the drawer's push card.
-  - [ ] No grant, plain browser: `↑N` is not clickable, its tooltip gives the reason, and the menu
-        has no Push.
-  - [ ] **Commits** button opens the section; `↑N` never does.
+- [~] Manual (the user):
+  - [~] Granted container, pinned branch with no upstream: `↑N` shows after a commit. A click
+    pushes with no confirmation, and `↑N` clears within ~15 s of the toast.
+  - [~] Same container, a commit under `.github/workflows/`, inside devc-desktop: clicking `↑N`
+    shows `needs your confirmation in devc-desktop: …`, and the HOST drawer has the push card.
+  - [~] No grant, inside devc-desktop: `↑N` click and menu Push both open the drawer's push card.
+  - [~] No grant, plain browser: `↑N` is not clickable, its tooltip gives the reason, and the menu
+    has no Push.
+  - [~] **Commits** button opens the section; `↑N` never does.
 
 ## Relevant Files
 
@@ -229,3 +230,7 @@ there as before (`not granted: …`). The page sends `request_push` for that rou
   escalated refusal), not a Push… item.
 - `devc-bridge/README.md` — § Publishing a branch: the devc web sentence (refusals escalate to
   devc-desktop).
+
+## Outcome
+
+Built in e63942c (2026-11-05): the repo card's `↑N` counts what a push would publish and is the same action as the menu's Push. Push has been used since: the confirmed-push and push-warning fixes of 2026-12-02 (dcff0c4, 571fb86) came from it. The manual checks, which need a granted container on a pinned branch, were not recorded and are deferred.
