@@ -1813,7 +1813,7 @@ function layoutHostTileRow(tile, active, depth) {
     h(
       'span',
       { class: 'label' },
-      rowIcon({ kind: 'terminal', agent: pane?.agent }),
+      rowIcon({ agent: pane?.agent }),
       label ? inUseLabel(label) : tile.title,
     ),
     rowTrail(
