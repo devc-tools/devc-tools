@@ -1334,13 +1334,18 @@ prints one `devc web:` line and shows none.
   commands run through `docker exec` as `devc-sbx connection` says, as
   `devc-sbx exec` does.
 - The repos are found **in the sandbox** (its workspace, and `/host` in volume
-  mode), and everything git — status, changes, commits, Fetch, Pull, Push — is
-  the sandbox's own git. A volume workspace has no host path: its repos show
+  mode), and everything git — status, changes, commits and their diffs, Fetch,
+  Pull, Push, **New worktree…** and **Delete worktree…** — is the sandbox's own
+  git. A new worktree goes to `<repo>.worktrees/<name>` in the sandbox (made on
+  the first one), offered when that is on the workspace mount. A volume workspace has no host path: its repos show
   under `/.devc-sbx/<name>/workspace`, a path that exists only in devc web.
 - GitHub only through the sandbox's proxy: the pull request runs the same
-  recipes in the sandbox with its `gh`, for repos its `services.github.repos`
-  lists, and **Push** is `git push` there; the proxy's rules decide. A commit's
-  files and diffs, and **New worktree…**, are not offered for sandbox repos.
+  recipes (`gh api` calls) in the sandbox with its `gh`, the New worktree
+  dialog's PRs and branches come from its `gh` and `git ls-remote`, and **Push**
+  is `git push` there. devc web grants and gates nothing: the proxy's rules
+  alone decide, and a refusal shows as the error.
+- An open file in a volume workspace is checked for changes every 5 s in the
+  sandbox (a host-mode one is watched on the host, as any folder).
 
 #### The host status strip and usage limits
 

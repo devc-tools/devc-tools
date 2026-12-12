@@ -10,7 +10,6 @@ import { parsePolicy } from '@devc-tools/core/bridge.ts';
 import {
   envPathUnder,
   findDevcSbx,
-  githubRepoListed,
   listEnvRepoFiles,
   parsePin,
   parseSandboxRepos,
@@ -69,7 +68,6 @@ const connectionJson = (over: Record<string, unknown> = {}) =>
     remoteUser: 'vscode',
     remoteWorkspaceFolder: '/workspaces',
     remoteEnv: { FOO: 'bar' },
-    githubRepos: ['acme/*', 'emeraldwalk/devc-tools'],
     ...over,
   });
 
@@ -108,13 +106,12 @@ Deno.test('parseSbxList: a version it does not know is a version error', () => {
   }
 });
 
-Deno.test('parseSbxConnection: what dockerExecArgv needs, and the GitHub repos', () => {
+Deno.test('parseSbxConnection: what dockerExecArgv needs', () => {
   const c = parseSbxConnection(connectionJson());
   assertEquals(c.containerId, ID);
   assertEquals(c.remoteUser, 'vscode');
   assertEquals(c.remoteWorkspaceFolder, '/workspaces');
   assertEquals(c.remoteEnv, { FOO: 'bar' });
-  assertEquals(c.githubRepos, ['acme/*', 'emeraldwalk/devc-tools']);
   // A damaged record: mode, home and folder null, as devc-sbx prints them.
   const d = parseSbxConnection(
     connectionJson({ mode: null, home: null, folder: null }),
@@ -129,16 +126,6 @@ Deno.test('parseSbxConnection: what dockerExecArgv needs, and the GitHub repos',
     }
     assert(threw, JSON.stringify(bad));
   }
-});
-
-Deno.test('githubRepoListed: exact names and owner/<prefix>* patterns, any case', () => {
-  const entries = ['acme/*', 'Emeraldwalk/devc-tools', 'o/app-*'];
-  assert(githubRepoListed('acme/anything', entries));
-  assert(githubRepoListed('emeraldwalk/DEVC-tools', entries));
-  assert(githubRepoListed('o/app-web', entries));
-  assert(!githubRepoListed('o/app', entries));
-  assert(!githubRepoListed('emeraldwalk/other', entries));
-  assert(!githubRepoListed('acme/x', []));
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -438,30 +425,28 @@ const HEAD_AND_CONFIG = (url: string) =>
   'ref: refs/heads/feat\n\0[core]\n\tbare = false\n[remote "origin"]\n\turl = ' +
   url + '\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n';
 
-Deno.test('parsePin: a listed GitHub repo is pinned with every PR grant; others say why', () => {
+Deno.test('parsePin: any GitHub repo is pinned with every PR grant (the proxy decides); others say why', () => {
   const ok = parsePin(
     HEAD_AND_CONFIG('https://github.com/acme/api.git'),
     '/workspaces/api',
-    ['acme/*'],
   );
   assert('line' in ok);
   assertEquals(ok.line.repo, '/workspaces/api');
   assertEquals(ok.line.target, '/workspaces/api');
   assertEquals(ok.line.branch, 'feat');
   assert(ok.line.grants.includes('gh-pr-read'));
-  const unlisted = parsePin(
+  const other = parsePin(
     HEAD_AND_CONFIG('https://github.com/other/api.git'),
     '/workspaces/api',
-    ['acme/*'],
   );
-  assert('problem' in unlisted && unlisted.problem.includes('other/api'));
+  // devc web gates no GitHub repo: the sandbox's proxy alone decides.
+  assert('line' in other);
   const gitlab = parsePin(
     HEAD_AND_CONFIG('https://gitlab.com/acme/api.git'),
     '/workspaces/api',
-    ['acme/*'],
   );
   assert('problem' in gitlab && gitlab.problem.includes('not a GitHub remote'));
-  const detached = parsePin(`${'a'.repeat(40)}\n\0`, '/w', ['acme/*']);
+  const detached = parsePin(`${'a'.repeat(40)}\n\0`, '/w');
   assert('problem' in detached && detached.problem.includes('detached'));
 });
 
@@ -474,10 +459,6 @@ Deno.test('sandboxPrBackend: writes the policy and recipe into the sandbox, then
   const runs: { x: EnvExec; input?: string }[] = [];
   const limited: EnvExec[] = [];
   const env = {
-    connection: () =>
-      Promise.resolve(
-        parseSbxConnection(connectionJson({ githubRepos: ['acme/api'] })),
-      ),
     pathOf: (folder: string) =>
       Promise.resolve(
         folder === '/Users/me/sbx/acme/mount/api' ? '/workspaces/api' : null,

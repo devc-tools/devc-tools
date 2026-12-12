@@ -236,8 +236,14 @@ server (`--live-yolo`, or an updated `devc`):
       files list from the host
 - [ ] Git: ↑↓ counts, changes to commit, the Commits section, Fetch and Pull, all by the
       sandbox's git (nothing appears under `~/.cache/devc/web/git` for a sandbox repo)
-- [ ] PR review of a repo listed in `services.github.repos` (an exact name and an `owner/*`
-      pattern) works; a repo not listed says it is not one of the sandbox's GitHub repos
+- [ ] PR review works for a repo the proxy allows; for one it doesn't, the review shows the
+      proxy's refusal (devc web itself offers every GitHub repo)
+- [ ] A commit's files and a file's diff open from the Commits section (volume mode too)
+- [ ] **New worktree…** on a repo inside the workspace: from an origin branch (tracks it), a PR
+      (its list comes from the sandbox's `gh`) and a local branch; the worktree shows as a card and
+      opens terminals; on a host-mode sandbox it also resolves on the host
+      (`git -C <home>/mount/<repo>.worktrees/<name> status`); **Delete worktree…** removes it
+- [ ] Volume mode: an open file tile follows a change made in the sandbox within ~5 s
 - [ ] Push of an allowed branch pushes; a push the proxy refuses (the default branch, a
       workflow change) shows the proxy's refusal as the Push error
 - [ ] **Stop sandbox…** runs `devc-sbx down <name>`; it shows as stopped; there is no Remove item

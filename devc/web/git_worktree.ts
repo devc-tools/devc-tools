@@ -122,7 +122,7 @@ export interface WorktreeDeps {
 const fail = (problem: string): Problem => ({ ok: false, problem });
 
 /** The first non-empty line of `text`, trimmed, or `''`. */
-function firstLine(text: string): string {
+export function firstLine(text: string): string {
   return text.split('\n').map((l) => l.trim()).find((l) => l) ?? '';
 }
 
@@ -244,7 +244,7 @@ async function layoutOf(
  * Runs `git <args>` in the environment at `cwd`; stdout as text, or why it failed. With
  * `timeoutMs`, under `runLimited` (killed past it).
  */
-async function envGit(
+export async function envGit(
   env: Pick<Environment, 'run' | 'runLimited'>,
   cwd: string,
   args: string[],
@@ -287,7 +287,7 @@ async function envGit(
 }
 
 /** The repo's local branches and those checked out in any of its worktrees, read in the environment. */
-async function localBranches(
+export async function localBranches(
   env: Pick<Environment, 'run' | 'runLimited'>,
   path: string,
 ): Promise<{ local: string[]; checkedOut: string[] } | Problem> {
@@ -310,7 +310,7 @@ async function localBranches(
 }
 
 /** `git version` in the environment, refused when older than {@link MIN_GIT}. */
-async function gitVersionProblem(
+export async function gitVersionProblem(
   env: Pick<Environment, 'run' | 'runLimited'>,
   path: string,
 ): Promise<Problem | null> {
@@ -618,7 +618,7 @@ export function worktreeBusy(folder: string): boolean {
 }
 
 /** Runs `f` holding `primary`'s lock, or refuses while another change holds it. */
-async function exclusive<T>(
+export async function exclusive<T>(
   primary: string,
   f: () => Promise<T | Problem>,
 ): Promise<T | Problem> {

@@ -70,6 +70,7 @@ import type {
   RunLimits,
   RunningSession,
 } from './environment.ts';
+import type { FileStamp, FileWatchOps } from './file_watch.ts';
 import type { MountedRepo } from './git_repo.ts';
 import type { HostShell } from './env_host.ts';
 import { startInDevcd } from './host_starts.ts';
@@ -112,8 +113,6 @@ export interface SbxConnection extends ContainerInfo {
   mode: 'host' | 'volume' | null;
   home: string | null;
   folder: string | null;
-  /** `services.github.repos` keys the running proxy has rules for: `owner/name` or `owner/<prefix>*`. */
-  githubRepos: string[];
 }
 
 /** A problem with a devc-sbx document, or with running devc-sbx. */
@@ -196,7 +195,6 @@ export function parseSbxConnection(text: string): SbxConnection {
   for (const [k, v] of Object.entries(env)) {
     if (isStr(v)) remoteEnv[k] = v;
   }
-  const repos = Array.isArray(doc.githubRepos) ? doc.githubRepos : [];
   return {
     name: doc.name,
     mode: doc.mode === 'host' || doc.mode === 'volume' ? doc.mode : null,
@@ -206,31 +204,12 @@ export function parseSbxConnection(text: string): SbxConnection {
     remoteUser: doc.remoteUser,
     remoteWorkspaceFolder: doc.remoteWorkspaceFolder,
     remoteEnv,
-    githubRepos: repos.filter(isStr),
   };
 }
 
 /** devc-sbx's sandbox names: lowercase letters, digits, `.`, `_` and `-`. */
 function validName(name: string): boolean {
   return /^[a-z0-9][a-z0-9._-]*$/.test(name) && name.length <= 23;
-}
-
-/**
- * Whether the proxy has rules for GitHub repo `repo` (`owner/name`): some `githubRepos` entry,
- * compared case-insensitively, equals it, or ends in `*` and `repo` starts with what is before
- * the `*` (devc-sbx-json-surface's rule).
- */
-export function githubRepoListed(
-  repo: string,
-  entries: readonly string[],
-): boolean {
-  const name = repo.toLowerCase();
-  return entries.some((e) => {
-    const entry = e.toLowerCase();
-    return entry.endsWith('*')
-      ? name.startsWith(entry.slice(0, -1))
-      : entry === name;
-  });
 }
 
 /** A sandbox's environment id: `sbx-<name>`, the same across its rebuilds. */
@@ -248,7 +227,15 @@ export function sandboxMachineName(name: string): string {
  * host (devc web never reads it there), unique per sandbox.
  */
 export function sandboxVolumeFolder(name: string): string {
-  return `/.devc-sbx/${name}/workspace`;
+  return `${SANDBOX_VOLUME_ROOT}${name}/workspace`;
+}
+
+/** What every {@link sandboxVolumeFolder} starts with. */
+export const SANDBOX_VOLUME_ROOT = '/.devc-sbx/';
+
+/** Whether host folder `folder` is one only a sandbox has (in a volume): the host can't read it. */
+export function onlyInSandbox(folder: string): boolean {
+  return folder.startsWith(SANDBOX_VOLUME_ROOT);
 }
 
 /**
@@ -493,8 +480,7 @@ export function parseSandboxRepos(
       worktreeOf: null,
       containerFolder: top.path,
       primaryFolder: hostOf(top.primary),
-      worktreesFolder: null,
-      worktreesProblem: null,
+      ...sandboxWorktreesState(top, mounts),
     });
     for (const wt of found.filter((f) => parentOf(f) === top).sort(order)) {
       out2.push({
@@ -508,6 +494,29 @@ export function parseSandboxRepos(
     }
   }
   return out2;
+}
+
+/**
+ * Whether a sandbox's primary repo at `path` offers **New worktree…**: its worktrees go to
+ * `<path>.worktrees` in the sandbox (made on the first one), which must be on the sandbox's
+ * workspace mount so they outlive a rebuild and, in host mode, show on the host.
+ */
+export function sandboxWorktreesState(
+  repo: { path: string; primary: string | null },
+  mounts: ContainerMount[],
+): { worktreesFolder: string | null; worktreesProblem: string | null } {
+  if (repo.primary !== repo.path) {
+    return { worktreesFolder: null, worktreesProblem: null };
+  }
+  const folder = containerToHostPath(`${repo.path}.worktrees`, mounts);
+  const name = repo.path.split('/').pop() ?? repo.path;
+  return folder === null
+    ? {
+      worktreesFolder: null,
+      worktreesProblem:
+        `${name}.worktrees would be outside the sandbox's workspace: move ${name} into a folder`,
+    }
+    : { worktreesFolder: folder, worktreesProblem: null };
 }
 
 /**
@@ -721,6 +730,93 @@ export function envPathUnder(root: string, rel: string): string | null {
     : root;
 }
 
+/** A file tile's file in a sandbox, as {@link FileWatchOps}' `real`: no host path starts with it. */
+const SANDBOX_FILE = 'sandbox:';
+
+/**
+ * Run as `sh -c STAT_SCRIPT stat <path>`: `<mtime seconds, fractional when stat can> <size>` of a
+ * regular file (following a symlink), exit 3 for anything else.
+ */
+export const STAT_SCRIPT = [
+  '[ -f "$1" ] || exit 3',
+  'stat -L -c "%.9Y %s" -- "$1" 2>/dev/null || stat -L -c "%Y %s" -- "$1"',
+].join('\n');
+
+/** {@link STAT_SCRIPT}'s output as a stamp, or null. */
+export function parseStat(out: string): FileStamp | null {
+  const m = /^(\d+(?:\.\d+)?) (\d+)\s*$/.exec(out);
+  return m ? { mtimeMs: Number(m[1]) * 1000, size: Number(m[2]) } : null;
+}
+
+/**
+ * {@link FileWatchOps} for file tiles: the files of a sandbox repo the host can't read (in a
+ * volume; `inSandbox(root)` gives its environment and path there) are stat'ed and read **in the
+ * sandbox**, as `read_file` reads them, and checked every sweep (there is no folder watch through
+ * `docker exec`); every other root goes to `host` (a host-mode sandbox's repo is a host folder, so
+ * the host's folder watch sees its changes at once).
+ */
+export function sandboxFileOps(
+  host: FileWatchOps,
+  inSandbox: (
+    root: string,
+  ) => { env: Pick<Environment, 'runLimited' | 'files'>; path: string } | null,
+): FileWatchOps {
+  /** The sandbox and path a `real` names, while its sandbox still has `root`. */
+  const parse = (real: string) => {
+    const rest = real.slice(SANDBOX_FILE.length);
+    const nul = rest.indexOf('\0');
+    const at = inSandbox(rest.slice(0, nul));
+    return at === null ? null : { env: at.env, path: rest.slice(nul + 1) };
+  };
+  return {
+    resolve(root, path) {
+      const at = inSandbox(root);
+      if (at === null) return host.resolve(root, path);
+      const p = envPathUnder(at.path, path);
+      return Promise.resolve(
+        p === null ? null : `${SANDBOX_FILE}${root}\0${p}`,
+      );
+    },
+    async stat(real) {
+      if (!real.startsWith(SANDBOX_FILE)) return await host.stat(real);
+      const at = parse(real);
+      if (at === null) return null;
+      try {
+        const r = await at.env.runLimited({
+          cmd: ['sh', '-c', STAT_SCRIPT, 'stat', at.path],
+          cwd: '/',
+        }, { timeoutMs: 15_000, maxOutput: 1024 });
+        return r.kind === 'exit' && r.code === 0 ? parseStat(r.stdout) : null;
+      } catch {
+        return null;
+      }
+    },
+    async hash(root, path) {
+      const at = inSandbox(root);
+      if (at === null) return await host.hash(root, path);
+      const p = envPathUnder(at.path, path);
+      if (p === null) return null;
+      try {
+        return (await at.env.files.read(p)).hash;
+      } catch {
+        return null;
+      }
+    },
+    watch(dir) {
+      if (!dir.startsWith(SANDBOX_FILE)) return host.watch(dir);
+      // Nothing to watch from here: the sweep compares each file's stamp. Ends when closed.
+      let close = () => {};
+      const closed = new Promise<IteratorResult<unknown>>((resolve) =>
+        close = () => resolve({ done: true, value: undefined })
+      );
+      return {
+        close: () => close(),
+        [Symbol.asyncIterator]: () => ({ next: () => closed }),
+      };
+    },
+  };
+}
+
 /** The most bytes `git ls-files` may print for a sandbox repo's file list. */
 const LS_FILES_MAX_OUTPUT = 16 * 1024 * 1024;
 
@@ -783,7 +879,6 @@ export const PIN_SCRIPT = [
 export function parsePin(
   out: string,
   path: string,
-  githubRepos: readonly string[],
 ): { line: PolicyLine } | { problem: string } {
   const nul = out.indexOf('\0');
   if (nul < 0) return { problem: 'could not read the repo' };
@@ -800,12 +895,6 @@ export function parsePin(
   if (enablesWorktreeConfig(config)) return { problem: WORKTREE_CONFIG_REASON };
   const repo = gitHubRepoOf(origin.url);
   if (repo === null) return { problem: `${origin.url} is not a GitHub remote` };
-  if (!githubRepoListed(repo, githubRepos)) {
-    return {
-      problem:
-        `${repo} is not one of this sandbox's GitHub repos (services.github.repos): its proxy would refuse it`,
-    };
-  }
   const tracking = parsePrHead(config, head.name, origin.url);
   if (!tracking.ok) return { problem: tracking.reason };
   return {
@@ -820,20 +909,24 @@ export function parsePin(
   };
 }
 
-/** Every PR capability: the proxy's `allow` groups decide what GitHub accepts. */
+/**
+ * Every PR capability. devc web gates nothing in a sandbox: its `gh` goes through the proxy, whose
+ * rules alone decide what GitHub accepts; a refusal comes back as the recipe's error.
+ */
 export const SANDBOX_PR_GRANTS: BridgeCapability[] = HOST_PR_GRANTS;
 
 /**
- * A sandbox's {@link PrBackend}: a repo is offered when its GitHub remote is one the sandbox's
- * proxy has rules for (`connection`'s `githubRepos`), with every PR capability; the `gh-pr-*`
- * recipes run **in the sandbox** with its own `gh`, from {@link SANDBOX_PR_DIR}, under a policy
- * written there before each run, as `pr_host.ts` does on the host. `pin` takes the repo's host
- * folder; its target is the repo's path in the sandbox.
+ * A sandbox's {@link PrBackend}: any repo with a GitHub `origin` is offered, with every PR
+ * capability, and the `gh-pr-*` recipes (`gh api` calls) run **in the sandbox** with its own `gh`,
+ * so through its proxy, which alone decides. The recipes never read the repo: they take its
+ * remote and branch from a pin file written to {@link SANDBOX_PR_DIR} before each run (the
+ * bridge's policy format, as `pr_host.ts` writes on the host); it grants nothing. `pin` takes the
+ * repo's host folder; its target is the repo's path in the sandbox.
  */
 export function sandboxPrBackend(opts: {
   env: Pick<
     SandboxEnvironment,
-    'run' | 'runLimited' | 'connection' | 'pathOf'
+    'run' | 'runLimited' | 'pathOf'
   >;
   builtins: () => Promise<string>;
 }): PrBackend {
@@ -841,7 +934,6 @@ export function sandboxPrBackend(opts: {
   const pinAt = async (
     path: string,
   ): Promise<{ line: PolicyLine } | { problem: string }> => {
-    const conn = await env.connection();
     const r = await env.runLimited({
       cmd: ['sh', '-c', PIN_SCRIPT, 'pin'],
       cwd: path,
@@ -850,7 +942,7 @@ export function sandboxPrBackend(opts: {
     if (r.kind !== 'exit') return { problem: 'reading the repo timed out' };
     if (r.code === 3) return { problem: `${path} is not a git repository` };
     if (r.code !== 0) return { problem: 'could not read the repo' };
-    return parsePin(r.stdout, path, conn.githubRepos);
+    return parsePin(r.stdout, path);
   };
   /** Writes `bytes` to `<SANDBOX_PR_DIR>/<name>` in the sandbox (`0700`). */
   const put = async (name: string, bytes: Uint8Array) => {

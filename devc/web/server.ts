@@ -17,12 +17,20 @@ import {
   toFileUrl,
 } from 'jsr:@std/path';
 import { ContainerSource, probeDocker } from './containers.ts';
+import {
+  sandboxCreateWorktree,
+  sandboxRemoveWorktree,
+  sandboxWorktreeOptions,
+  type SandboxWorktreeTarget,
+} from './git_worktree_env.ts';
 import { HostShell, HostSource, NO_HC_MESSAGE } from './env_host.ts';
 import {
   envPathUnder,
   findDevcSbx,
   listEnvRepoFiles,
+  onlyInSandbox,
   probeSandboxes,
+  sandboxFileOps,
   SandboxSource,
   type SbxCli,
   sbxCli,
@@ -264,8 +272,11 @@ import {
 import { readCommitHistory } from './git_history.ts';
 import {
   readCommitDiff,
+  readCommitDiffInEnv,
   readCommitFileAt,
+  readCommitFileAtInEnv,
   readCommitFiles,
+  readCommitFilesInEnv,
   readMirrorFileAt,
 } from './git_commit.ts';
 import {
@@ -1258,7 +1269,7 @@ export async function startWeb(
           : { env: s.env, path: r.containerFolder };
       }
     }
-    if (sandboxHomes().has(folder) || folder.startsWith('/.devc-sbx/')) {
+    if (sandboxHomes().has(folder) || onlyInSandbox(folder)) {
       return 'none';
     }
     for (const id of sandboxSource?.stopped().keys() ?? []) {
@@ -1336,9 +1347,14 @@ export async function startWeb(
     clientsConnected: () => clients.size > 0,
     visible: (folder) => isVisible(visible, folder),
   });
-  // The host files pages' file tiles show (`watch_files`): each page is told when one changes.
+  // The files pages' file tiles show (`watch_files`): each page is told when one changes. A
+  // running sandbox's repo in a volume is checked in the sandbox, as `read_file` reads it.
   const fileWatch = new FileWatch<Client>({
-    ops: hostFileOps,
+    ops: sandboxFileOps(hostFileOps, (root) => {
+      if (!onlyInSandbox(root)) return null;
+      const at = sandboxRepo(root);
+      return at === null || at === 'none' ? null : at;
+    }),
     send: (c, msg) => c.send(JSON.stringify(msg)),
   });
   /** {@link changesWatch}'s readings by running project folder, for {@link buildProjects}. */
@@ -2216,7 +2232,8 @@ export async function startWeb(
   /**
    * A commit's files, a file's diff, or its text at the commit (`git_commit.ts`), read in the
    * host's mirror as `git_history` is: so for a running or stopped project, and allowed under
-   * `--live`. `root` must be one of the project's repos.
+   * `--live`; a sandbox's repo by its own git, while it runs. `root` must be one of the project's
+   * repos.
    */
   const gitCommitFor = async (
     c: Client,
@@ -2229,17 +2246,27 @@ export async function startWeb(
       reject(c, { id: msg.id, code: 'bad_request', message: 'unknown repo' });
       return;
     }
-    if (sandboxRepo(msg.root) !== null) {
-      // The host's mirror never holds a sandbox's commits.
-      fail(
-        c,
-        msg.id,
-        'git_commit_failed',
-        new Error("a sandbox repo's commits open in the sandbox (git show)"),
-      );
-      return;
-    }
-    const answer = msg.type === 'commit_files'
+    // A sandbox's repo: read by its own git, while it runs (the host has no mirror of it).
+    const inSandbox = sandboxRepo(msg.root);
+    const answer = inSandbox === 'none'
+      ? { problem: 'start the sandbox to see its commits' }
+      : inSandbox !== null
+      ? msg.type === 'commit_files'
+        ? await readCommitFilesInEnv(inSandbox.env, inSandbox.path, msg.sha)
+        : msg.type === 'commit_diff'
+        ? await readCommitDiffInEnv(
+          inSandbox.env,
+          inSandbox.path,
+          msg.sha,
+          msg.path,
+        )
+        : await readCommitFileAtInEnv(
+          inSandbox.env,
+          inSandbox.path,
+          msg.sha,
+          msg.path,
+        )
+      : msg.type === 'commit_files'
       ? await readCommitFiles(msg.root, msg.sha)
       : msg.type === 'commit_diff'
       ? await readCommitDiff(msg.root, msg.sha, msg.path)
@@ -2569,6 +2596,17 @@ export async function startWeb(
     return { ...at, mounts };
   };
 
+  /** {@link worktreeTarget}'s answer for a sandbox's repo at host `folder`. */
+  const sandboxWorktreeTarget = (
+    at: { session: EnvTerminals; mounts: ContainerMount[]; path: string },
+    folder: string,
+  ): SandboxWorktreeTarget => ({
+    env: at.session.env,
+    path: at.path,
+    folder,
+    hostOf: (p) => containerToHostPath(p, at.mounts),
+  });
+
   /**
    * After a worktree is made or removed: every running environment that maps one of `paths` (the
    * new worktree's `.worktrees` folder, or the removed worktree) lists its repos again, and the
@@ -2608,11 +2646,13 @@ export async function startWeb(
       return;
     }
     send(
-      await worktreeOptions({
-        env: at.session.env,
-        mounts: at.mounts,
-        folder: msg.folder,
-      }),
+      at.session.env.kind === 'sandbox'
+        ? await sandboxWorktreeOptions(sandboxWorktreeTarget(at, msg.folder))
+        : await worktreeOptions({
+          env: at.session.env,
+          mounts: at.mounts,
+          folder: msg.folder,
+        }),
     );
   };
 
@@ -2640,13 +2680,23 @@ export async function startWeb(
     const repoFolders = (containerRepos.get(at.session.record.id) ?? [])
       .filter((r) => r.folder === msg.folder || r.primaryFolder === msg.folder)
       .map((r) => r.folder);
-    const r = await createWorktree(
-      { env: at.session.env, mounts: at.mounts, folder: msg.folder },
-      { name: msg.name, branch: msg.branch, source: msg.source },
-      repoFolders,
-    );
+    const req = { name: msg.name, branch: msg.branch, source: msg.source };
+    // A sandbox's worktree is made by its own git and gh, through its proxy.
+    const inSandbox = at.session.env.kind === 'sandbox';
+    const r = inSandbox
+      ? await sandboxCreateWorktree(sandboxWorktreeTarget(at, msg.folder), req)
+      : await createWorktree(
+        { env: at.session.env, mounts: at.mounts, folder: msg.folder },
+        req,
+        repoFolders,
+      );
     send({ ...r });
     if (!r.ok) return;
+    if (inSandbox) {
+      await reloadReposMapping([`${msg.folder}.worktrees`]);
+      void gitWatch.refresh(r.worktree);
+      return;
+    }
     await reloadReposMapping([`${msg.folder}.worktrees`]);
     // A branch that tracks a fork's URL has no remote-tracking ref, so until the mirror fetches
     // its upstream its card reads "gone": fetch it now rather than at the next 5-minute pass.
@@ -2709,10 +2759,15 @@ export async function startWeb(
       refuse(forced);
       return;
     }
-    const r = await removeWorktree(
-      { env: at.session.env, mounts: at.mounts, folder: msg.folder },
-      msg.force,
-    );
+    const r = at.session.env.kind === 'sandbox'
+      ? await sandboxRemoveWorktree(
+        sandboxWorktreeTarget(at, msg.folder),
+        msg.force,
+      )
+      : await removeWorktree(
+        { env: at.session.env, mounts: at.mounts, folder: msg.folder },
+        msg.force,
+      );
     send({ ...r });
     if (r.ok) await reloadReposMapping([msg.folder]);
   };

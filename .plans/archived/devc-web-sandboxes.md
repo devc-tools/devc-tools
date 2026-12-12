@@ -50,8 +50,8 @@ ones there. `devc/web/protocol.ts` validates only browser → server messages.
 7. **PR review:** a `PrBackend` that runs the `gh-pr-*` recipes from `devc-bridge/builtin/` in
    the sandbox with its own `gh` (as `pr_host.ts` runs them on the host with the host's `gh`,
    including the per-run policy file it writes, here written into the sandbox's temp dir).
-   `pin(root)` offers a repo when its GitHub remote matches an entry of `connection`'s `githubRepos`
-   (an exact name, or an `owner/<prefix>*` pattern; the rule is in devc-sbx-json-surface's Contracts); grants are
+   `pin(root)` offers any repo with a GitHub remote (as built at first: only those matching
+   `connection`'s `githubRepos`; that gate was removed, see As built); grants are
    every PR capability — the proxy's `allow` groups decide what GitHub actually accepts, and a
    refusal comes back as the recipe's error.
 8. **Push:** `git push` of the pinned branch in the sandbox; the proxy's push, tag and workflow
@@ -113,9 +113,10 @@ ones there. `devc/web/protocol.ts` validates only browser → server messages.
   through its `EnvFiles` (`execFiles`) and `git ls-files` in it; the home itself lists from the
   host (it is an ordinary folder, not `mount/`).
 - **PR review** (`sandboxPrBackend`): `pin` reads the repo's `HEAD` and `config` in the sandbox
-  as files and parses them with devc-core's `parseHead`/`parseOriginUrl`/`parsePrHead`; offered
-  when `gitHubRepoOf(origin)` matches `githubRepos` (`githubRepoListed`). Each run writes the
-  policy and the recipe (from `hostBuiltins`) to `/tmp/devc-web-pr/` in the sandbox (`0700`) and
+  as files and parses them with devc-core's `parseHead`/`parseOriginUrl`/`parsePrHead`; any
+  GitHub `origin` is offered (the `githubRepos` gate first built here was removed the same day,
+  at the user's word: the proxy alone decides, devc web grants nothing). Each run writes the
+  pin file (the recipes' input, in the bridge's policy format) and the recipe (from `hostBuiltins`) to `/tmp/devc-web-pr/` in the sandbox (`0700`) and
   runs it there. Only `gh-pr-*` recipes run.
 - **Push routes:** `sandboxPushRoute` — `now` while running (a branch tracking `origin/<branch>`
   or nothing), else `start the sandbox to push`; `pushRepo` calls the sandbox push, reads no
@@ -129,12 +130,16 @@ ones there. `devc/web/protocol.ts` validates only browser → server messages.
   `environmentItem` offers no move for a sandbox, the env mark says "Runs in a devc-sbx
   sandbox", the not-running tile says "Sandbox stopped", and the orchestrator never picks a
   sandbox. `projects.json` keeps `"environment": "sandbox"`.
-- **Not built (deviations):** a commit's files and diffs (`commit_files`, `commit_diff`,
-  `commit_file_at`) read the host's mirror, which never holds a sandbox's commits: refused for a
-  sandbox repo with a message. **New worktree…** is not offered for sandbox repos
-  (`worktreesFolder` null). File tiles' change watch (`watch_files`) reads the host, so a
-  volume-mode file tile does not follow changes. Two sandboxes from one home are two
-  environments, but the project shows one repo list (the last read).
+- **Follow-up, 2026-12-11 (the user asked for them built rather than left out):** a commit's
+  files, diff and text (`git_commit.ts`'s `readCommit*InEnv`, the same reads behind a `GitRead`
+  runner, by the sandbox's git); **New / Delete worktree…** (new `git_worktree_env.ts`: the
+  dialog's branches from `git ls-remote origin` and PRs from `gh pr list` in the sandbox, the
+  sandbox's own `git fetch`, `git worktree add --relative-paths`, the upstream by its own `git
+  config`; offered by `sandboxWorktreesState` when `<repo>.worktrees` is on the workspace mount);
+  a volume repo's file tiles are stat'ed and hashed in the sandbox every sweep
+  (`sandboxFileOps`; a host-mode repo keeps the host's folder watch). Tests:
+  `tests/web_sandbox_git_test.ts`. Still: two sandboxes from one home are two environments, but
+  the project shows one repo list (the last read).
 
 ## Checklist
 

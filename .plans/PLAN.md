@@ -279,11 +279,13 @@ declare no `initializeCommand`, no read-only mount, and no string mount).
   the project; its repos are found and read in the sandbox in both modes (new
   `devc/web/git_env.ts`: status, fetch, pull/reset, history, `git push`; a volume workspace gets
   the synthetic folder `/.devc-sbx/<name>/workspace`), its files through `docker exec`, PR review
-  runs the `gh-pr-*` recipes in the sandbox for repos its proxy lists, and Push is the sandbox's
+  runs the `gh-pr-*` recipes in the sandbox (no devc web gate: the proxy decides), and Push is the sandbox's
   own `git push` (the proxy decides). Start is `devc-sbx up --path HOME` in `devcd` (`__web-start
   … -- <argv>`), stop `devc-sbx down NAME`. devc-sbx is `$DEVC_SBX`, else on `PATH`, else the
-  login shell's; none means no kind, silently. Not built: a sandbox commit's files and diffs, New
-  worktree…, volume file tiles following changes. Host checks for the user are in
+  login shell's; none means no kind, silently. A commit's files and diffs, New / Delete worktree
+  (new `devc/web/git_worktree_env.ts`: fetch and `gh` in the sandbox) and volume file tiles
+  following changes (checked in the sandbox every sweep) were added the same day, and the
+  `githubRepos` PR gate removed. Host checks for the user are in
   [devc-sbx-host-tests.md](devc-sbx-host-tests.md).
 - [devc-sbx-json-surface](archived/devc-sbx-json-surface.md) (2026-12-11): `devc-sbx ls --json`
   and `devc-sbx connection [NAME]` print one versioned JSON document (`version: 1`) for programs

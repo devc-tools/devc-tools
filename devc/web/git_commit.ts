@@ -1,20 +1,21 @@
 // One commit's changed files and their diffs, for the `devc web` repo card's Commits section: a
 // commit row expands to its files, and a file opens in the diff tile, read-only.
 //
-// It reads the same host-owned mirror as the section (`git_history.ts`), never the repo: see
-// `git_status.ts`'s header. These reads fetch nothing, so they never reach a remote, and they run
-// whether or not the project's container does. The host's global git config still applies in the
-// mirror, so every command that makes a diff says what it needs (`DIFF_FLAGS`) rather than trusting
-// defaults.
+// For a container or host project it reads the same host-owned mirror as the section
+// (`git_history.ts`), never the repo: see `git_status.ts`'s header. These reads fetch nothing, so
+// they never reach a remote, and they run whether or not the project's container does. A
+// devc-sbx sandbox's repo is read by git **in the sandbox** instead (`*InEnv`), as its Commits
+// section is (`git_env.ts`): the host has no mirror of it. Either way a git config applies, so
+// every command that makes a diff says what it needs (`DIFF_FLAGS`) rather than trusting defaults.
 
 import { historyMirror } from './git_history.ts';
+import type { Environment } from './environment.ts';
 import {
   defaultMirrorOpts,
   type GitProblem,
   isGitProblem,
   locate,
   type MirrorOpts,
-  run,
   runCapped,
 } from './git_status.ts';
 
@@ -106,6 +107,55 @@ export interface Listed extends CommitFile {
   newBlob: string;
 }
 
+/**
+ * Runs read-only `git <args>` in one repo, keeping stdout up to `max` bytes (`too_large` past it);
+ * a failure is `git <sub>: <first stderr line>`, or `… timed out`. Never throws.
+ */
+export type GitRead = (
+  args: string[],
+  max: number,
+) => Promise<{ out: Uint8Array } | { failed: string } | 'too_large'>;
+
+/** {@link GitRead} in the host mirror `mirror`. */
+function mirrorRead(mirror: string): GitRead {
+  return (args, max) =>
+    runCapped([`--git-dir=${mirror}`, ...args], max, TIMEOUT_MS);
+}
+
+/** The git every {@link envGitRead} runs: no lock taken, paths unquoted. */
+const ENV_GIT = ['git', '--no-optional-locks', '-c', 'core.quotePath=false'];
+
+/** {@link GitRead} by git in `env`, in the repo at its path `path` (a sandbox's). */
+export function envGitRead(
+  env: Pick<Environment, 'runLimited'>,
+  path: string,
+): GitRead {
+  return async (args, max) => {
+    const name = `git ${args[0]}`;
+    try {
+      const r = await env.runLimited({
+        cmd: [...ENV_GIT, ...args],
+        cwd: path,
+        env: { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' },
+      }, { timeoutMs: TIMEOUT_MS, maxOutput: max });
+      if (r.kind === 'timeout') return { failed: `${name}: timed out` };
+      if (r.kind === 'too_large') return 'too_large';
+      if (r.code !== 0) {
+        const line = r.stderr.split('\n').map((l) => l.trim()).find((l) => l);
+        return { failed: line ? `${name}: ${line}` : `${name} failed` };
+      }
+      return { out: new TextEncoder().encode(r.stdout) };
+    } catch (e) {
+      return {
+        failed: `${name}: ${e instanceof Error ? e.message : String(e)}`,
+      };
+    }
+  };
+}
+
+/** The most a commit's header line may give. */
+const HEADER_MAX = 64 * 1024;
+
 /** The mirror holding `folder`'s Commits section, or why there is none. */
 async function mirrorOf(
   folder: string,
@@ -119,12 +169,11 @@ async function mirrorOf(
 }
 
 async function readHeader(
-  mirror: string,
+  git: GitRead,
   sha: string,
 ): Promise<Header | GitProblem> {
-  const r = await run(
+  const r = await git(
     [
-      `--git-dir=${mirror}`,
       'log',
       '-1',
       '--no-show-signature',
@@ -135,14 +184,17 @@ async function readHeader(
       `${sha}^{commit}`,
       '--',
     ],
-    TIMEOUT_MS,
+    HEADER_MAX,
   );
+  if (r === 'too_large') return { problem: MISSING };
   if ('failed' in r) {
     return /timed out/.test(r.failed) ? { problem: r.failed } : {
       problem: MISSING,
     };
   }
-  const fields = r.out.replace(/\n$/, '').split('\0');
+  const fields = new TextDecoder().decode(r.out).replace(/\n$/, '').split(
+    '\0',
+  );
   if (fields.length !== 5 || fields[0] !== sha) return { problem: MISSING };
   const [hash, parents, author, time, subject] = fields;
   return {
@@ -211,12 +263,11 @@ export function parseDiffTree(out: string): Listed[] {
 }
 
 async function listFiles(
-  mirror: string,
+  git: GitRead,
   h: Header,
 ): Promise<Listed[] | GitProblem> {
-  const r = await runCapped(
+  const r = await git(
     [
-      `--git-dir=${mirror}`,
       'diff-tree',
       '-r',
       '-z',
@@ -228,7 +279,6 @@ async function listFiles(
       ...treeArgs(h),
     ],
     LIST_MAX_OUTPUT,
-    TIMEOUT_MS,
   );
   if (r === 'too_large') return { problem: 'too many files changed to list' };
   if ('failed' in r) return { problem: r.failed };
@@ -249,9 +299,26 @@ export async function readCommitFiles(
   if (!COMMIT_SHA.test(sha)) return { problem: MISSING };
   const mirror = await mirrorOf(folder, opts);
   if (typeof mirror !== 'string') return mirror;
-  const h = await readHeader(mirror, sha);
+  return await commitFilesWith(mirrorRead(mirror), sha);
+}
+
+/** {@link readCommitFiles} of the repo at `path` in `env`, read by its own git. Never throws. */
+export async function readCommitFilesInEnv(
+  env: Pick<Environment, 'runLimited'>,
+  path: string,
+  sha: string,
+): Promise<CommitFiles | GitProblem> {
+  if (!COMMIT_SHA.test(sha)) return { problem: MISSING };
+  return await commitFilesWith(envGitRead(env, path), sha);
+}
+
+async function commitFilesWith(
+  git: GitRead,
+  sha: string,
+): Promise<CommitFiles | GitProblem> {
+  const h = await readHeader(git, sha);
   if (isGitProblem(h)) return h;
-  const listed = await listFiles(mirror, h);
+  const listed = await listFiles(git, h);
   if (isGitProblem(listed)) return listed;
   return {
     hash: h.hash,
@@ -277,9 +344,28 @@ export async function readCommitDiff(
   if (!COMMIT_SHA.test(sha)) return { problem: MISSING };
   const mirror = await mirrorOf(folder, opts);
   if (typeof mirror !== 'string') return mirror;
-  const h = await readHeader(mirror, sha);
+  return await commitDiffWith(mirrorRead(mirror), sha, path);
+}
+
+/** {@link readCommitDiff} of the repo at `repo` in `env`, read by its own git. Never throws. */
+export async function readCommitDiffInEnv(
+  env: Pick<Environment, 'runLimited'>,
+  repo: string,
+  sha: string,
+  path: string,
+): Promise<CommitDiff | GitProblem> {
+  if (!COMMIT_SHA.test(sha)) return { problem: MISSING };
+  return await commitDiffWith(envGitRead(env, repo), sha, path);
+}
+
+async function commitDiffWith(
+  git: GitRead,
+  sha: string,
+  path: string,
+): Promise<CommitDiff | GitProblem> {
+  const h = await readHeader(git, sha);
   if (isGitProblem(h)) return h;
-  const listed = await listFiles(mirror, h);
+  const listed = await listFiles(git, h);
   if (isGitProblem(listed)) return listed;
   // Found by listing, never from the page: a rename's old path comes from git.
   const f = listed.find((l) => l.path === path);
@@ -306,11 +392,7 @@ export async function readCommitDiff(
         // Literal, so a path holding `*` or `:` names only itself.
         `:(literal)${path}`,
       ];
-    const r = await runCapped(
-      [`--git-dir=${mirror}`, ...args],
-      MAX_COMMIT_PATCH + HEADER_ROOM,
-      TIMEOUT_MS,
-    );
+    const r = await git(args, MAX_COMMIT_PATCH + HEADER_ROOM);
     if (r === 'too_large') tooLarge = true;
     else if ('failed' in r) return { problem: r.failed };
     else {
@@ -409,12 +491,30 @@ export async function readCommitFileAt(
   if (!COMMIT_SHA.test(sha)) return { problem: MISSING };
   const mirror = await mirrorOf(folder, opts);
   if (typeof mirror !== 'string') return mirror;
-  const h = await readHeader(mirror, sha);
+  return await commitFileAtWith(mirrorRead(mirror), sha, path);
+}
+
+/** {@link readCommitFileAt} of the repo at `repo` in `env`, read by its own git. Never throws. */
+export async function readCommitFileAtInEnv(
+  env: Pick<Environment, 'runLimited'>,
+  repo: string,
+  sha: string,
+  path: string,
+): Promise<CommitFileAt | GitProblem> {
+  if (!COMMIT_SHA.test(sha)) return { problem: MISSING };
+  return await commitFileAtWith(envGitRead(env, repo), sha, path);
+}
+
+async function commitFileAtWith(
+  git: GitRead,
+  sha: string,
+  path: string,
+): Promise<CommitFileAt | GitProblem> {
+  const h = await readHeader(git, sha);
   if (isGitProblem(h)) return h;
-  const r = await runCapped(
-    [`--git-dir=${mirror}`, 'cat-file', 'blob', `${h.hash}:${path}`],
+  const r = await git(
+    ['cat-file', 'blob', `${h.hash}:${path}`],
     MAX_COMMIT_TEXT,
-    TIMEOUT_MS,
   );
   if (r === 'too_large') return { available: false, message: 'file too large' };
   if ('failed' in r) {
