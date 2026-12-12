@@ -50,6 +50,8 @@ cd "$(dirname "$0")/.."
 
 BRANCH=main
 REMOTE=origin
+# The command that does the next steps, as the messages that point to it spell it out.
+RUN_CMD='bash scripts/release.sh run'
 
 # The help: the header block above, everything from line 2 until the first non-comment line.
 usage() { awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"; }
@@ -470,28 +472,28 @@ next_step() {
   fi
   case "$(release_state)" in
     running)
-      echo "wait for release.yml on $tag"
+      echo "wait for release.yml on $tag, or watch it with: $RUN_CMD"
       return
       ;;
     failed | no-run)
-      echo "deal with release.yml on $tag ('run' offers a rerun or a re-cut)"
+      echo "deal with release.yml on $tag (it offers a rerun or a re-cut): $RUN_CMD"
       return
       ;;
   esac
   if [ "$binaries_pending" -eq 0 ] && [ "$core_pending" -eq 0 ]; then
     if [ -n "$unreleased" ]; then
-      echo "release: $unreleased changed since $tag; 'run' starts a new release"
+      echo "release $unreleased (changed since $tag): $RUN_CMD"
     else
       echo "nothing in flight or changed since $tag"
     fi
   elif [ -n "$dirty_release" ]; then
-    echo "commit the version bump"
+    echo "commit the version bump: $RUN_CMD"
   elif [ "$ahead" -gt 0 ]; then
-    echo "push $ahead commit(s)"
+    echo "push $ahead commit(s): $RUN_CMD"
   elif [ "$binaries_pending" -eq 1 ]; then
-    echo "preflight, then tag and push $tag"
+    echo "preflight, then tag and push $tag: $RUN_CMD"
   else
-    echo "publish @devc-tools/core@$core_v"
+    echo "publish @devc-tools/core@$core_v: $RUN_CMD"
   fi
 }
 
@@ -624,7 +626,7 @@ tag_release() {
   # A minute early, for clock skew: watch_release ignores runs created before this, so a commit
   # re-cut under the same tag is not mistaken for its old, failed run.
   tag_pushed_at="$(iso_utc $(($(date +%s) - 60)))"
-  git push --quiet "$REMOTE" "refs/tags/$tag" || die "pushing $tag failed. 'release.sh run' again retries."
+  git push --quiet "$REMOTE" "refs/tags/$tag" || die "pushing $tag failed. '$RUN_CMD' again retries."
   ok "pushed tag $tag"
 }
 
@@ -657,10 +659,10 @@ handle_failed_run() {
         gather
         return 0
       fi
-      note "commit the fix, then 'release.sh run' re-cuts $tag from HEAD"
+      note "commit the fix, then '$RUN_CMD' re-cuts $tag from HEAD"
       exit 0
       ;;
-    *) die "stopped. 'release.sh run' picks it back up." ;;
+    *) die "stopped. '$RUN_CMD' picks it back up." ;;
   esac
 }
 
@@ -669,7 +671,7 @@ handle_failed_run() {
 watch_release() {
   if [ "$has_gh" -eq 0 ]; then
     confirm "Is release.yml for $tag green? ($(actions_url))" ||
-      die "'release.sh run' again once it is (or to deal with a failure)"
+      die "run '$RUN_CMD' again once it is (or to deal with a failure)"
     return 0
   fi
   local id='' i s c last='' start now sha
@@ -686,7 +688,7 @@ watch_release() {
     sleep 3
   done
   [ -n "$id" ] || die "no release.yml run appeared for $tag after a minute. Check $(actions_url)"
-  note "release.yml: https://github.com/$repo_slug/actions/runs/$id (Ctrl-C is safe: 'release.sh run' resumes)"
+  note "release.yml: https://github.com/$repo_slug/actions/runs/$id (Ctrl-C is safe: '$RUN_CMD' resumes)"
   start="$(date +%s)"
   while :; do
     read -r s c << EOF
@@ -723,13 +725,13 @@ publish_core() {
   # tag cut by this run was asked about in watch_release.
   if [ "$has_gh" -eq 0 ] && [ "$released_now" -eq 0 ]; then
     confirm "Is release.yml for $tag green? (core publishes only after the binaries)" ||
-      die "'release.sh run' again once it is"
+      die "run '$RUN_CMD' again once it is"
   fi
   confirm "npm publish @devc-tools/core@$core_v? (an npm version can never be reused)" ||
     die "stopped before npm publish"
   # Not quietly: npm may ask for a one-time password or a browser login.
   (cd devc-core && npm publish --access public --loglevel warn) ||
-    die "npm publish failed. If logged out: npm login, then 'release.sh run' again."
+    die "npm publish failed. If logged out: npm login, then '$RUN_CMD' again."
   ok "published @devc-tools/core@$core_v"
 }
 
