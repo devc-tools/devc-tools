@@ -201,5 +201,18 @@ for f in .github/workflows/release.yml .github/workflows/publish-feature.yml; do
 done
 
 echo
+echo '.plans/ state is consistent and its generated index is current'
+# Not a publishing guard, but this is the harness CI runs on every release, and a stale
+# hand-edited PLAN.md is the failure that drifts silently: agents read it, not the plans.
+# Contract and commands: scripts/plans/README.md.
+plans_check() {
+  local out
+  out="$(deno task -q plans check 2>&1)" && return 0
+  printf '%s\n' "$out" | sed 's/^/       /'
+  return 1
+}
+check 'deno task plans check' plans_check
+
+echo
 if [ "$fails" -eq 0 ]; then echo 'ALL PASS'; else echo "$fails FAILED"; fi
 exit "$((fails > 0))"
