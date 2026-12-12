@@ -268,6 +268,23 @@ BINARY_FILES='devc/help.ts devc-bridge/host/version.ts devc-bridge/client/versio
 CORE_FILES='devc-core/package.json devc-core/package-lock.json devc/deno.lock devc-bridge/host/deno.lock'
 in_list() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
 
+# What each binary is built from, devc-core and the shared modules included: every binary takes
+# devc-core from source. Tests and Markdown are left out: a change only to them ships nothing.
+BINARY_SOURCES='devc devc-bridge devc-sbx'
+SHARED_SOURCES='devc-core devcontainer-selfexec version-info'
+SOURCE_EXCLUDES=":(exclude,glob)**/tests/** :(exclude,glob)**/*_test.ts :(exclude,glob)**/*.md"
+
+# changed_since <commit> <dir...>: the dirs with source changes between <commit> and HEAD.
+changed_since() {
+  local base="$1" d out=''
+  shift
+  for d in "$@"; do
+    # shellcheck disable=SC2086 # the excludes are separate pathspecs
+    git diff --quiet "$base" HEAD -- "$d" $SOURCE_EXCLUDES || out="$out $d"
+  done
+  printf '%s' "${out# }"
+}
+
 # --- environment -------------------------------------------------------------------------------
 
 for c in git deno npm; do
@@ -341,6 +358,13 @@ gather() {
   remote_tag_sha="$(tail -1 "$d/tag" | cut -f1)"
   local_tag_sha="$(git rev-parse -q --verify "refs/tags/$tag^{commit}" 2> /dev/null || true)"
   head_sha="$(git rev-parse HEAD)"
+  # Source changes since the current tag, which make a new release worth cutting. Only when the
+  # tag is on origin (otherwise that release is still in flight) and its commit is here.
+  unreleased=''
+  if [ -n "$remote_tag_sha" ] && git cat-file -e "$remote_tag_sha^{commit}" 2> /dev/null; then
+    # shellcheck disable=SC2086 # lists of dirs
+    unreleased="$(changed_since "$remote_tag_sha" $BINARY_SOURCES $SHARED_SOURCES)"
+  fi
   ahead="$(git rev-list --count "$upstream..HEAD")"
   behind="$(git rev-list --count "HEAD..$upstream")"
 
@@ -425,6 +449,7 @@ report() {
   echo "main      $m"
   echo "binaries  $ver · $b"
   echo "core      $core_v · $c"
+  [ -z "$unreleased" ] || echo "changed   since $tag: $unreleased"
   # shellcheck disable=SC2086 # counts the words of a path list
   [ -z "$dirty_release" ] || warn "$(set -- $dirty_release; echo $#) uncommitted version files (a bump not yet committed)"
   if [ -n "$dirty_other" ]; then
@@ -454,7 +479,11 @@ next_step() {
       ;;
   esac
   if [ "$binaries_pending" -eq 0 ] && [ "$core_pending" -eq 0 ]; then
-    echo "nothing in flight; 'run' starts a new release"
+    if [ -n "$unreleased" ]; then
+      echo "release: $unreleased changed since $tag; 'run' starts a new release"
+    else
+      echo "nothing in flight or changed since $tag"
+    fi
   elif [ -n "$dirty_release" ]; then
     echo "commit the version bump"
   elif [ "$ahead" -gt 0 ]; then
@@ -472,6 +501,14 @@ start_release() {
   [ -z "$dirty_release" ] ||
     die "version files are modified, but neither version is in flight. Revert them (git checkout --$dirty_release) or commit them yourself."
 
+  if [ -n "$unreleased" ]; then
+    note "changed since $tag: $unreleased"
+    # shellcheck disable=SC2086 # a list of dirs
+    git --no-pager log --format='%h %s' "$remote_tag_sha..HEAD" -- $unreleased | head -8 | cut -c1-90 |
+      while IFS= read -r l; do note "  $l"; done
+  else
+    note "no source changes since $tag (devc, devc-bridge, devc-sbx, devc-core)"
+  fi
   suggest "$ver"
   local nv
   nv="$(ask "Binaries version: [p]atch $next_patch, [m]inor $next_minor, X.Y.Z, or blank to skip:")" ||

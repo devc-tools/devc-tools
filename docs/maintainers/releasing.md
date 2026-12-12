@@ -13,9 +13,11 @@ It reads where the release stands each time it runs, from the checkout, origin, 
 bump → commit → push → preflight → tag → wait for `release.yml` → `npm publish`.
 Stopping at a prompt, or pressing Ctrl-C while it waits, is safe: run it again
 and it continues from where things stand. `bash scripts/release.sh status`
-only reports the state and the next step.
+only reports the state and the next step, including which of devc, devc-bridge,
+devc-sbx and the sources they share (devc-core, devcontainer-selfexec,
+version-info) changed since the last tag. Changes to only tests and Markdown don't count.
 
-- **Starting a release:** it asks for the new binaries version (patch, minor, any
+- **Starting a release:** it lists what changed since the last tag, then asks for the new binaries version (patch, minor, any
   `X.Y.Z[-rc.N]`, or none). If `devc-core/` changed since the last tag, it also asks
   whether to publish core, and at which version.
 - **In flight:** if the binaries' version has no tag on origin, or core's version
