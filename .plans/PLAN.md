@@ -65,6 +65,11 @@ From [STANDING.md](STANDING.md).
   `[-]` waived (`— waived: reason`). A plan is done, and can be archived, only with no `[ ]`
   left: `deno task plans defer <slug>` turns what is left into `[~]` and marks it done;
   `deno task plans archive <slug>` moves it and fixes links.
+- **Deferred items** stay on their line in the plan and are listed below under Deferred
+  checks (newest 5 plans item by item, 10 more as counts) and all in
+  [DEFERRED.md](DEFERRED.md); `deno task plans deferred [--older-than 90d]` prints them with
+  file and line. To clear one, edit it in the plan to `[x]` or `[-] … — waived: reason` and
+  run `deno task plans index`. A `[~]` never fails `check`, however old.
 - **Reading archived plans:** they are history, not current behavior. Each ends with an
   `## Outcome` saying what was built. In particular, plans named `devc-tui-*` describe the
   predecessor tool in `devc-tui/`, which became `devc/` — its config dir is `~/.config/devc/`,

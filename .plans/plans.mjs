@@ -37,6 +37,14 @@
 // now, still outstanding), [-] waived (`— waived: reason`). A done plan has no [ ] left;
 // dependents unblock when a plan is done, deferred items notwithstanding.
 //
+// DEFERRED ITEMS stay on their line in the plan (`- [~] …`; markdown previews show `[~]` as
+// text, not a checkbox) and are listed: PLAN.md's "Deferred checks" shows the 5 most recently
+// completed plans item by item and 10 more as one line each; DEFERRED.md has every one, newest
+// plan first, linked to the plan's `## Validation` when it has one; `deferred` prints them as
+// `date  path:line  item` (`--older-than 90d` for old ones to batch-waive). To clear one, edit
+// its line in the plan to [x] (done) or [-] … — waived: reason, then run `index`. A [~] never
+// fails `check`, however old.
+//
 // CHECK fails on: a stale or hand-edited generated file; a plan without frontmatter, with an
 // unknown key or status, `completed` missing or malformed on a done plan (or set on one that is
 // not); an archived plan that is not done; a done plan with [ ] left; a depends_on naming no
