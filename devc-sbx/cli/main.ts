@@ -1,6 +1,7 @@
 // devc-sbx: a sandbox for coding agents whose service credentials (GitHub, Jira, Claude) a proxy
 // holds. See README.md. Help, usage errors and dispatch; the commands are in commands.ts.
 
+import { PROG } from './prog.ts';
 import {
   build,
   connection,
@@ -29,7 +30,7 @@ export const USAGE =
   `devc-sbx — a sandbox for coding agents; a proxy holds the credentials for the services
 they use (GitHub, Jira, Claude) and applies your rules to every request
 
-Usage: devc-sbx <command> [options]
+Usage: ${PROG} <command> [options]
 
 Commands:
   init    --global                    write starter config files to ~/.config/devc-sbx/
@@ -55,7 +56,7 @@ Options for every command:
   -h, --help                          show the command's help
 
 NAME defaults to the sandbox of the sandbox home holding the current folder.
-Run "devc-sbx help <command>" or "devc-sbx <command> --help" for details.
+Run "${PROG} help <command>" or "${PROG} <command> --help" for details.
 
 Exit codes: 0 ok, 1 failure, 2 bad arguments, config or folder,
 3 Docker or gh missing, not running or not logged in.`;
@@ -63,17 +64,17 @@ Exit codes: 0 ok, 1 failure, 2 bad arguments, config or folder,
 /** Each command's `Usage:` line. */
 const USAGE_LINE: Record<string, string> = {
   init:
-    'Usage: devc-sbx init --global | devc-sbx init (--host | --volume) [--path P]',
-  up: 'Usage: devc-sbx up [--path P] [--name NAME]',
-  build: 'Usage: devc-sbx build [--path P] [--name NAME]',
-  down: 'Usage: devc-sbx down [NAME]',
-  rm: 'Usage: devc-sbx rm [NAME] [--yes]',
-  status: 'Usage: devc-sbx status [NAME]',
-  ls: 'Usage: devc-sbx ls [--json]',
+    `Usage: ${PROG} init --global | ${PROG} init (--host | --volume) [--path P]`,
+  up: `Usage: ${PROG} up [--path P] [--name NAME]`,
+  build: `Usage: ${PROG} build [--path P] [--name NAME]`,
+  down: `Usage: ${PROG} down [NAME]`,
+  rm: `Usage: ${PROG} rm [NAME] [--yes]`,
+  status: `Usage: ${PROG} status [NAME]`,
+  ls: `Usage: ${PROG} ls [--json]`,
   policy: POLICY_USAGE_LINE,
-  exec: 'Usage: devc-sbx exec [NAME] [-- cmd…]',
-  connection: 'Usage: devc-sbx connection [NAME]',
-  version: 'Usage: devc-sbx version',
+  exec: `Usage: ${PROG} exec [NAME] [-- cmd…]`,
+  connection: `Usage: ${PROG} connection [NAME]`,
+  version: `Usage: ${PROG} version`,
 };
 
 /** `devc-sbx <command> --help`: the command's usage line and what it does. */
@@ -109,7 +110,7 @@ Options:
   up: `${USAGE_LINE.up}
 
 Starts the sandbox of the sandbox home holding the current folder (or P), named after
-the home; "devc-sbx init" makes a home. Its config is the home's .devc-sbx/config.jsonc
+the home; "${PROG} init" makes a home. Its config is the home's .devc-sbx/config.jsonc
 and devc.jsonc layered over the global ones. The home's mount/ is mounted read-write:
 as the workspace (workspace.mode "host"), or at /host beside a Docker volume
 workspace ("volume"); the git settings of its repos are made read-only. The mode is
@@ -117,7 +118,7 @@ fixed when the sandbox is created.
 
 If the sandbox is already running, brings it in line with the config: service rules
 and credentials are applied to the running proxy, and its Herdr machine is added again
-if it is missing. Changes that need a new container are listed; "devc-sbx build"
+if it is missing. Changes that need a new container are listed; "${PROG} build"
 applies them.
 
 Options:
@@ -135,7 +136,7 @@ devc.jsonc, or after adding or removing repos in the home's mount/.`,
   down: `${USAGE_LINE.down}
 
 Stops a sandbox and removes its containers. Volumes and state are kept;
-"devc-sbx up" starts it again.`,
+"${PROG} up" starts it again.`,
   rm: `${USAGE_LINE.rm}
 
 Removes a sandbox with its volumes, state and Herdr machine, after listing them and
@@ -167,7 +168,7 @@ policy last applied.
 
 Options:
   --name NAME   the sandbox (default: the one for the current folder, else "default")
-  --config      the rules config.jsonc would give at "devc-sbx up", without a sandbox;
+  --config      the rules config.jsonc would give at "${PROG} up", without a sandbox;
                 reads no credential
   --json        the rules as JSON: every group of every service, "applied" flagged
 
@@ -187,13 +188,13 @@ A program refuses a document whose version it does not know; adding a field keep
 the version.`,
   version: `${USAGE_LINE.version}
 
-Prints the version (also devc-sbx --version).`,
+Prints the version (also ${PROG} --version).`,
 };
 
 /** The two lines after an unknown command (and all there is with no command). */
 const GENERAL_POINTER = [
-  'Usage: devc-sbx <command> [options]',
-  'Run "devc-sbx --help" for the list of commands.',
+  `Usage: ${PROG} <command> [options]`,
+  `Run "${PROG} --help" for the list of commands.`,
 ].join('\n');
 
 interface Parsed {
@@ -235,7 +236,7 @@ function commandUsageError(command: string, message: string): SandboxError {
     [
       message,
       USAGE_LINE[command],
-      `Run "devc-sbx ${command} --help" for details.`,
+      `Run "${PROG} ${command} --help" for details.`,
     ].join('\n'),
   );
 }
@@ -410,12 +411,12 @@ export async function run(
 export function errorText(err: unknown): { text: string; code: number } {
   if (err instanceof SandboxError) {
     return {
-      text: err.bare ? err.message : `devc-sbx: ${err.message}`,
+      text: err.bare ? err.message : `${PROG}: ${err.message}`,
       code: err.code,
     };
   }
   return {
-    text: `devc-sbx: ${err instanceof Error ? err.stack : err}`,
+    text: `${PROG}: ${err instanceof Error ? err.stack : err}`,
     code: EXIT.runtime,
   };
 }

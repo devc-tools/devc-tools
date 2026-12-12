@@ -93,7 +93,9 @@ devc2() { _devc_tools_run devc2 "${DEVC_MAIN:-}" "$@"; }
 sbx2() { _devc_tools_run devc-sbx2 "${DEVC_SBX_MAIN:-}" "$@"; }
 
 # Short name for the installed devc-sbx binary on PATH (the released build, not this checkout).
-sbx() { command devc-sbx "$@"; }
+# `exec -a` starts it under the name `sbx`, so its help and messages say `sbx …`; the subshell
+# keeps the exec from replacing this shell.
+sbx() { (exec -a sbx devc-sbx "$@"); }
 
 # macOS only: opens devc-desktop's built app for this Mac's CPU, as `npm run build:mac` in
 # devc-desktop/ packs it (dist/mac-arm64/ for Apple silicon, dist/mac/ for Intel).

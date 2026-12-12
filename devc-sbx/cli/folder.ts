@@ -2,6 +2,7 @@
 // whose `core.fsmonitor` and hooks are exactly what the sandbox could plant), the refusals for a
 // folder that cannot be protected, and the mount set that freezes every repo's git metadata.
 
+import { PROG } from './prog.ts';
 import {
   basenamePosix,
   dirnamePosix,
@@ -383,7 +384,7 @@ function chooseLayout(
     throw usageError(
       forMount
         ? `${o.gitDir} (used by ${o.usedBy}) is outside ${folder}; with the mount target ${target} only the source is mounted, at ${target}, so it has no place in the sandbox. Mount a folder that holds both, or mount the source at its own path (target = source)`
-        : `${o.gitDir} (used by ${o.usedBy}) is outside ${folder}; with workspace.target ${target} only the folder is mounted, at ${target}, so it has no place in the sandbox. Run "devc-sbx up" in a folder that holds both, or set "workspace": { "target": "host" } to mount the folder at its own path`,
+        : `${o.gitDir} (used by ${o.usedBy}) is outside ${folder}; with workspace.target ${target} only the folder is mounted, at ${target}, so it has no place in the sandbox. Run "${PROG} up" in a folder that holds both, or set "workspace": { "target": "host" } to mount the folder at its own path`,
     );
   }
   return { mode: 'target', folder, target };

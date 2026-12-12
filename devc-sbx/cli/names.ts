@@ -2,6 +2,7 @@
 // Herdr machine `devc-sbx-<name>`. Its identity (mode, home and the home's mount/ folder) is the
 // record `sandbox.json`, written once when the sandbox is created.
 
+import { PROG } from './prog.ts';
 import { basename } from '@std/path';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import { EXIT, SandboxError, usageError } from './errors.ts';
@@ -75,7 +76,7 @@ export interface SandboxRecord {
 export class OlderRecordError extends SandboxError {
   constructor(name: string) {
     super(
-      `sandbox "${name}" was made by an older devc-sbx; "devc-sbx rm ${name}" removes it`,
+      `sandbox "${name}" was made by an older devc-sbx; "${PROG} rm ${name}" removes it`,
       EXIT.usage,
     );
   }
@@ -84,7 +85,7 @@ export class OlderRecordError extends SandboxError {
 /** The damaged-state refusal (exit 1). */
 export function damagedStateError(): SandboxError {
   return new SandboxError(
-    `the sandbox's state is missing or damaged; run "devc-sbx build"`,
+    `the sandbox's state is missing or damaged; run "${PROG} build"`,
   );
 }
 
@@ -192,7 +193,7 @@ export async function listSandboxEntries(
 
 /** No NAME given and no sandbox comes from a home holding the current folder. */
 export const NO_SANDBOX_HERE =
-  'no sandbox for the current folder (it is not in a sandbox home, or that home\'s sandbox is not created yet); name one ("devc-sbx ls" lists them)';
+  `no sandbox for the current folder (it is not in a sandbox home, or that home's sandbox is not created yet); name one ("${PROG} ls" lists them)`;
 
 /** `a`, `a and b`, `a, b and c`. */
 function andList(items: string[]): string {
@@ -228,7 +229,7 @@ export async function resolveName(
     throw usageError(
       `the current folder is in the sandboxes ${
         andList(at.map((r) => r.name))
-      }; name one (devc-sbx ls lists them)`,
+      }; name one (${PROG} ls lists them)`,
     );
   }
   return at[0].name;

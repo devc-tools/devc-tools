@@ -1,5 +1,6 @@
 // Output layouts shared by the commands: hint rows, how a hint names the sandbox, `~` paths,
 // counts and the result headings. Results go to stdout; progress, warnings and errors to stderr.
+import { PROG } from './prog.ts';
 
 /** The column a hint's note starts at. */
 const HINT_NOTE_COLUMN = 24;
@@ -44,10 +45,10 @@ export function commandFor(
 ): string {
   if (cmd === 'up' || cmd === 'build') {
     return name === nameFromCwd
-      ? `devc-sbx ${cmd}`
-      : `devc-sbx ${cmd} --name ${name}`;
+      ? `${PROG} ${cmd}`
+      : `${PROG} ${cmd} --name ${name}`;
   }
-  return name === nameFromCwd ? `devc-sbx ${cmd}` : `devc-sbx ${cmd} ${name}`;
+  return name === nameFromCwd ? `${PROG} ${cmd}` : `${PROG} ${cmd} ${name}`;
 }
 
 /** `path` with the home folder written `~` (`~/code/acme`); other paths as they are. */
@@ -82,5 +83,5 @@ export const HEADING = {
 
 /** A warning line for stderr: `devc-sbx: warning: <message>`. */
 export function warning(message: string): string {
-  return `devc-sbx: warning: ${message}`;
+  return `${PROG}: warning: ${message}`;
 }

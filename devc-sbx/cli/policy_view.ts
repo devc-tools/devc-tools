@@ -2,6 +2,7 @@
 // internal/ruleset): its JSON shape, what the CLI adds to it (the sandbox, where it came from,
 // each credential's source and each group's config key), and the text. Pure.
 
+import { PROG } from './prog.ts';
 import type { SandboxConfig } from './config.ts';
 import type { CredentialSource } from './credential.ts';
 
@@ -334,7 +335,7 @@ function githubSummary(s: RulesetService): string[] {
   out.push(
     `${INDENT_GROUP}also: ${
       (s.checks ?? []).map((c) => c.name).join(', ')
-    } (devc-sbx policy github)`,
+    } (${PROG} policy github)`,
   );
   return out;
 }
@@ -404,7 +405,7 @@ function wrap(text: string, width: number): string[] {
 
 function paramText(s: RulesetService): string {
   return Object.entries(s.params ?? {}).map(([n, v]) =>
-    typeof v === 'string' ? `${n} ${v}` : `${n} (not known until "devc-sbx up")`
+    typeof v === 'string' ? `${n} ${v}` : `${n} (not known until "${PROG} up")`
   ).join(' · ');
 }
 
@@ -465,8 +466,8 @@ function serviceFull(s: RulesetService): string[] {
   out.push(
     '',
     keyed
-      ? `✓ = in services.${s.name}.allow · changes apply at "devc-sbx up"`
-      : `Rules from services.${s.name}.allow · changes apply at "devc-sbx up"`,
+      ? `✓ = in services.${s.name}.allow · changes apply at "${PROG} up"`
+      : `Rules from services.${s.name}.allow · changes apply at "${PROG} up"`,
   );
   return out;
 }
@@ -534,7 +535,7 @@ export function summaryLines(
   out.push('', ...egressLines(rs));
   out.push(
     '',
-    'Run "devc-sbx policy SERVICE" for every group a service has, the applied ones marked.',
+    `Run "${PROG} policy SERVICE" for every group a service has, the applied ones marked.`,
   );
   return out;
 }

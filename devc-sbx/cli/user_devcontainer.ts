@@ -5,6 +5,7 @@
 // ones `up` and `status` warn about. The same guards run again on the devcontainer CLI's merged
 // configuration, so a Feature that declares such a setting is caught too, named by its id.
 
+import { PROG } from './prog.ts';
 import { parse, type ParseError, printParseErrorCode } from 'jsonc-parser';
 import type { ConfigObject } from '@devc-tools/core/merge.ts';
 import { DEVC_ONLY_KEYS, KNOWN_CONFIG_KEYS } from '@devc-tools/core/overlay.ts';
@@ -97,7 +98,7 @@ export function riskWarning(
   file: string,
 ): string | null {
   if (risks.length === 0) return null;
-  return `devc-sbx: warning: ${file} weakens the sandbox: ${
+  return `${PROG}: warning: ${file} weakens the sandbox: ${
     risks.map((r) =>
       `${r.setting}${
         r.feature === undefined ? '' : ` [Feature ${r.feature}]`

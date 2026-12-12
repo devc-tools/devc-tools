@@ -4,6 +4,7 @@
 // files, read here only to refuse an unknown group), and the policy's `credentials` entries
 // they compile to.
 
+import { PROG } from './prog.ts';
 import githubCatalog from '../proxy/catalog/github.json' with { type: 'json' };
 import jiraCatalog from '../proxy/catalog/jira.json' with { type: 'json' };
 import { type CredentialSource, parseCredentialSource } from './credential.ts';
@@ -125,7 +126,7 @@ export function groupDescription(
 
 /** The unknown-group error's last line: where each group's meaning and rules are. */
 export function groupsPointer(catalog: CatalogService): string {
-  return `Run "devc-sbx policy ${catalog}" for each group's meaning and rules.`;
+  return `Run "${PROG} policy ${catalog}" for each group's meaning and rules.`;
 }
 
 /** Where a GitHub group is named: `services.github.allow` or a repo's `allow`. */

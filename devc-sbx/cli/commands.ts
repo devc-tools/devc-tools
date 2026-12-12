@@ -1,6 +1,7 @@
 // The commands: up, build, down, rm, status, ls, service, exec, init. Every host effect goes through
 // `Deps`, so tests drive them with a fake runner and a temp home.
 
+import { PROG } from './prog.ts';
 import { basename, fromFileUrl, resolve } from '@std/path';
 import {
   buildUpArgs,
@@ -430,7 +431,7 @@ async function readPolicy(path: string): Promise<Policy | null> {
   } catch (err) {
     if (isNotFound(err)) return null;
     throw new SandboxError(
-      `${path} is not readable JSON; run "devc-sbx up" again`,
+      `${path} is not readable JSON; run "${PROG} up" again`,
     );
   }
 }
@@ -755,7 +756,7 @@ function modeDrift(
 ): string | null {
   const mode = config.workspace.mode;
   if (mode === null || mode === record.mode) return null;
-  return `workspace.mode: "${mode}" is not applied; the sandbox is ${record.mode} (fixed when created; devc-sbx rm then up)`;
+  return `workspace.mode: "${mode}" is not applied; the sandbox is ${record.mode} (fixed when created; ${PROG} rm then up)`;
 }
 
 /** {@link LABEL_CAPTURE}'s value on a proxy in the GitHub API capture mode. */
@@ -779,7 +780,7 @@ export function captureWarningLines(name: string): string[] {
       `GITHUB API CAPTURE IS ON for ${name}: the proxy forwards every api.github.com and uploads.github.com request with your real GitHub token, applying no rule, and logs each one.`,
     ),
     warning(
-      `for the capture pass on a throwaway test repo only (devc-sbx/capture/github/capture.sh); end it with "devc-sbx down ${name}" and an up without ${CAPTURE_ENV}.`,
+      `for the capture pass on a throwaway test repo only (devc-sbx/capture/github/capture.sh); end it with "${PROG} down ${name}" and an up without ${CAPTURE_ENV}.`,
     ),
   ];
 }
@@ -837,7 +838,7 @@ async function relativeWorktreesAtUp(
 
 /** Exit 2: no sandbox has this name. */
 function unknownSandbox(name: string): SandboxError {
-  return usageError(`no sandbox named ${name}; "devc-sbx ls" lists them`);
+  return usageError(`no sandbox named ${name}; "${PROG} ls" lists them`);
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -853,12 +854,12 @@ async function assertRecordUsable(record: SandboxRecord): Promise<void> {
   const name = record.name;
   if (!(await isDirectory(homeConfigDir(record.home)))) {
     throw usageError(
-      `sandbox "${name}" comes from the home ${record.home}, which is gone; "devc-sbx rm ${name}" removes the sandbox`,
+      `sandbox "${name}" comes from the home ${record.home}, which is gone; "${PROG} rm ${name}" removes the sandbox`,
     );
   }
   if (!(await isDirectory(record.folder))) {
     throw usageError(
-      `sandbox "${name}" mounts ${record.folder}, which no longer exists; "devc-sbx rm ${name}" removes the sandbox`,
+      `sandbox "${name}" mounts ${record.folder}, which no longer exists; "${PROG} rm ${name}" removes the sandbox`,
     );
   }
 }
@@ -915,7 +916,7 @@ async function upTarget(
       }
     }
     throw usageError(
-      `${where} is not in a sandbox home; run "devc-sbx init --host" or "--volume" there to make one`,
+      `${where} is not in a sandbox home; run "${PROG} init --host" or "--volume" there to make one`,
     );
   }
   return await homeUpTarget(deps, sandboxHome, opts);
@@ -1103,7 +1104,7 @@ export async function up(
   ) {
     if (capture) {
       throw usageError(
-        `${CAPTURE_ENV} applies when a sandbox starts, and ${name} is running; run "devc-sbx down ${name}" first`,
+        `${CAPTURE_ENV} applies when a sandbox starts, and ${name} is running; run "${PROG} down ${name}" first`,
       );
     }
     if (
@@ -2044,8 +2045,8 @@ export async function ls(
     deps.out('No sandboxes.');
     for (
       const l of hintLines([
-        ['devc-sbx init --host', 'make a sandbox home here (or --volume)'],
-        ['devc-sbx up', 'then start its sandbox'],
+        [`${PROG} init --host`, 'make a sandbox home here (or --volume)'],
+        [`${PROG} up`, 'then start its sandbox'],
       ])
     ) {
       deps.out(l);
@@ -2079,7 +2080,7 @@ export async function ls(
 
 /** `policy`'s usage line (also in `devc-sbx policy --help`). */
 export const POLICY_USAGE_LINE =
-  'Usage: devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]';
+  `Usage: ${PROG} policy [SERVICE] [--name NAME] [--config] [--json]`;
 
 export interface PolicyOptions {
   /** `--name`: the sandbox. */
@@ -2213,7 +2214,7 @@ export async function policyCmd(
       throw new SandboxError(
         `${name} has no policy yet; run "${
           commandFor('up', name, await cwdUpName(deps))
-        }" first, or "devc-sbx policy --config"`,
+        }" first, or "${PROG} policy --config"`,
       );
     }
     config = (await readApplied(paths.applied))?.config ??
@@ -2235,7 +2236,7 @@ export async function policyCmd(
       else if (/^usage: devc-sbx-proxy --policy/m.test(res.stderr)) {
         // A proxy started before `rules` existed: the current image's on the same policy.
         deps.err(
-          `devc-sbx: the running proxy predates "devc-sbx policy"; these are the current proxy image's rules for its policy ("devc-sbx build ${name}" updates it)`,
+          `${PROG}: the running proxy predates "${PROG} policy"; these are the current proxy image's rules for its policy ("${PROG} build ${name}" updates it)`,
         );
       } else {
         throw new SandboxError(
@@ -2275,7 +2276,7 @@ export async function policyCmd(
           rulesetServiceNames(view).join(', ')
         })`,
         POLICY_USAGE_LINE,
-        'Run "devc-sbx policy --help" for details.',
+        `Run "${PROG} policy --help" for details.`,
       ].join('\n'),
     );
   }
@@ -2927,7 +2928,7 @@ export async function init(deps: Deps): Promise<number> {
         ] as Hint,
       ]
       : []),
-    ['devc-sbx init --host', 'make a sandbox home in a folder (or --volume)'],
+    [`${PROG} init --host`, 'make a sandbox home in a folder (or --volume)'],
   ];
   for (const l of hintLines(hints)) deps.out(l);
   return EXIT.ok;
@@ -3060,7 +3061,7 @@ export async function initHome(
       'settings for this home only',
     ],
     [
-      here ? 'devc-sbx up' : `devc-sbx up --path ${show(sandboxHome)}`,
+      here ? `${PROG} up` : `${PROG} up --path ${show(sandboxHome)}`,
       'start its sandbox',
     ],
   ];

@@ -2,6 +2,7 @@
 // home (`home.ts`) that home's `.devc-sbx/config.jsonc` merged over it. Read, validated,
 // defaulted. Nothing a sandbox can write is ever read as configuration.
 
+import { PROG } from './prog.ts';
 import { basename } from '@std/path';
 import { parse, type ParseError } from 'jsonc-parser';
 import { isNotFound } from '@devc-tools/core/errors.ts';
@@ -943,7 +944,7 @@ export async function loadConfig(
     text = await Deno.readTextFile(path);
   } catch (err) {
     if (isNotFound(err)) {
-      throw usageError(`no config at ${path}; run "devc-sbx init --global"`);
+      throw usageError(`no config at ${path}; run "${PROG} init --global"`);
     }
     throw err;
   }
@@ -1078,7 +1079,7 @@ export async function loadSandboxConfig(
         return { config: validateConfig({}), files: [], redefinedProfiles: [] };
       }
       throw usageError(
-        `no config at ${globalPath}; run "devc-sbx init --global"`,
+        `no config at ${globalPath}; run "${PROG} init --global"`,
       );
     }
     return {
@@ -1131,7 +1132,7 @@ export function incompleteHome(sandboxHome: string, why: string): SandboxError {
   return usageError(
     `${
       homeConfigDir(sandboxHome)
-    }/ is not a complete sandbox home (${why}); run "devc-sbx init --host" or "--volume" there`,
+    }/ is not a complete sandbox home (${why}); run "${PROG} init --host" or "--volume" there`,
   );
 }
 

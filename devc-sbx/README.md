@@ -44,6 +44,12 @@ Either puts `devc-sbx` in `~/.local/bin` (the installer prints the line to add i
 your `PATH`; see [docs/install.md](../docs/install.md) for its options). Run the same line again
 to upgrade.
 
+To type a shorter name, add a symlink beside it (`ln -s devc-sbx ~/.local/bin/sbx`) or a shell
+function that keeps the name (`sbx() { (exec -a sbx devc-sbx "$@"); }`). Keep `devc-sbx` itself:
+devc looks for it by that name. devc-sbx's help and messages show the name it was started under,
+so the commands they suggest are ones you can type (run from source with `deno run`, it shows
+`devc-sbx`).
+
 The first `up` downloads the proxy (a small program in a container image,
 `ghcr.io/devc-tools/devc-sbx-proxy:<version>`, the one released with your devc-sbx). After an
 upgrade, `devc-sbx status` lists a running sandbox's proxy under `needs build:`;
