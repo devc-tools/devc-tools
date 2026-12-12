@@ -185,7 +185,7 @@ program change), `title`, `labels`, `status`, `turn`, `finished` (`reason: kille
   found another core id there: `state: unreachable`, `why: a different core answers there
   ("<id>")`. Only `machine.rm` + `machine add` again recovers; that sent `removed` for each of
   the old terminals. devc must handle this case (rebuild without a state volume) itself.
-- **The machine's `hc` removed** (a rebuilt container *with* its state volume: `hc` lives in
+- **The machine's `hc` removed** (a rebuilt container _with_ its state volume: `hc` lives in
   `~/.local/bin`, outside the volume; seen 2026-12-12): `state: unreachable`, `why: hc is not
   installed on <target>`, and it stays so. `hc machine update` copies `hc` back; the machine is
   `connected` at the core's next retry, same core id, terminals kept. devc's machine code
