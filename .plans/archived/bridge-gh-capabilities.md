@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-09-29
+---
+
 # bridge-gh-capabilities
 
 Every devc-bridge capability and built-in command moves to one `gh-` naming
@@ -197,7 +202,7 @@ becomes `Start with: devc-bridge gh-doctor`.
       name, tests asserting old names are refused, and the devc README's note that old names are unknown)
 - [x] A compiled client (`bash devc-bridge/client/build-client.sh`) prints the new guide for `./devc-bridge help guide | head -1`, and `./devc-bridge help` lists the six `gh-*` commands
 - [x] `deno fmt --check` on changed `.ts`/`.md`
-- [ ] Live on the host (not run: needs the macOS host with the new build installed), after installing the new build and running `devc-bridge start`: `devc up --bridge-allow gh` → `devc: devc-bridge capabilities granted: gh-push, gh-pr-review, gh-pr-resolve, gh-pr-request-review for <branch> → <remote> (<repo>)`; inside the container `devc-bridge gh-doctor` shows the pin and `transport ok`, and `devc-bridge gh-pr-comments` prints JSON
+- [~] Live on the host (not run: needs the macOS host with the new build installed), after installing the new build and running `devc-bridge start`: `devc up --bridge-allow gh` → `devc: devc-bridge capabilities granted: gh-push, gh-pr-review, gh-pr-resolve, gh-pr-request-review for <branch> → <remote> (<repo>)`; inside the container `devc-bridge gh-doctor` shows the pin and `transport ok`, and `devc-bridge gh-pr-comments` prints JSON
 
 ## Relevant Files
 

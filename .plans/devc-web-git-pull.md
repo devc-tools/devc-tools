@@ -1,3 +1,8 @@
+---
+status: in-progress
+depends_on: [devc-web-git-fetch]
+---
+
 # devc web: fast-forward Pull, and a faded mark for commits not yet fetched
 
 Decided with the user on 2026-10-29. Follows `devc-web-git-fetch`.

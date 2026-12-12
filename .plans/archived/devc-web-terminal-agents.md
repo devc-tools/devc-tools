@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-17
+---
+
 # devc-web-terminal-agents
 
 - [x] Vendor the four agent marks from Lobe Icons (`static/vendor/agent-icons/`), with `VERSIONS` and `LICENSE`

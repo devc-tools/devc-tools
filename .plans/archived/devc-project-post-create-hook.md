@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-10
+---
+
 # devc — restore the project post-create hook as `devc-post-create.sh`
 
 ## Goal

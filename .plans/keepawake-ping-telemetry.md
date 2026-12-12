@@ -1,3 +1,7 @@
+---
+status: ready
+---
+
 # keepawake-ping-telemetry
 
 Record every keepawake ping the host bridge receives, and report the distribution of

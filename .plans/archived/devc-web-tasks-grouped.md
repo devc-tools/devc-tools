@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-tasks-grouped
 
 The Tasks section of `devc web` lists every task flat, each with its route dimmed after the

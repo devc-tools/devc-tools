@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-27
+---
+
 # devc-desktop: tiles in windows of their own
 
 A tile can leave devc-desktop's window for a window of its own: its tab's **Move to New Window**,

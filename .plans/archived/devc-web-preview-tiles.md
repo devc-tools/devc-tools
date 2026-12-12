@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-17
+---
+
 # devc-web-preview-tiles
 
 - [x] `layout.js`: a tile can be a **preview**: saved in its component state, its tab title in italics, `setPreview`, and a hook for a double-click on its tab

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-25
+---
+
 # devc injects the `project-hook` Feature — the baseline reaches every container
 
 ## Goal
@@ -353,27 +358,27 @@ not run there at all.
       deliberate break (bumped the overlay.ts pin to 0.2.0 while the manifest
       stayed 0.1.0) — the guard named both values and failed; restored, ALL PASS.
 - [x] `bash tests/features_test.sh` — green.
-- [ ] (needs Docker) **Project mode, the case this whole plan exists for**: a
-      repo with its own `.devcontainer/devcontainer.json` that has never heard of
-      devc, plus an executable `.devc/devc-post-create.sh`. `devc up` runs it.
-      The project's `.devcontainer/` is byte-identical afterwards.
-- [ ] (needs Docker) **Zero-config**: the hook still runs, exactly once. Verify by
-      having it append rather than touch, so a double-run is visible.
-- [ ] (needs Docker) **Ordering**: a hook that records `git config --get
+- [~] (needs Docker) **Project mode, the case this whole plan exists for**: a
+  repo with its own `.devcontainer/devcontainer.json` that has never heard of
+  devc, plus an executable `.devc/devc-post-create.sh`. `devc up` runs it.
+  The project's `.devcontainer/` is byte-identical afterwards.
+- [~] (needs Docker) **Zero-config**: the hook still runs, exactly once. Verify by
+  having it append rather than touch, so a double-run is visible.
+- [~] (needs Docker) **Ordering**: a hook that records `git config --get
       user.email` and whether `~/.claude` exists sees both already set up —
-      proving `onCreate` really precedes the Feature's `postCreate`.
-- [ ] (needs Docker) **The double-install case**: a project declaring
-      `…/project-hook:0.2.0` in its own `features` while devc pins `:0.1.0`. The
-      hook runs **once**, and `devcontainer up`'s output installs one
-      project-hook. Removing rule 3 from `withBaselineFeatures` must make this
-      fail — it is the only test that proves the exact-string dedupe finding was
-      real.
-- [ ] (needs Docker) `baselineFeatures: false` — the hook does not run, and no
-      `--additional-features` arg is emitted for it.
-- [ ] (needs Docker) **`devc init` output runs without devc**: scaffold a
-      project, then bring it up with a plain `devcontainer up` and confirm the
-      hook still runs. This is the invariant the bundled `features` entry exists
-      to protect.
+  proving `onCreate` really precedes the Feature's `postCreate`.
+- [~] (needs Docker) **The double-install case**: a project declaring
+  `…/project-hook:0.2.0` in its own `features` while devc pins `:0.1.0`. The
+  hook runs **once**, and `devcontainer up`'s output installs one
+  project-hook. Removing rule 3 from `withBaselineFeatures` must make this
+  fail — it is the only test that proves the exact-string dedupe finding was
+  real.
+- [~] (needs Docker) `baselineFeatures: false` — the hook does not run, and no
+  `--additional-features` arg is emitted for it.
+- [~] (needs Docker) **`devc init` output runs without devc**: scaffold a
+  project, then bring it up with a plain `devcontainer up` and confirm the
+  hook still runs. This is the invariant the bundled `features` entry exists
+  to protect.
 - [x] `deno fmt --check` clean (167 files).
 
 ## Open questions to measure, not assume

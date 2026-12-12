@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-07
+---
+
 # devc-sbx-claude-credential — the Claude credential only in the proxy
 
 **Done (2026-12-07).** The capture pass (step 0) set the hosts, headers, env names and placeholder

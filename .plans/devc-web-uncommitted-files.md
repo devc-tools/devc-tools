@@ -1,3 +1,8 @@
+---
+status: in-progress
+depends_on: [devc-web-git-changes, devc-web-commit-diffs]
+---
+
 # devc web: uncommitted files in the Commits section
 
 Asked for by the user on 2026-11-04. After [devc-web-git-changes](devc-web-git-changes.md) (the

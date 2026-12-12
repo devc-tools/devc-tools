@@ -1,3 +1,8 @@
+---
+status: ready
+depends_on: [devc-web-lsp-typescript, devc-web-lsp-python]
+---
+
 # devc-web-lsp-java
 
 ## Checklist
@@ -54,7 +59,7 @@ measurements are in
 - **Settings are per project, set from devc web** (revised 2026-10-24). A container can hold
   several Gradle builds: sibling repos and worktrees. `buildCommand`, `jdk`, `maxHeap` and
   `gradleArguments` come from devc web's **Language server settings…** per project
-  ([core plan](devc-web-lsp-core.md#per-project-settings-lsp_configts)), as does the root
+  ([core plan](archived/devc-web-lsp-core.md#per-project-settings-lsp_configts)), as does the root
   override. The Feature's options are container-wide defaults.
 
 ## Concept boundaries

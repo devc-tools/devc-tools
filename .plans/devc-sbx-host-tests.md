@@ -1,3 +1,7 @@
+---
+status: in-progress
+---
+
 # devc-sbx — host test cases
 
 Checks that need a real host (Docker, a logged-in `gh`, real services) and so were not run where

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-sidebar-collapse-all
 
 The user asked for two things in the `devc web` sidebar: a **Collapse all** control, and

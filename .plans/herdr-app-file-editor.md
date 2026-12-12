@@ -1,3 +1,7 @@
+---
+status: in-progress
+---
+
 # herdr-app-file-editor — sandbox agents customize the Herdr app; a file-editor pane mod
 
 The Herdr desktop app (`herdr-app`, on the Mac) draws its whole interface from files in

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-09-05
+---
+
 # `godot` Feature — latest stable Godot, plus a per-devcontainer `.godot` volume
 
 ## Goal
@@ -20,7 +25,7 @@ exactly the shape `node_modules` is for Node — a large, disposable, frequently
 build artifact that sits inside the project tree. Left on the bind-mounted workspace it
 inherits the host bind mount's I/O cost (real on Docker Desktop for Mac/Windows) and can
 carry host-OS-specific cache entries into a Linux container. A named volume avoids both,
-exactly as [`node-nvmrc`](../features/node-nvmrc/README.md)'s `node_modules` volume does —
+exactly as [`node-nvmrc`](../../features/node-nvmrc/README.md)'s `node_modules` volume does —
 this plan copies that Feature's volume shape line for line.
 
 ## Existing touchpoints
@@ -227,11 +232,11 @@ fi
       warns instead when `projectDir` is set, both are no-ops when `.godot` does not exist
 - [x] `features/README.md` — row for this Feature (alphabetical slot: after
       `git-container-config`, before `node-nvmrc`)
-- [ ] `features/PUBLISH_ALLOWLIST.txt` — add `godot` (same alphabetical slot) once the
-      Feature is ready to publish — see `features/CONTRIBUTING.md`'s "publish allowlist" for
-      why this is a separate, deliberate step from everything else in this checklist —
-      **withheld**: no Docker in this environment, so none of the container-dependent
-      validation below has run
+- [~] `features/PUBLISH_ALLOWLIST.txt` — add `godot` (same alphabetical slot) once the
+  Feature is ready to publish — see `features/CONTRIBUTING.md`'s "publish allowlist" for
+  why this is a separate, deliberate step from everything else in this checklist —
+  **withheld**: no Docker in this environment, so none of the container-dependent
+  validation below has run
 - [x] `features/CONTRIBUTING.md` — "Per-Feature test inventory" entry; a "Per-Feature
       maintainer notes" subsection if the redirect-not-API resolution is worth flagging for
       a future maintainer touching this Feature without having just re-derived it
@@ -244,18 +249,18 @@ fi
 - [x] `bash features/godot/test/post_create_test.sh` — offline (ALL PASS)
 - [x] `bash tests/features_test.sh --feature godot` — id/version/name/description guard
       (ALL PASS)
-- [ ] (needs Docker + network) `bash features/godot/test/run-features-test.sh` — default
-      scenario: `"godot": {}` on `mcr.microsoft.com/devcontainers/base:ubuntu`, asserting
-      `godot --version` succeeds, `godot --headless --version` succeeds with no display, the
-      version string matches whatever `latest` resolved to at build time, and the volume
-      mounts at `${containerWorkspaceFolder}/.godot`
-- [ ] (needs Docker + network) the pinned-`version` scenario — asserts the exact requested
-      version string is what `godot --version` reports, independent of whatever "latest"
-      currently is
-- [ ] (needs Docker + network) the `projectDir` scenario — `.godot` created under the
-      subdirectory is chowned correctly is **not** claimed (the volume can't follow
-      `projectDir` — see Concept boundaries); assert instead that create emits the warning
-      and the exact mount line on stderr
+- [~] (needs Docker + network) `bash features/godot/test/run-features-test.sh` — default
+  scenario: `"godot": {}` on `mcr.microsoft.com/devcontainers/base:ubuntu`, asserting
+  `godot --version` succeeds, `godot --headless --version` succeeds with no display, the
+  version string matches whatever `latest` resolved to at build time, and the volume
+  mounts at `${containerWorkspaceFolder}/.godot`
+- [~] (needs Docker + network) the pinned-`version` scenario — asserts the exact requested
+  version string is what `godot --version` reports, independent of whatever "latest"
+  currently is
+- [~] (needs Docker + network) the `projectDir` scenario — `.godot` created under the
+  subdirectory is chowned correctly is **not** claimed (the volume can't follow
+  `projectDir` — see Concept boundaries); assert instead that create emits the warning
+  and the exact mount line on stderr
 - [x] Already measured in this session (recorded here so a future re-verification has a
       baseline, not to be re-run as part of this plan): against the `4.7.2-stable` release,
       `ldd Godot_v4.7.2-stable_linux.x86_64` showed only `libc`/`libm`/`libpthread`/

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-10
+---
+
 # devc-web-hc — devc web and devc-desktop on herdr-core
 
 Move devc web's and devc-desktop's terminals, panes and agent status from the Herdr TUI (`herdr`

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-06
+---
+
 # devc-desktop: host terminals on a Herdr session, one terminal for both apps
 
 Decided with the user on 2026-11-06. Runs after `host-terminal-themes` (host terminals themed

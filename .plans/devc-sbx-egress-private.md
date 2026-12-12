@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-05
+---
+
 # devc-sbx-egress-private — keep the sandbox off the user's machine and local network
 
 The proxy exists for credentials; open-internet egress is a risk the user accepts. What is not

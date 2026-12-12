@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-21
+---
+
 # bridge-read-tier-defaults
 
 Two changes to devc-bridge's grants, so that devc web can show a PR through a container's
@@ -295,17 +300,17 @@ then:
   - [x] With no Feature, it logs nothing.
   - [x] `refresh` with no policy and a default configured still writes nothing.
 - [x] `global_config_test.ts`: a load and save of a file with `bridgeDefaultAllow` keeps it unchanged.
-- [ ] By hand, on a host with a throwaway PR:
+- [~] By hand, on a host with a throwaway PR:
   - 2026-10-21: not done — needs a real host `gh` login, a real devc-bridge and a throwaway
     PR, none of which this container has. `devc-bridge/docs/testing.md` B23 is the same
     check.
-  - [ ] With `"bridgeDefaultAllow": ["gh-pr-read","gh-pr-viewed"]`, `devc up` (no flag) prints the
-        grant lines.
-  - [ ] In the container, `devc-bridge gh-pr-files` prints the PR's files, and
-        `devc-bridge gh-pr-viewed viewed <file>` shows as Viewed on github.com.
-  - [ ] `devc up --bridge-allow none` revokes it, and `devc-bridge gh-pr-files` is then refused.
-  - [ ] An old devc-bridge (not restarted) refuses the new policy with the "run devc-bridge
-        restart" hint, and `devc-bridge restart` fixes it.
+  - [~] With `"bridgeDefaultAllow": ["gh-pr-read","gh-pr-viewed"]`, `devc up` (no flag) prints the
+    grant lines.
+  - [~] In the container, `devc-bridge gh-pr-files` prints the PR's files, and
+    `devc-bridge gh-pr-viewed viewed <file>` shows as Viewed on github.com.
+  - [~] `devc up --bridge-allow none` revokes it, and `devc-bridge gh-pr-files` is then refused.
+  - [~] An old devc-bridge (not restarted) refuses the new policy with the "run devc-bridge
+    restart" hint, and `devc-bridge restart` fixes it.
 
 ## Relevant Files
 

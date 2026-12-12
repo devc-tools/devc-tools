@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-09-29
+---
+
 # bridge-copilot-review-gaps
 
 Fixes the gaps found in a live run of the `copilot-pr-reviewing` skill against
@@ -6,7 +11,7 @@ reported the PR "clean" when Copilot's latest review had findings in its summary
 inline threads, and the bridge never returns that body. Four smaller defects turned up in the
 same run.
 
-**Depends on [bridge-gh-capabilities](archived/bridge-gh-capabilities.md).** Every name here is post-rename:
+**Depends on [bridge-gh-capabilities](bridge-gh-capabilities.md).** Every name here is post-rename:
 `gh-pr-comments`, `gh-pr-reply`, `gh-pr-resolve`, `gh-pr-request-review`, `gh-doctor`,
 `gh-push`, the guide at `docs/bridge-github.md`, the harness at
 `devc-bridge/tests/gh_pr_review_test.sh`. Both plans edit the same scripts, guide, tests and
@@ -352,10 +357,10 @@ come from the issue timeline, with no GraphQL reviews query.
 - [x] `grep -n 'already resolved:' docs/bridge-github.md` and `grep -n 'copilotReview.body\|"body"' docs/bridge-github.md` each find the new text, and the `body` bullet says untrusted
 - [x] `grep -n 'copilotReview.findings' skills/copilot-pr-reviewing/SKILL.md` finds the checklist row, step 2 and the stop condition, and `grep -n 'U+200B' skills/copilot-pr-reviewing/SKILL.md` finds the fallback reading list; `grep -n 'gh-pr-comments' skills/copilot-pr-reviewing/SKILL.md` finds preflight step 4
 - [x] `deno fmt --check` on changed `.ts`/`.md`; `shellcheck` on the four scripts if installed (not installed here; `bash -n` passes)
-- [ ] Live (not run: needs the host with the new build and gh, and the live PR) (host on the new build, `devc-bridge restart`; container `devc up --bridge-allow gh` pinned to `bmingles_copilot-review-loop`, PR deephaven/experiments#3): `devc-bridge gh-pr-comments | jq -r .copilotReview.body | head -20` prints the start of the "Needs a closer look" overview for `0dee750393be`, `.copilotReview.state` is `COMMENTED`, and `jq -c '.copilotReview.findings[] | [.severity, .path, .line]'` prints three findings: `copilot-review-sandbox/table_stats.py` lines 11, 53 and 50, with no U+200B
-- [ ] Live (not run: needs the host with the new build and gh, and the live PR): push a commit, then poll `gh-pr-comments` every 30s until the review lands. No poll shows `pending == false` with `commit != headSha`, unless the timeline has no Copilot request for the head (the repo didn't auto-review)
-- [ ] Live (not run: needs the host with the new build and gh, and the live PR): on the host, overwrite the container's policy with `gh-push,gh-nope` in the grants field, then in the container `devc-bridge gh-doctor; echo $?` → the `unknown capability "gh-nope"` message with the `devc-bridge restart` hint, and `2`
-- [ ] Live (not run: needs the host with the new build and gh, and the live PR): re-run `/copilot-pr-reviewing` on PR #3. The agent lists the overview's findings as triage items and doesn't call the PR clean while any are open
+- [~] Live (not run: needs the host with the new build and gh, and the live PR) (host on the new build, `devc-bridge restart`; container `devc up --bridge-allow gh` pinned to `bmingles_copilot-review-loop`, PR deephaven/experiments#3): `devc-bridge gh-pr-comments | jq -r .copilotReview.body | head -20` prints the start of the "Needs a closer look" overview for `0dee750393be`, `.copilotReview.state` is `COMMENTED`, and `jq -c '.copilotReview.findings[] | [.severity, .path, .line]'` prints three findings: `copilot-review-sandbox/table_stats.py` lines 11, 53 and 50, with no U+200B
+- [~] Live (not run: needs the host with the new build and gh, and the live PR): push a commit, then poll `gh-pr-comments` every 30s until the review lands. No poll shows `pending == false` with `commit != headSha`, unless the timeline has no Copilot request for the head (the repo didn't auto-review)
+- [~] Live (not run: needs the host with the new build and gh, and the live PR): on the host, overwrite the container's policy with `gh-push,gh-nope` in the grants field, then in the container `devc-bridge gh-doctor; echo $?` → the `unknown capability "gh-nope"` message with the `devc-bridge restart` hint, and `2`
+- [~] Live (not run: needs the host with the new build and gh, and the live PR): re-run `/copilot-pr-reviewing` on PR #3. The agent lists the overview's findings as triage items and doesn't call the PR clean while any are open
 
 ## Relevant Files
 

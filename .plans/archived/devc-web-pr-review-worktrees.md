@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-24
+---
+
 # devc web: review worktrees for PRs on another remote, with Pull and Reset to PR
 
 Decided with the user on 2026-11-24. Follows `devc-web-worktrees` (archived), `devc-web-git-fetch`

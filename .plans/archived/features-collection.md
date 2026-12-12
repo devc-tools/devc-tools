@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-12
+---
+
 # `features/` as a real collection — publish more than one
 
 ## Goal
@@ -126,11 +131,11 @@ generic, not that it works (it runs in Actions, not here):
       pass, and a tree with an `id`/directory mismatch, a stale version and a
       stale `FEATURE_VERSION` fails reporting **all three** with the offending
       directory in each message
-- [ ] (needs Docker) `bash features/devc-bridge/test/run-features-test.sh` still
-      passes with the widened staging copy — **not run, no Docker here.** What
-      was checked is the staging itself, with a stub `DEVCONTAINER_CLI`: the
-      tempdir gets `src/devc-bridge/{devcontainer-feature.json,install.sh,README.md}`
-      and `test/devc-bridge/test.sh`, and no `src/devc-bridge/test/`
+- [~] (needs Docker) `bash features/devc-bridge/test/run-features-test.sh` still
+  passes with the widened staging copy — **not run, no Docker here.** What
+  was checked is the staging itself, with a stub `DEVCONTAINER_CLI`: the
+  tempdir gets `src/devc-bridge/{devcontainer-feature.json,install.sh,README.md}`
+  and `test/devc-bridge/test.sh`, and no `src/devc-bridge/test/`
 - [x] `deno fmt --check` clean — 118 files
 
 ## Not in this plan

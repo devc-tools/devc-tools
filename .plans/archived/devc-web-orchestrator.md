@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-23
+---
+
 # devc web orchestrator — one routing agent per container, in a docked panel
 
 A dedicated Pi session per running container that takes any prompt, works out which of the
@@ -293,9 +298,9 @@ Automated:
     `/root/.local/share/devc-orchestrator`; false for `/workspaces/x`, for a `foreground_cwd`
     match alone, and for `/home/vscode/.local/share/devc-orchestrator-old`
   - the hash parser takes `orchestrator=<nonce>` and the cleaned hash no longer has it
-- [ ] `cd devc && deno task test` (the full suite) passes — 1202 pass; the one failure,
-      `docker_exec_single_path_test`, flags a gitignored build artifact
-      (`devc-core/dist/container.d.ts`) from another build, not this change
+- [~] `cd devc && deno task test` (the full suite) passes — 1202 pass; the one failure,
+  `docker_exec_single_path_test`, flags a gitignored build artifact
+  (`devc-core/dist/container.d.ts`) from another build, not this change
 - [x] `deno fmt --check` on the touched files passes
 - [x] `cd devc && deno task build` succeeds, and `grep -a -c 'devc-orchestrator' devc` is
       non-zero (the files are embedded)
@@ -315,23 +320,23 @@ Not run (needs a running devc web on the host and a browser; left for the person
 
 Live, in a running devc web with a container that has `installPiCli` and `installHerdr`:
 
-- [ ] Before opening the panel, `ls ~/.local/share/devc-orchestrator` in the container fails (no
-      start before first open)
-- [ ] The corner button opens the panel; Pi starts in it within a few seconds, with no trust
-      prompt; the folder holds the five files
-- [ ] No orchestrator pane in In use, the container's terminal rows, Containers, or the Sessions row
-- [ ] "Add a README badge to <repo>" with one clear repo starts `claude` in a new pane in that repo's
-      Herdr workspace, named after the title; the worker's prompt starts with the request verbatim
-- [ ] A request that fits two repos gets an `ask_user` choice; picking one dispatches there
-- [ ] Editing the host `routing.md` while the panel is open changes the next prompt's routing with
-      no restart (check the container's copy changed)
-- [ ] Close the panel and reopen it: the same pane, reused. Quit Pi (`/quit`) and reopen: a new
-      pane, same conversation. **New session**: empty conversation, different `session-id`
-- [ ] **Restart** keeps the conversation
-- [ ] With two containers running, the picker switches between their orchestrators, each its own
-      conversation
-- [ ] While the panel is closed and the orchestrator asks a question, the button shows the dot
-- [ ] In devc-desktop, **View → Orchestrator** toggles the panel each time it's chosen, and the
-      corner button lights with it
-- [ ] In a container without Pi, the panel shows `This container needs the agents feature's
+- [~] Before opening the panel, `ls ~/.local/share/devc-orchestrator` in the container fails (no
+  start before first open)
+- [~] The corner button opens the panel; Pi starts in it within a few seconds, with no trust
+  prompt; the folder holds the five files
+- [~] No orchestrator pane in In use, the container's terminal rows, Containers, or the Sessions row
+- [~] "Add a README badge to <repo>" with one clear repo starts `claude` in a new pane in that repo's
+  Herdr workspace, named after the title; the worker's prompt starts with the request verbatim
+- [~] A request that fits two repos gets an `ask_user` choice; picking one dispatches there
+- [~] Editing the host `routing.md` while the panel is open changes the next prompt's routing with
+  no restart (check the container's copy changed)
+- [~] Close the panel and reopen it: the same pane, reused. Quit Pi (`/quit`) and reopen: a new
+  pane, same conversation. **New session**: empty conversation, different `session-id`
+- [~] **Restart** keeps the conversation
+- [~] With two containers running, the picker switches between their orchestrators, each its own
+  conversation
+- [~] While the panel is closed and the orchestrator asks a question, the button shows the dot
+- [~] In devc-desktop, **View → Orchestrator** toggles the panel each time it's chosen, and the
+  corner button lights with it
+- [~] In a container without Pi, the panel shows `This container needs the agents feature's
       installPiCli and installHerdr.`

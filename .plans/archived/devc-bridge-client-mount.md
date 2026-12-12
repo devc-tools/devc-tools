@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-11
+---
+
 # devc-bridge — ship the client by read-only bind mount, not a per-repo build
 
 ## Goal
@@ -286,24 +291,24 @@ their own.
       unformatted at HEAD — pre-existing, left alone)
 - [x] Placeholder behaves: `sh <placeholder>` exits 127 and prints to stderr, and
       `devc-bridge ping x >/dev/null 2>&1 || true` is silent and non-fatal
-- [ ] (user, macOS host) `deno task build:client` writes an
-      `aarch64-unknown-linux-gnu` binary to `~/.config/devc-bridge/client/devc-bridge`
-      (`file` reports ELF, not Mach-O), and `devc-bridge status` then reports
-      `client: installed`
-- [ ] (user) **Client first:** `deno task build:client` + `devc-bridge start`,
-      then `devc build` in a repo that is **not** devc-tools →
-      `devc-bridge ping test` prints `pong`. This is the case that proves the
-      whole point: a repo with no bridge wiring of its own.
-- [ ] (user) **Container first:** with `~/.config/devc-bridge/client` holding only
-      the placeholder, `devc build` → `devc-bridge ping test` prints the
-      placeholder message and exits 127, and `devc-bridge status` reports
-      `client: not installed (placeholder)`; then `deno task build:client` on the
-      host → the **same running container**, no rebuild, `devc-bridge ping test`
-      prints `pong`
-- [ ] (user) Read-only holds: `touch /run/devc-bridge/x` and
-      `touch /usr/local/share/devc/bridge-client/x` both fail
-- [ ] (user) A host with no `~/.config/devc-bridge` at all still builds and runs
-      (mounts inert, placeholder created by `initialize-command.sh`)
+- [~] (user, macOS host) `deno task build:client` writes an
+  `aarch64-unknown-linux-gnu` binary to `~/.config/devc-bridge/client/devc-bridge`
+  (`file` reports ELF, not Mach-O), and `devc-bridge status` then reports
+  `client: installed`
+- [~] (user) **Client first:** `deno task build:client` + `devc-bridge start`,
+  then `devc build` in a repo that is **not** devc-tools →
+  `devc-bridge ping test` prints `pong`. This is the case that proves the
+  whole point: a repo with no bridge wiring of its own.
+- [~] (user) **Container first:** with `~/.config/devc-bridge/client` holding only
+  the placeholder, `devc build` → `devc-bridge ping test` prints the
+  placeholder message and exits 127, and `devc-bridge status` reports
+  `client: not installed (placeholder)`; then `deno task build:client` on the
+  host → the **same running container**, no rebuild, `devc-bridge ping test`
+  prints `pong`
+- [~] (user) Read-only holds: `touch /run/devc-bridge/x` and
+  `touch /usr/local/share/devc/bridge-client/x` both fail
+- [~] (user) A host with no `~/.config/devc-bridge` at all still builds and runs
+  (mounts inert, placeholder created by `initialize-command.sh`)
 
 ## Relevant Files
 

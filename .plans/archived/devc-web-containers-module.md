@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-29
+---
+
 # devc web: Containers as its own module, and menus that fit split views
 
 Decided with the user on 2026-10-28. Third of six plans (see "Git and the trusted host area" in

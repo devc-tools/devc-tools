@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-17
+---
+
 # devc-web-usage-5h
 
 - [x] `usageItems` (`devc/web/static/lib/host_status.js`): the strip shows one window per source, `33%/3h10m`; the tooltip has one row per window, `5h 33%/3h10m`

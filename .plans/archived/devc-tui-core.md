@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc-tui core — scan, model, and fenced-region file surgery
 
 ## Context
@@ -403,10 +408,10 @@ Exit codes: `0` success, `1` runtime error, `2` usage/config error.
       `git status` in this repo is clean after `deno task test`.
 - [x] `source scripts/bash_aliases.sh && devc-tui status` runs from an arbitrary
       cwd and prints the resolved paths.
-- [ ] (user, host) With a real root configured, `devc-tui select <a worktree>`
-      then rebuilding the devcontainer: `git -C <mounted worktree> status` and a
-      commit both work inside the container, confirming the relative-gitdir
-      mapping.
+- [~] (user, host) With a real root configured, `devc-tui select <a worktree>`
+  then rebuilding the devcontainer: `git -C <mounted worktree> status` and a
+  commit both work inside the container, confirming the relative-gitdir
+  mapping.
 
 ## Relevant Files
 

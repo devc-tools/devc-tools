@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-25
+---
+
 # devc-web-dashboard
 
 > **Revised after it landed:** the dashboard is no longer a pin flag. Any repo file can be it

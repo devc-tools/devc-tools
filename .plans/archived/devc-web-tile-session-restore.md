@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-25
+---
+
 # devc web tile session restore — terminal tiles resume their agent session after a container rebuild
 
 A terminal tile saves only `{localFolder, pane_id}`. When a container is rebuilt or restarted, its
@@ -150,13 +155,13 @@ a new pane and points itself at it. The tile keeps its place, size and stack.
       shows no new failures (1230 pass; the one failure, `dockerExecArgv` in
       `docker_exec_single_path_test`, predates this plan; lint reports only the `jsr:` import rules
       every file trips)
-- [ ] Live: open a Claude tile and a Copilot tile started from a task; rebuild the container. Both
-      tiles reconnect to resumed sessions in place, with the same history
-- [ ] Live: `docker restart` the container with the page open; the tiles resume (rule B)
-- [ ] Live: two browser windows on one layout during a rebuild get one resumed pane per session
-      (`herdr` lists one agent pane each)
-- [ ] Live: end an agent's pane with the container running, then reload the page. The tile shows
-      "closed" and does not resume
+- [~] Live: open a Claude tile and a Copilot tile started from a task; rebuild the container. Both
+  tiles reconnect to resumed sessions in place, with the same history
+- [~] Live: `docker restart` the container with the page open; the tiles resume (rule B)
+- [~] Live: two browser windows on one layout during a rebuild get one resumed pane per session
+  (`herdr` lists one agent pane each)
+- [~] Live: end an agent's pane with the container running, then reload the page. The tile shows
+  "closed" and does not resume
 
 **Not run (accepted without them):** the four live checks below need a real container rebuild and
 restart with devc web open.

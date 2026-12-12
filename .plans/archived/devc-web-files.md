@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-files
 
 - [x] Server: `list_dir` (project files, confined) and `list_host_dir` (folder picker, opening on `codeRoots`), with tests

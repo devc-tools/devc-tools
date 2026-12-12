@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-06
+---
+
 # devc-sbx-config-layout — sandbox settings, then services; `workspace.target`
 
 `~/.config/devc-sbx/config.jsonc` grew key by key (`github`, `egress`, `clones`, `agents`,

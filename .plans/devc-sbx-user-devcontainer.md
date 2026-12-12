@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-05
+---
+
 # devc-sbx-user-devcontainer — a user devcontainer layer in `~/.config/devc-sbx/`
 
 devc-sbx builds the sandbox from its own defaults and `config.jsonc` only. Users want the usual

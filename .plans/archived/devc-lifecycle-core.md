@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc lifecycle core — port the container commands + bundled default
 
 ## Context
@@ -159,11 +164,11 @@ Command surface and flags per design's per-command sections. Notable details:
       beside it).
 - [x] `deno run ... main.ts status .` prints `missing` in a dir with no
       container; exits 0.
-- [ ] (user) In a real repo: `devc up` builds via the bundled default and prints
-      the running line; `devc status` → `running`; `devc exec -- echo hi` prints
-      `hi`; `devc mounts` lists mounts; `devc stop` → `stopped`; `devc down` →
-      `missing`. `devc up` in a git worktree mounts the common dir (workspace
-      path reflects the worktree layout).
+- [~] (user) In a real repo: `devc up` builds via the bundled default and prints
+  the running line; `devc status` → `running`; `devc exec -- echo hi` prints
+  `hi`; `devc mounts` lists mounts; `devc stop` → `stopped`; `devc down` →
+  `missing`. `devc up` in a git worktree mounts the common dir (workspace
+  path reflects the worktree layout).
 - [x] `grep -rniE "agent-tools|/workspaces/agent-tools" devc/` returns nothing
       (no reference leak).
 - [x] `grep -rn "\.devc/devc\.json\|loadExtraConfigArgs\|--tmux\|--CC" devc/`

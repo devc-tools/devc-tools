@@ -1,3 +1,7 @@
+---
+status: ready
+---
+
 # devc-show — agents show you a file or a PR diff in devc web
 
 An agent running in a devc web terminal shows the person a file, or the file's diff in the branch's

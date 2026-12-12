@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-desktop-electron
 
 - [x] Step 0: measure (§ Step 0) and record the answers here (M1–M3 done; M4 runs in Verify). **Stop and report to the user if

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-07
+---
+
 # devc-sbx-workspace-modes — bind or volume workspace; a writable folder top level
 
 With `workspace.target` (devc-sbx-workspace-paths; key and `/workspaces` default from

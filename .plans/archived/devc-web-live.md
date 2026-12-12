@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-16
+---
+
 # devc-web-live
 
 Make `devc web` the tool you run all the time **and** the tool you keep changing. Point it at

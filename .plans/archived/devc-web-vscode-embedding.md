@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-23
+---
+
 # devc web: `/sidebar` and `/main` may be framed by VS Code webviews
 
 Decided with the user on 2026-10-22. Phase 5 of 5 of running the sidebar and the tiling area as

@@ -1,10 +1,15 @@
+---
+status: done
+completed: 2026-11-12
+---
+
 # devc-web-trusted-host-actions
 
 Two of devc web's host features wait for a confirmation in devc-desktop's HOST drawer even when
 devc web is not `--live`: **Push** on a repo with no usable `gh-push` grant (`request_push`) and
 **Open Host Terminal…** (`request_terminal`). The drawer exists because a page served under
 `--live` comes from a checkout agents can write, so a click on it proves nothing
-([devc-web-host-terminal-request](archived/devc-web-host-terminal-request.md) D1). Without
+([devc-web-host-terminal-request](devc-web-host-terminal-request.md) D1). Without
 `--live` the page is the built-in copy and already starts containers and opens host shells (host
 projects) with no confirmation, so the drawer adds nothing there.
 
@@ -68,8 +73,8 @@ branch → `now`; trusted page → `user`; devc-desktop → `confirm`; else unav
 - [x] `push_plan` / `push_user` refused with `live_refused` under `--live` (`userPushRefusal`), and parsed with a full SHA only (`web_desktop_test.ts`)
 - [x] devc-desktop `npm test` (`livePage`)
 - [x] `deno task check`, `npm run check`, `deno lint` of the page files; the push dialog rendered in headless Chromium; `npm run build:mac` in `devc-desktop/`
-- [ ] Manual on the Mac (not run): Push on a no-grant repo shows the plan dialog and pushes;
-      Open Host Terminal… opens a tile with no drawer card
+- [~] Manual on the Mac (not run): Push on a no-grant repo shows the plan dialog and pushes;
+  Open Host Terminal… opens a tile with no drawer card
 
 ## Relevant Files
 

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-26
+---
+
 # `git-container-config` 0.2.0 — `identityIncludePath` becomes a fixed mount point
 
 ## Goal
@@ -6,7 +11,7 @@ Remove the `identityIncludePath` option. The identity file arrives at one fixed
 container path the consumer bind-mounts onto, instead of at a path the consumer
 both names _and_ mounts.
 
-This is [`agents` 0.2.0](PLAN.md)'s change applied to the one Feature that still
+This is [`agents` 0.2.0](../PLAN.md)'s change applied to the one Feature that still
 has the shape it removed, and for the same reason: a path option whose value
 only ever has one sensible setting is configuration the consumer should not have
 to supply. It follows `bash-config`'s `dirs/user` and `agents`' `claude-seed` —
@@ -237,14 +242,14 @@ Two edits, in the same commit that lands this:
       reasons (missing `node-setup.sh` under a materialized cache dir — see
       `devc-swap-baseline-features.md`'s Validation note) — and this plan
       neither fixes nor worsens it.
-- [ ] (needs Docker) `devcontainer features test` — the default scenario (bare
-      `{}`, empty `identity/`, no `include.path` written) and the retargeted
-      `mounted_identity` scenario.
-- [ ] (needs Docker) **A file bind onto `identity/gitconfig` actually lands**,
-      given `identity/` was created in an image layer. Expected to work — this
-      is an ordinary file bind onto an existing directory — but it is the one
-      mechanism this plan newly depends on, and the swap plan's devc mount uses
-      exactly this shape.
+- [~] (needs Docker) `devcontainer features test` — the default scenario (bare
+  `{}`, empty `identity/`, no `include.path` written) and the retargeted
+  `mounted_identity` scenario.
+- [~] (needs Docker) **A file bind onto `identity/gitconfig` actually lands**,
+  given `identity/` was created in an image layer. Expected to work — this
+  is an ordinary file bind onto an existing directory — but it is the one
+  mechanism this plan newly depends on, and the swap plan's devc mount uses
+  exactly this shape.
 
 ## Not in this plan
 

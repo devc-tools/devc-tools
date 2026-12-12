@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc `init` command — scaffold the bundled default into a project
 
 Add a top-level `devc init [PATH]` that writes the bundled default

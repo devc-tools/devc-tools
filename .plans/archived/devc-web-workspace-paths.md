@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-workspace-paths
 
 Three asks for `devc web`, all about where things are inside the container:

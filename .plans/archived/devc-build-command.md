@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc `build` command + change-aware rebuild prompt
 
 Two related additions:

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-04
+---
+
 # devc-mirror-code-roots — mount the project at its code-root path
 
 With `"mirrorCodeRoots": true` in the global config, a project under a configured code root is

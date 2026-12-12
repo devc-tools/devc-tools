@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-08
+---
+
 # devc-sbx-gh-api — `gh` and the GitHub API through the proxy
 
 **Done** (2026-12-08; see [Implementation notes](#implementation-notes)): built and verified

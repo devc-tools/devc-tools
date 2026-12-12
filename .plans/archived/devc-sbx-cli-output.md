@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-07
+---
+
 # devc-sbx-cli-output — help, output conventions, `up` that converges, `herdr`, `rm`, `status`
 
 After [devc-sbx-names](devc-sbx-names.md) (sandboxes by name, `up [PATH] [--name NAME]`, `ls`,
@@ -5,7 +10,7 @@ After [devc-sbx-names](devc-sbx-names.md) (sandboxes by name, `up [PATH] [--name
 target, [design/devc-sbx-cli-surface.md](../design/devc-sbx-cli-surface.md) (decided with the user
 2026-12-07). **Every example in that doc is a requirement** except `ls`, the name and mode rules
 and their refusals (devc-sbx-names), and the `mount … frozen` line (deferred to
-[devc-sbx-user-mount-freezes](../devc-sbx-user-mount-freezes.md)). Where this plan and the doc
+[devc-sbx-user-mount-freezes](devc-sbx-user-mount-freezes.md)). Where this plan and the doc
 differ, the doc wins; where the doc is silent, this plan's contracts decide.
 
 What changes:

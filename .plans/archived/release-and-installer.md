@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-11
+---
+
 # Releases and installer — prebuilt binaries + `curl | sh`
 
 ## Goal
@@ -359,55 +364,55 @@ the actions the steps sit between.
 
 - [x] A cross-built `x86_64-apple-darwin` binary runs on an Intel Mac —
       **verified**: unsigned, executes, `devc 0.1.0`
-- [ ] `aarch64-apple-darwin` on Apple Silicon — now a CI assertion rather than a
-      manual check: the `macos-14` job must execute what it built. **Not run**;
-      what is verified here is that the archive contains a Mach-O with
-      `cputype=0100000c` (arm64), which is not the same as executing it
+- [~] `aarch64-apple-darwin` on Apple Silicon — now a CI assertion rather than a
+  manual check: the `macos-14` job must execute what it built. **Not run**;
+  what is verified here is that the archive contains a Mach-O with
+  `cputype=0100000c` (arm64), which is not the same as executing it
 - [x] `deno task test` / `check` / `fmt --check` clean across the repo (devc
       **and** devc-bridge/host) — 269/269 and 10/10, `deno fmt --check` clean
       over 108 files, plus the client's new `check` task
-- [ ] `workflow_dispatch` with `dry_run` produces all eight archives and a
-      `checksums.txt` whose hashes verify — **not run** (no Actions access).
-      Locally equivalent: all four targets built through the three
-      `build:release` tasks and archived by the workflow's own `Archive` step
-      produced exactly the eight expected names; the `Collect + checksums` step
-      accepted the set, wrote `checksums.txt` and `sha256sum -c` passed all
-      eight. Each archive was confirmed to hold the right architecture (ELF
-      `e_machine` 0x3e/0xb7, Mach-O `cputype` 01000007/0100000c) with mode 0755
-      surviving the tar round-trip. The negative cases were run too: one asset
-      missing, and one extra, each fail the step with a diff
-- [ ] Every build job's smoke test runs the binary it produced and sees the
-      release version — in particular `macos-14`, which is the arm64 evidence
-      this plan could not otherwise get. **The `ubuntu-24.04` job's smoke step
-      was run here verbatim and passed** (`devc 0.1.0`, `devc-bridge 0.1.0`);
-      the other three runners are untested
-- [ ] `ubuntu-24.04-arm` is actually available to this repo; if not, the
-      aarch64 Linux assets fall back to a cross-build from `ubuntu-24.04` —
-      unanswerable from here, and the first dispatch will answer it
-- [ ] Tag a prerelease (`v0.1.0-rc.1`) → release created with every asset.
-      **Note for whoever does:** the guard is strict equality, so the three
-      `VERSION` consts must read `0.1.0-rc.1` for that tag. `gh release create`
-      passes `--prerelease` for any tag with a `-suffix`, so `latest` keeps
-      pointing at the last stable release
+- [~] `workflow_dispatch` with `dry_run` produces all eight archives and a
+  `checksums.txt` whose hashes verify — **not run** (no Actions access).
+  Locally equivalent: all four targets built through the three
+  `build:release` tasks and archived by the workflow's own `Archive` step
+  produced exactly the eight expected names; the `Collect + checksums` step
+  accepted the set, wrote `checksums.txt` and `sha256sum -c` passed all
+  eight. Each archive was confirmed to hold the right architecture (ELF
+  `e_machine` 0x3e/0xb7, Mach-O `cputype` 01000007/0100000c) with mode 0755
+  surviving the tar round-trip. The negative cases were run too: one asset
+  missing, and one extra, each fail the step with a diff
+- [~] Every build job's smoke test runs the binary it produced and sees the
+  release version — in particular `macos-14`, which is the arm64 evidence
+  this plan could not otherwise get. **The `ubuntu-24.04` job's smoke step
+  was run here verbatim and passed** (`devc 0.1.0`, `devc-bridge 0.1.0`);
+  the other three runners are untested
+- [~] `ubuntu-24.04-arm` is actually available to this repo; if not, the
+  aarch64 Linux assets fall back to a cross-build from `ubuntu-24.04` —
+  unanswerable from here, and the first dispatch will answer it
+- [~] Tag a prerelease (`v0.1.0-rc.1`) → release created with every asset.
+  **Note for whoever does:** the guard is strict equality, so the three
+  `VERSION` consts must read `0.1.0-rc.1` for that tag. `gh release create`
+  passes `--prerelease` for any tag with a `-suffix`, so `latest` keeps
+  pointing at the last stable release
 - [x] A tag disagreeing with `VERSION` fails the workflow before building —
       the extracted guard step exits 1 on `refs/tags/v9.9.9` against
       `VERSION=0.1.0`, exits 0 on `refs/tags/v0.1.0`, and on a branch ref
       (dispatch) emits `version=0.1.0` / `tag=v0.1.0` without requiring a tag
-- [ ] `install.sh` run against the prerelease on macOS: `devc --version` and
-      `devc-bridge --version` both report it; `devc-bridge status` reports
-      `client: installed`. **Not run** (no macOS). The Linux equivalent was, end
-      to end and for real: the **stamped** `install.sh` the publish job produced,
-      pointed at the eight locally built archives over `file://`, installed
-      `devc` and the client into a scratch `HOME`, and both report `0.1.0`
-- [ ] `devc-bridge start` from the **installed** binary comes up on a macOS host
-      with no `deno` on PATH — finding 1's case, already proven on Linux from a
-      compiled binary, confirmed here on the platform that ships. **Not run**
-- [ ] The installed client is the **host-matched Linux** binary: on an arm64
-      Mac, `file` reports `aarch64` ELF, and `devc build` in an unrelated repo
-      → `devc-bridge ping test` prints `pong`. The **selection** is pinned by
-      `tests/install_test.sh` (a stubbed `Darwin`/`arm64` gets
-      `devc-bridge-client-aarch64-unknown-linux-gnu`, and inverting that in the
-      script fails the case); the container round-trip needs Docker and a Mac
+- [~] `install.sh` run against the prerelease on macOS: `devc --version` and
+  `devc-bridge --version` both report it; `devc-bridge status` reports
+  `client: installed`. **Not run** (no macOS). The Linux equivalent was, end
+  to end and for real: the **stamped** `install.sh` the publish job produced,
+  pointed at the eight locally built archives over `file://`, installed
+  `devc` and the client into a scratch `HOME`, and both report `0.1.0`
+- [~] `devc-bridge start` from the **installed** binary comes up on a macOS host
+  with no `deno` on PATH — finding 1's case, already proven on Linux from a
+  compiled binary, confirmed here on the platform that ships. **Not run**
+- [~] The installed client is the **host-matched Linux** binary: on an arm64
+  Mac, `file` reports `aarch64` ELF, and `devc build` in an unrelated repo
+  → `devc-bridge ping test` prints `pong`. The **selection** is pinned by
+  `tests/install_test.sh` (a stubbed `Darwin`/`arm64` gets
+  `devc-bridge-client-aarch64-unknown-linux-gnu`, and inverting that in the
+  script fails the case); the container round-trip needs Docker and a Mac
 - [x] A corrupted `checksums.txt` entry aborts the install with nothing written
       — plus a tampered archive, an asset absent from `checksums.txt`, and a
       missing asset, each aborting with nothing installed and no temp dir left

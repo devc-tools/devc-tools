@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-06
+---
+
 # devc-sbx-workspace-paths — mount under /workspaces like devc, as an option
 
 Today devc-sbx mounts the folder, its repos, worktrees and frozen git pieces at their own host

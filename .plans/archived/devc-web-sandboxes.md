@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-11
+---
+
 # devc-web-sandboxes — devc-sbx sandboxes as a devc web environment kind
 
 devc web gains a third environment kind, `sandbox`, beside `container` and `host`: devc-sbx

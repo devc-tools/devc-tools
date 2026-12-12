@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-17
+---
+
 # devc-web-terminals-group
 
 - [x] Space rows removed: panes listed flat under the container, the space named in the tooltip (already in the working tree, uncommitted; commit it with this plan)

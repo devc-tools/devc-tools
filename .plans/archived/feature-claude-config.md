@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-25
+---
+
 # `claude-config` Feature — agent CLIs and their per-workspace config
 
 > **Renamed twice after this plan landed.** The Feature this plan produced was
@@ -240,23 +245,23 @@ inherits that ownership. If yes, step 1 of the hook is belt-and-braces and
       `devc/default/scripts/agents-setup.sh` was renamed to `devc-core/default/`
       before this plan was implemented, same rename `feature-git-config` already
       recorded)
-- [ ] (needs Docker) `bash features/claude-config/test/run-features-test.sh` —
-      `claude` on `PATH` and executable by the remote user; `~/.claude` owned by
-      the remote user; with `seedDir` unset nothing is linked and create still
-      succeeds; with a populated `seedDir`, top-level files are symlinks into it
-      and a subdirectory is **not** linked; with `claudeJsonDir` set,
-      `~/.claude.json` is a symlink and reads back `{}`
-- [ ] (needs Docker) **the bare `{}` scenario** — no options, no mounts: `claude`
-      is on `PATH`, `~/.claude.json` is left alone, nothing is linked, create
-      succeeds
-- [ ] (needs Docker) `installCopilotCli: true` puts `copilot` on `PATH`; the
-      default leaves it absent
-- [ ] (needs Docker, if volumes are declared) two containers from different
-      workspace folders get **different** volumes — the failure mode that decides
-      the volume question. Moot for this implementation: no volumes are
-      declared (the safe unmeasured-default path), so there is nothing here to
-      run yet — this stays open for whoever measures open question 2 and adds
-      the volumes.
+- [~] (needs Docker) `bash features/claude-config/test/run-features-test.sh` —
+  `claude` on `PATH` and executable by the remote user; `~/.claude` owned by
+  the remote user; with `seedDir` unset nothing is linked and create still
+  succeeds; with a populated `seedDir`, top-level files are symlinks into it
+  and a subdirectory is **not** linked; with `claudeJsonDir` set,
+  `~/.claude.json` is a symlink and reads back `{}`
+- [~] (needs Docker) **the bare `{}` scenario** — no options, no mounts: `claude`
+  is on `PATH`, `~/.claude.json` is left alone, nothing is linked, create
+  succeeds
+- [~] (needs Docker) `installCopilotCli: true` puts `copilot` on `PATH`; the
+  default leaves it absent
+- [~] (needs Docker, if volumes are declared) two containers from different
+  workspace folders get **different** volumes — the failure mode that decides
+  the volume question. Moot for this implementation: no volumes are
+  declared (the safe unmeasured-default path), so there is nothing here to
+  run yet — this stays open for whoever measures open question 2 and adds
+  the volumes.
 - [x] `deno fmt --check` clean
 
 ## Not in this plan

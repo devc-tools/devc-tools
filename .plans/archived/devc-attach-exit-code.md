@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-10
+---
+
 # devc attach exit-code handling — stop crashing on non-zero `docker exec`
 
 ## Context
@@ -146,19 +151,19 @@ TTY stdio), so — consistent with how `execInContainer`'s real spawn is
 exercised only manually while `buildExecArgs` gets the unit test — this is
 validated manually against a live container, not with a new automated test.
 
-- [ ] `devc attach` a project, then `exit` the login shell normally: devc
-      returns to the host prompt with no stack trace; `echo $?` on the host
-      shows the shell's exit code.
-- [ ] Reproduce the reported case directly: inside the attached shell run
-      `exit 130`. Confirm devc exits cleanly (no stack trace) and the host's
-      `echo $?` reports `130`.
-- [ ] `devc claude` a project, let the `claude` command exit non-zero (e.g.
-      interrupt it): devc exits cleanly with that code, no stack trace.
-- [ ] Force an infra failure (e.g. `PATH=/nonexistent devc attach <project>`
-      so the `docker` binary can't be found) and confirm it prints a single
-      `devc: …` line and exits 125 — not a raw JS stack trace.
-- [ ] Regression: `devc attach --build` and `--no-clear` still behave as
-      before (rebuild-then-attach, output left on screen).
+- [~] `devc attach` a project, then `exit` the login shell normally: devc
+  returns to the host prompt with no stack trace; `echo $?` on the host
+  shows the shell's exit code.
+- [~] Reproduce the reported case directly: inside the attached shell run
+  `exit 130`. Confirm devc exits cleanly (no stack trace) and the host's
+  `echo $?` reports `130`.
+- [~] `devc claude` a project, let the `claude` command exit non-zero (e.g.
+  interrupt it): devc exits cleanly with that code, no stack trace.
+- [~] Force an infra failure (e.g. `PATH=/nonexistent devc attach <project>`
+  so the `docker` binary can't be found) and confirm it prints a single
+  `devc: …` line and exits 125 — not a raw JS stack trace.
+- [~] Regression: `devc attach --build` and `--no-clear` still behave as
+  before (rebuild-then-attach, output left on screen).
 
 ## Relevant Files
 

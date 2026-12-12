@@ -1,3 +1,8 @@
+---
+status: in-progress
+depends_on: [devc-web-uncommitted-files]
+---
+
 # devc web: stage, unstage and commit from the Uncommitted row
 
 Asked for by the user on 2026-11-09. After

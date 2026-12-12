@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-20
+---
+
 # Bridge PR lookup follows the branch's tracking config
 
 ## Problem
@@ -191,10 +196,10 @@ The rest of each recipe acts on the PR found, as today.
 - [x] `bash devc-bridge/tests/gh_pr_review_test.sh` (also with `SHIM_JQ=jq`)
       and `bash devc-bridge/tests/gh_push_test.sh`
 - [x] `deno fmt --check` and `deno lint` on touched TS files add nothing
-- [ ] **Not run** (needs a host with gh and the real PR). Live, on the host: with deephaven/web-client-ui#2821 checked out via
-      `gh pr checkout` in a fork, `devc up --bridge-allow gh-pr-read` then
-      `devc-bridge gh-pr-files` in the container lists #2821's files, and devc
-      web's PR view shows them
+- [~] **Not run** (needs a host with gh and the real PR). Live, on the host: with deephaven/web-client-ui#2821 checked out via
+  `gh pr checkout` in a fork, `devc up --bridge-allow gh-pr-read` then
+  `devc-bridge gh-pr-files` in the container lists #2821's files, and devc
+  web's PR view shows them
 
 ## Relevant Files
 

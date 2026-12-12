@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-18
+---
+
 # devc-web-pinned-files
 
 - [x] Server: `~/.config/devc/pinned-files.json` (read/write module, tested)

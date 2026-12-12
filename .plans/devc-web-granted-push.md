@@ -1,3 +1,7 @@
+---
+status: in-progress
+---
+
 # devc web: Push with no confirmation, under the container's own `gh-push` grant
 
 Decided with the user on 2026-11-05.

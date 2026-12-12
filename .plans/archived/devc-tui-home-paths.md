@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc-tui — home directory support
 
 Two changes, in opposite directions, for two different readers:

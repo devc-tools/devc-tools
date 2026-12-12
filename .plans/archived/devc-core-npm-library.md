@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-24
+---
+
 # Split devc's execution logic into a runtime-neutral npm library
 
 `devc`'s lifecycle logic moves to a new top-level `devc-core/`, written against
@@ -177,15 +182,15 @@ subprocess library.
       individual `Deno.test` count across the moved files before deleting the
       originals). The plan's own "269 + 5" estimate undercounted; nothing was
       lost or duplicated in the move.
-- [ ] `deno task build`, then the full `devc up` / `exec` / `status` / `mounts` /
-      `down` round trip against a real project. This is a refactor: the bar is
-      byte-identical behavior, not "it works". **Not run** — this sandbox has no
-      Docker daemon (confirmed: `docker` is not even installed). What _was_ run
-      instead, against a real compiled binary: zero-config `devc up` through to
-      the `devcontainer up` handoff, failing only at `spawn docker ENOENT` —
-      i.e. every step before Docker itself (seed dir, overlay, materialize,
-      buildUpArgs, the embedded CLI, JSON-outcome parsing, error surfacing) is
-      proven to work.
+- [~] `deno task build`, then the full `devc up` / `exec` / `status` / `mounts` /
+  `down` round trip against a real project. This is a refactor: the bar is
+  byte-identical behavior, not "it works". **Not run** — this sandbox has no
+  Docker daemon (confirmed: `docker` is not even installed). What _was_ run
+  instead, against a real compiled binary: zero-config `devc up` through to
+  the `devcontainer up` handoff, failing only at `spawn docker ENOENT` —
+  i.e. every step before Docker itself (seed dir, overlay, materialize,
+  buildUpArgs, the embedded CLI, JSON-outcome parsing, error surfacing) is
+  proven to work.
 - [x] **`deno compile` + the bundled assets.** `--include ../devc-core/default`
       must land in the VFS where `new URL('./default/', import.meta.url)` looks
       for it, _and_ `node:fs` must read it back out. Both halves are new. Check

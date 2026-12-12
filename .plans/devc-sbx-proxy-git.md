@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-05
+---
+
 # devc-sbx-proxy-git — the Go proxy, with git push and fetch rules
 
 The first piece of devc-sbx (design: `.plans/design/devc-sbx.md`): a Go HTTP proxy that

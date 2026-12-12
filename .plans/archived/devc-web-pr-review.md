@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-21
+---
+
 # devc-web-pr-review
 
 Review a GitHub pull request in devc web, entirely through the containers' devc-bridge. This
@@ -30,9 +35,9 @@ replaces the earlier `devc-desktop-pr-review` design, which had a devc-desktop p
 │     ▸ src  …(files)            │└─────────────────────────────────────────────┘
 ```
 
-**Depends on [bridge-read-tier-defaults](archived/bridge-read-tier-defaults.md)** (`gh-pr-read`,
+**Depends on [bridge-read-tier-defaults](bridge-read-tier-defaults.md)** (`gh-pr-read`,
 `gh-pr-files`, `gh-pr-viewed`, `bridgeDefaultAllow`; done) **and
-[bridge-pr-grant-split](archived/bridge-pr-grant-split.md)** (`gh-pr-reply`, the two resolve grants,
+[bridge-pr-grant-split](bridge-pr-grant-split.md)** (`gh-pr-reply`, the two resolve grants,
 `gh-pr-comments --state`, `isResolved`). Implement those first. Grant names here are the split's.
 
 Read `devc/web/server.ts`'s per-container `switch` in `handle` (`list_sessions` is the model),
@@ -329,20 +334,20 @@ interface PrFile {
   - [x] Reply sends `pr_reply` and re-lists, and on failure keeps the text.
   - [x] A title `<img src=x onerror=alert(1)>`, and a comment body with HTML and U+202E, show as
         text and a marker, with no new element and no page error.
-- [ ] By the user, with real `gh` and a container started with
-      `--bridge-allow gh-pr-read,gh-pr-reply,gh-pr-viewed,gh-pr-resolve` (or the same as
-      `bridgeDefaultAllow`) on a throwaway PR's branch, in devc web from source
-      (`--live-yolo`):
-  - [ ] The repo's PR row shows the tree.
-  - [ ] Mark a file Viewed and see it on github.com, then unmark it.
-  - [ ] Click a file and see its diff tile with Copilot's or a reviewer's threads.
-  - [ ] Reply (`🤖` on github.com), and resolve a human reviewer's thread. It then shows under
-        `Resolved (1)`.
-  - [ ] Re-run with `gh-pr-resolve-copilot` in place of `gh-pr-resolve`: Resolve shows only on
-        Copilot's threads after ⟳.
-  - [ ] Re-run `devc up --bridge-allow gh-pr-read`: Viewed checkboxes, Reply and Resolve are
-        gone after ⟳.
-  - [ ] `devc up --bridge-allow none`: the row shows the grant hint.
+- [~] By the user, with real `gh` and a container started with
+  `--bridge-allow gh-pr-read,gh-pr-reply,gh-pr-viewed,gh-pr-resolve` (or the same as
+  `bridgeDefaultAllow`) on a throwaway PR's branch, in devc web from source
+  (`--live-yolo`):
+  - [~] The repo's PR row shows the tree.
+  - [~] Mark a file Viewed and see it on github.com, then unmark it.
+  - [~] Click a file and see its diff tile with Copilot's or a reviewer's threads.
+  - [~] Reply (`🤖` on github.com), and resolve a human reviewer's thread. It then shows under
+    `Resolved (1)`.
+  - [~] Re-run with `gh-pr-resolve-copilot` in place of `gh-pr-resolve`: Resolve shows only on
+    Copilot's threads after ⟳.
+  - [~] Re-run `devc up --bridge-allow gh-pr-read`: Viewed checkboxes, Reply and Resolve are
+    gone after ⟳.
+  - [~] `devc up --bridge-allow none`: the row shows the grant hint.
 
 **Not verified — needs the user (2026-10-21):** the "By the user, with real `gh`" items above.
 There is no Docker or GitHub login where this was built, so the real bridge round trip could

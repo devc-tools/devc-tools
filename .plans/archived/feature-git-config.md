@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-25
+---
+
 # `git-container-config` Feature — the git settings a container needs each create
 
 ## Goal
@@ -171,16 +176,16 @@ The devc equivalent, for reference rather than for copying, is
       warning goes to **stderr** and the exit code is still 0 — 40 checks, ALL PASS
 - [x] Same harness with `git-lfs` absent from `PATH`: warns, exits 0, other
       settings still applied — case 1 of `git_config_test.sh`
-- [ ] (needs Docker) `bash features/git-container-config/test/run-features-test.sh`
-      — settings land in the **remote user's** `~/.gitconfig`, not `/root/`;
-      with the git-lfs Feature also enabled, `git config --get filter.lfs.clean`
-      is set for that user and `filter.lfs.smudge` carries `--skip`
-- [ ] (needs Docker) A scenario with a mounted identity file: `git config --get
+- [~] (needs Docker) `bash features/git-container-config/test/run-features-test.sh`
+  — settings land in the **remote user's** `~/.gitconfig`, not `/root/`;
+  with the git-lfs Feature also enabled, `git config --get filter.lfs.clean`
+  is set for that user and `filter.lfs.smudge` carries `--skip`
+- [~] (needs Docker) A scenario with a mounted identity file: `git config --get
       user.email` resolves through the include, and a container-mandated key the
-      identity file also sets is won by the container
-- [ ] (needs Docker) **the bare `{}` scenario** — no options, no mounts: the
-      three container-scope settings are applied and create succeeds with only a
-      stderr warning about the missing identity
+  identity file also sets is won by the container
+- [~] (needs Docker) **the bare `{}` scenario** — no options, no mounts: the
+  three container-scope settings are applied and create succeeds with only a
+  stderr warning about the missing identity
 - [x] The README's `initializeCommand` recipe, run on this machine against a
       throwaway `$HOME`: produces a file git can read back, including for a
       `user.name` containing `#` and `"`, and exits 0 when no identity is set.

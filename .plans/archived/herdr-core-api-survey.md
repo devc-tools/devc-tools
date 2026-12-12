@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-10
+---
+
 # herdr-core-api-survey — what herdr-core offers a program like devc web
 
 devc web and devc-desktop drive the **Herdr TUI's server** today: devc web finds `herdr` in each

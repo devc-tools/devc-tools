@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-12
+---
+
 # devc-web-host-tile-tabs
 
 A host tile's tab in devc web said `host` and nothing else: devc web knows only the slot id the
@@ -61,8 +66,8 @@ never under `--live`.
 - [x] devc web from source: the route answered 204 with the desktop token and 401 without; a
       `/main#…&host-slot=<id>` tile in headless Chromium showed `devc · Fix the host tabs ● work`
       and a plain shell's `me · zsh`, with the tooltip
-- [ ] Manual on the Mac (not run): a host tile's tab follows its shell's folder, title and agent
-      status; under `--live` it says `host`
+- [~] Manual on the Mac (not run): a host tile's tab follows its shell's folder, title and agent
+  status; under `--live` it says `host`
 
 ## Relevant Files
 

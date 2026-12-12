@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-26
+---
+
 # Embed the devcontainer CLI instead of finding one on PATH
 
 `devc` depends on `@devcontainers/cli` as a pinned npm package, embedded in the
@@ -125,8 +130,8 @@ Done:
 Needs a machine with jsr.io reachable — nothing here is expected to be
 interesting, but none of it has been run:
 
-- [ ] `cd devc && deno task check`
-- [ ] `cd devc && deno task test` — 269 + 5
+- [~] `cd devc && deno task check`
+- [~] `cd devc && deno task test` — 269 + 5
 
 Done, in a later environment where `dl.deno.land` and the npm registry are
 reachable (this one has no Docker, so the container round trips below still
@@ -143,11 +148,11 @@ cannot run here):
 
 Still needs Docker, which this environment does not have either:
 
-- [ ] `./devc up` in a real project, on a machine with **no `devcontainer` and no
-      `node` on PATH** — the whole point of the change
-- [ ] The same on a project whose `devcontainer.json` declares an
-      `initializeCommand` (devc's own bundled default does), confirming the host
-      `/bin/sh -c` path works from inside the sandbox
-- [ ] One cross-compiled target (`DEVC_TARGET=aarch64-apple-darwin deno task
+- [~] `./devc up` in a real project, on a machine with **no `devcontainer` and no
+  `node` on PATH** — the whole point of the change
+- [~] The same on a project whose `devcontainer.json` declares an
+  `initializeCommand` (devc's own bundled default does), confirming the host
+  `/bin/sh -c` path works from inside the sandbox
+- [~] One cross-compiled target (`DEVC_TARGET=aarch64-apple-darwin deno task
       build:release`) — the package has zero dependencies and no native code, so
-      it should cross-compile like the rest of the graph
+  it should cross-compile like the rest of the graph

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc wizard screens — chrome revamp
 
 Re-skin the folder-picker screens to the mockups in `.plans/design/wizard/`

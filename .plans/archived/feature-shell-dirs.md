@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-12
+---
+
 # `shell-dirs` Feature — source a project's `*.sh` in every interactive shell
 
 ## Goal
@@ -199,13 +204,13 @@ it is merely overwritten before the snapshot is taken.
       once — a **sibling**, `features/shell-dirs/test/shell_dirs_guard_test.sh`,
       because a case in `shell_dirs_test.sh` would fail against devc's guardless
       copy, which that harness has to keep passing
-- [ ] (needs Docker) `bash features/shell-dirs/test/run-features-test.sh` —
-      scenario with `remoteEnv.PROJECT_PATH` and a `.devcontainer/shell/10-a.sh`
-      that exports a marker: a fresh interactive shell has it; ordering with a
-      `userDir` layer is user-then-project; an empty `projectDir` disables it
-- [ ] (needs Docker) **the bare `{}` scenario** — no options, no mounts: installs
-      cleanly and sources the project layer. The Feature is not allowed to be
-      inert without devc, and this is what proves it
+- [~] (needs Docker) `bash features/shell-dirs/test/run-features-test.sh` —
+  scenario with `remoteEnv.PROJECT_PATH` and a `.devcontainer/shell/10-a.sh`
+  that exports a marker: a fresh interactive shell has it; ordering with a
+  `userDir` layer is user-then-project; an empty `projectDir` disables it
+- [~] (needs Docker) **the bare `{}` scenario** — no options, no mounts: installs
+  cleanly and sources the project layer. The Feature is not allowed to be
+  inert without devc, and this is what proves it
 - [x] `deno fmt --check` clean
 
 Beyond the plan, since there is no Docker here: a second offline harness,

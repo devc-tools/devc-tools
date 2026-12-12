@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-21
+---
+
 # bridge-pr-grant-split
 
 The PR capabilities split cleanly into one read grant and separate write grants. Copilot-only
@@ -160,13 +165,13 @@ and `gh-pr-comments` first.
       give the rename reason. `--bridge-allow gh` gives all seven.
 - [x] `devc/tests/bridge_test.ts`: refresh of an old-era policy removes it, and the log names the
       rename.
-- [ ] By hand, on a host with a throwaway PR that has a human reviewer's thread (as
-      `testing.md` B23), with
-      `devc up --bridge-allow gh-pr-read,gh-pr-reply,gh-pr-resolve-copilot`:
-  - [ ] `gh-pr-comments --state unresolved` lists it.
-  - [ ] `gh-pr-resolve` on it exits 3.
-  - [ ] After `devc up --bridge-allow gh-pr-read,gh-pr-resolve` it resolves, and
-        `gh-pr-comments --state resolved` lists it.
+- [~] By hand, on a host with a throwaway PR that has a human reviewer's thread (as
+  `testing.md` B23), with
+  `devc up --bridge-allow gh-pr-read,gh-pr-reply,gh-pr-resolve-copilot`:
+  - [~] `gh-pr-comments --state unresolved` lists it.
+  - [~] `gh-pr-resolve` on it exits 3.
+  - [~] After `devc up --bridge-allow gh-pr-read,gh-pr-resolve` it resolves, and
+    `gh-pr-comments --state resolved` lists it.
   - _2026-10-21: not run — needs host `gh`, a running devc-bridge and a real PR, none of which
     this container has. The steps are `devc-bridge/docs/testing.md` rows B24 and B25._
 

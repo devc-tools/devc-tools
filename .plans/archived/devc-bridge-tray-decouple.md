@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-11
+---
+
 # devc-bridge — headless by default, tray as an add-on
 
 ## Goal
@@ -159,12 +164,12 @@ The `(user)` items are the ones whose remaining half is macOS-specific.
 - [x] Relaunch-argv helper returns a runnable argv under `deno run` and under a
       compiled binary — the `deno run` argv is executed by a test; the compiled
       argv is exercised end-to-end by the compiled binary's own `start` below
-- [ ] (user) From source: `devc-bridge start` → `status` reports running;
-      `devc-bridge ping test` from a container still returns `pong`.
-      **Verified here** apart from the container: `start`/`status` from source
-      are a test, and `ping` from `client/devc-bridge.ts` over loopback returned
-      `pong` and armed a stub `caffeinate`. Only the container→host hop and the
-      real macOS `caffeinate` are left
+- [~] (user) From source: `devc-bridge start` → `status` reports running;
+  `devc-bridge ping test` from a container still returns `pong`.
+  **Verified here** apart from the container: `start`/`status` from source
+  are a test, and `ping` from `client/devc-bridge.ts` over loopback returned
+  `pong` and armed a stub `caffeinate`. Only the container→host hop and the
+  real macOS `caffeinate` are left
 - [x] **The case that motivates this plan:** `deno task build`, then run the
       _compiled_ binary's `start` on a machine with **no `deno` on PATH** → it
       comes up. Verified with `env PATH=/usr/bin:/bin`:
@@ -177,20 +182,20 @@ The `(user)` items are the ones whose remaining half is macOS-specific.
 - [x] (user) `stop` still stops it; `restart` works; a second `start` reports
       already-running rather than starting a rival — all three from the compiled
       binary, plus a test for the orphaned-port refusal
-- [ ] (user) Keepalive still works end-to-end with no tray: pings from a
-      container start `caffeinate` and it stops after the idle timeout
-      (`pmset -g assertions | grep -i caffeinate`). **The tray-less half is
-      verified**: against a stub `caffeinate`, a `ping` armed it, `status`
-      reported `active: caffeinate`, and it stopped by itself after the idle
-      timeout. Only the real `caffeinate(8)`/`pmset` part needs a Mac
+- [~] (user) Keepalive still works end-to-end with no tray: pings from a
+  container start `caffeinate` and it stops after the idle timeout
+  (`pmset -g assertions | grep -i caffeinate`). **The tray-less half is
+  verified**: against a stub `caffeinate`, a `ping` armed it, `status`
+  reported `active: caffeinate`, and it stopped by itself after the idle
+  timeout. Only the real `caffeinate(8)`/`pmset` part needs a Mac
 - [x] `DEVC_BRIDGE_KEEPAWAKE_IDLE_MS=… devc-bridge restart` takes effect
       **without** the settings file — verified: the log reports the inherited
       `idleMs`, no `settings.json` is written, and unsetting it reverts
-- [ ] (user) Tray still reachable from source via the opt-in and `deno task dev`
-      — `run --tray` was run from source and came up (headless, as it must with
-      no `Deno.Tray` on Linux). Whether a real menu-bar icon appears under
-      `deno desktop` needs a Mac: this container's `deno desktop` never executes
-      the bundle it builds
+- [~] (user) Tray still reachable from source via the opt-in and `deno task dev`
+  — `run --tray` was run from source and came up (headless, as it must with
+  no `Deno.Tray` on Linux). Whether a real menu-bar icon appears under
+  `deno desktop` needs a Mac: this container's `deno desktop` never executes
+  the bundle it builds
 
 ## Relevant Files
 

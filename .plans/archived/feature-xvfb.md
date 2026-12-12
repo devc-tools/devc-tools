@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-08
+---
+
 # `xvfb` Feature — a virtual X display, plus the runtime libraries that render into it
 
 ## Checklist

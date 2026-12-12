@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-10
+---
+
 # devc-sbx-home-only — every sandbox is a sandbox home, made by `init`
 
 Today a sandbox is one of three things: the volume sandbox `default` (`up`), a bind sandbox on a

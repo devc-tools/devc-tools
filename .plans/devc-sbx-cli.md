@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-05
+---
+
 # devc-sbx-cli — `devc-sbx up [folder]`: proxy sidecar, folder mount, clones volume
 
 The Deno CLI of devc-sbx (design: `.plans/design/devc-sbx.md`). `devc-sbx up` in a

@@ -1,3 +1,8 @@
+---
+status: in-progress
+depends_on: [devc-web-pr-review-depth]
+---
+
 # devc web: environments — devcontainers and this machine
 
 Decided with the user on 2026-10-23. This doc is the spec.

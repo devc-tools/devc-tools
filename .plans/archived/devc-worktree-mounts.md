@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc worktree-aware bind mounts
 
 Fix two `devc config` bind-mount gaps: (1) source targets kept only the folder

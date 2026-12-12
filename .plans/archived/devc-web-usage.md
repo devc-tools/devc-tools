@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-17
+---
+
 # devc-web-usage
 
 Show the account-wide agent usage limits (Claude's 5-hour and 7-day windows first) once,
@@ -6,8 +11,8 @@ stale number in each idle session's status line.
 
 ## Checklist
 
-- [ ] Capture one real status-line input and confirm the `rate_limits` shape and the
-      `resets_at` unit (see "Verify first")
+- [~] Capture one real status-line input and confirm the `rate_limits` shape and the
+  `resets_at` unit (see "Verify first")
 - [x] Reporter: `scripts/devc-usage-tap` (or a documented snippet) that turns status-line
       JSON into the usage file
 - [x] Server: `web/usage.ts` (pure parse + watch), with tests
@@ -16,8 +21,8 @@ stale number in each idle session's status line.
 - [x] Page: usage in the host status strip (from `devc-web-bridge-status`)
 - [x] Docs: `devc/README.md` — how to wire the reporter into a status line
 - [x] Verify: `deno check main.ts`, `deno task check`, `deno task test`, `deno fmt --check`
-- [ ] Manual (user, host): two containers, use one, the strip updates; leave both idle past
-      `resets_at`, the strip shows "reset" rather than the old percentage
+- [~] Manual (user, host): two containers, use one, the strip updates; leave both idle past
+  `resets_at`, the strip shows "reset" rather than the old percentage
 
 ## Implementation notes
 

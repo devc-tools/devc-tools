@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-13
+---
+
 # `bash-config` Feature — two known directories, sourced by `~/.bashrc` and `~/.profile`
 
 ## Goal
@@ -7,7 +12,7 @@ Publish `ghcr.io/devc-tools/features/bash-config`: source every `bashrc_*.sh` fr
 container directories** — one the consumer populates (a mount, a copy, anything),
 one a symlink to the workspace that a create-time hook points at the project.
 
-This supersedes [`shell-dirs`](../features/shell-dirs/README.md) and exists because
+This supersedes `shell-dirs` (removed; see git history for `features/shell-dirs/`) and exists because
 `shell-dirs` grew a class of complexity that its shape made unavoidable: the whole
 sourcing block lives _inside_ `~/.bashrc`, so both `install.sh` and `post-create.sh`
 rewrite lines within it — `bake()` plus two `awk` passes plus four verification

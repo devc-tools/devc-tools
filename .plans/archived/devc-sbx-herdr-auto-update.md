@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-07
+---
+
 # devc-sbx: update the Herdr machine automatically on `up`
 
 **Complete (2026-12-07); the rebuild check passed on the host; the other two host checks not run.** Every `down`/`up` recreates the sandbox without herdr-core in it, so
@@ -70,10 +75,10 @@ first row. Nothing here changes exit codes: `up` succeeds whatever `hc` does.
 ## Validation
 
 - [x] `cd devc-sbx/cli && deno task check && deno task test` passes.
-- [ ] Host: a sandbox not added: `up` prints only the `add` line.
+- [~] Host: a sandbox not added: `up` prints only the `add` line.
 - [x] Host: after adding it, `down`/`up` prints `herdr: updated <name> in Herdr`, and
       `hc machine ls` shows it connected with no manual update.
-- [ ] Host: with `hc` off `PATH`, `up` prints both lines.
+- [~] Host: with `hc` off `PATH`, `up` prints both lines.
 
 ## Relevant Files
 

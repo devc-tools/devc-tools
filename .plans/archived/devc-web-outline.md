@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-20
+---
+
 # devc-web-outline
 
 ## Checklist
@@ -308,15 +313,15 @@ Also:
       the real `viewer.js` + `outline.js` on a sample test file: rows nested, a click moved the
       cursor to the row's line and marked it current, an inserted test added a row, a chevron
       folded its suite
-- [ ] **(human)** devc web `/`: open a `.test.ts` file → Outline lists its suites and tests
-      nested; clicking a test moves the cursor there and centres it; moving the cursor
-      highlights the enclosing test; typing a new `it('x', () => {})` adds a row within a second
-- [ ] **(human)** focus a terminal tile → Outline keeps the last file's; open a `.md` file →
-      `No outline for <name>`; close all file tiles → `No file open`
-- [ ] **(human)** fold Outline, drag the divider above it, reload → fold and size kept;
-      double-click a divider → default sizes
-- [ ] **(human)** VS Code embedding (`/main` + `/sidebar`) and devc-desktop: the Outline shows
-      and clicking a row jumps in the other page's tile
+- [~] **(human)** devc web `/`: open a `.test.ts` file → Outline lists its suites and tests
+  nested; clicking a test moves the cursor there and centres it; moving the cursor
+  highlights the enclosing test; typing a new `it('x', () => {})` adds a row within a second
+- [~] **(human)** focus a terminal tile → Outline keeps the last file's; open a `.md` file →
+  `No outline for <name>`; close all file tiles → `No file open`
+- [~] **(human)** fold Outline, drag the divider above it, reload → fold and size kept;
+  double-click a divider → default sizes
+- [~] **(human)** VS Code embedding (`/main` + `/sidebar`) and devc-desktop: the Outline shows
+  and clicking a row jumps in the other page's tile
 
 ## Relevant Files
 

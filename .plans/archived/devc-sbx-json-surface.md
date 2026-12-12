@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-11
+---
+
 # devc-sbx-json-surface — `ls --json` and `connection`, for programs that drive devc-sbx
 
 devc web uses devc-sbx as a program, never as a library
@@ -128,6 +133,6 @@ In `devc-sbx/cli/`: `deno fmt --check`, `deno lint`, `deno task check`, `deno ta
 
 ## Host checks (added to `.plans/devc-sbx-host-tests.md`)
 
-- [ ] `devc-sbx ls --json | jq .` with a running and a stopped sandbox: states and ids right
-- [ ] `devc-sbx connection <n> | jq .`, then
-      `docker exec -u <remoteUser> -w <remoteWorkspaceFolder> <containerId> pwd` works
+- [~] `devc-sbx ls --json | jq .` with a running and a stopped sandbox: states and ids right
+- [~] `devc-sbx connection <n> | jq .`, then
+  `docker exec -u <remoteUser> -w <remoteWorkspaceFolder> <containerId> pwd` works

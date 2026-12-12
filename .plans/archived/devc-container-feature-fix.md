@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc container baseline — fix out-of-tree Feature + drop in-container tmux
 
 ## Context
@@ -234,14 +239,14 @@ the copy already includes `features/` recursively — it does.)
       `tmux.conf` exists.
 - [x] `grep -n "\.devcontainer" devc/default_config.ts` shows the cache nesting
       is gone (materialize returns `<cacheDir>/devcontainer.json`).
-- [ ] (user) Zero-config `devc up` in a clean repo builds and starts:
-      `which claude` resolves, custom prompt/title works, `~/.claude` owned by
-      `vscode`, `~/.claude.json` is a symlink into the volume.
-- [ ] (user) `devc config` then `devc up`: builds via the Feature; a top-level
-      `postCreateCommand` the user adds still runs alongside devc's setup
-      (composability).
-- [ ] (user) Change bind mounts + `devc up --build`: Claude is **not**
-      reinstalled (cached Dockerfile layer); only postCreate re-runs.
+- [~] (user) Zero-config `devc up` in a clean repo builds and starts:
+  `which claude` resolves, custom prompt/title works, `~/.claude` owned by
+  `vscode`, `~/.claude.json` is a symlink into the volume.
+- [~] (user) `devc config` then `devc up`: builds via the Feature; a top-level
+  `postCreateCommand` the user adds still runs alongside devc's setup
+  (composability).
+- [~] (user) Change bind mounts + `devc up --build`: Claude is **not**
+  reinstalled (cached Dockerfile layer); only postCreate re-runs.
 
 ## Relevant Files
 

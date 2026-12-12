@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc-tui — make the tree read like a folder tree
 
 The interactive tree currently diverges from the filesystem in three ways that
@@ -94,12 +99,12 @@ is load-bearing for relative gitdirs.
 
 - [x] `cd devc-tui && deno task check` passes.
 - [x] `cd devc-tui && deno task test` passes.
-- [ ] ~~`deno fmt --check` passes.~~ **Dropped, pre-existing.** There is no
-      `fmt` config in `deno.json`, so `deno fmt` defaults to 80 columns while
-      the codebase is written at ~100. 26 of 32 files fail, including ones this
-      change never touched (`jsonc_edit.ts`, `diff.ts`, `tui/keys.ts`). Making
-      this pass means reformatting the whole tool — a separate decision, not
-      part of this change.
+- [~] ~~`deno fmt --check` passes.~~ **Dropped, pre-existing.** There is no
+  `fmt` config in `deno.json`, so `deno fmt` defaults to 80 columns while
+  the codebase is written at ~100. 26 of 32 files fail, including ones this
+  change never touched (`jsonc_edit.ts`, `diff.ts`, `tui/keys.ts`). Making
+  this pass means reformatting the whole tool — a separate decision, not
+  part of this change.
 - [x] scan: for a root with `projecta/.git` and
       `projecta.worktrees/some-feature`, the top-level node names are exactly
       `["projecta", "projecta.worktrees"]`; `projecta` has no children;

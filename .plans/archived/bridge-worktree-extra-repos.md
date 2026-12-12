@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-16
+---
+
 # bridge-worktree-extra-repos
 
 Let `--bridge-repo` name a **linked worktree**, including one of the same repo
@@ -23,8 +28,8 @@ two sessions can push at once. A lock needs the `run_t` EXIT-trap race fixed
 first: that race already deletes `$tmp` intermittently (the known
 `gh_push_test.sh` flake), and it would delete a lock the same way.
 
-Builds on [bridge-multi-repo-pins](archived/bridge-multi-repo-pins.md) and
-[bridge-pin-hardening](archived/bridge-pin-hardening.md). Policy format v2 is
+Builds on [bridge-multi-repo-pins](bridge-multi-repo-pins.md) and
+[bridge-pin-hardening](bridge-pin-hardening.md). Policy format v2 is
 unchanged.
 
 ## Decisions
@@ -238,11 +243,11 @@ first thing it checks.
       2000. bash 3.2 (macOS) was not exercised locally.
 - [x] `cd devc-bridge/host && deno task check && deno task test` passes
 - [x] `deno fmt --check` passes at the repo root
-- [ ] Manual, on the host, in the motivating setup: from the existing worktree
-      container,
-      `devc up --bridge-allow gh --bridge-repo ~/code/deephaven-core.worktrees/<B>`
-      → grant log lists both worktrees. Inside, `devc-bridge gh-push --repo <B's target>`
-      pushes B's branch, and existing sessions in A keep working.
+- [~] Manual, on the host, in the motivating setup: from the existing worktree
+  container,
+  `devc up --bridge-allow gh --bridge-repo ~/code/deephaven-core.worktrees/<B>`
+  → grant log lists both worktrees. Inside, `devc-bridge gh-push --repo <B's target>`
+  pushes B's branch, and existing sessions in A keep working.
 
 ## Relevant Files
 

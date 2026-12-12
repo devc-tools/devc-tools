@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-07
+---
+
 # devc-sbx on herdr-core: sandboxes as Herdr machines
 
 `herdr: true` stops installing the Herdr TUI (`herdr`, from `herdr.dev/install.sh`) and instead
@@ -120,20 +125,20 @@ stops setting it.
 
 - [x] `cd devc-sbx/cli && deno task check && deno task test` passes.
 - [x] `featuresFor(validateConfig({ agents: [], herdr: true }))` has only the GitHub CLI Feature.
-- [ ] Host: `devc-sbx up` in a folder with `herdr: true` prints the two `herdr:` lines;
-      `docker volume ls --filter label=devc-sbx.id=<id>` lists `devc-sbx-<id>-herdr-core`;
-      `devc-sbx exec -- ls -ld ~/.local/state/herdr-core` shows the remote user as owner, mode
-      `drwx------`.
-- [ ] Host: pasting the printed `hc machine add` line succeeds (hc copies itself in); `hc machine
+- [~] Host: `devc-sbx up` in a folder with `herdr: true` prints the two `herdr:` lines;
+  `docker volume ls --filter label=devc-sbx.id=<id>` lists `devc-sbx-<id>-herdr-core`;
+  `devc-sbx exec -- ls -ld ~/.local/state/herdr-core` shows the remote user as owner, mode
+  `drwx------`.
+- [~] Host: pasting the printed `hc machine add` line succeeds (hc copies itself in); `hc machine
       ls` shows the machine `connected`; `hc run --bg --on <name> --keep --name w sh` then
-      `hc read <name>/w` works; the Herdr app lists the machine and opens a terminal in it.
-- [ ] Host: `echo hi | devc-sbx exec <folder> -- cat | od -c` shows exactly `h i \n` (no extra
-      bytes on stdout).
-- [ ] Host: `devc-sbx down && devc-sbx up`, then `hc machine update <name>`: the machine
-      reconnects; the kept terminal `w` comes back as a fresh shell; the Herdr app shows the
-      same spaces and tabs as before.
-- [ ] Host: `devc-sbx rm` lists and removes `devc-sbx-<id>-herdr-core`.
-- [ ] Host: with `herdr: false`, `up` prints no `herdr:` lines and creates no herdr volume.
+  `hc read <name>/w` works; the Herdr app lists the machine and opens a terminal in it.
+- [~] Host: `echo hi | devc-sbx exec <folder> -- cat | od -c` shows exactly `h i \n` (no extra
+  bytes on stdout).
+- [~] Host: `devc-sbx down && devc-sbx up`, then `hc machine update <name>`: the machine
+  reconnects; the kept terminal `w` comes back as a fresh shell; the Herdr app shows the
+  same spaces and tabs as before.
+- [~] Host: `devc-sbx rm` lists and removes `devc-sbx-<id>-herdr-core`.
+- [~] Host: with `herdr: false`, `up` prints no `herdr:` lines and creates no herdr volume.
 
 ## Relevant Files
 

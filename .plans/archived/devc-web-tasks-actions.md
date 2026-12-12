@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-tasks-actions
 
 Three changes to the Tasks section [devc-web-tasks](devc-web-tasks.md) added to `devc web`:

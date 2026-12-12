@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc — drop the local Feature; deliver the baseline via Dockerfile + a top-level `scripts/`
 
 ## Goal
@@ -213,11 +218,11 @@ the `devc config` wizard on first creation, not embedded.
       `scripts/post-create.sh`, `scripts/bashrc-additions.sh`, an executable
       `scripts/post-create.user.sh`, a top-level `postCreateCommand`, and no
       `features/`
-- [ ] Manual (docker): `deno task run -- up` in a project with no
-      `.devcontainer/` creates a container; `~/.claude` seed links and nvm
-      install still run (post-create.sh executed via top-level
-      `postCreateCommand`) — NOT RUN: docker + devcontainer CLI unavailable in
-      this environment
+- [~] Manual (docker): `deno task run -- up` in a project with no
+  `.devcontainer/` creates a container; `~/.claude` seed links and nvm
+  install still run (post-create.sh executed via top-level
+  `postCreateCommand`) — NOT RUN: docker + devcontainer CLI unavailable in
+  this environment
 
 ## Relevant Files
 

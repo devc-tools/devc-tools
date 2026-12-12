@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc global config + TUI foundation
 
 ## Context
@@ -110,9 +115,9 @@ between the two lists and their entries. On Apply/save, write `config.json`
       lists; `Q` → emits `quit` with no save.
 - [x] Non-TTY: `echo | deno run ... main.ts up .` does **not** launch the wizard
       (first-run skipped).
-- [ ] (user) In a fresh env (no `config.json`), a TTY `devc status` launches the
-      global-config step; adding roots + Apply writes
-      `~/.config/devc-tui/config.json`; the command then runs.
+- [~] (user) In a fresh env (no `config.json`), a TTY `devc status` launches the
+  global-config step; adding roots + Apply writes
+  `~/.config/devc-tui/config.json`; the command then runs.
 
 ## Relevant Files
 

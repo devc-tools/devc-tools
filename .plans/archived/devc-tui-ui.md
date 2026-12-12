@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc-tui interactive UI — checkbox project tree
 
 ## Context
@@ -232,10 +237,10 @@ the baseline selection and prints the changed paths on the message line.
       unmodified.
 - [x] **app, non-TTY.** Launching the TUI with a non-terminal stdin exits 2 with
       the documented message.
-- [ ] (user, host) Real terminal: tree renders correctly,
-      arrows/space/`/`/`w`/`q` behave, resizing repaints cleanly, and the
-      terminal is fully restored after `q`, after `Ctrl-C`, and after an induced
-      exception (cursor visible, normal screen, echo on).
+- [~] (user, host) Real terminal: tree renders correctly,
+  arrows/space/`/`/`w`/`q` behave, resizing repaints cleanly, and the
+  terminal is fully restored after `q`, after `Ctrl-C`, and after an induced
+  exception (cursor visible, normal screen, echo on).
 
 ## Relevant Files
 

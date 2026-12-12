@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-05
+---
+
 # devc-desktop-host-tiles
 
 Host terminals that sit in devc web's Golden Layout as tiles of their own, beside container
@@ -25,8 +30,8 @@ separate `WebContentsView`s pass). Both still hold and are not restated here.
       (§ Shell lifetime)
 - [x] Step 6: `devc-desktop/README.md` (host tiles, color, threat model additions) and
       `devc/README.md` (the `host` tile kind as seen in a browser)
-- [ ] Validation (below), including the adversarial checks; then ask the user to run the macOS
-      checks
+- [~] Validation (below), including the adversarial checks; then ask the user to run the macOS
+  checks
 
 ## Decisions
 
@@ -291,31 +296,31 @@ symmetric and moves no focus.
       (Hash reading/removal is unit-tested; "adds one tile" and "the same id twice" live in
       `openHostTile`, which needs the DOM, and were checked in the real app instead.)
 - [x] `deno fmt --check` on every touched file.
-- [ ] Linux, real app under Xvfb: **New Host Tile** opens a host tile in `/main`'s layout with the
-      host color and `HOST · user@host` strip; it moves with splitters, tab switches, and
-      maximize; it hides during a tab drag, a dialog, and a context menu, and comes back after.
-      **Done except maximize and a dialog:** a devc web dialog needs a running container, and
-      there is no Docker in this environment. Checked: color (green, and blue from the state
-      file, drawer too), strip, typing, zen on/off, tab switch, splitter drag, drag-to-split
-      (hidden while dragging), the tab menu (hidden while open), the drawer opening (tile resized),
-      Restart devc web (tile back with its shell and scrollback).
-- [ ] Adversarial (Linux), with a devc web page patched in a throwaway checkout under `--live`:
+- [~] Linux, real app under Xvfb: **New Host Tile** opens a host tile in `/main`'s layout with the
+  host color and `HOST · user@host` strip; it moves with splitters, tab switches, and
+  maximize; it hides during a tab drag, a dialog, and a context menu, and comes back after.
+  **Done except maximize and a dialog:** a devc web dialog needs a running container, and
+  there is no Docker in this environment. Checked: color (green, and blue from the state
+  file, drawer too), strip, typing, zen on/off, tab switch, splitter drag, drag-to-split
+  (hidden while dragging), the tab menu (hidden while open), the drawer opening (tile resized),
+  Restart devc web (tile back with its shell and scrollback).
+- [~] Adversarial (Linux), with a devc web page patched in a throwaway checkout under `--live`:
   - [x] a `slot` line with an invented id shows nothing;
   - [x] focus-stealing calls every 300 ms while typing in a slot view: 0 keys leak (S1 again on the
         real app);
   - [x] moving a slot under the pointer before a click, or hiding it / moving it away around a
         click into it: no key reaches the shell or the page until the next clean click;
-  - [ ] removing the tile, reloading the page, and resetting the layout leave the shell running
-        (`ps` on the host); **Restore Host Tiles** brings it back with its scrollback;
-        **Done except a layout reset** (removing the tab and a devc web restart were checked).
-  - [ ] a `slot` line from `/sidebar` is ignored; **not run** (by inspection: `slotLine` is called
-        for `devcView` only).
-  - [ ] the host color is not readable from the devc view (devtools on `/main`: no hex in the DOM,
-        storage or network). **Not run** in devtools; the color goes only over IPC to host views,
-        and the `devc/web/` test passes.
+  - [~] removing the tile, reloading the page, and resetting the layout leave the shell running
+    (`ps` on the host); **Restore Host Tiles** brings it back with its scrollback;
+    **Done except a layout reset** (removing the tab and a devc web restart were checked).
+  - [~] a `slot` line from `/sidebar` is ignored; **not run** (by inspection: `slotLine` is called
+    for `devcView` only).
+  - [~] the host color is not readable from the devc view (devtools on `/main`: no hex in the DOM,
+    storage or network). **Not run** in devtools; the color goes only over IPC to host views,
+    and the `devc/web/` test passes.
 - [x] Moving a shell (Linux, real app): a host tile's shell to the drawer and back, with its
       scrollback each way, the same process throughout (`echo $$`), and typing after each move.
-- [ ] macOS checks by the user: S1, S2 and the Linux real-app list above; IME input in a slot view.
+- [~] macOS checks by the user: S1, S2 and the Linux real-app list above; IME input in a slot view.
 
 ## Relevant Files
 

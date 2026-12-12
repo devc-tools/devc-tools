@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-21
+---
+
 # devc web: sidebar fixes from a many-container review
 
 Follow-up to the mockup-13 implementation ([design/devc-web-ux/14-implementation-tracking.md](../design/devc-web-ux/14-implementation-tracking.md)),

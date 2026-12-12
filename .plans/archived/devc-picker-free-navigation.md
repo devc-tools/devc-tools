@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc picker free navigation — roots become shortcuts, not boundaries
 
 ## Problem

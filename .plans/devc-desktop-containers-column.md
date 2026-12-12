@@ -1,3 +1,8 @@
+---
+status: in-progress
+depends_on: [devc-web-containers-module, devc-desktop-host-actions]
+---
+
 # devc-desktop: Containers in a trusted pane below devc web's sidebar
 
 Decided with the user on 2026-10-28. Last of six plans (see "Git and the trusted host area" in

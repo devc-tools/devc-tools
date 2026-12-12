@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-24
+---
+
 # devc-web-markdown-preview
 
 ## Checklist
@@ -15,7 +20,7 @@
 `devc web` already previews HTML and SVG: **Preview** / **Preview to the right** open a second file
 tile with `view: 'media'` and a muted `Preview` title, **Open as text** goes back, and a save in a
 text tile reloads every media tile on the same file
-([devc-web-media-tiles](archived/devc-web-media-tiles.md)). Markdown joins that model unchanged,
+([devc-web-media-tiles](devc-web-media-tiles.md)). Markdown joins that model unchanged,
 and diff tiles get the same **Preview** for a file kind that has a rendered diff (Markdown first).
 
 ## Contracts
@@ -111,7 +116,7 @@ Every check of whether a diff can be previewed goes through `renderedKind`. A la
 - [x] `cd devc && deno lint web/static && deno fmt --check` on touched files
 - [x] `cd devc && deno test --allow-run --allow-read --allow-write --allow-env tests/web_media_test.ts tests/web_rendered_test.ts tests/web_layout_test.ts` passes: `mediaKind('a.MD') === 'markdown'`, `defaultView('a.md') === 'text'`; `renderedKind`; `blockLines` on raws with blank lines and a trailing block without `\n`; `changeMarks` (add, modify, pure deletion mid-file and at the end); `blockMarks`; `diffRefFromState` keeps `view: 'media'` only for a Markdown path, `diffKey` differs with it
 - [x] `cd devc && deno task test` — no new failures (1219 pass; the 1 failure is the known `docker_exec_single_path_test`, which reads `devc-core/dist`)
-- [ ] Live (`devc web --live`, by hand): Preview a README with a table, task list, fenced code, a relative image and a remote badge; edit the source and save, the preview reloads; Preview a Markdown file's uncommitted diff and a PR diff: added paragraphs barred green, a deleted paragraph marked red; restore a layout saved before the change — **not run**: no browser in the container; left for a by-hand check
+- [~] Live (`devc web --live`, by hand): Preview a README with a table, task list, fenced code, a relative image and a remote badge; edit the source and save, the preview reloads; Preview a Markdown file's uncommitted diff and a PR diff: added paragraphs barred green, a deleted paragraph marked red; restore a layout saved before the change — **not run**: no browser in the container; left for a by-hand check
 
 ## Relevant Files
 

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-10
+---
+
 # devc-bridge keepalive — `ping` builtin with idle-timeout caffeinate
 
 ## Context
@@ -410,17 +415,17 @@ headless server") with `export DEVC_BRIDGE_KEEPAWAKE_IDLE_MS=1500`.
 
 ### B. User-only (host, macOS + GUI)
 
-- [ ] Real caffeinate: `devc-bridge ping PostToolUse` from the container →
-      `pmset -g assertions` shows the assertion; tray flips ○→●.
-- [ ] Idle stop: stop pinging → assertion and marker gone ~5 min later; tray
-      returns to ○.
-- [ ] Quit while armed: Quit the tray mid-keepalive → `pmset -g assertions` no
-      longer shows caffeinate (no leak).
-- [ ] `devc-bridge status` still reports `— active: caffeinate` while armed
-      (unchanged code path — confirms nothing regressed).
-- [ ] Real hook: with the README snippet installed in the container's Claude
-      `settings.json`, run a short Claude session — the assertion appears on
-      the first tool call and clears ~5 min after the session goes quiet.
+- [~] Real caffeinate: `devc-bridge ping PostToolUse` from the container →
+  `pmset -g assertions` shows the assertion; tray flips ○→●.
+- [~] Idle stop: stop pinging → assertion and marker gone ~5 min later; tray
+  returns to ○.
+- [~] Quit while armed: Quit the tray mid-keepalive → `pmset -g assertions` no
+  longer shows caffeinate (no leak).
+- [~] `devc-bridge status` still reports `— active: caffeinate` while armed
+  (unchanged code path — confirms nothing regressed).
+- [~] Real hook: with the README snippet installed in the container's Claude
+  `settings.json`, run a short Claude session — the assertion appears on
+  the first tool call and clears ~5 min after the session goes quiet.
 
 ## Relevant Files
 

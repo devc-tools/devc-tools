@@ -1,3 +1,7 @@
+---
+status: in-progress
+---
+
 # devc-web-light-mode
 
 Light mode for devc web and devc-desktop's own UI. Mode (dark or light) is separate from the

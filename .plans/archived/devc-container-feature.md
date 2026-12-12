@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc baseline as a devcontainer Feature
 
 ## Context
@@ -107,14 +112,14 @@ dirs; that is `devc-config-wizard`'s concern, not this one.)
       `features/devc/{devcontainer-feature.json,install.sh,post-create.sh}`.
 - [x] `devcontainer-feature.json` and `devcontainer.json` are valid JSON/JSONC
       (parse in a test).
-- [ ] (user) `devc up` in a clean repo builds successfully; inside:
-      `which claude` resolves; the custom prompt/title works;
-      `ls -l ~/.claude.json` is a symlink into the volume; `~/.claude` is owned
-      by `vscode`.
-- [ ] (user) In a repo whose **own** `.devcontainer/devcontainer.json` sets a
-      top-level `postCreateCommand` (e.g. `touch /tmp/mine`), `devc up` runs
-      both: `/tmp/mine` exists **and** devc's `.claude` setup ran — proving the
-      Feature composes rather than being clobbered.
+- [~] (user) `devc up` in a clean repo builds successfully; inside:
+  `which claude` resolves; the custom prompt/title works;
+  `ls -l ~/.claude.json` is a symlink into the volume; `~/.claude` is owned
+  by `vscode`.
+- [~] (user) In a repo whose **own** `.devcontainer/devcontainer.json` sets a
+  top-level `postCreateCommand` (e.g. `touch /tmp/mine`), `devc up` runs
+  both: `/tmp/mine` exists **and** devc's `.claude` setup ran — proving the
+  Feature composes rather than being clobbered.
 - [x] `grep -rn "devc-postcreate\|\.devc/" devc/default/` returns nothing
       (project hook removed).
 

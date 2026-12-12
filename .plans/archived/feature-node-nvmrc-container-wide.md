@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-13
+---
+
 # `node-nvmrc` 0.2.0 — the pinned Node for every process, not every interactive shell
 
 ## Goal
@@ -418,7 +423,7 @@ a repo that pins nothing — and it must be asserted, not assumed.
 - [x] `features/node-nvmrc/test/project_subdir.sh` + `scenarios.json` entry
 - [x] `features/README.md:16` — row text
 - [x] `.plans/design/devc-feature-split.md:103` — row text
-- [ ] `.plans/PLAN.md` — register
+- [~] `.plans/PLAN.md` — register
 
 ## Validation
 
@@ -456,28 +461,28 @@ Offline (no Docker) — the shapes `bash-config` already uses:
 
 Needs Docker — `bash features/node-nvmrc/test/run-features-test.sh`:
 
-- [ ] _(default)_ bare `{}` on the no-nvm base image: `post-create.sh` root-owned,
-      `pin/` owned by the remote user, the three bakes, **no `~/.bashrc` block**,
-      and `node` lookup unaffected by the dangling PATH entry
-- [ ] `with_nvmrc` — node Feature installs `lts`, `.nvmrc` pins `20`. The
-      assertion moves to the thing that actually matters: `bash -c 'node -v'`,
-      `sh -c 'node -v'` and `bash -lc 'node -v'` all report **v20**. This also
-      still measures the cwd open question — a hook that ran elsewhere finds no
-      `.nvmrc` and the first check fails
-- [ ] `no_nvmrc` — `pin/bin` absent, create silent, the node Feature's Node still
-      resolves in a non-interactive shell
-- [ ] `project_subdir` — `onCreateCommand` writes `packages/app/.nvmrc` pinning
-      `20` and **no root `.nvmrc`**, with `"projectDir": "packages/app"`;
-      `bash -c 'node -v'` reports v20. The gap against the node Feature's `lts`
-      is what makes it observable, same technique as `with_nvmrc`
-- [ ] `pin_outranks_current` — **the ordering test, and the only one that can
-      isolate it.** After create, repoint nvm's global symlink at the other
-      version (`bash -c '. $NVM_DIR/nvm.sh; nvm use --silent lts'`, which
-      rewrites `$NVM_DIR/current` per measurement 4), then assert a _fresh_
-      `bash -c 'node -v'` still reports the pinned major. Without this, a
-      `containerEnv` ordering that landed this entry _behind_ `…/current/bin`
-      would pass every other scenario by accident, because `nvm install` happens
-      to leave `current` on the pinned version at create time
+- [~] _(default)_ bare `{}` on the no-nvm base image: `post-create.sh` root-owned,
+  `pin/` owned by the remote user, the three bakes, **no `~/.bashrc` block**,
+  and `node` lookup unaffected by the dangling PATH entry
+- [~] `with_nvmrc` — node Feature installs `lts`, `.nvmrc` pins `20`. The
+  assertion moves to the thing that actually matters: `bash -c 'node -v'`,
+  `sh -c 'node -v'` and `bash -lc 'node -v'` all report **v20**. This also
+  still measures the cwd open question — a hook that ran elsewhere finds no
+  `.nvmrc` and the first check fails
+- [~] `no_nvmrc` — `pin/bin` absent, create silent, the node Feature's Node still
+  resolves in a non-interactive shell
+- [~] `project_subdir` — `onCreateCommand` writes `packages/app/.nvmrc` pinning
+  `20` and **no root `.nvmrc`**, with `"projectDir": "packages/app"`;
+  `bash -c 'node -v'` reports v20. The gap against the node Feature's `lts`
+  is what makes it observable, same technique as `with_nvmrc`
+- [~] `pin_outranks_current` — **the ordering test, and the only one that can
+  isolate it.** After create, repoint nvm's global symlink at the other
+  version (`bash -c '. $NVM_DIR/nvm.sh; nvm use --silent lts'`, which
+  rewrites `$NVM_DIR/current` per measurement 4), then assert a _fresh_
+  `bash -c 'node -v'` still reports the pinned major. Without this, a
+  `containerEnv` ordering that landed this entry _behind_ `…/current/bin`
+  would pass every other scenario by accident, because `nvm install` happens
+  to leave `current` on the pinned version at create time
 
 Not verifiable here (no Docker): everything in the second list. Record it in
 `.plans/PLAN.md` on completion the way the other Feature plans do, and note that

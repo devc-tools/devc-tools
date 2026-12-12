@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-26
+---
+
 # devc swaps onto `agents`/`git-container-config`; `bashrc-additions` moves into `devc-config`
 
 ## Goal
@@ -6,17 +11,17 @@ Three of `devc-core/default/scripts/`' four remaining baseline steps go away as
 devc's own scripts:
 
 1. **`agents-setup.sh`** is retired. devc's bundled `devcontainer.json` declares
-   the already-published [`agents`](../features/agents/README.md) Feature
+   the already-published [`agents`](../../features/agents/README.md) Feature
    instead. As of that Feature's `0.2.0` this takes **no** path options: devc
    retargets its seed bind onto the Feature's fixed path and drops its
    `claude-json-*` volume outright (see Contracts).
    The Dockerfile's own Claude/Copilot CLI install steps are retired too — the
    Feature's `install.sh` does that now.
 2. **`git-setup.sh`** is retired the same way, onto
-   [`git-container-config`](../features/git-container-config/README.md).
+   [`git-container-config`](../../features/git-container-config/README.md).
 3. **`bashrc-additions.sh`** does **not** retire the same way. Its content —
    the custom `PS1`, the terminal-title trap, the `DEVC_ATTACH` first-prompt
-   clear — moves _into_ [`devc-config`](../features/devc-config/README.md)'s
+   clear — moves _into_ [`devc-config`](../../features/devc-config/README.md)'s
    `post-create.sh`, as a second fenced block alongside the existing
    project-hook one. This is deliberate, not a filing convenience: `devc-config`
    is the one Feature devc dynamically injects into **every** container it
@@ -33,7 +38,7 @@ orchestrator.
 
 ## Why this reopens the ordering question
 
-[`devc-inject-project-hook`](archived/devc-inject-project-hook.md) put devc's
+[`devc-inject-project-hook`](devc-inject-project-hook.md) put devc's
 baseline on `onCreateCommand` specifically so it would precede a
 Feature-declared `postCreateCommand` (`devc-config`'s, running the project's
 own hook) — the CLI runs every Feature's `postCreateCommand` before the base
@@ -470,7 +475,7 @@ be a fixed path the consumer mounts onto.** This is what `0.2.0` did to
 `seedDir`/`claudeJsonDir`, following `bash-config`'s `dirs/user`.
 `git-container-config`'s `identityIncludePath` was the same shape and the same
 smell, and
-[feature-git-container-config-fixed-identity](archived/feature-git-container-config-fixed-identity.md)
+[feature-git-container-config-fixed-identity](feature-git-container-config-fixed-identity.md)
 already applied it — landed before this plan, as required, so this plan's own
 Contracts declare a bare `{}` and retarget the identity mount rather than pass
 the now-removed option. A directory, not a bare `touch`ed file, per that
@@ -613,35 +618,35 @@ harness this plan adds — see the fence Contracts below.
       `overlay.ts` and the manifest disagree on `0.2.0`.
 - [x] `bash tests/features_test.sh` — green.
 - [x] `deno fmt --check` clean.
-- [ ] (needs Docker) **`agents` derives `~/.claude` as `/home/vscode/.claude`**
-      for this base image/remote user — the path devc's `claude-code-config-*`
-      volume already mounts at. `0.2.0` derives this from `$HOME` at create
-      time rather than baking it, so a mismatch is now visible in the
-      container rather than silent, but it is still unmeasured here.
-- [ ] (needs Docker) **Zero-config end-to-end**: `devc up` on a project with
-      no config of its own. `~/.claude` seeded and owned correctly,
-      `~/.claude.json` symlinked, git identity/LFS/`safe.directory` all set —
-      same observable outcome as before this plan, now delivered by two
-      Features instead of two scripts.
-- [ ] (needs Docker) **The `installsAfter` ordering claim, for real** — not
-      just read from source. A hook (via `devc-config`, reached through the
-      project's own `devc-post-create.sh`) that checks `git config --get
+- [~] (needs Docker) **`agents` derives `~/.claude` as `/home/vscode/.claude`**
+  for this base image/remote user — the path devc's `claude-code-config-*`
+  volume already mounts at. `0.2.0` derives this from `$HOME` at create
+  time rather than baking it, so a mismatch is now visible in the
+  container rather than silent, but it is still unmeasured here.
+- [~] (needs Docker) **Zero-config end-to-end**: `devc up` on a project with
+  no config of its own. `~/.claude` seeded and owned correctly,
+  `~/.claude.json` symlinked, git identity/LFS/`safe.directory` all set —
+  same observable outcome as before this plan, now delivered by two
+  Features instead of two scripts.
+- [~] (needs Docker) **The `installsAfter` ordering claim, for real** — not
+  just read from source. A hook (via `devc-config`, reached through the
+  project's own `devc-post-create.sh`) that checks `git config --get
       user.email` and whether `~/.claude` is populated sees both already set
-      up. This is the direct successor to the equivalent check
-      `devc-inject-project-hook` ran for the `onCreateCommand` version of
-      this guarantee — same property, different mechanism.
-- [ ] (needs Docker) **`devc init` output still works standalone.** Scaffold a
-      project, bring it up with a plain `devcontainer up` (no `devc` on
-      `PATH`) — `agents`/`git-container-config` still provision correctly,
-      since they are declared in the scaffolded config itself, not injected.
-- [ ] (needs Docker) **The bashrc-additions reach extension.** A genuinely
-      project-owned `.devcontainer/devcontainer.json` (devc never wrote it),
-      no `devc.json` overlay. `devc up` → the container's interactive shell
-      carries the custom `PS1` and title behavior, confirming it now reaches
-      project mode as intended.
-- [ ] (needs Docker) **Rebuild churn**, same shape as the previous plan's
-      open question: confirm this is a one-time image-layer change per
-      project, not a recurring cost.
+  up. This is the direct successor to the equivalent check
+  `devc-inject-project-hook` ran for the `onCreateCommand` version of
+  this guarantee — same property, different mechanism.
+- [~] (needs Docker) **`devc init` output still works standalone.** Scaffold a
+  project, bring it up with a plain `devcontainer up` (no `devc` on
+  `PATH`) — `agents`/`git-container-config` still provision correctly,
+  since they are declared in the scaffolded config itself, not injected.
+- [~] (needs Docker) **The bashrc-additions reach extension.** A genuinely
+  project-owned `.devcontainer/devcontainer.json` (devc never wrote it),
+  no `devc.json` overlay. `devc up` → the container's interactive shell
+  carries the custom `PS1` and title behavior, confirming it now reaches
+  project mode as intended.
+- [~] (needs Docker) **Rebuild churn**, same shape as the previous plan's
+  open question: confirm this is a one-time image-layer change per
+  project, not a recurring cost.
 
 ## Open questions to measure, not assume
 
@@ -701,7 +706,7 @@ harness this plan adds — see the fence Contracts below.
 
 - **Dropping `git-container-config`'s `identityIncludePath` for a fixed mount
   point.** Done separately in
-  [feature-git-container-config-fixed-identity](archived/feature-git-container-config-fixed-identity.md),
+  [feature-git-container-config-fixed-identity](feature-git-container-config-fixed-identity.md),
   which landed **before** this plan, as required — while devc still consumed
   neither Feature and the breaking change was free. That plan's own commit
   carried the two amendments to this one (the `features` entry and the

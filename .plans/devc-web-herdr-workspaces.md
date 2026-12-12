@@ -1,3 +1,7 @@
+---
+status: in-progress
+---
+
 # devc web: one Herdr workspace per repo
 
 Decided with the user on 2026-11-05.

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-10
+---
+
 # devc-web-host-keepawake — devc web keeps the Mac awake while agents work
 
 Today the Mac stays awake through devc-bridge: Claude Code hooks in each container run
@@ -128,5 +133,5 @@ ones there. `devc/web/protocol.ts` validates only browser → server messages.
 
 ## Host checks
 
-- [ ] With devc web running on the Mac, start an agent turn in a sandbox (or a host project): `pmset -g assertions` lists
-      `caffeinate`; 5 minutes after the turn ends it is gone; the page shows on, then off
+- [~] With devc web running on the Mac, start an agent turn in a sandbox (or a host project): `pmset -g assertions` lists
+  `caffeinate`; 5 minutes after the turn ends it is gone; the page shows on, then off

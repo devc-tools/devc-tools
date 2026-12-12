@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-29
+---
+
 # devc git push: a user's push from the host, through the mirror
 
 Decided with the user on 2026-10-28. Fourth of six plans (see "Git and the trusted host area" in

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-17
+---
+
 # devc-web-bridge-status
 
 Show devc-bridge's state in `devc web`: whether the bridge is running, and whether
@@ -10,8 +15,8 @@ keepawake (`caffeinate`) is currently holding the host awake.
 - [x] Spec: add `bridge_status` to the protocol table in `.plans/devc-web.md`
 - [x] Page: host status strip in the sidebar
 - [x] Verify: `deno check main.ts`, `deno task check`, `deno task test`, `deno fmt --check`
-- [ ] Manual (user, host): strip flips to "awake" within a second of a ping, back to idle after
-      `DEVC_BRIDGE_KEEPAWAKE_IDLE_MS`
+- [~] Manual (user, host): strip flips to "awake" within a second of a ping, back to idle after
+  `DEVC_BRIDGE_KEEPAWAKE_IDLE_MS`
 
 ## Why this shape
 

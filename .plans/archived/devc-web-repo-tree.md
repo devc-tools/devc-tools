@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-17
+---
+
 # devc-web-repo-tree
 
 - [x] `gitSync` / `gitRollup` (`static/lib/sidebar.js`): an in-sync mark and a no-upstream mark, with tests

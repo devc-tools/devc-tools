@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-09-28
+---
+
 # devc-bridge-agent-help
 
 Three fixes found by an agent's first run of the bridge PR loop from inside a

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc config — modern sequential wizard
 
 > **Closed 2026-08-05 (shipped).** Phases 1–6 are in `main`; the flow has since
@@ -158,11 +163,11 @@ picker, then skills root(s). Each selected absolute path is stored folded to
       mocked-apply unit test.
 - [x] Non-TTY: `echo | deno task run config /tmp/scratch` prints the
       not-a-terminal message, writes nothing, and exits without hanging.
-- [ ] Manual (TTY, needs a human at a terminal): `deno task run config <dir>` →
-      picker launches, multi-select + type-to-filter feel right, re-running
-      shows existing rows pre-ticked; and first-run global step collects roots
-      then continues. (Interactive raw-mode TTY can't be driven from the agent;
-      apply correctness is covered by the end-to-end harness above.)
+- [~] Manual (TTY, needs a human at a terminal): `deno task run config <dir>` →
+  picker launches, multi-select + type-to-filter feel right, re-running
+  shows existing rows pre-ticked; and first-run global step collects roots
+  then continues. (Interactive raw-mode TTY can't be driven from the agent;
+  apply correctness is covered by the end-to-end harness above.)
 
 ## Relevant Files
 

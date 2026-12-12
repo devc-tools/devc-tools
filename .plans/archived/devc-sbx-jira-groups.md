@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-08
+---
+
 # devc-sbx-jira-groups — Jira `allow` groups beyond `issue.read`
 
 **Done 2026-12-08** (the by-hand check on a Jira machine not run; it is in devc-sbx-host-tests.md). Last of three, after [devc-sbx-services](devc-sbx-services.md) (the catalog, the
@@ -155,7 +160,7 @@ Also record:
 
 - [x] `go test ./...` in `devc-sbx/proxy` (catalog tests with step 0's recorded requests);
       `deno task test` in `devc-sbx/cli` (group names accepted).
-- [ ] By hand on the Jira machine (not run here: no Jira site or Docker in the build container;
-      it is the first case under Jira groups in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md)): with `allow: ["issue.read", "comment.add"]`, `acli jira workitem
+- [~] By hand on the Jira machine (not run here: no Jira site or Docker in the build container;
+  it is the first case under Jira groups in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md)): with `allow: ["issue.read", "comment.add"]`, `acli jira workitem
   comment create` works and `workitem edit` is refused (the proxy log has the reason; acli prints
-      a generic error); with `issue.delete` absent, `workitem delete` is refused.
+  a generic error); with `issue.delete` absent, `workitem delete` is refused.

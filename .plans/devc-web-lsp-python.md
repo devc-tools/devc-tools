@@ -1,3 +1,8 @@
+---
+status: ready
+depends_on: [devc-web-lsp-core]
+---
+
 # devc-web-lsp-python
 
 ## Checklist
@@ -23,7 +28,7 @@
 - [ ] `deno fmt` every touched `.md` and `.json` file
 
 **Depends on [devc-web-lsp-core](archived/devc-web-lsp-core.md)** being complete: this plan ships a
-launcher that satisfies its [launcher contract](devc-web-lsp-core.md#launcher-contract). devc
+launcher that satisfies its [launcher contract](archived/devc-web-lsp-core.md#launcher-contract). devc
 web itself does not change here. It is self-contained: nothing here depends on the TypeScript
 or Java plans having been implemented. When `typescript-lsp` already exists, copy its shared
 `install.sh` steps rather than rewriting them (Features don't share code, per
@@ -37,7 +42,7 @@ A new Feature, `python-lsp`, gives devc web Python intelligence through **basedp
 rooted at the **nearest** `pyproject.toml` / `setup.py` / `setup.cfg` above the file. A
 container may hold several Python projects, each with its own interpreter. devc web's
 **Language server settings…** sets the root, interpreter, `typeCheckingMode` and extra settings
-**per project** ([core plan](devc-web-lsp-core.md#per-project-settings-lsp_configts)). The
+**per project** ([core plan](archived/devc-web-lsp-core.md#per-project-settings-lsp_configts)). The
 Feature's options are container-wide defaults, and without either the interpreter is found by
 convention. Measurements behind the root and server choices are in
 [design/devc-web-language-services.md § Python](design/devc-web-language-services.md#python).
@@ -161,7 +166,7 @@ Each option's value is the per-project value from `--options` if present, else t
 Feature value, else the built-in default. That includes `settings`: a per-project `settings`
 replaces the baked one (no merge), and the chosen object is deep-merged over the computed
 settings (objects merge recursively, anything else is replaced), per the
-[core contract](devc-web-lsp-core.md#launcher-contract).
+[core contract](archived/devc-web-lsp-core.md#launcher-contract).
 
 Invalid `--options` exit 1 with a one-line reason: bad base64 or JSON, not an object, `python`
 not an absolute path, `typeCheckingMode` not one of the six, `settings` not an object.

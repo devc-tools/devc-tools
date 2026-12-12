@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-media-tiles
 
 ## Checklist
@@ -9,7 +14,7 @@
 - [x] HTML view: sandboxed `<iframe>`; **Reload** re-mints the preview URL
 - [x] Menus: **Preview** / **Preview to the right** for HTML and SVG; **Open as text** for SVG; image files open as media
 - [x] A successful save in a text tile reloads media tiles showing the same file
-- [ ] devc-desktop: the iframe loads, and its links and popups behave (see Verification) — not verifiable from the container; left for a by-hand check
+- [~] devc-desktop: the iframe loads, and its links and popups behave (see Verification) — not verifiable from the container; left for a by-hand check
 - [x] `devc/README.md` (devc web, "Files and editing") updated
 
 File tiles in `devc web` can show a file as media rather than text:
@@ -26,7 +31,7 @@ their MIME type, and HTML with its neighbouring files and a `sandbox` CSP. The p
 (`default-src 'self'`) already allows same-origin `<img>` and `<iframe>`, and preview responses
 send no `frame-ancestors`.
 
-[devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) adds a third media kind on top of this
+[devc-web-aseprite-viewer](../devc-web-aseprite-viewer.md) adds a third media kind on top of this
 plan.
 
 Read `.claude/skills/devc-web/SKILL.md` first if it exists.

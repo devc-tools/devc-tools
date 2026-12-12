@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-golden-layout
 
 Replace `devc web`'s hand-written tiling area (a binary split tree in `app.js`) with

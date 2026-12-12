@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-26
+---
+
 # devc web: one repo card, in In use or in Containers
 
 Decided with the user on 2026-10-21. This doc is the spec. Features continue

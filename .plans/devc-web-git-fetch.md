@@ -1,3 +1,8 @@
+---
+status: in-progress
+depends_on: [devc-web-git-changes]
+---
+
 # devc web: Fetch
 
 Decided with the user on 2026-10-28. Second of six plans (see "Git and the trusted host area" in

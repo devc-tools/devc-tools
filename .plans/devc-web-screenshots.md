@@ -1,3 +1,7 @@
+---
+status: in-progress
+---
+
 # devc-web-screenshots — give an agent a screenshot from devc web
 
 The person gives an agent running in a devc web terminal an image: pasted (Ctrl/Cmd+V) or dropped

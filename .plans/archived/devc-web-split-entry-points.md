@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-22
+---
+
 # devc web: the sidebar and the tiling area as modules of their own
 
 Decided with the user on 2026-10-22. Phase 2 of 5 of running the sidebar and the tiling area as

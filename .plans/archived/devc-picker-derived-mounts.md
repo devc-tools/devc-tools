@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc picker derived mounts — show the auto-added primary `.git` in the picks list
 
 ## Problem

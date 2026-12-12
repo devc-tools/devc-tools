@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc config overlay + user template layer
 
 Reintroduce a `devc.json` overlay — improved over the reference implementation
@@ -376,15 +381,15 @@ Run from `/workspaces/devc-tools/devc`.
 
 - [x] `deno task check` passes
 - [x] `deno task test` passes
-- [ ] `deno fmt --check` passes — **pre-existing failure**, unchanged by this
-      plan: 17 files it does not touch were already unformatted on `main`
-      (`help.ts`, `main.ts`, `jsonc_edit.ts`, `tui/*`, several `tests/*`). Every
-      file this change touches is fmt-clean.
-- [ ] `deno lint` passes — **pre-existing failure**, unchanged by this plan:
-      every module and test imports `jsr:@std/...` inline, which trips
-      `no-import-prefix` / `no-unversioned-import` repo-wide. `overlay.ts` uses
-      the same specifier as `default_config.ts` deliberately. Fixing it means an
-      import-map refactor across ~20 files — out of scope here.
+- [~] `deno fmt --check` passes — **pre-existing failure**, unchanged by this
+  plan: 17 files it does not touch were already unformatted on `main`
+  (`help.ts`, `main.ts`, `jsonc_edit.ts`, `tui/*`, several `tests/*`). Every
+  file this change touches is fmt-clean.
+- [~] `deno lint` passes — **pre-existing failure**, unchanged by this plan:
+  every module and test imports `jsr:@std/...` inline, which trips
+  `no-import-prefix` / `no-unversioned-import` repo-wide. `overlay.ts` uses
+  the same specifier as `default_config.ts` deliberately. Fixing it means an
+  import-map refactor across ~20 files — out of scope here.
 
 Behavior, each an automated test:
 
@@ -450,13 +455,13 @@ And each must print at least one line:
 
 Manual:
 
-- [ ] `devc up` on a zero-config project with a `.devc/devc.json` mount →
-      `devc mounts` lists it
-- [ ] `devc up` on a project that has its own `.devcontainer/devcontainer.json`
-      plus a `.devc/devc.json` mount → `devc mounts` lists it, and the project's
-      own mounts survive
-- [ ] Overlay mount whose target collides with a base mount → `devcontainer up`
-      fails with Docker's `Duplicate mount point`, unmodified by devc
+- [~] `devc up` on a zero-config project with a `.devc/devc.json` mount →
+  `devc mounts` lists it
+- [~] `devc up` on a project that has its own `.devcontainer/devcontainer.json`
+  plus a `.devc/devc.json` mount → `devc mounts` lists it, and the project's
+  own mounts survive
+- [~] Overlay mount whose target collides with a base mount → `devcontainer up`
+  fails with Docker's `Duplicate mount point`, unmodified by devc
 
 ## Relevant Files
 

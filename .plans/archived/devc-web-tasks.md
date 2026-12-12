@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-tasks
 
 A task list in `devc web`: write down a to-do whenever it comes up, then later send it to an

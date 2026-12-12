@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-08
+---
+
 # devc-sbx-services — the service model: credential source/target, custom services, catalogs
 
 **Done (2026-12-08; see Implementation notes).** Builds the model in [design/devc-sbx-services.md](../design/devc-sbx-services.md)

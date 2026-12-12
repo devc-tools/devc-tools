@@ -1,3 +1,7 @@
+---
+status: ready
+---
+
 # git-protect-live-check
 
 **Repo:** `devc-tools`

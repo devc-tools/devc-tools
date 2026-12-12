@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc help output — bring `--help`/`--version` up to the design spec
 
 ## Context

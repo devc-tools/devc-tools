@@ -1,7 +1,12 @@
+---
+status: done
+completed: 2026-10-23
+---
+
 # devc web: dragging from `/sidebar` into `/main`, and zen across reloads
 
 Decided with the user on 2026-10-22. Phase 4 of 5 of running the sidebar and the tiling area as
-separate pages. After [devc-web-sidebar-main-routes](archived/devc-web-sidebar-main-routes.md),
+separate pages. After [devc-web-sidebar-main-routes](devc-web-sidebar-main-routes.md),
 the `/sidebar` page's rows can't be dragged into a `/main` page: today's drag is Golden Layout's
 pointer drag (`layout.js`'s `dragSource`), which can't leave its document, so the `/sidebar`
 page's `tileArea.dragSource` (`static/remote.js`) does nothing. This plan uses native HTML drag and

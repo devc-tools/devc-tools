@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-21
+---
+
 # bridge-skip-unpinnable-repos
 
 A `--bridge-allow` grant considers n candidate repos: the workspace repo, then
@@ -178,17 +183,17 @@ candidate is its argument as typed.
     log hint contains `--bridge-repo …`; no `<repo>:` prefix (one line)
   - refresh of the extra-only policy after the workspace gains an `origin` →
     unchanged (refresh does not add the workspace)
-- [ ] `cd devc-core && deno task check && deno task test` passes
+- [~] `cd devc-core && deno task check && deno task test` passes
   - Note (2026-10-19): `deno task check` passes and 435 tests pass; the one failure,
     `cliWorktreeMounts matches what the pinned devcontainer CLI computes`, runs the real
     devcontainer CLI, which exits 1 in this container, and it fails the same way with this
     change stashed.
 - [x] `deno fmt --check` passes at the repo root
-- [ ] Manual: a workspace repo with no `origin` and a GitHub `devc:source`
-      sibling; `devc up --bridge-allow gh --bridge-repo <sibling>` succeeds,
-      prints the skip notice, and `devc status` shows one pinned line for the
-      sibling; in the container `devc-bridge gh-doctor` lists that one target
-      and `gh-push` works without `--repo`
+- [~] Manual: a workspace repo with no `origin` and a GitHub `devc:source`
+  sibling; `devc up --bridge-allow gh --bridge-repo <sibling>` succeeds,
+  prints the skip notice, and `devc status` shows one pinned line for the
+  sibling; in the container `devc-bridge gh-doctor` lists that one target
+  and `gh-push` works without `--repo`
 
 ## Relevant Files
 

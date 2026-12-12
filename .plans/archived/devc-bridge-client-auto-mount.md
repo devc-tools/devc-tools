@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-09-29
+---
+
 # devc-bridge-client-auto-mount
 
 devc automatically bind-mounts the host's installed container client
@@ -14,7 +19,7 @@ start.
 
 ## Background — why this is now safe
 
-[devc-bridge-client-download](archived/devc-bridge-client-download.md) moved the
+[devc-bridge-client-download](devc-bridge-client-download.md) moved the
 client off a host mount because `readonly` could only be expressed by an
 off-schema Feature string mount. That constraint is gone for devc: the
 `devc.json` overlay and devc's own contributions are now merged into one full
@@ -165,11 +170,11 @@ What still has to be handled, and how this plan handles it:
 - [x] `cd devc-bridge/host && deno task check && deno task test` passes with `start_test.ts` asserting `client: none on host`
 - [x] `deno fmt --check` is clean at the repo root
 - [x] `grep -rn "client override" --exclude-dir=.git --exclude-dir=archived --exclude-dir=node_modules .` returns nothing outside `.plans/`
-- [ ] (user, macOS host) After `curl … install.sh | sh`, `devc up --print-config` in a bridge-enabled project shows the decision-1 mount
-- [ ] (user) `devc build`, then inside the container: `grep /usr/local/share/devc-bridge/client /proc/mounts` shows `ro`; `sudo touch /usr/local/share/devc-bridge/client/x` fails with `Read-only file system`; `devc-bridge --version` prints the host's release version
-- [ ] (user) On the host, `cd devc-bridge/client && deno task build:client` after a visible change (e.g. temporarily edit `VERSION` in `client/version.ts`). Inside the **same** running container, `devc-bridge --version` shows it with no rebuild. Revert the edit afterwards
-- [ ] (user) `devc status` prints `client:    host copy, mounted read-only (~/.config/devc-bridge/client)`; `devc-bridge status` prints `client: host copy present (…)`
-- [ ] (user) `"bridgeClientMount": false` in `.devc/devc.jsonc`, `devc build`: no mount in `/proc/mounts`, `devc status` prints `client:    Feature's copy — bridgeClientMount is false`
+- [~] (user, macOS host) After `curl … install.sh | sh`, `devc up --print-config` in a bridge-enabled project shows the decision-1 mount
+- [~] (user) `devc build`, then inside the container: `grep /usr/local/share/devc-bridge/client /proc/mounts` shows `ro`; `sudo touch /usr/local/share/devc-bridge/client/x` fails with `Read-only file system`; `devc-bridge --version` prints the host's release version
+- [~] (user) On the host, `cd devc-bridge/client && deno task build:client` after a visible change (e.g. temporarily edit `VERSION` in `client/version.ts`). Inside the **same** running container, `devc-bridge --version` shows it with no rebuild. Revert the edit afterwards
+- [~] (user) `devc status` prints `client:    host copy, mounted read-only (~/.config/devc-bridge/client)`; `devc-bridge status` prints `client: host copy present (…)`
+- [~] (user) `"bridgeClientMount": false` in `.devc/devc.jsonc`, `devc build`: no mount in `/proc/mounts`, `devc status` prints `client:    Feature's copy — bridgeClientMount is false`
 
 ## Relevant Files
 

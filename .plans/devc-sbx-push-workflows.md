@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-05
+---
+
 # devc-sbx-push-workflows — per-repo allow or deny of workflow changes on push
 
 A per-repo switch in the proxy's policy, `"workflows"`, default `false`: a push that would bring a

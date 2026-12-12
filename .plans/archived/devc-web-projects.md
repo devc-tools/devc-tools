@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-projects
 
 - [x] `devc/projects.ts`: the projects file (pinned + recent), with tests

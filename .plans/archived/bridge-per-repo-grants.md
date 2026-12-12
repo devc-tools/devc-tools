@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-21
+---
+
 # bridge-per-repo-grants
 
 Per-repo default grants, and the policy format change they need:
@@ -253,15 +258,15 @@ In the defaults row:
 - [x] `web_pr_review_test.ts`: with line 1 `gh-pr-read,gh-pr-reply` and line 2 `gh-pr-read`,
       `canReply` is true for line 1's repo, false for line 2's, and `pr_reply` on line 2's repo
       is refused.
-- [ ] By hand, on a host (add as a `testing.md` row): _2026-10-21: not run — needs a macOS host
-      with Docker and a GitHub PR; added as `devc-bridge/docs/testing.md` row B26._
-  - [ ] With `"bridgeDefaultAllow": ["gh-pr-read"]` and
-        `"bridgeRepoAllow": {"<sibling>": ["gh-pr-read","gh-pr-reply"]}` in a workspace mounting
-        that sibling, `devc up` prints both pins with their grants.
-  - [ ] In the container, `devc-bridge gh-pr-reply --repo <workspace target> …` is refused and
-        `--repo <sibling target>` works.
-  - [ ] `devc status` shows both lines.
-  - [ ] `devc up --bridge-allow gh-pr-read` leaves only the workspace pin.
+- [~] By hand, on a host (add as a `testing.md` row): _2026-10-21: not run — needs a macOS host
+  with Docker and a GitHub PR; added as `devc-bridge/docs/testing.md` row B26._
+  - [~] With `"bridgeDefaultAllow": ["gh-pr-read"]` and
+    `"bridgeRepoAllow": {"<sibling>": ["gh-pr-read","gh-pr-reply"]}` in a workspace mounting
+    that sibling, `devc up` prints both pins with their grants.
+  - [~] In the container, `devc-bridge gh-pr-reply --repo <workspace target> …` is refused and
+    `--repo <sibling target>` works.
+  - [~] `devc status` shows both lines.
+  - [~] `devc up --bridge-allow gh-pr-read` leaves only the workspace pin.
 
 ## Notes
 

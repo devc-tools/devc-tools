@@ -1,3 +1,7 @@
+---
+status: in-progress
+---
+
 # bridge-task-add — agents add tasks to devc web's task list
 
 An agent in a container adds a to-do to devc web's task list (`~/.config/devc/tasks/tasks.json`)

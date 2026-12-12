@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-11
+---
+
 # devc-bridge as a devcontainer Feature
 
 > **Partly superseded (`b513800`, `0d46b51`).** The Feature itself shipped as
@@ -269,24 +274,24 @@ Feature's own `install.sh`.
 - [x] Feature `install.sh` harness passes (link created dangling, heals, is
       idempotent, repoints a stale link) — `features/devc-bridge/test/install_link_test.sh`,
       all 5 cases
-- [ ] (user, needs Docker) `devcontainer features test` passes: populated
-      `/run/devc-bridge`, a failed write into it, and `devc-bridge` on `PATH` —
-      the two findings this design rests on. Written and syntax-checked
-      (`features/devc-bridge/test/test.sh`, run via `test/run-features-test.sh`);
-      not run — no Docker in the implementing environment.
-- [ ] (user) A **non-devc** project with only the Feature line and an
-      image-based `devcontainer.json` → `devc-bridge ping test` prints `pong`.
-      This is the whole point of the plan.
-- [ ] (user) A devc project → same result, with no duplicate-mount error
-- [ ] (user) `touch /run/devc-bridge/x` and
-      `touch /usr/local/share/devc-bridge/client/x` both fail
-- [ ] (user) A host that never installed the bridge: a **devc** container still
-      builds (decision 5), and a **standalone Feature** project fails with the
-      bind-source error (decision 4) — both are intended, and the difference is
-      the thing most likely to be misremembered later
-- [ ] (user) Client installed while a container is already running still heals
-      with no rebuild
-- [ ] (user) `devc-bridge stop` works with the pidfile at its new path
+- [~] (user, needs Docker) `devcontainer features test` passes: populated
+  `/run/devc-bridge`, a failed write into it, and `devc-bridge` on `PATH` —
+  the two findings this design rests on. Written and syntax-checked
+  (`features/devc-bridge/test/test.sh`, run via `test/run-features-test.sh`);
+  not run — no Docker in the implementing environment.
+- [~] (user) A **non-devc** project with only the Feature line and an
+  image-based `devcontainer.json` → `devc-bridge ping test` prints `pong`.
+  This is the whole point of the plan.
+- [~] (user) A devc project → same result, with no duplicate-mount error
+- [~] (user) `touch /run/devc-bridge/x` and
+  `touch /usr/local/share/devc-bridge/client/x` both fail
+- [~] (user) A host that never installed the bridge: a **devc** container still
+  builds (decision 5), and a **standalone Feature** project fails with the
+  bind-source error (decision 4) — both are intended, and the difference is
+  the thing most likely to be misremembered later
+- [~] (user) Client installed while a container is already running still heals
+  with no rebuild
+- [~] (user) `devc-bridge stop` works with the pidfile at its new path
 
 ## Relevant Files
 

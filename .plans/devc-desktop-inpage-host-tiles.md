@@ -1,3 +1,7 @@
+---
+status: in-progress
+---
+
 # devc-desktop: host tiles drawn in devc web's page
 
 A host tile's terminal is drawn by devc web's `/main` page itself, inside the tile, instead of by a

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-17
+---
+
 # devc-web-file-viewer
 
 - [x] Vendor CodeMirror 6 as one bundled ES module (`static/vendor/codemirror/`), with `VERSIONS` and `LICENSE`

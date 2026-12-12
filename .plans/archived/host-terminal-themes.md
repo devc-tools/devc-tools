@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-06
+---
+
 # devc-desktop: host terminals are themed like devc web, in a theme of their own
 
 Decided with the user on 2026-11-06. Runs before `host-terminal-herdr`.

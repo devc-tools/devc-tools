@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc config wizard — project `.devcontainer/` via managed fences
 
 ## Context
@@ -153,10 +158,10 @@ New rows get the default container path + default read-only for that step.
       longer exists); source starts empty.
 - [x] Dup rejection: adding a second mount with an existing container `target`
       is refused.
-- [ ] (user) `devc config` in a real repo produces a `.devcontainer/` that
-      `devc up` builds, with the selected source folders at `/workspaces/<name>`
-      and skills at `~/.claude/skills/<name>`, discovered by the in-container
-      agent.
+- [~] (user) `devc config` in a real repo produces a `.devcontainer/` that
+  `devc up` builds, with the selected source folders at `/workspaces/<name>`
+  and skills at `~/.claude/skills/<name>`, discovered by the in-container
+  agent.
 
 ## Relevant Files
 

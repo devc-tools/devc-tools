@@ -1,3 +1,8 @@
+---
+status: ready
+depends_on: [devc-show, devc-web-commit-diffs]
+---
+
 # devc-show-local-diff — `show --changes`: diffs of local work
 
 After [devc-show](devc-show.md) and [devc-web-commit-diffs](archived/devc-web-commit-diffs.md). An agent shows

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-07
+---
+
 # devc-sbx: the sandbox's environment in herdr-core terminals
 
 Follow-up to [devc-sbx-herdr-core](devc-sbx-herdr-core.md), reported by another session
@@ -55,7 +60,7 @@ was missing there. `devc-sbx exec` is unaffected (`docker exec` carries `contain
 - [x] Host (2026-12-07, by the user, after the follow-up's `down`/`up`): Claude Code in a
       Herdr-app terminal in the sandbox worked with no login (the setup-token placeholder reached
       it through the login env file; the proxy swapped it).
-- [ ] Host: with an image whose remote user's `$SHELL` is zsh, the same `env` check passes.
+- [~] Host: with an image whose remote user's `$SHELL` is zsh, the same `env` check passes.
 
 ## Relevant Files
 
@@ -86,5 +91,5 @@ not print security warnings that need explaining.
   `-e`; a Feature's `remoteEnv.GH_TOKEN` is refused. 152 passed.
 - [x] Host (2026-12-07, by the user): `up` printed no `SecretsUsedInArgOrEnv` warning, and the
       Claude placeholder reached a Herdr-app terminal (Claude Code worked).
-- [ ] Host: `devc-sbx exec -- env | grep -E 'GH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN'` shows the
-      placeholders; `git push` from the sandbox works.
+- [~] Host: `devc-sbx exec -- env | grep -E 'GH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN'` shows the
+  placeholders; `git push` from the sandbox works.

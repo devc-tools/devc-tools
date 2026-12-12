@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-08
+---
+
 # devc-sbx-service-cmd — `devc-sbx service [NAME]`: a service's settings and what it may be allowed
 
 **Ready, after [devc-sbx-jira-groups](devc-sbx-jira-groups.md)** (so every Jira group exists when
@@ -220,10 +225,10 @@ jira" (or "service github") for each group's meaning.`, naming the service the k
 - [x] `deno task test` checks every group in both catalogs has a description and the starter
       config still parses to the defaults
 - [x] `deno fmt --check` and `deno lint` on touched files; `gofmt -l` empty
-- [ ] By hand (host case): `devc-sbx service` and `devc-sbx service jira` against the user's real
-      config read as above
-      — **not run** (no host here); in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md)
-      § Credentials and `services`
+- [~] By hand (host case): `devc-sbx service` and `devc-sbx service jira` against the user's real
+  config read as above
+  — **not run** (no host here); in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md)
+  § Credentials and `services`
 
 ## As built (2026-12-08)
 

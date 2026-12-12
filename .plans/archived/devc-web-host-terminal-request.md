@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-06
+---
+
 # devc-web-host-terminal-request
 
 A repo card's menu in devc web gets **Open Host Terminal…**. The page cannot open a host
@@ -161,7 +166,7 @@ page cannot draw or focus.
 
 ## Validation
 
-- [ ] `(cd devc && deno task check && deno task test)` passes
+- [~] `(cd devc && deno task check && deno task test)` passes
 - [x] `(cd devc-desktop && npm ci && npm run check && npm test)` passes
 - [x] `devc/tests/web_desktop_test.ts`: `parseClientMessage` accepts
       `{type:'request_terminal', id, localFolder:'/src/a', folder:'/src/a'}` and refuses it
@@ -180,20 +185,20 @@ page cannot draw or focus.
       likewise. `actionCard` for a ready `terminal` has title `Open host terminal`, confirm
       `Open`, D3's note, and `plan: null`. For a refused target it has `confirm: null` and the
       label as `refusal`
-- [ ] Manual, the user on macOS (the Mac build): right-click a container repo's card →
-      **Open Host Terminal…** → the toast says `asked devc-desktop: confirm in the HOST drawer`.
-      The drawer opens without focus, and its card shows the repo's host real path and D3's note.
-      **Open** is disabled for 1 s. Clicking it adds a host tile in `/main`, and `pwd` there
-      prints that path
-- [ ] Manual, the user on macOS: the same item on a repo card in the Containers pane shows the card
-      in the pane, and **Open** opens a host tile
-- [ ] Manual, the user on macOS: in a plain browser tab of devc web, the item isn't there
-- [ ] Manual, adversarial: from devc web's developer tools, send `request_terminal` every 100 ms.
-      The rate limit refuses most of them, the drawer shows at most one card per folder, and no
-      host tile appears without a click on **Open**
-- [ ] Manual, adversarial: after the card is ready, replace the repo folder's path with a symlink
-      to another folder (a host project's worktree on the host is enough). **Open** gives
-      `The folder moved since it was checked` and no tile appears
+- [~] Manual, the user on macOS (the Mac build): right-click a container repo's card →
+  **Open Host Terminal…** → the toast says `asked devc-desktop: confirm in the HOST drawer`.
+  The drawer opens without focus, and its card shows the repo's host real path and D3's note.
+  **Open** is disabled for 1 s. Clicking it adds a host tile in `/main`, and `pwd` there
+  prints that path
+- [~] Manual, the user on macOS: the same item on a repo card in the Containers pane shows the card
+  in the pane, and **Open** opens a host tile
+- [~] Manual, the user on macOS: in a plain browser tab of devc web, the item isn't there
+- [~] Manual, adversarial: from devc web's developer tools, send `request_terminal` every 100 ms.
+  The rate limit refuses most of them, the drawer shows at most one card per folder, and no
+  host tile appears without a click on **Open**
+- [~] Manual, adversarial: after the card is ready, replace the repo folder's path with a symlink
+  to another folder (a host project's worktree on the host is enough). **Open** gives
+  `The folder moved since it was checked` and no tile appears
 
 ## Implementation notes (2026-11-06)
 

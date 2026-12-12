@@ -1,3 +1,8 @@
+---
+status: ready
+depends_on: [devc-web-media-tiles]
+---
+
 # devc-web-aseprite-viewer
 
 ## Checklist

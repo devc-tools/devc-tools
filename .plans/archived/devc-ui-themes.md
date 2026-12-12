@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-05
+---
+
 # devc-ui-themes
 
 Dark color themes for devc web and devc-desktop's own UI (not the host terminals, which keep
@@ -15,7 +20,7 @@ each menu item, and passes it on.
       colors (§ devc-desktop)
 - [x] Swatches on **View → Host Terminal Color** too
 - [x] `devc-desktop/README.md` and `devc/README.md`
-- [ ] Validation (below)
+- [~] Validation (below)
 
 ## Themes
 
@@ -100,7 +105,7 @@ hardcoded colors in `style.css` stay as they are on every theme.
       with no container running: themes switch live on every part listed, host terminals stay
       green, Graphite came back after a restart. **Not seen here:** the swatches (no menu bar)
       and a container terminal's background; both are for the user's look on macOS.
-- [ ] The Mac apps built (`npm run build:mac`), and the user's look on macOS.
+- [~] The Mac apps built (`npm run build:mac`), and the user's look on macOS.
 
 ## Relevant Files
 

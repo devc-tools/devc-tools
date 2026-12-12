@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-pinned-hide-save-primary
 
 Two page-only changes to `devc web`, after [devc-web-tasks-actions](devc-web-tasks-actions.md)

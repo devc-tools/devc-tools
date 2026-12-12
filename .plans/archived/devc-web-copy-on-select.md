@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-16
+---
+
 # devc-web-copy-on-select
 
 - [x] `web/selection.ts`: pure viewport→content conversion, with tests in `devc/tests/web_selection_test.ts`

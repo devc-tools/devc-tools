@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-25
+---
+
 # `project-hook` Feature — run the project's own create-time script
 
 ## Goal
@@ -221,12 +226,12 @@ Must carry, beyond the usual:
       alongside the existing `bash-config`/`shell-dirs` one
 - [x] `devc/README.md` — add the Feature copy to the fence-harness list, matching
       how `shell_dirs_test.sh`'s two copies are listed
-- [ ] `features/PUBLISH_ALLOWLIST.txt` — add `project-hook` (**last**, once the
-      validation below is green; the allowlist is the gate, so adding it early is
-      the one way to publish a half-finished Feature) — **deferred: the
-      container-dependent validation below could not run (no Docker in this
-      environment), so the plan's own precondition for this step is not met.
-      See the completion note in `.plans/PLAN.md`.**
+- [~] `features/PUBLISH_ALLOWLIST.txt` — add `project-hook` (**last**, once the
+  validation below is green; the allowlist is the gate, so adding it early is
+  the one way to publish a half-finished Feature) — **deferred: the
+  container-dependent validation below could not run (no Docker in this
+  environment), so the plan's own precondition for this step is not met.
+  See the completion note in `.plans/PLAN.md`.**
 - [x] `.plans/PLAN.md` — register
 
 ## Validation
@@ -244,29 +249,29 @@ Must carry, beyond the usual:
 - [x] `bash tests/features_test.sh --feature project-hook` — id matches the
       directory, version parses as semver, name and description non-empty.
 - [x] `bash tests/features_test.sh` — whole collection still green.
-- [ ] (needs Docker, NOT RUN — no Docker in this environment)
-      `bash features/project-hook/test/run-features-test.sh` —
-      the bare `{}` default scenario: `post-create.sh` is installed at the
-      manifest's path, is executable and root-owned; **create succeeded with no
-      hook present at all**, which is the inert case; nothing was appended to
-      `~/.bashrc`; and running the script by hand in a temp dir with
-      `env -u PROJECT_PATH` is a silent no-op that exits 0.
-- [ ] (needs Docker, NOT RUN — no Docker in this environment) the `with_hook`
-      scenario — its `onCreateCommand` writes an
-      executable `.devc/devc-post-create.sh` at
-      `${containerWorkspaceFolder}` that touches a marker and records its cwd;
-      `onCreateCommand` runs before **every** `postCreateCommand`, which is the
-      only way to have a fixture in place before this Feature's hook looks for
-      one. Asserts the marker exists and the recorded cwd is the workspace
-      folder. **This is what measures the lifecycle-hook cwd question** that
-      `.plans/design/devc-feature-split.md` open question 1 has only ever read
-      from the CLI source: if the hook did not run with cwd at the workspace
-      folder, `${PROJECT_PATH:-$PWD}` resolved somewhere else and the marker is
-      absent.
-- [ ] (needs Docker, NOT RUN — no Docker in this environment) the
-      `devcontainer_dir_hook` scenario — the same, with the
-      hook at `.devcontainer/devc-post-create.sh`, proving the second candidate is
-      reachable in a real container.
+- [~] (needs Docker, NOT RUN — no Docker in this environment)
+  `bash features/project-hook/test/run-features-test.sh` —
+  the bare `{}` default scenario: `post-create.sh` is installed at the
+  manifest's path, is executable and root-owned; **create succeeded with no
+  hook present at all**, which is the inert case; nothing was appended to
+  `~/.bashrc`; and running the script by hand in a temp dir with
+  `env -u PROJECT_PATH` is a silent no-op that exits 0.
+- [~] (needs Docker, NOT RUN — no Docker in this environment) the `with_hook`
+  scenario — its `onCreateCommand` writes an
+  executable `.devc/devc-post-create.sh` at
+  `${containerWorkspaceFolder}` that touches a marker and records its cwd;
+  `onCreateCommand` runs before **every** `postCreateCommand`, which is the
+  only way to have a fixture in place before this Feature's hook looks for
+  one. Asserts the marker exists and the recorded cwd is the workspace
+  folder. **This is what measures the lifecycle-hook cwd question** that
+  `.plans/design/devc-feature-split.md` open question 1 has only ever read
+  from the CLI source: if the hook did not run with cwd at the workspace
+  folder, `${PROJECT_PATH:-$PWD}` resolved somewhere else and the marker is
+  absent.
+- [~] (needs Docker, NOT RUN — no Docker in this environment) the
+  `devcontainer_dir_hook` scenario — the same, with the
+  hook at `.devcontainer/devc-post-create.sh`, proving the second candidate is
+  reachable in a real container.
 - [x] `deno fmt --check` clean.
 
 The failure paths — non-executable, dangling symlink, hook exits non-zero, no

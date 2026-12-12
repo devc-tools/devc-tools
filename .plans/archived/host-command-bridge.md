@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # Host Command Bridge — Unix Socket + Deno Desktop Tray
 
 ## Context

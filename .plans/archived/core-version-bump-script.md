@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-09-29
+---
+
 # core-version-bump-script
 
 `@devc-tools/core`'s version lives in four files: `devc-core/package.json`,

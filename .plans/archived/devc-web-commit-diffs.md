@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-04
+---
+
 # devc web: a commit's changed files and their diffs
 
 Written 2026-11-01. Follows the repo card's Commits section (`59a1507`), which had no plan of its
@@ -18,7 +23,7 @@ opens its diff in the diff tile, as the Pull request list does.
 - [x] Tests (Validation), `devc/README.md`, the message table in `.plans/archived/devc-web.md`.
 - [x] Added on 2026-11-04 at the user's request: the split view's separator drags to resize the two
       sides (see "Resizable split" below).
-- [ ] Manual (the user, with `--live-yolo` or an updated `devc`): the checks under Validation.
+- [~] Manual (the user, with `--live-yolo` or an updated `devc`): the checks under Validation.
 
 ## Decisions
 
@@ -306,7 +311,7 @@ The left side's share of the text width is per browser (`devc-web-pr-diff-split-
       and see no review controls and no thrown errors.
 - [x] `tests/web_diff_test.ts`: `splitShare` and `dragSplitShare`; in the browser check, a drag moves
       the separator and is kept across a re-render, and a double-click evens the sides.
-- [ ] Manual, by the user (not run: the user marked the plan complete untested on 2026-11-04):
+- [~] Manual, by the user (not run: the user marked the plan complete untested on 2026-11-04):
   - expand a commit on a container project, running and stopped, and on a host project;
   - open a diff, then Whole file, Hide whitespace, split view and Find;
   - the PR list's diffs still work, including comments and Viewed;

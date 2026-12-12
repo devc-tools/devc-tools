@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-16
+---
+
 # devc-web-layout-sidebar
 
 - [x] `lib/layout_state.js`: `foldTree` and `treeSignature`, with tests in `devc/tests/web_layout_test.ts`

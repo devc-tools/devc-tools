@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-worktree-git-marks
 
 Worktree rows under **Repos › some-repo** in `devc web`'s sidebar show no push/pull mark (`↑n`,

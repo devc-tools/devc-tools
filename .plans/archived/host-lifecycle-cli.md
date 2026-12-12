@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # Host `devc-bridge` lifecycle CLI + zero-setup seeding
 
 ## Context

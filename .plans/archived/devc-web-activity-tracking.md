@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-25
+---
+
 # devc-web-activity-tracking
 
 ## Checklist

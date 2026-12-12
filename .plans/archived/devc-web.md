@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web
 
 `devc web`: a host-side web UI for the Herdr sessions running **inside** devcontainers.

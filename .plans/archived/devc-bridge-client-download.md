@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-11
+---
+
 # devc-bridge — download the client, and let the consumer own the mount
 
 ## Goal
@@ -473,31 +478,31 @@ Two options were rejected:
       nothing about the bridge — passes **unchanged**
 - [x] The materialized config gains the mount only when opted in, as a string
       carrying `readonly`, with comments and sibling mounts intact
-- [ ] (user, needs Docker) `devcontainer features test` passes: client present,
-      executable, correct version
-- [ ] (user, needs Docker) a **non-devc** project with the Feature line **and**
-      the mount line: `devc-bridge ping test` → `pong`
-- [ ] (user, needs Docker) the same project **without** the mount line: creation
-      succeeds, and `devc-bridge ping` fails with the client's bind-mount message.
-      This is the ergonomic cost of the plan, so confirm it reads well
-- [ ] (user, needs Docker) a **zero-config devc** project that opts in via
-      `devc.json`: works with no mount wiring, and `touch /run/devc-bridge/x`
-      fails with `Read-only file system` — the injected `readonly` is real
-- [ ] (user, needs Docker) a **zero-config devc** project that does _not_ opt in,
-      on a host with no `~/.config/devc-bridge/`: still creates fine. The
-      invariant `0d46b51` protects, and the one this plan most risks breaking
-- [ ] (user, needs Docker) a **project-mode devc** project: no mount is injected,
-      and adding it by hand to the project's own `devcontainer.json` works
-- [ ] (user, needs Docker) restart the host bridge after a container has written
-      the token file — the new token is **not** the container's value
-- [ ] (user) with a deliberately **writable** token mount, replace
-      `run/token` with a symlink to a throwaway host file and restart the bridge:
-      the host file is unchanged and the token path is a regular file again. The
-      regression test for decision 8; use a throwaway file, not `authorized_keys`
-- [ ] (user, needs Docker) a **compose** devcontainer works end to end
-- [ ] (user) dev override still works: `deno task build:client`, bind-mount the
-      client dir over `/usr/local/share/devc-bridge/client`, confirm the local
-      build shadows the downloaded one and survives a rebuild
+- [~] (user, needs Docker) `devcontainer features test` passes: client present,
+  executable, correct version
+- [~] (user, needs Docker) a **non-devc** project with the Feature line **and**
+  the mount line: `devc-bridge ping test` → `pong`
+- [~] (user, needs Docker) the same project **without** the mount line: creation
+  succeeds, and `devc-bridge ping` fails with the client's bind-mount message.
+  This is the ergonomic cost of the plan, so confirm it reads well
+- [~] (user, needs Docker) a **zero-config devc** project that opts in via
+  `devc.json`: works with no mount wiring, and `touch /run/devc-bridge/x`
+  fails with `Read-only file system` — the injected `readonly` is real
+- [~] (user, needs Docker) a **zero-config devc** project that does _not_ opt in,
+  on a host with no `~/.config/devc-bridge/`: still creates fine. The
+  invariant `0d46b51` protects, and the one this plan most risks breaking
+- [~] (user, needs Docker) a **project-mode devc** project: no mount is injected,
+  and adding it by hand to the project's own `devcontainer.json` works
+- [~] (user, needs Docker) restart the host bridge after a container has written
+  the token file — the new token is **not** the container's value
+- [~] (user) with a deliberately **writable** token mount, replace
+  `run/token` with a symlink to a throwaway host file and restart the bridge:
+  the host file is unchanged and the token path is a regular file again. The
+  regression test for decision 8; use a throwaway file, not `authorized_keys`
+- [~] (user, needs Docker) a **compose** devcontainer works end to end
+- [~] (user) dev override still works: `deno task build:client`, bind-mount the
+  client dir over `/usr/local/share/devc-bridge/client`, confirm the local
+  build shadows the downloaded one and survives a rebuild
 
 ## Relevant Files
 

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-09
+---
+
 # devc-sbx-user-mount-freezes — freeze the git repos that `devc.jsonc` bind mounts reach
 
 Today only the folder given to `up` (bind mode) gets frozen git metadata. A bind mount in the user

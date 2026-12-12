@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-10
+---
+
 # shared-devcontainer-selfexec — the embedded devcontainer CLI runner in its own module
 
 `devc/devcontainer_selfexec.ts` (the `DevcontainerRunner` that re-execs the running binary with

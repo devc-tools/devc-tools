@@ -1,3 +1,7 @@
+---
+status: pending
+---
+
 # devc-web-outbox — placeholder: agents reach devc web from sandboxes
 
 **Status: deferred** (2026-12-10). Not designed; kept so the idea is not lost. **Do not

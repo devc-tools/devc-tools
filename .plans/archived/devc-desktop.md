@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-18
+---
+
 # devc-desktop
 
 **Repo:** `devc-tools`

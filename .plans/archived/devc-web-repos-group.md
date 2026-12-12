@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-17
+---
+
 # devc-web-repos-group
 
 - [x] `gitRollup`: `•` when every repo with git status has no upstream, with tests

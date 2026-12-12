@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-17
+---
+
 # devc-web-open-tab-here
 
 - [x] Server: `startSession` reports failure (with the tail of Herdr's server log) when the session doesn't come up

@@ -1,3 +1,7 @@
+---
+status: pending
+---
+
 # `headless-vscode` Feature — Electron runtime libraries plus a headless VS Code launcher
 
 > **Not ready to implement until every decision in [Decisions to resolve](#decisions-to-resolve)

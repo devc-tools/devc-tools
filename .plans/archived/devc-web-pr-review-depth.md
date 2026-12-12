@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-26
+---
+
 # devc-web-pr-review-depth
 
 **Repo:** `devc-tools`

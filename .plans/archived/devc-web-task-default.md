@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-web-task-default
 
 A **default route and agent for new tasks** in `devc web`, set from the task dialog with a pin

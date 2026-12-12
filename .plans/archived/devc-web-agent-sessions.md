@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-20
+---
+
 # devc-web-agent-sessions
 
 A **Sessions** node under each running container in `devc web` lists the 20 most recent agent

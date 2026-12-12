@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-desktop-host-terminal
 
 > **Superseded by [devc-desktop-electron](devc-desktop-electron.md)** (2026-10-19). Kept for its
@@ -14,13 +19,13 @@
 
 - [x] Step 0: isolation gate (§ Step 0). **Failed (G3): no-go.** Do
       not build the drawer. Offer the fallback ([§ Fallback](#fallback-open-iterm-from-the-app-menu)) instead.
-- [ ] Step 1: devc web can be framed by the shell: `--frame-ancestor`, and no `confirm()`/`prompt()`
-- [ ] Step 2: host PTY helper and its framing, with tests
-- [ ] Step 3: the shell page (devc web iframe + host drawer), served only by the desktop process
-- [ ] Step 4: the shell ↔ main-process channel (bindings, or the loopback fallback that Step 0 picks)
-- [ ] Step 5: focus guard, paste confirm, the trusted strip, toggle via the app menu
-- [ ] Step 6: `devc-desktop/README.md`: a "Host terminal" section with the threat model below
-- [ ] Verify (below), including the adversarial checks, then ask the user to run the macOS checks
+- [~] Step 1: devc web can be framed by the shell: `--frame-ancestor`, and no `confirm()`/`prompt()`
+- [~] Step 2: host PTY helper and its framing, with tests
+- [~] Step 3: the shell page (devc web iframe + host drawer), served only by the desktop process
+- [~] Step 4: the shell ↔ main-process channel (bindings, or the loopback fallback that Step 0 picks)
+- [~] Step 5: focus guard, paste confirm, the trusted strip, toggle via the app menu
+- [~] Step 6: `devc-desktop/README.md`: a "Host terminal" section with the threat model below
+- [~] Verify (below), including the adversarial checks, then ask the user to run the macOS checks
 
 A terminal on the **host** that slides up from the bottom of the devc-desktop window, below
 `devc web`, like VS Code's panel. **The constraint that decides everything:** nothing an agent can

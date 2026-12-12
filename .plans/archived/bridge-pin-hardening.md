@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-16
+---
+
 # bridge-pin-hardening
 
 Two fixes that make the devc-bridge pin (`policy/<key>.conf`: repo, remote,

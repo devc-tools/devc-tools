@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-07
+---
+
 # devc-sbx-names — a sandbox is a name: `up [PATH] [--name NAME]`, volume by default, `ls`
 
 Today a sandbox is a folder: `up [folder]` (cwd by default) names it by the first 12 hex of

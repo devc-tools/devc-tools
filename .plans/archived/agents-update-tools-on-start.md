@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # agents-update-tools-on-start
 
 **Repo:** `devc-tools`

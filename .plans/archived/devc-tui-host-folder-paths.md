@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-08
+---
+
 # devc-tui — the `folders` fence must hold host paths
 
 The `devc-tui:folders` block in the `.code-workspace` is written with

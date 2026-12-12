@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-26
+---
+
 # devc-web-lsp-diff-hover
 
 ## Checklist

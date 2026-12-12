@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-container-connection
 
 **Repo:** `devc-tools`

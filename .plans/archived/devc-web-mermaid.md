@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-24
+---
+
 # devc-web-mermaid
 
 ## Checklist
@@ -25,7 +30,7 @@
 - [x] `cd devc && deno task test` — no new failures (`web_themes_test` keeps literal colours in `:root`)
 - [x] `serveStatic` serves `/vendor/mermaid/mermaid.esm.min.mjs` and a chunk as `text/javascript`, and `/main.html`'s CSP carries `img-src 'self' blob:`
 - [x] `deno compile … --include web/static` succeeds with the vendored chunks
-- [ ] Live: Preview `test-mermaid.md`-style blocks (gitGraph with `%%{init}%%` and `themeCSS`, flowcharts with `classDef` and `<br/>` labels); a broken block shows its error and code — **not run**: no browser in the container
+- [~] Live: Preview `test-mermaid.md`-style blocks (gitGraph with `%%{init}%%` and `themeCSS`, flowcharts with `classDef` and `<br/>` labels); a broken block shows its error and code — **not run**: no browser in the container
 
 ## Relevant Files
 

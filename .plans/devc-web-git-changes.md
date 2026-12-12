@@ -1,3 +1,7 @@
+---
+status: in-progress
+---
+
 # devc web: changes to commit
 
 Decided with the user on 2026-10-28. First of six plans (see "Git and the trusted host area" in

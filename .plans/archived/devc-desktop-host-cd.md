@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-19
+---
+
 # devc-desktop-host-cd
 
 Right-click in the host terminal shows **`cd <host path>`**, the host folder behind devc web's
@@ -8,7 +13,7 @@ no preload and no IPC, and main still never scripts it. The page reports its act
 devc web **server** over its existing `/ws`. The main process asks the server over loopback.
 Everything that comes back is attacker-controlled (from the page, Herdr or the container), so
 main verifies it before it shows or types anything. The trigger, the right-click, is in the host
-view only, so the guarantees in [devc-desktop-electron](archived/devc-desktop-electron.md)'s
+view only, so the guarantees in [devc-desktop-electron](devc-desktop-electron.md)'s
 threat model still hold: devc web cannot open the drawer, move focus or send input. **The worst
 case left is a `cd` into the wrong folder inside one of your own bind mounts, shown to you
 before you click.**
@@ -209,9 +214,9 @@ real `node:fs/promises` ones in main and fakes in tests. It returns
 ## Validation
 
 - [x] `(cd devc && deno task check && deno task test)` passes
-- [ ] `(cd devc-core && deno task check && deno task test)` passes. **Not met:** check passes;
-      `cliWorktreeMounts matches what the pinned devcontainer CLI computes` fails, also on the
-      tree before this plan (`git stash`), which devc-core does not touch
+- [~] `(cd devc-core && deno task check && deno task test)` passes. **Not met:** check passes;
+  `cliWorktreeMounts matches what the pinned devcontainer CLI computes` fails, also on the
+  tree before this plan (`git stash`), which devc-core does not touch
 - [x] `(cd devc-desktop && npm ci && npm run check && npm test)` passes
 - [x] `devc/tests/web_server_test.ts`: `parseClientMessage` accepts both `active_pane` shapes and
       rejects `container` without `pane_id`, empty strings and >256-character values

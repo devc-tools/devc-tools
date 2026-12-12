@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-13
+---
+
 # `bash-config` 0.2.0 — `~/.bashrc` only, the login profile dropped entirely
 
 ## Goal
@@ -246,11 +251,11 @@ Offline (no Docker) — all run and passing:
 
 Needs Docker — `bash features/bash-config/test/run-features-test.sh`:
 
-- [ ] _(default)_, `bare_no_env`, `both_dirs`, `live_edit` — all still pass
-      with no profile-related assertions. **Not run in this session — no
-      Docker available.** `test.sh` (the default scenario) was updated and
-      read back carefully, including the base-image-ships-`~/.profile`
-      correction below, but is unverified against a real container.
+- [~] _(default)_, `bare_no_env`, `both_dirs`, `live_edit` — all still pass
+  with no profile-related assertions. **Not run in this session — no
+  Docker available.** `test.sh` (the default scenario) was updated and
+  read back carefully, including the base-image-ships-`~/.profile`
+  correction below, but is unverified against a real container.
 - [x] `login_shell` scenario file removed; **no replacement scenario is
       added** — the ceiling ("a login shell gets nothing from this Feature")
       is asserted offline in `install_options_test.sh`/`post_create_test.sh`

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-12
+---
+
 # Features version independently — unpin the collection from the repo tag
 
 ## Goal
@@ -13,7 +18,7 @@ one tag" bullet, and the one-repo-one-version section of `features/README.md`.
 
 ## Why
 
-Decision 8 of [release-and-installer](archived/release-and-installer.md) — the
+Decision 8 of [release-and-installer](release-and-installer.md) — the
 decision `publish-feature.yml` cites — is about the **installer**:
 
 > A single tag `vX.Y.Z` gates **both tools**... Per-tool tags (`devc/v0.2.0`)
@@ -144,7 +149,7 @@ other.**
 2. **Matrix** — emit a JSON array of Feature ids by walking
    `features/*/devcontainer-feature.json`, as a step output. **Derived, never
    spelled out** — a static list would reintroduce the exact failure
-   [features-collection](archived/features-collection.md) removed, where the next
+   [features-collection](features-collection.md) removed, where the next
    Feature added is silently not covered. Fails when the array is empty.
 
 **`publish`** — `needs: discover`, with
@@ -186,7 +191,7 @@ already-published skip is what makes publish-on-push safe.
 Offline by default; one network-touching check behind a flag. Walks
 `features/*/devcontainer-feature.json` — **never names a Feature** — and reports
 every offender before exiting non-zero, keeping the property
-[features-collection](archived/features-collection.md) established. Fails on an
+[features-collection](features-collection.md) established. Fails on an
 empty glob.
 
 Per Feature:
@@ -360,7 +365,7 @@ first, and a silently changed rule is worse than a marked one.
 - [x] `bash tests/features_test.sh` — passes on this tree; fails when a manifest
       `id` is edited away from its directory, when a `version` is not semver, and
       on an empty `features/` (synthesized in a temp collection, as
-      [features-collection](archived/features-collection.md) did)
+      [features-collection](features-collection.md) did)
 - [x] `bash tests/features_test.sh --check-release-pins` with `gh` stubbed on
       PATH: passes when the stub reports the release exists, fails naming the
       Feature and the tag when it does not
@@ -374,7 +379,7 @@ first, and a silently changed rule is worse than a marked one.
       step's `if:` is edited to drop either condition
 - [x] `publish-feature.yml` parses as YAML and its `run:` steps, extracted from
       the parse, execute against this tree — the same technique
-      [features-collection](archived/features-collection.md) used
+      [features-collection](features-collection.md) used
 - [x] `bash features/devc-bridge/test/install_download_test.sh` — passes against
       the renamed constant
 - [x] Each Feature packages **on its own**: `npx @devcontainers/cli@<pinned>
@@ -385,13 +390,13 @@ first, and a silently changed rule is worse than a marked one.
       current ids, and is derived from the glob — verified by adding a throwaway
       `features/<id>/` and seeing it appear without editing the workflow
 - [x] `deno fmt --check` clean
-- [ ] (needs Actions) A `workflow_dispatch` **dry run** from `main`: the
-      `node-nvmrc` matrix job is **green** while `devc-bridge`'s fails on its
-      unmet pin naming `v0.1.0`, and `fail-fast: false` leaves the green one
-      green. This is the acceptance test for decision 6
-- [ ] (needs Actions) A real publish of `node-nvmrc` **with no devc release
-      tagged**, then a second run with no change: the second must report
-      `Version 0.1.0 already exists, skipping` and push nothing
+- [~] (needs Actions) A `workflow_dispatch` **dry run** from `main`: the
+  `node-nvmrc` matrix job is **green** while `devc-bridge`'s fails on its
+  unmet pin naming `v0.1.0`, and `fail-fast: false` leaves the green one
+  green. This is the acceptance test for decision 6
+- [~] (needs Actions) A real publish of `node-nvmrc` **with no devc release
+  tagged**, then a second run with no change: the second must report
+  `Version 0.1.0 already exists, skipping` and push nothing
 
 ## Not in this plan
 

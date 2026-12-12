@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-18
+---
+
 # devc-web-editor
 
 - [x] Step 0: measure Helix in a devc web pane (§ Step 0) and record the answers here

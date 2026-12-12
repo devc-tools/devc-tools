@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-10
+---
+
 # devc-sbx-install — devc-sbx as a compiled, released, installable binary
 
 Today devc-sbx runs only from a checkout (`deno run … devc-sbx/cli/main.ts`, or the shell
@@ -234,13 +239,13 @@ In this devcontainer (no Docker: image pulls are covered by the fake-runner test
 
 ## Host checks (add to `.plans/devc-sbx-host-tests.md`)
 
-- [ ] Release dry run (`workflow_dispatch`, `dry_run`): the `release-<tag>` artifact holds the
-      four devc-sbx assets and `install-devc-sbx.sh`; `sandbox-proxy-image` built both platforms
-      and pushed nothing
-- [ ] After the first real release: make the `devc-sbx-proxy` package public on ghcr.io (the
-      first push creates it private); `docker pull ghcr.io/devc-tools/devc-sbx-proxy:<v>` works
-      logged out, on the Mac (arm64) and on an amd64 host
-- [ ] On the Mac: `install-devc-sbx.sh` installs only `devc-sbx`; in a home, `devc-sbx up` pulls
-      the image and starts the sandbox; `devc-sbx policy` works
-- [ ] Before a release exists: a locally built binary with
-      `DEVC_SBX_PROXY_IMAGE=devc-sbx-proxy:dev` (built once from the checkout) starts a sandbox
+- [~] Release dry run (`workflow_dispatch`, `dry_run`): the `release-<tag>` artifact holds the
+  four devc-sbx assets and `install-devc-sbx.sh`; `sandbox-proxy-image` built both platforms
+  and pushed nothing
+- [~] After the first real release: make the `devc-sbx-proxy` package public on ghcr.io (the
+  first push creates it private); `docker pull ghcr.io/devc-tools/devc-sbx-proxy:<v>` works
+  logged out, on the Mac (arm64) and on an amd64 host
+- [~] On the Mac: `install-devc-sbx.sh` installs only `devc-sbx`; in a home, `devc-sbx up` pulls
+  the image and starts the sandbox; `devc-sbx policy` works
+- [~] Before a release exists: a locally built binary with
+  `DEVC_SBX_PROXY_IMAGE=devc-sbx-proxy:dev` (built once from the checkout) starts a sandbox

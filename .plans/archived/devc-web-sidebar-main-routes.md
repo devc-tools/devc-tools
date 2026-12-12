@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-22
+---
+
 # devc web: `/sidebar` and `/main`, two pages relayed by the server
 
 Decided with the user on 2026-10-22. Phase 3 of 5. After

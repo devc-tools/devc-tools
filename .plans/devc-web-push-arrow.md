@@ -1,3 +1,8 @@
+---
+status: in-progress
+depends_on: [devc-web-granted-push]
+---
+
 # devc web: one Push — the ↑N mark and the menu item are the same action
 
 Decided with the user on 2026-11-05. Follows `devc-web-granted-push` and replaces its

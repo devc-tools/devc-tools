@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-16
+---
+
 # bridge-multi-repo-pins
 
 Let one container's devc-bridge grant cover more than the primary workspace
@@ -297,12 +302,12 @@ rules.
       scripts
 - [x] `cd devc-bridge/client && deno task check` passes
 - [x] `deno fmt --check` passes at the repo root
-- [ ] Manual, in this `devc-dev` setup:
-      `devc up ~/code/tools/devc-dev --bridge-allow gh --bridge-repo ~/code/tools/devc-tools`
-      → grant log lists `/workspaces/devc-dev` and
-      `/workspaces/tools/devc-tools`; inside, `devc-bridge gh-doctor` shows both;
-      `devc-bridge gh-push --repo /workspaces/tools/devc-tools` from a feature
-      branch pushes it
+- [~] Manual, in this `devc-dev` setup:
+  `devc up ~/code/tools/devc-dev --bridge-allow gh --bridge-repo ~/code/tools/devc-tools`
+  → grant log lists `/workspaces/devc-dev` and
+  `/workspaces/tools/devc-tools`; inside, `devc-bridge gh-doctor` shows both;
+  `devc-bridge gh-push --repo /workspaces/tools/devc-tools` from a feature
+  branch pushes it
 
 ## Relevant Files
 

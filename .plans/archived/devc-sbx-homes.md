@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-09
+---
+
 # devc-sbx-homes — a sandbox that lives in a folder: its config beside its workspace
 
 Today a sandbox's config is only `~/.config/devc-sbx/` (`config.jsonc`, `devc.jsonc`), and a

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-24
+---
+
 # Prepare `devc-core` for its first out-of-tree consumer
 
 Four changes to `devc-core/`, all driven by the same thing: a
@@ -279,15 +284,15 @@ export interface CommandOptions {
       templates, bridge flag) and `ensureDefaultConfig` (hit → return,
       miss → stage + `rename`, lost race → discard tmp)
 - [x] `container.ts:626`: call `ensureDefaultConfig`
-- [ ] Optional prune of `default-*` untouched for 30 days, on a miss only
-      — **deliberately not implemented**, taking the plan's own "or do nothing;
-      either is defensible". A hit writes nothing, so a directory's mtime is its
-      creation time and never advances: "untouched for 30 days" would therefore
-      fire on a _live_ cache dir, and the only cache dirs whose key differs from
-      ours are the ones belonging to the other copy of core this plan exists to
-      coexist with. Pruning would `rm -rf` that copy's config out from under its
-      `devcontainer up` — reintroducing precisely the write-under-a-reader race
-      the content-addressing removes, to reclaim ~30 KB
+- [~] Optional prune of `default-*` untouched for 30 days, on a miss only
+  — **deliberately not implemented**, taking the plan's own "or do nothing;
+  either is defensible". A hit writes nothing, so a directory's mtime is its
+  creation time and never advances: "untouched for 30 days" would therefore
+  fire on a _live_ cache dir, and the only cache dirs whose key differs from
+  ours are the ones belonging to the other copy of core this plan exists to
+  coexist with. Pruning would `rm -rf` that copy's config out from under its
+  `devcontainer up` — reintroducing precisely the write-under-a-reader race
+  the content-addressing removes, to reclaim ~30 KB
 - [x] `devc-core/LICENSE` (copy the root MIT file); `repository` field in
       `package.json` with `"directory": "devc-core"`
 - [x] Docs: `devc-core/README.md` (the logger seam, the runner factory, the
@@ -410,19 +415,19 @@ export interface CommandOptions {
       console; `devcontainerJsPath()` resolved into the scratch project's own
       `node_modules`; and both runner shapes behaved as specified. The `.tgz`
       was deleted from the repo afterwards
-- [ ] The full `devc up` / `exec` / `status` / `mounts` / `down` round trip
-      against a real project with a Docker daemon — including the one-time
-      rebuild on first run and **no** rebuild on the second. **Not run** — this
-      sandbox has no Docker daemon and no `docker` binary at all. What _was_
-      run in its place: the full before/after byte-identical capture above,
-      which drives every one of those five commands through its whole pipeline
-      and fails only at `spawn docker ENOENT` — i.e. everything before Docker
-      itself (seed dir, overlay load, bridge detection, the content-addressed
-      cache, `buildUpArgs`, the embedded devcontainer CLI, JSON-outcome
-      parsing, error surfacing) is exercised and byte-identical to `main`. The
-      two Docker-gated claims that remain **unverified** are the ones about
-      rebuild behavior: that the moved cache path costs exactly one container
-      rebuild on first run, and none on the second. Both follow from the path
-      being an input to the config `devcontainer up` hashes, and the path is
-      proven stable across repeat runs and across the two hosts — but neither
-      has been observed against a real daemon
+- [~] The full `devc up` / `exec` / `status` / `mounts` / `down` round trip
+  against a real project with a Docker daemon — including the one-time
+  rebuild on first run and **no** rebuild on the second. **Not run** — this
+  sandbox has no Docker daemon and no `docker` binary at all. What _was_
+  run in its place: the full before/after byte-identical capture above,
+  which drives every one of those five commands through its whole pipeline
+  and fails only at `spawn docker ENOENT` — i.e. everything before Docker
+  itself (seed dir, overlay load, bridge detection, the content-addressed
+  cache, `buildUpArgs`, the embedded devcontainer CLI, JSON-outcome
+  parsing, error surfacing) is exercised and byte-identical to `main`. The
+  two Docker-gated claims that remain **unverified** are the ones about
+  rebuild behavior: that the moved cache path costs exactly one container
+  rebuild on first run, and none on the second. Both follow from the path
+  being an input to the config `devcontainer up` hashes, and the path is
+  proven stable across repeat runs and across the two hosts — but neither
+  has been observed against a real daemon

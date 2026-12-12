@@ -1,3 +1,7 @@
+---
+status: ready
+---
+
 # core-git-files-split — git-as-data helpers out of devc-core's bridge module
 
 `devc-core/bridge.ts` is devc-bridge's policy and pin code, but it also holds general helpers

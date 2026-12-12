@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-30
+---
+
 # Merged effective config: one `devcontainer.json` instead of `devcontainer up` flags
 
 Status: **✅ implemented.** Every decision below is settled; the checklist and
@@ -455,21 +460,21 @@ Offline, no Docker:
 
 Needs Docker — add to `docs/manual-verification.md`:
 
-- [ ] **Finding 3 end to end**: `--override-config` in project mode reuses the
-      existing container with no rebuild, and `docker inspect` shows
-      `devcontainer.config_file` still pointing at the project's own config.
-- [ ] A project whose `build.context` is `".."` still builds under
-      `--override-config`.
-- [ ] A `readonly` overlay mount is genuinely read-only —
-      `docker exec -u 0` cannot write to it.
-- [ ] `devc-config` still installs after `agents` and `git-container-config`
-      with `features` merged directly rather than passed as
-      `--additional-features`.
-- [ ] The bridge token mount reaches a **project-mode** container from a
-      `devc.json` opt-in alone.
-- [ ] A compose-based project still comes up; record what happens to `readonly`.
-- [ ] VS Code "Reopen in Container" on a devc-started project-mode container
-      attaches to the same container.
+- [~] **Finding 3 end to end**: `--override-config` in project mode reuses the
+  existing container with no rebuild, and `docker inspect` shows
+  `devcontainer.config_file` still pointing at the project's own config.
+- [~] A project whose `build.context` is `".."` still builds under
+  `--override-config`.
+- [~] A `readonly` overlay mount is genuinely read-only —
+  `docker exec -u 0` cannot write to it.
+- [~] `devc-config` still installs after `agents` and `git-container-config`
+  with `features` merged directly rather than passed as
+  `--additional-features`.
+- [~] The bridge token mount reaches a **project-mode** container from a
+  `devc.json` opt-in alone.
+- [~] A compose-based project still comes up; record what happens to `readonly`.
+- [~] VS Code "Reopen in Container" on a devc-started project-mode container
+  attaches to the same container.
 
 ## Non-goals and follow-ups
 

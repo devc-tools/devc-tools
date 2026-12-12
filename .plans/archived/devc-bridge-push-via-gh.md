@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-09-28
+---
+
 # devc-bridge-push-via-gh
 
 `git-push` to a GitHub remote goes over HTTPS with `gh`'s credential, so one

@@ -1,3 +1,7 @@
+---
+status: ready
+---
+
 # devc-feature-lockfile
 
 devc keeps its rule of never writing a Feature lockfile on its own. It gains two

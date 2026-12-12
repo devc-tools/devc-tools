@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-09-29
+---
+
 # bridge-pr-request-review
 
 A new built-in, `devc-bridge pr-request-review`, asks Copilot to review the
@@ -149,7 +154,7 @@ itself starts the review).
 - [x] `cd devc-bridge/host && deno task test` and `deno task check` pass
 - [x] `cd devc-core && deno test` passes (except the pre-existing, unrelated `cliWorktreeMounts … pinned devcontainer CLI` failure, which reproduces on the untouched tree); `cd devc && deno task test` passes
 - [x] `devc up --bridge-allow pr-request-review` → refused `pr-request-review requires pr-review`
-- [ ] Live on an org repo, after the host runs the new build: push a commit, `devc-bridge pr-request-review` → `requested:`; call again → `pending:`; after the review lands → `up to date:` — **not run**: needs the host running the new build and a live org-repo PR (it mutates a real PR); the steps are `devc-bridge/docs/testing.md` B19
+- [~] Live on an org repo, after the host runs the new build: push a commit, `devc-bridge pr-request-review` → `requested:`; call again → `pending:`; after the review lands → `up to date:` — **not run**: needs the host running the new build and a live org-repo PR (it mutates a real PR); the steps are `devc-bridge/docs/testing.md` B19
 - [x] `deno fmt --check` on changed `.ts`/`.md`
 
 ## Relevant Files

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-12
+---
+
 # devc web: create and delete git worktrees
 
 A repo card's right-click menu gains **New worktree…** (on a primary repo) and **Delete
@@ -422,12 +427,12 @@ deleted, and the `--live` force rule.
       repo by `insteadOf`, and a stub `gh`: all three tabs and a fork PR created; the remote tab
       blocks a checked-out branch; dirty delete needs the tick, forced and clean deletes remove
       the cards, branches kept._
-- [ ] Live check on the Mac (may be left open; **not run**). Also check there: the repair +
-      retry on a worktree made on the host with absolute paths, and that the host's git is 2.48+
-      once `extensions.relativeWorktrees` is set: in a real container mounting `<repo>` and
-      `<repo>.worktrees`, create from a real PR, then `devc status` still reports `protected`
-      for the repo afterwards (the in-place config write kept the mount), and `↓N`/Pull work on
-      the new card.
+- [~] Live check on the Mac (may be left open; **not run**). Also check there: the repair +
+  retry on a worktree made on the host with absolute paths, and that the host's git is 2.48+
+  once `extensions.relativeWorktrees` is set: in a real container mounting `<repo>` and
+  `<repo>.worktrees`, create from a real PR, then `devc status` still reports `protected`
+  for the repo afterwards (the in-place config write kept the mount), and `↓N`/Pull work on
+  the new card.
 
 ## Relevant Files
 

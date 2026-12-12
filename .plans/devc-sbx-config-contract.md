@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-07
+---
+
 # devc-sbx-config-contract — config in line with the contract
 
 Brings `~/.config/devc-sbx/config.jsonc` in line with the agreed contract,

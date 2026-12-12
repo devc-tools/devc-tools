@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-10
+---
+
 # devc-sbx-github-profiles — named repo rule sets, and `owner/prefix*` repo keys
 
 Today every repo under `services.github.repos` has its own entry. A user often has one or two
@@ -45,7 +50,7 @@ Phase 2 — wildcard repo keys (proxy and CLI)
 - [x] A TS matcher in the CLI with the same rules as Go's, tested against the same cases
 - [x] Go and TS unit tests (Validation)
 - [x] README (Contracts: Docs; the wildcard part, including what a wildcard costs)
-- [x] Host checks added to [devc-sbx-host-tests.md](devc-sbx-host-tests.md)
+- [x] Host checks added to [devc-sbx-host-tests.md](../devc-sbx-host-tests.md)
 - [x] Commit phase 2
 
 - [x] Validation passes
@@ -295,7 +300,7 @@ Phase 2 — wildcard repo keys (proxy and CLI)
   - `ruleset`: a pattern row.
   - TS: `matchRepo` on the same case table as Go; `servicesSummary` with patterns; config
     errors for bad pattern keys.
-- Host checks, added to [devc-sbx-host-tests.md](devc-sbx-host-tests.md) under a new
+- Host checks, added to [devc-sbx-host-tests.md](../devc-sbx-host-tests.md) under a new
   "GitHub profiles and wildcards" heading:
   - a profile used by two repos; push allowed and refused as its rules say
   - `"acme/*": "readonly"` with a real org: fetching and `gh repo view` an unlisted org repo

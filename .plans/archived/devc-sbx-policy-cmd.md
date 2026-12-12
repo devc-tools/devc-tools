@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-09
+---
+
 # devc-sbx-policy-cmd — `devc-sbx policy [SERVICE]`: the ruleset the proxy enforces
 
 **Complete (2026-12-09).** Shape agreed with the user 2026-12-09. It replaces `devc-sbx service`

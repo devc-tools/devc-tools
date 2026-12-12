@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-10
+---
+
 # devc-web-since-review
 
 **Repo:** `devc-tools`

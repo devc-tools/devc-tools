@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-14
+---
+
 # devc-repo-overlay
 
 A third overlay level, between the user overlay and the project overlay: one
@@ -207,10 +212,10 @@ nothing written into any checkout.
     - a cancelled repo-scope run writes nothing
   - `help_test.ts`: `COMMAND_HELP.config` matches decision 6 / the Checklist text exactly
 - [x] `deno fmt --check` is clean at the repo root
-- [ ] (user) In a scratch repo with `git worktree add ../scratch.worktrees/a`: run `devc config --repo` in the primary and pick one extra source folder. `git status` in both checkouts is clean, and `ls ~/.config/devc/repos/` shows one `scratch-<hash>` dir. `devc up --print-config | jq .mounts` from the worktree includes the picked folder
-- [ ] (user) `devc status` in the worktree prints `repo overlay: ~/.config/devc/repos/scratch-<hash>/devc.jsonc`. In `/tmp` (no repo), it prints `repo overlay: none (not a git repository)`
+- [~] (user) In a scratch repo with `git worktree add ../scratch.worktrees/a`: run `devc config --repo` in the primary and pick one extra source folder. `git status` in both checkouts is clean, and `ls ~/.config/devc/repos/` shows one `scratch-<hash>` dir. `devc up --print-config | jq .mounts` from the worktree includes the picked folder
+- [~] (user) `devc status` in the worktree prints `repo overlay: ~/.config/devc/repos/scratch-<hash>/devc.jsonc`. In `/tmp` (no repo), it prints `repo overlay: none (not a git repository)`
 - [x] (user) `devc config --repo /tmp` exits 1 with the decision-6 message and creates nothing under `~/.config/devc/repos/` — verified in the devcontainer with a scratch `HOME`, from source (`deno run main.ts`)
-- [ ] (user) `devc up` in the primary and in the worktree yields two containers (`docker ps --filter label=devcontainer.local_folder`)
+- [~] (user) `devc up` in the primary and in the worktree yields two containers (`docker ps --filter label=devcontainer.local_folder`)
 
 ## Relevant Files
 

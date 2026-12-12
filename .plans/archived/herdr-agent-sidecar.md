@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-26
+---
+
 # devc surfaces the container's agent to Herdr — a rotating `HERDR_AGENT` sidecar
 
 ## Goal
@@ -344,33 +349,33 @@ case. `deno task check && deno task test` and `deno fmt --check` green.
 - [x] `deno run --no-prompt --allow-env devc/main.ts __herdr-sidecar </dev/null`
       exits 0 immediately — the EOF watchdog, provable without Docker.
 - [x] `deno fmt --check` clean at the repo root.
-- [ ] (needs Docker + Herdr) **The main case.** From a Herdr pane, `devc attach`
-      on a project whose container has Claude: at the bash prompt
-      `herdr agent list` shows **no agent** for that pane; launch `claude` and
-      within ~5s the pane shows `agent=claude` with a real status;
-      `herdr agent explain <pane>` names a matched rule (not only
-      `default_known_agent_idle_fallback`) once Claude is working; exit Claude
-      and the agent disappears again.
-- [ ] (needs Docker + Herdr) **Rotation.** In the same attach, run a second
-      agent (or `DEVC_HERDR_AGENT` unset plus any two table entries) and confirm
-      the pane follows the switch without a reattach.
-- [ ] (needs Docker + Herdr) **Deference.** `HERDR_AGENT=claude devc attach`
-      behaves exactly as it does today and devc spawns **no** sidecar — check
-      with `pgrep -fa __herdr-sidecar`. This is the regression guard for the
-      undefined double-assertion case.
-- [ ] (needs Docker + Herdr) **Off switch.** `DEVC_HERDR_AGENT=off devc attach`
-      spawns neither watcher nor sidecar; `DEVC_HERDR_AGENT=codex devc attach`
-      pins `codex` regardless of what runs in the container, and no watcher
-      `docker exec` appears.
-- [ ] (needs Docker) **No leak.** After the attach exits — including after
-      `ctrl+c` and after killing devc with `SIGKILL` — no `__herdr-sidecar`
-      process remains on the host and no watcher `sh` remains in the container
-      (`docker exec <c> ps -eo args= | grep DEVC_HERDR_WATCH`). Both halves have
-      their own mechanism (EOF, `/proc` disappearance); test both.
-- [ ] (needs Docker) **The pane stays clean.** Attach, run a full-screen agent,
-      and confirm no stray output from either child lands in the TUI, including
-      when the container is stopped underneath a live attach.
-- [ ] (no Herdr) `HERDR_ENV` unset — `devc attach` spawns exactly one `docker
+- [~] (needs Docker + Herdr) **The main case.** From a Herdr pane, `devc attach`
+  on a project whose container has Claude: at the bash prompt
+  `herdr agent list` shows **no agent** for that pane; launch `claude` and
+  within ~5s the pane shows `agent=claude` with a real status;
+  `herdr agent explain <pane>` names a matched rule (not only
+  `default_known_agent_idle_fallback`) once Claude is working; exit Claude
+  and the agent disappears again.
+- [~] (needs Docker + Herdr) **Rotation.** In the same attach, run a second
+  agent (or `DEVC_HERDR_AGENT` unset plus any two table entries) and confirm
+  the pane follows the switch without a reattach.
+- [~] (needs Docker + Herdr) **Deference.** `HERDR_AGENT=claude devc attach`
+  behaves exactly as it does today and devc spawns **no** sidecar — check
+  with `pgrep -fa __herdr-sidecar`. This is the regression guard for the
+  undefined double-assertion case.
+- [~] (needs Docker + Herdr) **Off switch.** `DEVC_HERDR_AGENT=off devc attach`
+  spawns neither watcher nor sidecar; `DEVC_HERDR_AGENT=codex devc attach`
+  pins `codex` regardless of what runs in the container, and no watcher
+  `docker exec` appears.
+- [~] (needs Docker) **No leak.** After the attach exits — including after
+  `ctrl+c` and after killing devc with `SIGKILL` — no `__herdr-sidecar`
+  process remains on the host and no watcher `sh` remains in the container
+  (`docker exec <c> ps -eo args= | grep DEVC_HERDR_WATCH`). Both halves have
+  their own mechanism (EOF, `/proc` disappearance); test both.
+- [~] (needs Docker) **The pane stays clean.** Attach, run a full-screen agent,
+  and confirm no stray output from either child lands in the TUI, including
+  when the container is stopped underneath a live attach.
+- [~] (no Herdr) `HERDR_ENV` unset — `devc attach` spawns exactly one `docker
       exec`, as it does today. The feature is invisible off-Herdr.
 
 ## Not in this plan

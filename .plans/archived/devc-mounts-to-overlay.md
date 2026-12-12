@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-10
+---
+
 # Move the wizard's mount fences into the `devc.json` overlay
 
 `devc config` currently writes its two managed mount fences (`devc:source`,
@@ -249,13 +254,13 @@ reports no rebuild needed.
 - [x] An overlay mount written by hand as
       `type=bind,source=/a,target=/b,readonly` fails the command with an error
       naming the file and the `readonly` field — not a `devcontainer up` error
-- [ ] **One-time cleanup in this repo — left for a human.** Delete the
-      `devc:source` and `devc:skills` fence blocks from
-      `.devcontainer/devcontainer.json`, then re-pick via `devc config`. Note
-      `.devc/devc.json` already mounts `~/code/thirdparty/agent-tools` at
-      `/workspaces/agent-tools` while the old fence mounts it at
-      `/workspaces/thirdparty/agent-tools` — pick one. Until then this repo's
-      container mounts that folder twice (different targets, so it starts fine)
+- [~] **One-time cleanup in this repo — left for a human.** Delete the
+  `devc:source` and `devc:skills` fence blocks from
+  `.devcontainer/devcontainer.json`, then re-pick via `devc config`. Note
+  `.devc/devc.json` already mounts `~/code/thirdparty/agent-tools` at
+  `/workspaces/agent-tools` while the old fence mounts it at
+  `/workspaces/thirdparty/agent-tools` — pick one. Until then this repo's
+  container mounts that folder twice (different targets, so it starts fine)
 - [x] Live Docker: verified on a scratch project instead of this repo (whose
       cleanup is left to a human) — `devcontainer up` accepted the emitted spec,
       re-serialized it to `type=bind,src=…,dst=…`, `devc mounts` listed it `rw`,

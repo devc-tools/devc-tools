@@ -1,3 +1,8 @@
+---
+status: in-progress
+depends_on: [devc-git-user-push]
+---
+
 # devc-desktop: host actions — push and container starts confirmed in the HOST drawer
 
 Decided with the user on 2026-10-28. Fifth of six plans (see "Git and the trusted host area" in

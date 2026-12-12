@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-21
+---
+
 # devc-config-jsonc
 
 devc's global config can be `~/.config/devc/config.jsonc`, a JSON file with comments and
@@ -136,11 +141,11 @@ and `devc-desktop/src/main/main.ts` (`CONFIG_PATH`), and `watchConfigFile` in
   - [x] its parse agrees with devc-core's `parseJsonc` on a shared set of cases: comments
         inside strings stay, `//` in a URL string stays, and `/* */` across lines is removed;
   - [x] the lookup picks `config.jsonc` over `config.json`.
-- [ ] By hand (any host):
-  - [ ] Rename `config.json` to `config.jsonc` and add comments. `devc up` still applies
-        `bridgeDefaultAllow`.
-  - [ ] Run the config wizard and change a code root. The comments survive.
-  - [ ] devc-desktop launches with `desktopWebArgs` from the `.jsonc`.
+- [~] By hand (any host):
+  - [~] Rename `config.json` to `config.jsonc` and add comments. `devc up` still applies
+    `bridgeDefaultAllow`.
+  - [~] Run the config wizard and change a code root. The comments survive.
+  - [~] devc-desktop launches with `desktopWebArgs` from the `.jsonc`.
 
   2026-10-21: the three by-hand checks are not done (implemented in a container with no host
   Docker session, wizard TTY or Electron display); the automated tests cover each path.

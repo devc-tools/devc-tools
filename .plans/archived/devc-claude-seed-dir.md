@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-08-10
+---
+
 # devc `~/.claude` seed directory
 
 Replace the three per-file `~/.claude/*` host bind mounts in the bundled default

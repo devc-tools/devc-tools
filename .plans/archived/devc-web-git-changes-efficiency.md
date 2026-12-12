@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-11-12
+---
+
 # devc web: cheaper changes-to-commit reads
 
 Decided with the user on 2026-11-12. Follows `devc-web-git-changes` (the `● n` mark), which this
@@ -203,11 +208,11 @@ devcontainer where this was implemented (2026-11-12); everything else passed the
       (2026-11-12: 5.1% and 6.4%, slightly over the bar, but no git was running at either sample,
       so the rest is the container's other work. The Docker VM's `top` power fell from ~318 to
       ~15.)
-- [ ] Manual: an edit in a container repo shows `● n` on its card within ~20 s, and a commit
-      through devc clears it at once.
-      (2026-11-12: the read side is verified. `touch` of a file in `deephaven-core.worktrees/feature2`
-      gave exactly one wrapped `git status` exec 2 s later in `docker events`. The card itself was
-      not looked at.)
+- [~] Manual: an edit in a container repo shows `● n` on its card within ~20 s, and a commit
+  through devc clears it at once.
+  (2026-11-12: the read side is verified. `touch` of a file in `deephaven-core.worktrees/feature2`
+  gave exactly one wrapped `git status` exec 2 s later in `docker events`. The card itself was
+  not looked at.)
 - [x] Manual: with devc-desktop quit (it hosts the server and its Containers pane holds a socket),
       start the server alone with `devc web --no-open`, open one browser page, then close it.
       Edit a file in a container repo. `pgrep` as above over two minutes shows no `git status`

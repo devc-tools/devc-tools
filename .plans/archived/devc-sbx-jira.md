@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-12-07
+---
+
 # devc-sbx-jira — Jira through the proxy, with Atlassian's CLI
 
 **Done (2026-12-07; see "Implementation notes").** The shape is decided with the user (2026-12-07), step 0 has run (acli 1.3.42-stable,
@@ -149,19 +154,19 @@ on `api.atlassian.com`) carries over.
       `["api.atlassian.com"]`, bad site, version below 3, bad cloud id, placeholder equal to the
       GitHub one, unknown key), in both the Deno and Go schema tests; existing version 1 and 2
       fixtures still pass.
-- [ ] Gated e2e (`DEVC_SBX_E2E=1`, `DEVC_SBX_E2E_JIRA_TOKEN_FILE`, `DEVC_SBX_E2E_JIRA_SITE`,
-      `DEVC_SBX_E2E_JIRA_EMAIL`, `DEVC_SBX_E2E_JIRA_PROJECT`; skipped unless all are set), with
-      `write` unset: in the sandbox `acli jira auth status` exits 0;
-      `acli jira workitem search --jql 'order by created DESC' --limit 1 --json` exits 0;
-      `acli jira workitem create --project <PROJECT> --type Task --summary devc-sbx-e2e` exits
-      non-zero and the proxy log has an op `jira` refusal for `POST`; the real token is found
-      neither by `grep -rF` over `/home/vscode` nor in `env`; `~/.config/acli/jira_config.yaml`
-      contains the placeholder. Host check (the user runs it; not runnable in the dev container).
-      **Not run as the automated test (2026-12-07).** The user checked the same things by hand
-      in a sandbox `devc-sbx2 up` started: login and every read in Step 0's list worked; create,
-      comment create, edit and transition each failed, with 4 op `jira` refusals in the proxy
-      log; the real token was in neither `/home/vscode` nor `env` (read from the Mac with
-      `docker exec … tar | grep -cF`, 0 and 0).
+- [~] Gated e2e (`DEVC_SBX_E2E=1`, `DEVC_SBX_E2E_JIRA_TOKEN_FILE`, `DEVC_SBX_E2E_JIRA_SITE`,
+  `DEVC_SBX_E2E_JIRA_EMAIL`, `DEVC_SBX_E2E_JIRA_PROJECT`; skipped unless all are set), with
+  `write` unset: in the sandbox `acli jira auth status` exits 0;
+  `acli jira workitem search --jql 'order by created DESC' --limit 1 --json` exits 0;
+  `acli jira workitem create --project <PROJECT> --type Task --summary devc-sbx-e2e` exits
+  non-zero and the proxy log has an op `jira` refusal for `POST`; the real token is found
+  neither by `grep -rF` over `/home/vscode` nor in `env`; `~/.config/acli/jira_config.yaml`
+  contains the placeholder. Host check (the user runs it; not runnable in the dev container).
+  **Not run as the automated test (2026-12-07).** The user checked the same things by hand
+  in a sandbox `devc-sbx2 up` started: login and every read in Step 0's list worked; create,
+  comment create, edit and transition each failed, with 4 op `jira` refusals in the proxy
+  log; the real token was in neither `/home/vscode` nor `env` (read from the Mac with
+  `docker exec … tar | grep -cF`, 0 and 0).
 - [x] `deno fmt` on the touched markdown.
 
 ## Implementation notes

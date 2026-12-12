@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-17
+---
+
 # devc-web-containers-kill-closes
 
 - [x] Page: the sidebar's Projects section heading reads **Containers**, and "Reveal in Projects" reads "Reveal in Containers"

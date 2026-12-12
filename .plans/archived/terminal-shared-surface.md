@@ -1,6 +1,11 @@
+---
+status: done
+completed: 2026-11-06
+---
+
 # Terminals: one host terminal module, one shared terminal surface
 
-> **Superseded before implementation (2026-11-06)** by [host-terminal-herdr](../host-terminal-herdr.md):
+> **Superseded before implementation (2026-11-06)** by [host-terminal-herdr](host-terminal-herdr.md):
 > host terminals move to Herdr and draw with devc web's `renderer.js`, so sharing happens at the
 > Herdr-terminal level (`term_mouse.js`, `host_terminal.ts`, `hostMenuEntries`) instead of the
 > xterm.js level this plan describes. Nothing here was built.
@@ -11,19 +16,19 @@ committed before this starts.
 
 ## Checklist
 
-- [ ] `devc/web/static/lib/term_surface.js`: `TERM_FONT_FAMILY`, `attachLinks`, `copyOnSelect`.
-- [ ] `renderer.js` and `tiles.js` use it; container terminals behave exactly as before.
-- [ ] `devc-desktop/src/renderer/host_terminal.ts`: `createHostTerminal`, `pasteGuard`,
-      `onHostShortcut`. `host.ts` and `slot.ts` build their terminals only through it;
-      `copy_select.ts` is deleted.
-- [ ] Host terminals: Cmd+click (Ctrl+click off a Mac) on an http(s) URL opens it in the system
-      browser, plain text URLs and OSC 8 hyperlinks both.
-- [ ] Host views' `lockDownBundled` calls pass `external: true`.
-- [ ] One host terminal menu: `hostMenuEntries` in `policy.ts`, one builder in `main.ts` used by the
-      drawer and host tiles.
-- [ ] `devc-web.d.ts` declares `devc-web/lib/term_surface.js`.
-- [ ] Tests: `devc/tests/web_term_surface_test.ts`, `policy.test.ts`.
-- [ ] `devc-desktop/README.md`: copy on select and Cmd+click links in the host terminal sections.
+- [~] `devc/web/static/lib/term_surface.js`: `TERM_FONT_FAMILY`, `attachLinks`, `copyOnSelect`.
+- [~] `renderer.js` and `tiles.js` use it; container terminals behave exactly as before.
+- [~] `devc-desktop/src/renderer/host_terminal.ts`: `createHostTerminal`, `pasteGuard`,
+  `onHostShortcut`. `host.ts` and `slot.ts` build their terminals only through it;
+  `copy_select.ts` is deleted.
+- [~] Host terminals: Cmd+click (Ctrl+click off a Mac) on an http(s) URL opens it in the system
+  browser, plain text URLs and OSC 8 hyperlinks both.
+- [~] Host views' `lockDownBundled` calls pass `external: true`.
+- [~] One host terminal menu: `hostMenuEntries` in `policy.ts`, one builder in `main.ts` used by the
+  drawer and host tiles.
+- [~] `devc-web.d.ts` declares `devc-web/lib/term_surface.js`.
+- [~] Tests: `devc/tests/web_term_surface_test.ts`, `policy.test.ts`.
+- [~] `devc-desktop/README.md`: copy on select and Cmd+click links in the host terminal sections.
 
 ## Goal
 
@@ -186,36 +191,36 @@ drawer's send `host-term:command` to the host view; the tile's call `slotCommand
 
 ## Validation
 
-- [ ] `cd devc-desktop && npm run check && npm test` pass.
-- [ ] `cd devc && deno task test` passes, including the new `tests/web_term_surface_test.ts`:
-      with a fake `term` (`buffer.active.getLine` returning cells, a `viewportY`), `attachLinks`
-      with `kinds: ['url']` returns no file links; `linkAt({column, row})` reads buffer line
-      `viewportY + row` (a fake with `viewportY: 10` finds a URL placed on line 12 at `row: 2`).
-- [ ] `policy.test.ts`: `hostMenuEntries('drawer')` and `hostMenuEntries('slot')` equal the
-      list above.
-- [ ] `deno check devc/web/static/renderer.js devc/web/static/tiles.js devc/web/static/lib/term_surface.js`
-      and `deno lint` on touched files pass; `deno fmt --check` on touched files passes.
-- [ ] `grep -n "new Terminal(" devc-desktop/src/renderer/*.ts` matches only `host_terminal.ts`.
-- [ ] `grep -rn "registerLinkProvider" devc/web/static devc-desktop/src --include=*.js --include=*.ts | grep -v vendor`
-      matches only `lib/term_surface.js`.
-- [ ] `grep -n "Split vertically" devc-desktop/src/main/main.ts` matches once.
-- [ ] `test ! -e devc-desktop/src/renderer/copy_select.ts`.
-- [ ] `cd devc-desktop && npm run build:mac` succeeds (the user checks the Mac apps).
-- [ ] Real app (`npm start`), drawer and a host tile each:
-  - [ ] `echo https://example.com/a_(b)`: hovering underlines `https://example.com/a_(b)`;
-        Cmd/Ctrl+click opens it in the system browser; a plain click does not.
-  - [ ] `printf '\e]8;;https://example.com\e\\link\e]8;;\e\\\n'`: Cmd/Ctrl+click on `link` opens
-        it; a plain click does nothing.
-  - [ ] `echo /etc/hosts README.md`: no underline.
-  - [ ] In `vim` with `:set mouse=a`, a URL in the buffer opens with Cmd/Ctrl+click, and vim does
-        not move its cursor there.
-  - [ ] A drag, a double-click and a triple-click each put the selection on the clipboard.
-  - [ ] A two-line paste shows the paste bar; Paste sends it, Escape cancels.
-  - [ ] Right-click menus show exactly the table's items; each item works.
-  - [ ] Split shortcuts (Cmd+D / Cmd+Shift+D / Cmd+T, or Linux's) work; Move to Main Area and Move
-        to Bottom Panel keep the scrollback.
-- [ ] Real devc web, a container terminal (regression): Cmd/Ctrl+click on a URL and on a file
-      path in a repo still open; Shift+drag still copies; a plain drag still copies through Herdr.
+- [~] `cd devc-desktop && npm run check && npm test` pass.
+- [~] `cd devc && deno task test` passes, including the new `tests/web_term_surface_test.ts`:
+  with a fake `term` (`buffer.active.getLine` returning cells, a `viewportY`), `attachLinks`
+  with `kinds: ['url']` returns no file links; `linkAt({column, row})` reads buffer line
+  `viewportY + row` (a fake with `viewportY: 10` finds a URL placed on line 12 at `row: 2`).
+- [~] `policy.test.ts`: `hostMenuEntries('drawer')` and `hostMenuEntries('slot')` equal the
+  list above.
+- [~] `deno check devc/web/static/renderer.js devc/web/static/tiles.js devc/web/static/lib/term_surface.js`
+  and `deno lint` on touched files pass; `deno fmt --check` on touched files passes.
+- [~] `grep -n "new Terminal(" devc-desktop/src/renderer/*.ts` matches only `host_terminal.ts`.
+- [~] `grep -rn "registerLinkProvider" devc/web/static devc-desktop/src --include=*.js --include=*.ts | grep -v vendor`
+  matches only `lib/term_surface.js`.
+- [~] `grep -n "Split vertically" devc-desktop/src/main/main.ts` matches once.
+- [~] `test ! -e devc-desktop/src/renderer/copy_select.ts`.
+- [~] `cd devc-desktop && npm run build:mac` succeeds (the user checks the Mac apps).
+- [~] Real app (`npm start`), drawer and a host tile each:
+  - [~] `echo https://example.com/a_(b)`: hovering underlines `https://example.com/a_(b)`;
+    Cmd/Ctrl+click opens it in the system browser; a plain click does not.
+  - [~] `printf '\e]8;;https://example.com\e\\link\e]8;;\e\\\n'`: Cmd/Ctrl+click on `link` opens
+    it; a plain click does nothing.
+  - [~] `echo /etc/hosts README.md`: no underline.
+  - [~] In `vim` with `:set mouse=a`, a URL in the buffer opens with Cmd/Ctrl+click, and vim does
+    not move its cursor there.
+  - [~] A drag, a double-click and a triple-click each put the selection on the clipboard.
+  - [~] A two-line paste shows the paste bar; Paste sends it, Escape cancels.
+  - [~] Right-click menus show exactly the table's items; each item works.
+  - [~] Split shortcuts (Cmd+D / Cmd+Shift+D / Cmd+T, or Linux's) work; Move to Main Area and Move
+    to Bottom Panel keep the scrollback.
+- [~] Real devc web, a container terminal (regression): Cmd/Ctrl+click on a URL and on a file
+  path in a repo still open; Shift+drag still copies; a plain drag still copies through Herdr.
 
 ## Relevant Files
 
