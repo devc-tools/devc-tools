@@ -1,4 +1,6 @@
-// `deno task plans <command>` — plan state for `.plans/`. See scripts/plans/README.md.
+// `plans <command>` — plan state for `.plans/`. See README.md beside this file.
+// Portable: it knows only `.plans/` (plans, archived/, STANDING.md and its generated files),
+// never a project's other folders. In this repo it runs as `deno task plans <command>`.
 //
 // Finds the repo root itself (git, else the nearest parent holding `.plans/`), so the working
 // directory never matters.
@@ -19,7 +21,7 @@ import {
   withFrontmatter,
 } from './lib.ts';
 
-const USAGE = `usage: deno task plans <command>
+const USAGE = `usage: plans <command>
 
   index                         regenerate PLAN.md, DEFERRED.md, archived/INDEX.md
   check                         fail on a stale index, bad frontmatter, missing deps,
@@ -47,7 +49,13 @@ async function findRoot(): Promise<string> {
     if (out.success && dir && hasPlans(dir)) return dir;
   } catch { /* no git */ }
   for (
-    const start of [Deno.cwd(), new URL('../..', import.meta.url).pathname]
+    const start of [
+      Deno.cwd(),
+      // A local checkout of the script (not a JSR/https import): its repo, too.
+      ...(import.meta.url.startsWith('file:')
+        ? [new URL('../..', import.meta.url).pathname]
+        : []),
+    ]
   ) {
     let dir = start.replace(/\/+$/, '');
     while (dir) {
@@ -145,7 +153,7 @@ function check(plansDir: string, root: string): number {
       problems.push(
         `.plans/${name} is ${
           have === null ? 'missing' : 'stale'
-        }: run \`deno task plans index\` (never edit it by hand)`,
+        }: run \`plans index\` (never edit it by hand)`,
       );
     }
     for (const l of relativeLinks(text)) {
@@ -210,7 +218,7 @@ function archive(plansDir: string, slug: string): void {
     throw new Error(
       `${p.path} has ${open.length} open [ ] (first on line ${
         open[0].line + 1
-      }); tick, waive [-] or \`deno task plans defer ${slug}\` first`,
+      }); tick, waive [-] or \`plans defer ${slug}\` first`,
     );
   }
   const from = p.path;
@@ -295,7 +303,7 @@ async function main(args: string[]): Promise<number> {
     case 'defer':
     case 'archive': {
       if (rest.length !== 1) {
-        console.error(`usage: deno task plans ${cmd} <slug>`);
+        console.error(`usage: plans ${cmd} <slug>`);
         return 2;
       }
       (cmd === 'defer' ? defer : archive)(
@@ -309,7 +317,7 @@ async function main(args: string[]): Promise<number> {
       if (rest.length) {
         const m = rest[0] === '--older-than' && /^(\d+)d$/.exec(rest[1] ?? '');
         if (!m || rest.length !== 2) {
-          console.error('usage: deno task plans deferred [--older-than <N>d]');
+          console.error('usage: plans deferred [--older-than <N>d]');
           return 2;
         }
         days = Number(m[1]);

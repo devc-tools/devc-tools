@@ -57,3 +57,11 @@ naming no plan, or a cycle; a broken relative link in any plan, `STANDING.md` or
 file. Age never fails it. It runs from `tests/workflow_guards_test.sh`.
 
 Tests: `deno test -A scripts/plans/`.
+
+## Portability
+
+The tool knows only `.plans/`: plans at its top level and in `archived/`, `STANDING.md`, and
+the three generated files. It checks nothing else, so a project's design docs and other
+folders can live wherever it likes (`archive` still fixes links to a moved plan in any
+markdown under `.plans/`). Project-specific wording belongs in `STANDING.md`, never in the
+tool. Messages say `plans <command>`; this repo runs it as `deno task plans <command>`.

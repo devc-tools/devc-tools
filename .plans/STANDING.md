@@ -18,6 +18,8 @@
   it no longer mirrors selections into a `.code-workspace`, and the sidebar/step wizard those
   plans built has been replaced (see `.plans/design/wizard/` for the current screens). Current
   behavior lives in `.plans/design/devc-design.md` and `devc/README.md`.
+- **Deferred checks and the runbook:** `docs/maintainers/manual-verification.md` is the how-to
+  for the release-side manual checks; the deferred list is what is still outstanding.
 - **Host checks for devc-sbx** are gathered in
   [devc-sbx-host-tests.md](devc-sbx-host-tests.md); plans that leave host checks add them
   there.
