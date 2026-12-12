@@ -22,8 +22,13 @@ curl -fsSL https://github.com/devc-tools/devc-tools/releases/latest/download/ins
 This puts `devc` and [`devc-sbx`](devc-sbx/README.md) (and, on macOS,
 `devc-bridge`) in `~/.local/bin`. If that directory isn't on your `PATH`, the
 installer prints the line to add. See [docs/install.md](docs/install.md) for
-options, upgrading and platform notes. To install only devc-sbx, use
-`install-devc-sbx.sh` instead ([devc-sbx/README.md](devc-sbx/README.md#install)).
+options, upgrading and platform notes.
+
+To install only devc-sbx ([devc-sbx/README.md](devc-sbx/README.md#install)):
+
+```sh
+curl -fsSL https://github.com/devc-tools/devc-tools/releases/latest/download/install-devc-sbx.sh | sh
+```
 
 ### 2. Start a container and work in it
 
