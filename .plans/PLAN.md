@@ -18,6 +18,7 @@ Designed, and every plan in `depends_on` is done.
 - [core-git-files-split](core-git-files-split.md) — git-as-data helpers out of devc-core's bridge module (6 open)
 - [devc-feature-lockfile](devc-feature-lockfile.md) — devc Feature lockfile — `devc lock` on demand; project-mode starts honor an existing lock (19 open)
 - [devc-port-forwarding](devc-port-forwarding.md) (14 open)
+- [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
 - [devc-show](devc-show.md) — agents show you a file or a PR diff in devc web (25 open)
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) (6 open)
 - [devc-web-lsp-python](devc-web-lsp-python.md) — devc web language servers — Python: `python-lsp` Feature (basedpyright, nearest-project root) (30 open)
@@ -25,6 +26,7 @@ Designed, and every plan in `depends_on` is done.
 
 ## Blocked
 
+- [devc-sbx-cloudflare](devc-sbx-cloudflare.md) — a Cloudflare built-in that keeps an agent to its project's resources (13 open) — blocked by [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md)
 - [devc-show-local-diff](devc-show-local-diff.md) — `show --changes`: diffs of local work (12 open) — blocked by [devc-show](devc-show.md)
 - [devc-web-lsp-java](devc-web-lsp-java.md) — devc web language servers — Java: `java-lsp` Feature (JDT LS, no repo writes, Gradle build/reload actions) (36 open) — blocked by [devc-web-lsp-python](devc-web-lsp-python.md)
 
