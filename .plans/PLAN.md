@@ -37,6 +37,7 @@ Not ready to implement yet: decisions or design still open.
 
 - [devc-web-outbox](devc-web-outbox.md) — placeholder: agents reach devc web from sandboxes
 - [feature-headless-vscode](feature-headless-vscode.md) — `headless-vscode` Feature — Electron runtime libraries plus a headless VS Code launcher (23 open)
+- [vscode-git-credential-forwarding](vscode-git-credential-forwarding.md) — keep VS Code from handing the Mac's GitHub credentials into containers it attaches to (8 open)
 
 ## Standing rules
 
