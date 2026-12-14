@@ -34,7 +34,6 @@ import {
   repoCardActive,
   repoCardKey,
   repoGitItems,
-  repoNeedsGit,
   savedCardTags,
   savedCardTokens,
   savedInUseGroup,
@@ -1117,7 +1116,6 @@ export function repoCards() {
     card.active = repoCardActive({
       tiles: card.tiles.length,
       agents: card.panes.filter(({ pane }) => pane.agent).length,
-      needsGit: repoNeedsGit(card.repo),
       pinned: sidebarState.cardsPinned.has(card.key),
     });
   }

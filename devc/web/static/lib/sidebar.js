@@ -273,15 +273,14 @@ export function repoCardKey(localFolder, repoFolder) {
 
 /**
  * Whether a repo card is active (shown in In use, else in Containers): it has a tile or an agent no
- * tile shows, its repo has work to commit or push (`needsGit`, see {@link repoNeedsGit}), or it
- * is pinned there. A plain shell no tile shows doesn't count, nor do past sessions.
+ * tile shows, or it is pinned there. A plain shell no tile shows doesn't count, nor do past
+ * sessions, nor does work to commit or push on its own (that only orders cards already shown,
+ * see {@link cardRank}).
  *
- * @param {{tiles: number, agents: number, needsGit?: boolean, pinned?: boolean}} card
+ * @param {{tiles: number, agents: number, pinned?: boolean}} card
  */
-export function repoCardActive(
-  { tiles, agents, needsGit = false, pinned = false },
-) {
-  return tiles > 0 || agents > 0 || needsGit || pinned;
+export function repoCardActive({ tiles, agents, pinned = false }) {
+  return tiles > 0 || agents > 0 || pinned;
 }
 
 /**
