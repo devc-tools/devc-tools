@@ -145,14 +145,19 @@ its repos present at `up` with their git config, hooks and worktree links read-o
 A folder holding `.devc-sbx/` is a sandbox home ([devc-sbx-homes](../archived/devc-sbx-homes.md),
 made the only kind of sandbox by [devc-sbx-home-only](../archived/devc-sbx-home-only.md)).
 `devc-sbx init (--host | --volume) [--path P]` makes one: `.devc-sbx/config.jsonc` (a commented
-starter setting only `workspace.mode`), `.devc-sbx/devc.jsonc` and `mount/`, none overwritten.
+starter setting only `workspace.mode`), `.devcontainer/devc.jsonc` and `mount/`, none overwritten.
 `devc-sbx up` anywhere under it (or `--path P`) starts the sandbox named after it. A home is
 complete only with `.devc-sbx/config.jsonc` setting `workspace.mode` and a `mount/` folder;
 anything less is exit 2 saying what to run. The home's `config.jsonc` is merged over the global
 file: objects key by key, arrays and scalars replaced, and each
 `services.github.repos."owner/repo"` entry and each `credential` block replaced whole. The two
-`devc.jsonc` files are layered with devc's merge. The global file may be absent when the home
-has one. The home is the sandbox's, recorded when it is created: every command on that sandbox
+`devc.jsonc` files are layered with devc's merge: the home's is `<home>/.devcontainer/devc.jsonc`
+(or `devc.json`; `devcontainer.json(c)` there is refused, and one still in `.devc-sbx/` stops
+every command with how to move it). `.devcontainer/` also holds what that file uses: scripts
+(`initializeCommand` runs in the home, the devcontainer CLI's workspace folder; the sandbox sees
+the home read-only at `/sbx-home`) and local Features (`./x`, inside `.devcontainer/` only; none
+in the global file). `${localWorkspaceFolder}` is the home in both modes. The global file may be
+absent when the home has one. The home is the sandbox's, recorded when it is created: every command on that sandbox
 reads the same layered config, wherever it runs. Homes do not nest.
 
 ## Services

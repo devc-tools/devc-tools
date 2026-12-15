@@ -2,9 +2,10 @@
 
 # Done plans
 
-Every done plan, newest first (199). Archived plans are history, not current
+Every done plan, newest first (200). Archived plans are history, not current
 behavior. Open work: [../PLAN.md](../PLAN.md).
 
+- 2026-12-15 [devc-sbx-home-devcontainer](devc-sbx-home-devcontainer.md) — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home` (5 deferred)
 - 2026-12-12 [bridge-task-add](bridge-task-add.md) — agents add tasks to devc web's task list (1 deferred)
 - 2026-12-12 [devc-desktop-containers-column](devc-desktop-containers-column.md) — devc-desktop: Containers in a trusted pane below devc web's sidebar (2 deferred)
 - 2026-12-12 [devc-desktop-host-actions](devc-desktop-host-actions.md) — devc-desktop: host actions — push and container starts confirmed in the HOST drawer (4 deferred)

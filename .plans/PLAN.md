@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (97 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (102 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -19,7 +19,6 @@ Designed, and every plan in `depends_on` is done.
 - [devc-feature-lockfile](devc-feature-lockfile.md) — devc Feature lockfile — `devc lock` on demand; project-mode starts honor an existing lock (19 open)
 - [devc-port-forwarding](devc-port-forwarding.md) (14 open)
 - [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
-- [devc-sbx-home-devcontainer](devc-sbx-home-devcontainer.md) — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home` (35 open)
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
 - [devc-show](devc-show.md) — agents show you a file or a PR diff in devc web (25 open)
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) (6 open)
@@ -113,9 +112,19 @@ mount, and no string mount).
 
 ## Deferred checks
 
-Items marked `[~]` — done for now, still outstanding: 314 in 87 plans.
+Items marked `[~]` — done for now, still outstanding: 319 in 88 plans.
 Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newest
 5 plans are listed item by item; all are in [DEFERRED.md](DEFERRED.md).
+
+### [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — 2026-12-15
+
+How to run them: [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md#validation).
+
+- A home with `.devcontainer/devc.jsonc` setting `initializeCommand: ".devcontainer/init.sh"`,
+- In the sandbox: `/sbx-home` is read-only (`touch` fails), shows an edit made on the host
+- Opening the home folder in VS Code: no "Reopen in Container" offer
+- An old home: the move message, then `up` works; a sandbox built before this plan shows
+- devc web: a sandbox from a home still shows as a sandbox (not as a devcontainer of the
 
 ### [bridge-task-add](archived/bridge-task-add.md) — 2026-12-12
 
@@ -151,20 +160,9 @@ How to run them: [devc-web-git-pull](archived/devc-web-git-pull.md#validation).
 - With a local commit (`↑1 ↓1`), the `↓1` is not clickable and the menu has no Pull.
 - Under `--live`, Pull works the same.
 
-### [devc-web-granted-push](archived/devc-web-granted-push.md) — 2026-12-12
-
-How to run them: [devc-web-granted-push](archived/devc-web-granted-push.md#validation).
-
-- Manual (the user): the Validation states, against a real container and GitHub repo.
-- Manual (the user), a container with `devc up --bridge-allow gh-push` on a non-default pinned
-- Commit in the container. **Push** shows with no devc-desktop. Clicking it shows the spinner,
-- Click again → `up to date: …`.
-- Check out another branch in the container: **Push** goes away within one git-watch refresh.
-- Commit a change under `.github/workflows/` on the pinned branch. **Push** fails with
-- A container without the grant: no **Push**, and **Push…** works as before.
-
 ### Older
 
+- [devc-web-granted-push](archived/devc-web-granted-push.md): 7 deferred (2026-12-12)
 - [devc-web-light-mode](archived/devc-web-light-mode.md): 4 deferred (2026-12-12)
 - [devc-web-push-arrow](archived/devc-web-push-arrow.md): 7 deferred (2026-12-12)
 - [devc-web-screenshots](archived/devc-web-screenshots.md): 4 deferred (2026-12-12)
@@ -174,11 +172,11 @@ How to run them: [devc-web-granted-push](archived/devc-web-granted-push.md#valid
 - [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md): 1 deferred (2026-12-08)
 - [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md): 1 deferred (2026-12-08)
 - [devc-sbx-herdr-auto-update](archived/devc-sbx-herdr-auto-update.md): 2 deferred (2026-12-07)
-- [devc-sbx-herdr-core](archived/devc-sbx-herdr-core.md): 6 deferred (2026-12-07)
-- 72 older plans with 261 deferred: [DEFERRED.md](DEFERRED.md)
+- 73 older plans with 267 deferred: [DEFERRED.md](DEFERRED.md)
 
 ## Recently done
 
+- 2026-12-15 [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home`
 - 2026-12-12 [bridge-task-add](archived/bridge-task-add.md) — agents add tasks to devc web's task list
 - 2026-12-12 [devc-desktop-containers-column](archived/devc-desktop-containers-column.md) — devc-desktop: Containers in a trusted pane below devc web's sidebar
 - 2026-12-12 [devc-desktop-host-actions](archived/devc-desktop-host-actions.md) — devc-desktop: host actions — push and container starts confirmed in the HOST drawer
@@ -193,5 +191,4 @@ How to run them: [devc-web-granted-push](archived/devc-web-granted-push.md#valid
 - 2026-12-12 [devc-web-push-arrow](archived/devc-web-push-arrow.md) — devc web: one Push — the ↑N mark and the menu item are the same action
 - 2026-12-12 [devc-web-screenshots](archived/devc-web-screenshots.md) — give an agent a screenshot from devc web
 - 2026-12-12 [devc-web-stage-commit](archived/devc-web-stage-commit.md) — devc web: stage, unstage and commit from the Uncommitted row
-- 2026-12-12 [devc-web-uncommitted-files](archived/devc-web-uncommitted-files.md) — devc web: uncommitted files in the Commits section
-- All 199 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 200 done plans: [archived/INDEX.md](archived/INDEX.md)

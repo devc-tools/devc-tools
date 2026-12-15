@@ -1,5 +1,6 @@
 ---
-status: ready
+status: done
+completed: 2026-12-15
 ---
 
 # devc-sbx-home-devcontainer — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home`
@@ -83,31 +84,31 @@ Validation's automated part must pass. Choices the plan leaves open are made and
 
 ## Checklist
 
-- [ ] Paths: `HOME_DEVCONTAINER_DIR`, `homeDevcontainerDir`, `HOME_DEVCONTAINER_NAMES`,
+- [x] Paths: `HOME_DEVCONTAINER_DIR`, `homeDevcontainerDir`, `HOME_DEVCONTAINER_NAMES`,
       `homeDevcontainerPath` reads `.devcontainer/`; `SANDBOX_HOME_TARGET` (`paths.ts`)
-- [ ] Migration refusals: a user devcontainer file in `<home>/.devc-sbx/`; a
+- [x] Migration refusals: a user devcontainer file in `<home>/.devc-sbx/`; a
       `devcontainer.json(c)` in `<home>/.devcontainer/` (Contracts, "Migration")
-- [ ] `.devcontainer/` checks wherever the home's config is read: a real directory, no links, no
+- [x] `.devcontainer/` checks wherever the home's config is read: a real directory, no links, no
       multiply-linked files (Contracts, "The folder")
-- [ ] The home as `--workspace-folder` in both modes, everywhere `localFolder` is computed (`up`,
+- [x] The home as `--workspace-folder` in both modes, everywhere `localFolder` is computed (`up`,
       `build`, `status`), and in the guard context's `folder`
-- [ ] The read-only home mount at `/sbx-home` with the two masks; `/sbx-home` an owned tree
-- [ ] Trust: writable mounts reaching `.devcontainer/` refused; the home mount exempt from the
+- [x] The read-only home mount at `/sbx-home` with the two masks; `/sbx-home` an owned tree
+- [x] Trust: writable mounts reaching `.devcontainer/` refused; the home mount exempt from the
       `.devc-sbx` refusal only as devc-sbx's own masked mount (Contracts, "Trust")
-- [ ] Local Features: the home file's `./x` rewritten; escaping `.devcontainer/` and a global
+- [x] Local Features: the home file's `./x` rewritten; escaping `.devcontainer/` and a global
       file's `./x` refused (Contracts, "Local Features")
-- [ ] Missing-source hint for `${localWorkspaceFolder}` that meant `mount/` (Contracts, "Migration")
-- [ ] Warning (host mode): `initializeCommand` that names something in `mount/`
-- [ ] `applied.json`: `homeMount`; a sandbox built without it is listed under `needs build:`
-- [ ] devc web: the moved `devcontainer.local_folder` label keeps sandboxes sandboxes (Contracts,
+- [x] Missing-source hint for `${localWorkspaceFolder}` that meant `mount/` (Contracts, "Migration")
+- [x] Warning (host mode): `initializeCommand` that names something in `mount/`
+- [x] `applied.json`: `homeMount`; a sandbox built without it is listed under `needs build:`
+- [x] devc web: the moved `devcontainer.local_folder` label keeps sandboxes sandboxes (Contracts,
       "devc web")
-- [ ] `init --host|--volume` writes the starter to `.devcontainer/devc.jsonc`, with commented
+- [x] `init --host|--volume` writes the starter to `.devcontainer/devc.jsonc`, with commented
       examples; `init`'s hints name it
-- [ ] `status` (and `up`'s summary) name `.devcontainer/devc.jsonc` and show the home mount line
-- [ ] Agent note (`sandbox_config.ts`, `CLAUDE_NOTE_PATH`): one line on `/sbx-home`
-- [ ] Docs: `devc-sbx/README.md`, `.plans/design/devc-sbx.md`, `.plans/design/devc-sbx-config.md`
-- [ ] Host checks added to `.plans/devc-sbx-host-tests.md` (Validation, "On a host")
-- [ ] Tests (Validation, "Automated")
+- [x] `status` (and `up`'s summary) name `.devcontainer/devc.jsonc` and show the home mount line
+- [x] Agent note (`sandbox_config.ts`, `CLAUDE_NOTE_PATH`): one line on `/sbx-home`
+- [x] Docs: `devc-sbx/README.md`, `.plans/design/devc-sbx.md`, `.plans/design/devc-sbx-config.md`
+- [x] Host checks added to `.plans/devc-sbx-host-tests.md` (Validation, "On a host")
+- [x] Tests (Validation, "Automated")
 
 ## Existing touchpoints
 
@@ -309,48 +310,108 @@ Nothing new.
 
 ### Automated (here)
 
-- [ ] `deno task test` in `devc-sbx/cli` passes; `deno fmt --check` and `deno lint` clean; devc's
+- [x] `deno task test` in `devc-sbx/cli` passes; `deno fmt --check` and `deno lint` clean; devc's
       web tests pass
-- [ ] Tests: a home with `.devcontainer/devc.jsonc` layers it over the global file; a file in
+- [x] Tests: a home with `.devcontainer/devc.jsonc` layers it over the global file; a file in
       `.devc-sbx/` exits 2 with the move message (and the merge-by-hand one when
       `.devcontainer/` has one); `devcontainer.json` in `.devcontainer/` refused
-- [ ] Tests: `.devcontainer` as a link, as a file, holding a link, holding a hard-linked file:
+- [x] Tests: `.devcontainer` as a link, as a file, holding a link, holding a hard-linked file:
       each refused; an empty `.devcontainer/` is fine
-- [ ] Tests: `--workspace-folder` and the guard's `${localWorkspaceFolder}` are the home in both
+- [x] Tests: `--workspace-folder` and the guard's `${localWorkspaceFolder}` are the home in both
       modes (`up`, `build`, `status`)
-- [ ] Tests: the sandbox layer has the read-only home mount and both masks, in order, in both
+- [x] Tests: the sandbox layer has the read-only home mount and both masks, in order, in both
       modes; a user mount onto `/sbx-home/…` refused
-- [ ] Tests: user mounts of `<home>/.devcontainer` and of a file in it: read-only passes, writable
+- [x] Tests: user mounts of `<home>/.devcontainer` and of a file in it: read-only passes, writable
       refused; a mount of `<home>` refused (read-only too); another recorded home's treated the
       same
-- [ ] Tests: local Feature `./f` in the home file rewritten to the relative path; `./../x`,
+- [x] Tests: local Feature `./f` in the home file rewritten to the relative path; `./../x`,
       `../x`, `/x` and a global `./f` refused with their messages
-- [ ] Tests: the missing-source hint for `${localWorkspaceFolder}/x` when `<home>/mount/x` exists
-- [ ] Tests: the `initializeCommand` warning for `./mount/x.sh` and `${localWorkspaceFolder}/mount/x`
+- [x] Tests: the missing-source hint for `${localWorkspaceFolder}/x` when `<home>/mount/x` exists
+- [x] Tests: the `initializeCommand` warning for `./mount/x.sh` and `${localWorkspaceFolder}/mount/x`
       in host mode; none for `.devcontainer/init.sh`; none in volume mode
-- [ ] Tests: `applied.json` without `homeMount` gives `needs build: home mounted at /sbx-home`
-- [ ] Tests: `init --host` writes `.devcontainer/devc.jsonc` and no `.devc-sbx/devc.jsonc`
-- [ ] Tests: devc web discovery shows a container with `SANDBOX_LABEL` whose `local_folder` is a
+- [x] Tests: `applied.json` without `homeMount` gives `needs build: home mounted at /sbx-home`
+- [x] Tests: `init --host` writes `.devcontainer/devc.jsonc` and no `.devc-sbx/devc.jsonc`
+- [x] Tests: devc web discovery shows a container with `SANDBOX_LABEL` whose `local_folder` is a
       home only as a sandbox; two sandboxes from one home (same `local_folder`) are two sandboxes
-- [ ] A local Feature check against the pinned CLI with `node` (no Docker; a stub `docker` on
+- [x] A local Feature check against the pinned CLI with `node` (no Docker; a stub `docker` on
       `PATH` that exits 0): `read-configuration --workspace-folder <home> --config
       <state>/devcontainer/devcontainer.json --include-features-configuration` resolves the
       rewritten Feature
 
 ### On a host (added to devc-sbx-host-tests.md)
 
-- [ ] A home with `.devcontainer/devc.jsonc` setting `initializeCommand: ".devcontainer/init.sh"`,
-      `postCreateCommand: "/sbx-home/.devcontainer/post-create.sh"` and a local Feature
-      `./my-feature`: all three take effect, the post-create after the `agents` Feature's setup
-- [ ] In the sandbox: `/sbx-home` is read-only (`touch` fails), shows an edit made on the host
-      at once, `/sbx-home/.devc-sbx` and `/sbx-home/mount` are empty and read-only, and
-      `/workspaces` is writable as before (host mode; volume mode with `/host`)
-- [ ] Opening the home folder in VS Code: no "Reopen in Container" offer
-- [ ] An old home: the move message, then `up` works; a sandbox built before this plan shows
-      `needs build: home mounted at /sbx-home`, and `build` fixes it
-- [ ] devc web: a sandbox from a home still shows as a sandbox (not as a devcontainer of the
-      home), and a second sandbox from the same home (`up --name`) shows separately
+- [~] A home with `.devcontainer/devc.jsonc` setting `initializeCommand: ".devcontainer/init.sh"`,
+  `postCreateCommand: "/sbx-home/.devcontainer/post-create.sh"` and a local Feature
+  `./my-feature`: all three take effect, the post-create after the `agents` Feature's setup
+- [~] In the sandbox: `/sbx-home` is read-only (`touch` fails), shows an edit made on the host
+  at once, `/sbx-home/.devc-sbx` and `/sbx-home/mount` are empty and read-only, and
+  `/workspaces` is writable as before (host mode; volume mode with `/host`)
+- [~] Opening the home folder in VS Code: no "Reopen in Container" offer
+- [~] An old home: the move message, then `up` works; a sandbox built before this plan shows
+  `needs build: home mounted at /sbx-home`, and `build` fixes it
+- [~] devc web: a sandbox from a home still shows as a sandbox (not as a devcontainer of the
+  home), and a second sandbox from the same home (`up --name`) shows separately
 
 ## Implementation notes
 
-(Filled in during implementation.)
+- **devc web: the label does not move.** devc-sbx starts the sandbox with `--id-label`s, and the
+  devcontainer CLI (0.88.0, `bg` in its bundle) then labels the container with those alone: a
+  sandbox has no `devcontainer.local_folder` at all, before or after this plan (as
+  devc-sbx-cli's Outcome recorded). So devc web's generic discovery never matched a sandbox, and
+  making the home the workspace folder changes nothing there. Defensively, `devc/web/containers.ts`
+  now leaves out any container carrying `devc-sbx.role` (`SBX_ROLE_LABEL`) from the devcontainer
+  discovery, in `docker ps` (`parseDevcontainerPsLine`: the role is the first column) and in
+  `docker events` (`parseEventLine`). `env_sbx.ts` keys sandboxes by devc-sbx's own `ls --json`
+  (name, home), so two sandboxes from one home were already two environments; a test says so.
+- **The home mount line** (`home: ~/x at /sbx-home (read-only; .devc-sbx and mount hidden)`) is
+  printed by `status` (after the profile notes) and by `up`/`build` when they start a sandbox,
+  not by `up`'s terse "Already up" summary.
+- **The `initializeCommand` warning** is one of the risks, so it prints as
+  `devc.jsonc weakens the sandbox: initializeCommand (runs on your computer, and ./mount/x.sh is in mount/, …)`.
+  Words are split on shell punctuation; `./mountain.sh` and `<home>/mountx/` do not match.
+- **`workspace.target`** may not be, hold or be inside `/sbx-home` (as for `/host`), besides
+  `/sbx-home` being an owned tree for user mounts.
+- **Where the checks run:** `assertHomeDevcontainer` (migration, `devcontainer.json(c)`, the
+  folder checks) runs in `sandboxConfig` (every command reading a home's config) and in
+  `userDevcontainer`. `status` reports it on its `devc.jsonc:` line, as other user-file errors.
+- **`init` on a home whose devcontainer file is still in `.devc-sbx/`** keeps it, writes no new
+  one, and says `Kept … (exists; move it to <home>/.devcontainer/devc.jsonc, …)`.
+- **`empty/`** (`StatePaths.empty`) is made by `start` with mode 0555; anything found in it is
+  exit 1 rather than silently mounted over the home.
+- `WorkspaceSpec.localFolder` was unused and is gone; `volumeWorkspace` no longer takes it.
+- A user mount of `${localWorkspaceFolder}` (volume mode used to point it at the state dir) is now
+  refused because the home holds `.devc-sbx/`; the existing test was changed to say so.
+- Local Feature check against the pinned CLI: with a stub `docker` (exit 0) on `PATH`,
+  `node …/@devcontainers/cli/0.88.0/devcontainer.js read-configuration --workspace-folder <home>
+  --config <state>/devcontainer/devcontainer.json --include-features-configuration` resolved
+  `../../proj/.devcontainer/my-feature` to the home's folder (`type: file-path`).
+
+## Outcome
+
+Built as specified. A sandbox home's user devcontainer file is `<home>/.devcontainer/devc.jsonc`
+(or `devc.json`); one left in `.devc-sbx/`, a `devcontainer.json(c)` in `.devcontainer/`, and a
+`.devcontainer/` that is a link, holds a link or a hard-linked file, or has over 1000 entries are
+exit 2 wherever the home's config is read. The home is the devcontainer CLI's
+`--workspace-folder` in both modes (`up`, `build`, `status`, the guard context), and every
+sandbox mounts it read-only at `/sbx-home` with `.devc-sbx/` and `mount/` masked by the state's
+empty `empty/` folder (devc-sbx's own mounts; `/sbx-home` an owned tree). Writable user mounts
+reaching any known home's `.devcontainer/` are refused, read-only ones pass; the workspace folder
+may not reach one. Local `./x` Features in the home's file are rewritten relative to the state
+dir; escaping ones and any in the global file are refused. A missing bind source in the home that
+exists under `mount/` gets the `${localWorkspaceFolder}` hint; host mode warns about an
+`initializeCommand` naming something in `mount/`. `applied.json` gains `homeMount` (missing:
+`needs build: home mounted at /sbx-home`). `init --host|--volume` writes the commented
+`.devcontainer/devc.jsonc` starter; `status` and a start print the home mount line; the agent
+note mentions `/sbx-home`. devc web leaves `devc-sbx.role` containers out of its devcontainer
+discovery (defensive; see Implementation notes). README and the two design docs updated; host
+checks added to [devc-sbx-host-tests](../devc-sbx-host-tests.md).
+
+Tests: `deno task test` in `devc-sbx/cli`: 296 passed, 0 failed (5 ignored, the gated e2e), with
+the new `tests/home_devcontainer_test.ts` (14 tests) and updated expectations elsewhere;
+`deno fmt --check`, `deno lint` and `deno task check` clean. `deno task test` in `devc`: all
+pass but `docker_exec_single_path_test.ts`, which fails on an ignored, stale
+`devc-core/dist/container.d.ts` build output in this checkout (unrelated). The local Feature
+read-configuration check against the pinned CLI passed (Implementation notes).
+
+Not run (no Docker, no VS Code, no host here): the "On a host" checks, deferred and listed in
+devc-sbx-host-tests.md.

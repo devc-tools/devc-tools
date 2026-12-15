@@ -253,3 +253,17 @@ server (`--live-yolo`, or an updated `devc`):
 - [ ] **Stop sandbox…** runs `devc-sbx down <name>`; it shows as stopped; there is no Remove item
 - [ ] Without `devc-sbx` anywhere: no sandbox kind and no error line; with a `devc-sbx` whose
       JSON `version` is newer: one `devc web:` error line and no sandboxes
+
+## A home's `.devcontainer/` and `/sbx-home` ([devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md))
+
+- [ ] A home with `.devcontainer/devc.jsonc` setting `initializeCommand: ".devcontainer/init.sh"`,
+      `postCreateCommand: "/sbx-home/.devcontainer/post-create.sh"` and a local Feature
+      `./my-feature`: all three take effect, the post-create after the `agents` Feature's setup
+- [ ] In the sandbox: `/sbx-home` is read-only (`touch` fails), shows an edit made on the host
+      at once, `/sbx-home/.devc-sbx` and `/sbx-home/mount` are empty and read-only, and
+      `/workspaces` is writable as before (host mode; volume mode with `/host`)
+- [ ] Opening the home folder in VS Code: no "Reopen in Container" offer
+- [ ] An old home: the move message, then `up` works; a sandbox built before this change shows
+      `needs build: home mounted at /sbx-home`, and `build` fixes it
+- [ ] devc web: a sandbox from a home still shows as a sandbox (not as a devcontainer of the
+      home), and a second sandbox from the same home (`up --name`) shows separately

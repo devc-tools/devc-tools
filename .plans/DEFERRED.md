@@ -2,8 +2,18 @@
 
 # Deferred checks
 
-Every `[~]` item, newest plan first: 314 in 87 plans. Run them, then tick
+Every `[~]` item, newest plan first: 319 in 88 plans. Run them, then tick
 `[x]` in the plan, or waive with `[-] … — waived: reason`.
+
+### [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — 2026-12-15
+
+How to run them: [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md#validation).
+
+- A home with `.devcontainer/devc.jsonc` setting `initializeCommand: ".devcontainer/init.sh"`,
+- In the sandbox: `/sbx-home` is read-only (`touch` fails), shows an edit made on the host
+- Opening the home folder in VS Code: no "Reopen in Container" offer
+- An old home: the move message, then `up` works; a sandbox built before this plan shows
+- devc web: a sandbox from a home still shows as a sandbox (not as a devcontainer of the
 
 ### [bridge-task-add](archived/bridge-task-add.md) — 2026-12-12
 

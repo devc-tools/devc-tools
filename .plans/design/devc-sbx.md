@@ -72,7 +72,9 @@ craft any HTTP request.
    user (the git audit was removed; see Decisions). Volume mode keeps the agent's working files
    off the host; only what it puts in `/host` lands there.
 4. **Nothing the sandbox can write is read as configuration on the host.** Rules and settings live
-   only in `~/.config/devc-sbx/` and recorded homes' `.devc-sbx/`, which no sandbox can reach.
+   only in `~/.config/devc-sbx/`, recorded homes' `.devc-sbx/` (which no sandbox can reach) and
+   their `.devcontainer/` (which a sandbox may see only read-only: devc-sbx reads it, the
+   devcontainer CLI builds local Features from it and `initializeCommand` may run files from it).
    A `.devcontainer/` in `mount/` is never read: its
    `initializeCommand` runs on the host and its `mounts`/`runArgs` could undo the sandbox. No user
    mount may reach the files devc-sbx reads there (or `~/.cache/devc-sbx/`).
@@ -85,8 +87,9 @@ craft any HTTP request.
 ```
 host
  ├─ devc-sbx up [--path P] [--name N] in a home: reads ~/.config/devc-sbx/config.jsonc and
- │    the user devcontainer file (devc.jsonc; guarded), with the home's .devc-sbx/ files
- │    layered over them; nothing a sandbox can write
+ │    the user devcontainer file (devc.jsonc; guarded), with the home's .devc-sbx/config.jsonc
+ │    and .devcontainer/devc.jsonc layered over them; nothing a sandbox can write;
+ │    the home is the devcontainer CLI's --workspace-folder (${localWorkspaceFolder})
  │    writes the resolved policy + credential file, starts the two containers
  │    sandbox config = devc-sbx defaults → user devcontainer → sandbox layer
  │
@@ -96,7 +99,8 @@ host
  │    │    │                        host: the home's mount/ ("host": at its own path),
  │    │    │                          top level rw, git metadata that existed at up frozen
  │    │    │                        volume: devc-sbx-<name>-workspace
- │    │    └─ /host                 volume mode only: the home's mount/, rw, frozen as above
+ │    │    ├─ /host                 volume mode only: the home's mount/, rw, frozen as above
+ │    │    └─ /sbx-home             the home, ro; .devc-sbx/ and mount/ masked by an empty ro dir
  │    └─ proxy container     also on the default bridge network → internet
  │         ├─ github.com / api.github.com / uploads.github.com → MITM, rules, inject
  │         ├─ api.anthropic.com (services.claude set) → MITM, Claude placeholder swapped
@@ -315,7 +319,7 @@ Built by [devc-sbx-homes](../archived/devc-sbx-homes.md) (2026-12-09) and made t
 sandbox by [devc-sbx-home-only](../archived/devc-sbx-home-only.md) (2026-12-10); the contract is
 [devc-sbx-config.md § Sandbox homes](devc-sbx-config.md#sandbox-homes). `devc-sbx init --host`
 or `--volume` (`--path P`, else the current folder) makes a home: `.devc-sbx/config.jsonc` setting
-`workspace.mode`, `.devc-sbx/devc.jsonc` and `mount/`, never overwriting. Bare `up` anywhere
+`workspace.mode`, `.devcontainer/devc.jsonc` and `mount/`, never overwriting. Bare `up` anywhere
 under it makes (or restarts) the sandbox named after it. `mount/` is always mounted, writable and
 frozen: at `workspace.target` in host mode, at `/host` beside a volume workspace in volume mode.
 A home without `config.jsonc`, without `workspace.mode` or without `mount/` is exit 2 pointing
@@ -327,6 +331,17 @@ writable (any recorded home's `mount/`, either mode, or a user bind recorded in
 `workspace.json`) is refused, homes do not nest, and no mount of any sandbox may reach a
 recorded home's `.devc-sbx/`. An unrecorded `.devc-sbx/` inside a mounted folder is ignored, so
 an agent cannot block `up` by making one.
+
+A home's container settings live in `.devcontainer/` ([devc-sbx-home-devcontainer](../archived/devc-sbx-home-devcontainer.md),
+2026-12-15): `devc.jsonc` or `devc.json` (a `devcontainer.json` there is refused; one left in
+`.devc-sbx/` stops every command with the move), and the scripts and local Features it uses. The
+home is the devcontainer CLI's `--workspace-folder` in both modes (`${localWorkspaceFolder}` is
+the home), so `initializeCommand` runs in it; the generated config stays in the state dir
+(`--config`), and a home file's `./x` Feature is rewritten to its path from there. Every sandbox
+mounts the home read-only at `/sbx-home`, with `.devc-sbx/` and `mount/` masked by the state's
+empty `empty/` folder. `.devcontainer/` must be a real directory without links or multiply
+linked files; no sandbox may mount it writable (read-only is fine); `assertFolderClearOfHomes`
+keeps the workspace off it. `applied.json`'s `homeMount` marks sandboxes built with `/sbx-home`.
 
 ## User devcontainer — `~/.config/devc-sbx/devc.jsonc`
 
