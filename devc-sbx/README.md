@@ -114,11 +114,8 @@ this order.
       "allow": ["user.read"], // GitHub API groups naming no repo; see "GitHub API groups"
       "profiles": { // named rule sets repo entries use; see "Profiles" below
         "work": {
-          "push": [
-            { "branch": "*", "force": true },
-            { "branch": "main", "default": true },
-            { "branch": "master", "default": true }
-          ],
+          "push": [{ "branch": "*", "force": true }], // any branch except the default one
+          "pushDefaultBranch": { "branch": "main" }, // the default branch, while named main
           "allow": ["repo.read", "pr.create", "pr.comment"]
         },
         "readonly": { "allow": ["repo.read"] }
@@ -126,11 +123,13 @@ this order.
       "repos": {
         "acme/api": "work", // the profile's rules
         "acme/infra": { "use": "work", "workflows": true }, // the profile, one key replaced
+        "acme/legacy": {
+          "use": "work",
+          "pushDefaultBranch": { "branch": "master" }
+        },
         "your-name/your-repo": {
-          "push": [
-            { "branch": "*", "force": true }, // any branch except the default one
-            { "branch": "main", "default": true } // the default branch needs its own rule
-          ],
+          "push": [{ "branch": "*", "force": true }], // any branch except the default one
+          "pushDefaultBranch": false, // the default: no pushes to the default branch
           "tags": [{ "tag": "v*" }], // create tags; "force"/"delete" to move/remove
           "workflows": false, // true: allow pushing new workflow and local action files
           "allow": ["repo.read", "pr.create", "pr.comment"] // what gh may do; none: no API
@@ -182,10 +181,10 @@ this order.
   - **an object without `"use"`**: the repo's own rules, as above.
 
   A profile cannot use another profile; a profile no repo uses is fine. A name no profile has
-  is refused (`no profile "wrok" (profiles: readonly, work)`). A profile whose push rules have
-  `"default": true` rules for both `main` and `master` covers repos with either default branch.
-  A repo whose default branch is named by none of them gets no pushes to it (fail closed): the
-  refusal says what rule to add. Profiles never reach the proxy: `up` writes each repo's rules
+  is refused (`no profile "wrok" (profiles: readonly, work)`). A profile's `pushDefaultBranch`
+  names one branch: a repo whose default branch is named otherwise gets no pushes to it (fail
+  closed; the refusal says what to set), so give such a repo its own
+  (`{ "use": "work", "pushDefaultBranch": { "branch": "master" } }`). Profiles never reach the proxy: `up` writes each repo's rules
   out in full. `devc-sbx policy github` shows a repo's profile beside it
   (`acme/api (profile work)`), and editing a profile changes every repo that uses it on the next
   `up`.
@@ -208,9 +207,15 @@ this order.
   ones fail either way, and pushes to a repo not listed are always refused. `up` and `status`
   say which applies.
 - **Push rules.** No rules means no pushes. `*` matches any characters, `/` included. A branch
-  with no matching rule is refused. Your repo's default branch (usually `main`) is only matched by
-  a rule naming it with `"default": true`, so `*` never lets the agent push to it. `"force": true`
-  allows rewriting history (a non-fast-forward push); `"delete": true` allows deleting the branch.
+  with no matching rule is refused. `"force": true` allows rewriting history (a non-fast-forward
+  push); `"delete": true` allows deleting the branch. Push rules never match your repo's default
+  branch (usually `main`), so `*` never lets the agent push to it.
+- **The default branch: `pushDefaultBranch`.** `false` (the default) refuses every push to it.
+  `{ "branch": "main" }` allows pushes while the default branch is named `main`; add
+  `"force": true` to allow rewriting it (GitHub never deletes a default branch). It names the
+  branch exactly, so renaming the default branch or switching it to another one takes access
+  away, never adds it: pushes stop until you update the name. The old form, a push rule with
+  `"default": true`, is refused, and the message gives the `pushDefaultBranch` to write instead.
 - **Workflow files.** GitHub runs a pushed commit's own `.github/workflows/` files, and the local
   actions under `.github/actions/` they use, with your repo's secrets, on any branch. So by
   default (`"workflows": false`) a push (branch or tag) is refused when it brings a version of a
@@ -410,7 +415,7 @@ marked (see [Seeing the policy](#seeing-the-policy)).
   reads before nearly every write (it looks the PR up before commenting on it).
 - **A write that changes a ref needs the git rule a push would:**
   - **Merges** (`gh pr merge`, also `--auto`) push to the PR's base branch. They need a `push`
-    rule for the base (`"default": true` for the default branch). With `"workflows": false`, a
+    rule for the base (`pushDefaultBranch` naming it when it is the default branch). With `"workflows": false`, a
     PR that brings new workflow or local action files is refused.
   - **`--delete-branch`** needs a push rule for the branch with `"delete": true`.
   - **Releases:** a release whose tag does not exist yet creates it, so it needs a `tags` rule

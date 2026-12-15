@@ -204,7 +204,15 @@ export function liveChanges(applied: Applied, config: SandboxConfig): string[] {
       out.push(key);
       continue;
     }
-    for (const f of ['push', 'tags', 'workflows', 'allow'] as const) {
+    for (
+      const f of [
+        'push',
+        'pushDefaultBranch',
+        'tags',
+        'workflows',
+        'allow',
+      ] as const
+    ) {
       if (!same(a[f], b[f])) out.push(`${key}.${f}`);
     }
   }

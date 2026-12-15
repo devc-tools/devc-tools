@@ -126,7 +126,8 @@ Deno.test('a full config is kept as written', () => {
         "github": {
           "credential": { "source": { "env": "GH_SBX_TOKEN" } },
           "repos": {
-            "o/r": { "push": [{ "branch": "*", "force": true }, { "branch": "main", "default": true }],
+            "o/r": { "push": [{ "branch": "*", "force": true }],
+                     "pushDefaultBranch": { "branch": "main", "force": true },
                      "tags": [{ "tag": "v*", "delete": true }], "workflows": true },
             "o/other": {},
           },
@@ -137,8 +138,11 @@ Deno.test('a full config is kept as written', () => {
   );
   assertEquals(c.services.github.repos['o/r'].push, [
     { branch: '*', force: true },
-    { branch: 'main', default: true },
   ]);
+  assertEquals(c.services.github.repos['o/r'].pushDefaultBranch, {
+    branch: 'main',
+    force: true,
+  });
   assertEquals(c.services.github.repos['o/r'].workflows, true);
   assertEquals(c.services.github.repos['o/other'], {});
   assertEquals(c.services.github.credential, {
@@ -169,11 +173,11 @@ Deno.test('each config error names its key', () => {
     {
       services: {
         github: {
-          repos: { 'o/r': { push: [{ branch: 'm*', default: true }] } },
+          repos: { 'o/r': { pushDefaultBranch: { branch: 'm*' } } },
         },
       },
     },
-    'push[0].branch',
+    'pushDefaultBranch.branch',
   );
   refuses(
     {
@@ -983,5 +987,58 @@ Deno.test('every group of both catalogs has a description, and only they do', ()
   assertEquals(
     catalogGroups('github').length,
     Object.keys(GITHUB_CATALOG.groups).length,
+  );
+});
+
+Deno.test('pushDefaultBranch: false or { branch, force? }; the old "default" push rule is refused with its rewrite', () => {
+  const repo = (entry: unknown) =>
+    validateConfig({ services: { github: { repos: { 'o/r': entry } } } })
+      .services.github.repos['o/r'];
+  assertEquals(repo({ pushDefaultBranch: false }), {
+    pushDefaultBranch: false,
+  });
+  assertEquals(repo({ pushDefaultBranch: { branch: 'main' } }), {
+    pushDefaultBranch: { branch: 'main' },
+  });
+  assertEquals(
+    repo({ pushDefaultBranch: { branch: 'trunk', force: false } }),
+    { pushDefaultBranch: { branch: 'trunk', force: false } },
+  );
+  const message = (entry: unknown) => {
+    const err = assertThrows(
+      () =>
+        validateConfig({ services: { github: { repos: { 'o/r': entry } } } }),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    return err.message;
+  };
+  // Neither true nor a bare name: the branch is named in an object.
+  for (const v of [true, 'main', [], { force: true }]) {
+    assertStringIncludes(
+      message({ pushDefaultBranch: v }),
+      'pushDefaultBranch',
+    );
+  }
+  assertStringIncludes(
+    message({ pushDefaultBranch: { branch: 'main', delete: true } }),
+    'pushDefaultBranch.delete: unknown key',
+  );
+  assertStringIncludes(
+    message({ pushDefaultBranch: { branch: 'main', force: 'yes' } }),
+    'pushDefaultBranch.force',
+  );
+  // The old form: no silent migration, the message gives the replacement.
+  assertStringIncludes(
+    message({ push: [{ branch: '*' }, { branch: 'main', default: true }] }),
+    'push[1].default: "default" is no longer a push rule setting; the default branch has its own key: replace this rule with "pushDefaultBranch": {"branch":"main"}',
+  );
+  assertStringIncludes(
+    message({ push: [{ branch: 'main', default: true, force: true }] }),
+    '"pushDefaultBranch": {"branch":"main","force":true}',
+  );
+  assertStringIncludes(
+    message({ push: [{ branch: '*', default: false }] }),
+    'push[0].default: "default" is no longer a push rule setting; remove it',
   );
 });

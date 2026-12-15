@@ -173,7 +173,7 @@ func Decide(repo *Repo, cmds []Command, c Checker) []RefVerdict {
 		case rule == nil && b != def && strings.EqualFold(b, def):
 			refuse("%s differs from the default branch %s of %s only in case", b, def, repo.Label())
 		case rule == nil && b == def:
-			refuse("%s is the default branch of %s; a rule needs \"default\": true", b, repo.Label())
+			refuse("%s is the default branch of %s; allowing it needs \"pushDefaultBranch\": {\"branch\": \"%s\"}", b, repo.Label(), b)
 		case rule == nil:
 			refuse("no push rule for %s in %s", b, repo.Label())
 		case v.Kind == KindCreate:

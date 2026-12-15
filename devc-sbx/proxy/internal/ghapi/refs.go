@@ -207,7 +207,7 @@ func (d *decider) checkMerge(repo *policy.Repo, prID, expected string) string {
 	case rule == nil && pr.Base != def && strings.EqualFold(pr.Base, def):
 		return fmt.Sprintf("%s differs from the default branch %s of %s only in case", pr.Base, def, repo.Label())
 	case rule == nil && pr.Base == def:
-		return fmt.Sprintf("merging #%d pushes to %s, the default branch of %s; a push rule needs \"default\": true", pr.Number, pr.Base, repo.Label())
+		return fmt.Sprintf("merging #%d pushes to %s, the default branch of %s; allowing it needs \"pushDefaultBranch\": {\"branch\": \"%s\"}", pr.Number, pr.Base, repo.Label(), pr.Base)
 	case rule == nil:
 		return fmt.Sprintf("merging #%d pushes to %s: no push rule for %s in %s", pr.Number, pr.Base, pr.Base, repo.Label())
 	}

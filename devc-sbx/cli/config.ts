@@ -29,11 +29,20 @@ import {
   SERVICE_NAME_RE,
 } from './services.ts';
 
+/** A push rule. Never matches the repo's default branch: that is {@link DefaultBranchRule}'s. */
 export interface BranchRule {
   branch: string;
-  default?: boolean;
   force?: boolean;
   delete?: boolean;
+}
+
+/**
+ * `pushDefaultBranch`: pushes to the repo's default branch, allowed only while it is named
+ * `branch` (a rename or switch of the default branch removes access, never adds it).
+ */
+export interface DefaultBranchRule {
+  branch: string;
+  force?: boolean;
 }
 
 export interface TagRule {
@@ -44,6 +53,8 @@ export interface TagRule {
 
 export interface RepoEntry {
   push?: BranchRule[];
+  /** Pushes to the default branch; `false` (the default when absent): none. */
+  pushDefaultBranch?: DefaultBranchRule | false;
   tags?: TagRule[];
   /** Allow pushes that bring new versions of `.github/workflows` or `.github/actions` files. */
   workflows?: boolean;
@@ -370,7 +381,13 @@ function pattern(v: unknown, key: string): string {
 }
 
 /** The keys a repo entry (and a profile) may set. */
-const REPO_KEYS = ['push', 'tags', 'workflows', 'allow'] as const;
+const REPO_KEYS = [
+  'push',
+  'pushDefaultBranch',
+  'tags',
+  'workflows',
+  'allow',
+] as const;
 
 function readRepo(v: unknown, key: string): RepoEntry {
   const o = obj(v, key);
@@ -385,20 +402,34 @@ function readRepo(v: unknown, key: string): RepoEntry {
     entry.push = arr(o.push, `${key}.push`).map((r, i) => {
       const k = `${key}.push[${i}]`;
       const rule = obj(r, k);
-      onlyKeys(rule, ['branch', 'default', 'force', 'delete'], k);
+      if (rule.default !== undefined) {
+        // No silent migration: the default branch moved to its own key.
+        fail(
+          `${k}.default`,
+          rule.default === true
+            ? `"default" is no longer a push rule setting; the default branch has its own key: replace this rule with "pushDefaultBranch": ${
+              JSON.stringify({
+                branch: rule.branch,
+                ...(rule.force === true ? { force: true } : {}),
+              })
+            } on the repo or profile`
+            : '"default" is no longer a push rule setting; remove it (push rules never match the default branch; see "pushDefaultBranch")',
+        );
+      }
+      onlyKeys(rule, ['branch', 'force', 'delete'], k);
       const out: BranchRule = { branch: pattern(rule.branch, `${k}.branch`) };
-      for (const f of ['default', 'force', 'delete'] as const) {
+      for (const f of ['force', 'delete'] as const) {
         const b = bool(rule[f], `${k}.${f}`);
         if (b !== undefined) out[f] = b;
       }
-      if (out.default === true && out.branch.includes('*')) {
-        fail(
-          `${k}.branch`,
-          'a "default": true rule must name the default branch exactly (no *)',
-        );
-      }
       return out;
     });
+  }
+  if (o.pushDefaultBranch !== undefined) {
+    entry.pushDefaultBranch = readDefaultBranch(
+      o.pushDefaultBranch,
+      `${key}.pushDefaultBranch`,
+    );
   }
   if (o.tags !== undefined) {
     entry.tags = arr(o.tags, `${key}.tags`).map((r, i) => {
@@ -414,6 +445,26 @@ function readRepo(v: unknown, key: string): RepoEntry {
     });
   }
   return entry;
+}
+
+/** `pushDefaultBranch`: `false`, or `{ "branch": <exact name>, "force"?: boolean }`. */
+function readDefaultBranch(v: unknown, key: string): DefaultBranchRule | false {
+  if (v === false) return false;
+  if (!isObj(v)) {
+    fail(
+      key,
+      'must be false or { "branch": "<the default branch>" } (optionally with "force": true)',
+    );
+  }
+  onlyKeys(v, ['branch', 'force'], key);
+  const branch = pattern(v.branch, `${key}.branch`);
+  if (branch.includes('*')) {
+    fail(`${key}.branch`, 'names the default branch exactly (no *)');
+  }
+  const out: DefaultBranchRule = { branch };
+  const force = bool(v.force, `${key}.force`);
+  if (force !== undefined) out.force = force;
+  return out;
 }
 
 /**
@@ -1208,16 +1259,14 @@ export const STARTER_CONFIG =
       // "allow": ["user.read"],
       // Named rule sets for many repos: a repo entry names one ("acme/api": "work") or uses
       // one with its own keys replacing the profile's ({ "use": "work", "workflows": true }).
-      // A profile takes the keys a repo entry does (push, tags, workflows, allow; below).
+      // A profile takes the keys a repo entry does (push, pushDefaultBranch, tags, workflows,
+      // allow; below).
       // "profiles": {
       //   "work": {
-      //     // A default rule for each name a default branch may have: a push to a repo's
-      //     // default branch is refused unless a "default": true rule names it.
-      //     "push": [
-      //       { "branch": "*", "force": true },
-      //       { "branch": "main", "default": true },
-      //       { "branch": "master", "default": true }
-      //     ],
+      //     "push": [{ "branch": "*", "force": true }],
+      //     // A repo whose default branch is master: { "use": "work", "pushDefaultBranch":
+      //     // { "branch": "master" } }.
+      //     "pushDefaultBranch": { "branch": "main" },
       //     "allow": ["repo.read", "pr.create", "pr.comment"]
       //   },
       //   "readonly": { "allow": ["repo.read"] }
@@ -1229,14 +1278,13 @@ export const STARTER_CONFIG =
       "repos": {
         // "your-name/work-repo": "work",
         // "your-name/your-repo": {
-        //   // Push rules. No rules: fetch only, no pushes.
-        //   // "*" matches every branch except the default branch, which needs its own
-        //   // rule with "default": true. "force" allows non-fast-forward pushes, "delete"
-        //   // allows deleting the branch.
-        //   "push": [
-        //     { "branch": "*", "force": true },
-        //     { "branch": "main", "default": true }
-        //   ],
+        //   // Push rules for every branch but the default one. No rules: fetch only, no
+        //   // pushes. "force" allows non-fast-forward pushes, "delete" deleting the branch.
+        //   "push": [{ "branch": "*", "force": true }],
+        //   // Pushes to the default branch: false (the default) refuses them. { "branch":
+        //   // "main" } allows them while the default branch is named main, so a rename or a
+        //   // switch to another branch takes access away; "force": true allows rewriting it.
+        //   "pushDefaultBranch": false,
         //   // Tag rules: creating is allowed; "force" allows moving, "delete" removing.
         //   "tags": [{ "tag": "v*" }],
         //   // A push that brings a new version of anything under .github/workflows or

@@ -12,6 +12,7 @@ import {
   PLACEHOLDER_RE,
   policyProblems,
   policySummary,
+  repoText,
   resolvePolicy,
 } from '../policy.ts';
 
@@ -66,10 +67,8 @@ Deno.test('resolution fills every default and validates', () => {
         allow: ['user.read'],
         repos: {
           'o/r': {
-            push: [{ branch: '*', force: true }, {
-              branch: 'main',
-              default: true,
-            }],
+            push: [{ branch: '*', force: true }],
+            pushDefaultBranch: { branch: 'main' },
             tags: [{ tag: 'v*' }],
             workflows: true,
             allow: ['repo.read', 'pr.merge'],
@@ -329,4 +328,39 @@ Deno.test('policySummary: repos fetch only or with their rules; none listed', ()
       'acme/web: fetch only',
     ],
   );
+});
+
+Deno.test('pushDefaultBranch becomes the proxy\'s "default": true rule; false and absent add none', () => {
+  const policy = resolvePolicy(
+    validateConfig({
+      services: {
+        github: {
+          repos: {
+            'o/main': {
+              push: [{ branch: '*' }],
+              pushDefaultBranch: { branch: 'main', force: true },
+            },
+            'o/none': { push: [{ branch: '*' }], pushDefaultBranch: false },
+            'o/absent': { push: [{ branch: '*' }] },
+          },
+        },
+      },
+    }),
+    generatePlaceholder(),
+  );
+  const repos = policy.github.repos;
+  assertEquals(repos['o/main'].push, [
+    { branch: '*', default: false, force: false, delete: false },
+    { branch: 'main', default: true, force: true, delete: false },
+  ]);
+  assertEquals(repos['o/none'].push, repos['o/absent'].push);
+  assertEquals(repos['o/none'].push, [
+    { branch: '*', default: false, force: false, delete: false },
+  ]);
+  assertEquals(policyProblems(policy), []);
+  assertEquals(
+    repoText(repos['o/main']),
+    'fetch; push *; push default branch main (force)',
+  );
+  assertEquals(repoText(repos['o/none']), 'fetch; push *');
 });

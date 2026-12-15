@@ -999,7 +999,7 @@
         }
       },
       "want": "refuse",
-      "reason_prefix": "merging #2 pushes to main, the default branch of o/r; a push rule needs \"default\": true"
+      "reason_prefix": "merging #2 pushes to main, the default branch of o/r; allowing it needs \"pushDefaultBranch\": {\"branch\": \"main\"}"
     },
     {
       "name": "a merge bringing a workflow file, workflows false",

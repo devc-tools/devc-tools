@@ -92,7 +92,7 @@ with `push` rules and `"allow": ["repo.read", …]`.
       without it
 - [ ] `gh pr create`, `gh pr comment`: work with `pr.create`, `pr.comment`
 - [ ] `gh pr merge`: refused until `pr.merge` is listed **and** a push rule covers the base
-      (`{ "branch": "main", "default": true }` for the default branch)
+      (`"pushDefaultBranch": { "branch": "main" }` for the default branch)
 - [ ] `gh pr merge --delete-branch`: refused without a rule matching the head branch with
       `"delete": true`
 - [ ] A PR that adds a file under `.github/workflows/`, `workflows: false`: `gh pr merge` refused

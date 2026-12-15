@@ -4680,7 +4680,7 @@ Deno.test("status: the doc's volume sandbox, running, with config changed, needs
         services: {
           github: {
             repos: {
-              'acme/api': { push: [{ branch: 'main', default: true }] },
+              'acme/api': { pushDefaultBranch: { branch: 'main' } },
             },
           },
         },
@@ -4717,10 +4717,11 @@ Deno.test("status: the doc's volume sandbox, running, with config changed, needs
       '    this machine and local network: refused',
       '  config changed:',
       '    services.github.repos."acme/api".push',
+      '    services.github.repos."acme/api".pushDefaultBranch',
       '  needs build:',
       '    workspace.target is /work in config.jsonc; the sandbox has /workspaces',
       '',
-      '  devc-sbx up           apply the policy change and add it to Herdr',
+      '  devc-sbx up           apply the policy changes and add it to Herdr',
       '  devc-sbx build        rebuild with all changes',
     ]);
     assertEquals(runner.find('gh'), []);
@@ -4991,7 +4992,7 @@ Deno.test('policy: a running proxy prints its own rules (docker exec); every con
       text,
       [
         'github · github.com (git) · token: command gh auth token',
-        '  acme/api     fetch · push main (default), feature/* (force) · tags v* · workflows refused',
+        '  acme/api     fetch · push main (default branch), feature/* (force) · tags v* · workflows refused',
         '  acme/web     fetch · no push',
         '  web pages    the listed repos, without the token',
         '  other repos  refused',

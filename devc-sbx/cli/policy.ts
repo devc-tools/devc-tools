@@ -98,12 +98,23 @@ export function resolvePolicy(
   for (const [name, entry] of Object.entries(config.services.github.repos)) {
     repos[name] = {
       read: true,
-      push: (entry.push ?? []).map((r) => ({
-        branch: r.branch,
-        default: r.default ?? false,
-        force: r.force ?? false,
-        delete: r.delete ?? false,
-      })),
+      // pushDefaultBranch becomes the proxy's "default": true rule (policy.json is unchanged).
+      push: [
+        ...(entry.push ?? []).map((r) => ({
+          branch: r.branch,
+          default: false,
+          force: r.force ?? false,
+          delete: r.delete ?? false,
+        })),
+        ...(entry.pushDefaultBranch
+          ? [{
+            branch: entry.pushDefaultBranch.branch,
+            default: true,
+            force: entry.pushDefaultBranch.force ?? false,
+            delete: false,
+          }]
+          : []),
+      ],
       tags: (entry.tags ?? []).map((r) => ({
         tag: r.tag,
         force: r.force ?? false,
@@ -321,8 +332,12 @@ export function repoText(r: PolicyRepo): string {
   const parts = ['fetch'];
   if (r.push.length === 0 && r.tags.length === 0) parts[0] = 'fetch only';
   else {
-    if (r.push.length > 0) {
-      parts.push(`push ${r.push.map((p) => p.branch).join(', ')}`);
+    const others = r.push.filter((p) => !p.default);
+    if (others.length > 0) {
+      parts.push(`push ${others.map((p) => p.branch).join(', ')}`);
+    }
+    for (const d of r.push.filter((p) => p.default)) {
+      parts.push(`push default branch ${d.branch}${d.force ? ' (force)' : ''}`);
     }
     if (r.tags.length > 0) {
       parts.push(`tags ${r.tags.map((t) => t.tag).join(', ')}`);

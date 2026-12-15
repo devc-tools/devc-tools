@@ -257,7 +257,7 @@ Other refusals on github.com are HTTP 403 with a `text/plain` body `devc-sbx: <r
 api.github.com and uploads.github.com every refusal is HTTP 403 with
 `Content-Type: application/json` and GitHub's own error shape,
 `{"message":"devc-sbx: <reason>"}`, which `gh` prints (`devc-sbx: merging #2 pushes to main,
-the default branch of o/r; a push rule needs "default": true`).
+the default branch of o/r; allowing it needs "pushDefaultBranch": {"branch": "main"}`).
 
 ### Log
 

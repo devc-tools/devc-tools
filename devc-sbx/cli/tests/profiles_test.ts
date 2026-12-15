@@ -15,11 +15,8 @@ import { SandboxError } from '../errors.ts';
 const PLACEHOLDER = 'devcsbx_' + 'A'.repeat(40);
 
 const WORK = {
-  push: [
-    { branch: '*', force: true },
-    { branch: 'main', default: true },
-    { branch: 'master', default: true },
-  ],
+  push: [{ branch: '*', force: true }],
+  pushDefaultBranch: { branch: 'main' },
   allow: ['repo.read', 'pr.create', 'pr.comment'],
 };
 
@@ -62,6 +59,7 @@ Deno.test('a repo entry: a profile name, an object with use and overrides, or a 
   // An override replaces the profile's key; lists are never concatenated.
   assertEquals(repos['acme/docs'], {
     push: WORK.push,
+    pushDefaultBranch: WORK.pushDefaultBranch,
     allow: ['repo.read'],
     profile: 'work',
     allowFrom: 'repo',
@@ -71,7 +69,7 @@ Deno.test('a repo entry: a profile name, an object with use and overrides, or a 
   assertEquals(Object.keys(c.services.github.profiles), ['work', 'readonly']);
   // An entry gets its own copy: the profile is not shared.
   repos['acme/api'].push!.push({ branch: 'x' });
-  assertEquals(c.services.github.profiles.work.push!.length, 3);
+  assertEquals(c.services.github.profiles.work.push!.length, 1);
   // A profile no repo uses is valid.
   validateConfig(github({ profiles: { spare: {} } }));
 });
@@ -166,6 +164,14 @@ Deno.test('liveChanges: an older applied.json (no profiles, no profile) is not a
     'services.github.repos."acme/api".allow',
     'services.github.repos."acme/web"',
   ]);
+  // A pushDefaultBranch change alone is a live change too.
+  const locked = validateConfig(github({
+    profiles: { work: WORK },
+    repos: { 'acme/api': { use: 'work', pushDefaultBranch: false } },
+  }));
+  assertEquals(liveChanges({ ...applied, config: now }, locked), [
+    'services.github.repos."acme/api".pushDefaultBranch',
+  ]);
 });
 
 function group(name: string): RulesetGroup {
@@ -242,4 +248,19 @@ Deno.test('the policy view: each repo its profile, each group the key that turns
     plain.services[0].repos![0].groups[0].config,
     'services.github.repos."acme/api".allow',
   );
+});
+
+Deno.test('pushDefaultBranch in a profile: a repo entry replaces it, with another branch or false', () => {
+  const repos = validateConfig(github({
+    profiles: { work: WORK },
+    repos: {
+      'acme/api': 'work',
+      'acme/legacy': { use: 'work', pushDefaultBranch: { branch: 'master' } },
+      'acme/locked': { use: 'work', pushDefaultBranch: false },
+    },
+  })).services.github.repos;
+  assertEquals(repos['acme/api'].pushDefaultBranch, { branch: 'main' });
+  assertEquals(repos['acme/legacy'].pushDefaultBranch, { branch: 'master' });
+  assertEquals(repos['acme/locked'].pushDefaultBranch, false);
+  assertEquals(repos['acme/locked'].push, WORK.push);
 });

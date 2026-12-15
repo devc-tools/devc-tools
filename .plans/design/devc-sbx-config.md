@@ -43,10 +43,8 @@ Principles:
       "allow": ["user.read"],
       "repos": {
         "owner/repo": {
-          "push": [
-            { "branch": "*", "force": true },
-            { "branch": "main", "default": true }
-          ],
+          "push": [{ "branch": "*", "force": true }],
+          "pushDefaultBranch": { "branch": "main" },
           "tags": [{ "tag": "v*" }],
           "workflows": false,
           "allow": ["repo.read", "pr.create", "pr.comment"]
@@ -208,9 +206,12 @@ credential, where a service has more than one, is detected from the value (see `
   listed repos: reaches every repo the token sees). Default none.
 - `repos`: the repos the sandbox may use, `"owner/repo": { … }`. A listed repo can be fetched
   with your credential. Per repo:
-  - `push`: rules; none means no pushes. `{ "branch": "<glob>", "force"?, "delete"? }`. `"*"`
-    matches every branch except the default branch, which needs a rule naming it with
-    `"default": true`. `force` allows non-fast-forward pushes, `delete` deleting the branch.
+  - `push`: rules; none means no pushes. `{ "branch": "<glob>", "force"?, "delete"? }`. Never
+    matches the default branch. `force` allows non-fast-forward pushes, `delete` deleting the
+    branch. A rule with `"default"` is refused, its message giving the `pushDefaultBranch`.
+  - `pushDefaultBranch`: `false` (the default; no pushes to the default branch) or
+    `{ "branch": "<exact name>", "force"? }`: pushes allowed only while the default branch has
+    that name. `up` writes it to `policy.json` as the proxy's `"default": true` push rule.
   - `tags`: `{ "tag": "<glob>", "force"?, "delete"? }`; creating is allowed by a matching rule,
     `force` moving, `delete` removing.
   - `workflows`: `false` (default) refuses a push bringing a new version of anything under

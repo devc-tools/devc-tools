@@ -146,7 +146,8 @@ host
   archive was already downloadable and refusing only blocked `git clone`. The CLI derives the
   policy's `github.unlisted` (`"anonymous"` / `"refuse"`) from `egress.allow`.
 - **Push rules per repo.** No rules → no pushes. `*` matches every branch but the default; the
-  default branch needs a rule naming it with `"default": true`. Force and delete are per rule.
+  default branch has its own key, `pushDefaultBranch` (`false`, or `{ "branch", "force"? }`
+  naming it exactly, so a rename takes access away). Force and delete are per rule.
   Tags have rules of their own, with the same `force` (move) and `delete` switches.
 - **Workflow files per repo** (devc-sbx-push-workflows): `"workflows": false` (the default)
   refuses a push that brings a new version of anything under `.github/workflows/` or
@@ -292,10 +293,8 @@ where this section differs. Built in full (`services.claude` by devc-sbx-claude-
       "credential": { "source": { "command": ["gh", "auth", "token"] } }, // default
       "repos": {
         "emeraldwalk/devc-tools": {
-          "push": [
-            { "branch": "*", "force": true },
-            { "branch": "main", "default": true }
-          ],
+          "push": [{ "branch": "*", "force": true }],
+          "pushDefaultBranch": { "branch": "main" },
           "tags": [{ "tag": "v*" }], // create only; "force"/"delete" allow moving/removing
           "workflows": false // default; true allows new .github/workflows|actions files
         },

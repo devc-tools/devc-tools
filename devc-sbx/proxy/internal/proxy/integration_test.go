@@ -500,7 +500,7 @@ func TestGitThroughProxy(t *testing.T) {
 	pushFails("devc-sbx: the rule for feat does not allow delete", "origin", ":feat")
 	h.git(work, "checkout", "--quiet", "main")
 	commit("on main")
-	pushFails(`devc-sbx: main is the default branch of o/r; a rule needs "default": true`, "origin", "main")
+	pushFails(`devc-sbx: main is the default branch of o/r; allowing it needs "pushDefaultBranch": {"branch": "main"}`, "origin", "main")
 	h.git(work, "tag", "v1")
 	pushFails("devc-sbx: no tag rule for v1 in o/r", "origin", "v1")
 	// All or nothing: the allowed ref is not pushed either.

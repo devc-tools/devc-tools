@@ -313,7 +313,8 @@ Deno.test('loadSandboxConfig: no global file with a home config is the defaults 
 
 Deno.test('profiles: a home uses a global profile; a profile is replaced whole; a name missing only after the merge names both files', async () => {
   const work = {
-    push: [{ branch: '*' }, { branch: 'main', default: true }],
+    push: [{ branch: '*' }],
+    pushDefaultBranch: { branch: 'main' },
     allow: ['repo.read'],
   };
   await withTemp(async (t) => {

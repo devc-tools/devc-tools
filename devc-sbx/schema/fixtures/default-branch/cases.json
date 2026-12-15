@@ -15,7 +15,7 @@
       {
         "ref": "refs/heads/main",
         "verdict": "refuse",
-        "reason_prefix": "devc-sbx: main is the default branch of o/r; a rule needs \"default\": true"
+        "reason_prefix": "devc-sbx: main is the default branch of o/r; allowing it needs \"pushDefaultBranch\": {\"branch\": \"main\"}"
       }
     ]
   },
@@ -35,7 +35,7 @@
       {
         "ref": "refs/heads/dev",
         "verdict": "refuse",
-        "reason_prefix": "devc-sbx: dev is the default branch of o/r; a rule needs \"default\": true"
+        "reason_prefix": "devc-sbx: dev is the default branch of o/r; allowing it needs \"pushDefaultBranch\": {\"branch\": \"dev\"}"
       }
     ]
   },

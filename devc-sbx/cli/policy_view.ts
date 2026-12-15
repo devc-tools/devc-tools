@@ -261,7 +261,7 @@ function pushText(git: RulesetGit): string {
   const flags = (r: { force: boolean; delete: boolean; default?: boolean }) => {
     const f = (['default', 'force', 'delete'] as const).filter((k) =>
       (r as Record<string, boolean | undefined>)[k] === true
-    );
+    ).map((k) => k === 'default' ? 'default branch' : k);
     return f.length === 0 ? '' : ` (${f.join(', ')})`;
   };
   const parts = ['fetch'];
