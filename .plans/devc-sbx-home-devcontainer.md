@@ -251,7 +251,11 @@ inside `<home>/mount/`:
 do with a sandbox container's label, and make sure a sandbox is still shown and acted on only as
 a sandbox (by `SANDBOX_LABEL`), never as a devcontainer of its home folder: if the generic
 discovery would now match it to the home, exclude containers carrying `SANDBOX_LABEL` there.
-Record the finding under Implementation notes. The new `/sbx-home` mount must not change how
+Record the finding under Implementation notes. A home may have more than one sandbox
+(`up --name NAME` in it), so several containers now share one `local_folder` value: the
+devcontainer CLI is unaffected (devc-sbx passes `--id-label`, and each sandbox's `--config` is its
+own state file), but nothing in devc web or devc-core may assume one container per
+`local_folder` for sandboxes. The new `/sbx-home` mount must not change how
 `env_sbx.ts` maps repos: they are under the workspace mounts, not `/sbx-home` (whose `mount/` is
 masked).
 
@@ -327,7 +331,7 @@ Nothing new.
 - [ ] Tests: `applied.json` without `homeMount` gives `needs build: home mounted at /sbx-home`
 - [ ] Tests: `init --host` writes `.devcontainer/devc.jsonc` and no `.devc-sbx/devc.jsonc`
 - [ ] Tests: devc web discovery shows a container with `SANDBOX_LABEL` whose `local_folder` is a
-      home only as a sandbox
+      home only as a sandbox; two sandboxes from one home (same `local_folder`) are two sandboxes
 - [ ] A local Feature check against the pinned CLI with `node` (no Docker; a stub `docker` on
       `PATH` that exits 0): `read-configuration --workspace-folder <home> --config
       <state>/devcontainer/devcontainer.json --include-features-configuration` resolves the
@@ -344,7 +348,8 @@ Nothing new.
 - [ ] Opening the home folder in VS Code: no "Reopen in Container" offer
 - [ ] An old home: the move message, then `up` works; a sandbox built before this plan shows
       `needs build: home mounted at /sbx-home`, and `build` fixes it
-- [ ] devc web: a sandbox from a home still shows as a sandbox (not as a devcontainer of the home)
+- [ ] devc web: a sandbox from a home still shows as a sandbox (not as a devcontainer of the
+      home), and a second sandbox from the same home (`up --name`) shows separately
 
 ## Implementation notes
 
