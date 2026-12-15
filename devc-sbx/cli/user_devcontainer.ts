@@ -13,7 +13,15 @@ import { substituteVars } from '@devc-tools/core/default_config.ts';
 import { resolvePosix } from '@devc-tools/core/posix.ts';
 import { SandboxError, usageError } from './errors.ts';
 import { containerPathFor, type FolderPlan, isWithin } from './folder.ts';
-import { cacheRoot, CONFIG_DIR_READ_NAMES, configDir } from './paths.ts';
+import {
+  cacheRoot,
+  CONFIG_DIR_READ_NAMES,
+  configDir,
+  HOME_MOUNT_DIR,
+  homeDevcontainerDir,
+  homeMountDir,
+  SANDBOX_HOME_TARGET,
+} from './paths.ts';
 import { HOST_FOLDER_TARGET } from './config.ts';
 
 type Obj = Record<string, unknown>;
@@ -110,10 +118,7 @@ export function riskWarning(
 /** What the guards compare against: the host's devc-sbx dirs and the sandbox layer's targets. */
 export interface GuardContext {
   home: string;
-  /**
-   * `${localWorkspaceFolder}`: a host sandbox's folder, or a volume sandbox's state
-   * `devcontainer/` dir (under `~/.cache/devc-sbx/`, so a user mount of it is refused).
-   */
+  /** `${localWorkspaceFolder}`: the sandbox's home, in both modes. */
   folder: string;
   /**
    * The folder's path in the sandbox: `${containerWorkspaceFolder}`. The folder itself without
@@ -129,6 +134,11 @@ export interface GuardContext {
    * read-only included. Absent: none.
    */
   homeConfigDirs?: readonly string[];
+  /**
+   * Known sandbox homes' `.devcontainer/` dirs (`home.ts`): no writable mount source may be,
+   * hold, or be inside one; read-only ones pass. Absent: none.
+   */
+  homeDevcontainerDirs?: readonly string[];
 }
 
 /**
@@ -148,6 +158,7 @@ export function ownedTargetsFor(
     '/etc/claude-code',
     '/run/devc-sbx',
     HOST_FOLDER_TARGET,
+    SANDBOX_HOME_TARGET,
   ]);
   if (volumeTarget !== null) {
     ownedTargets.add(volumeTarget);
@@ -543,6 +554,8 @@ function checkSource(
   forms: string[],
   ownDirs: string[][],
   homeConfigDirs: readonly string[] = [],
+  homeDevcontainerDirs: readonly string[] = [],
+  readonly = false,
 ): void {
   const [configDirs, cacheDirs] = ownDirs;
   for (const p of forms) {
@@ -552,6 +565,16 @@ function checkSource(
           setting,
           `the source ${p} reaches ${c}, a sandbox home's config, which the sandbox must never reach`,
         );
+      }
+    }
+    if (!readonly) {
+      for (const c of homeDevcontainerDirs) {
+        if (isWithin(p, c) || isWithin(c, p)) {
+          r.refuse(
+            setting,
+            `the source ${p} reaches ${c}, a sandbox home's container settings, which a sandbox may mount only read-only`,
+          );
+        }
       }
     }
     for (const c of [...configDirs, ...cacheDirs]) {
@@ -693,6 +716,8 @@ async function guardMounts(
         real === null || real === p ? [p] : [p, real],
         ownDirs,
         ctx.homeConfigDirs,
+        ctx.homeDevcontainerDirs,
+        readonly,
       );
       if (repos.mode === 'refuse' && !readonly) {
         const touch = await gitRepoTouched(real ?? p);
@@ -947,20 +972,160 @@ export async function guardUserLayer(
   return result;
 }
 
-/** The bind sources that do not exist: exit 2, naming the first. devc-sbx creates none. */
+/**
+ * The bind sources that do not exist: exit 2, naming the first. devc-sbx creates none. With
+ * `sandboxHome`, a missing source in the home that exists under its `mount/` gets a hint:
+ * `${localWorkspaceFolder}` meant `mount/` in host mode before it became the home.
+ */
 export async function assertBindSourcesExist(
   where: string,
   binds: GuardResult['binds'],
+  sandboxHome: string | null = null,
 ): Promise<void> {
-  for (const b of binds) {
+  const exists = async (p: string) => {
     try {
-      await Deno.stat(b.path);
+      await Deno.stat(p);
+      return true;
     } catch {
+      return false;
+    }
+  };
+  for (const b of binds) {
+    if (await exists(b.path)) continue;
+    let hint = '';
+    if (
+      sandboxHome !== null && b.path.startsWith(`${sandboxHome}/`) &&
+      !isWithin(homeMountDir(sandboxHome), b.path)
+    ) {
+      const rest = b.path.slice(sandboxHome.length + 1);
+      if (await exists(`${homeMountDir(sandboxHome)}/${rest}`)) {
+        hint =
+          ` (\${localWorkspaceFolder} is now the home; write \${localWorkspaceFolder}/${HOME_MOUNT_DIR}/${rest})`;
+      }
+    }
+    throw usageError(
+      `${where}: the mount source ${b.path} does not exist; create it (mkdir -p ${b.path})${hint}`,
+    );
+  }
+}
+
+/**
+ * Rewrites local Features (`./x` keys) in a sandbox home's user file (`layer`, read from
+ * `where`): each becomes the path from `devcontainerDir` (the state dir the written config is in)
+ * to `<home>/.devcontainer/x`, options kept. A local Feature that is not inside
+ * `<home>/.devcontainer/`, or written as `../x` or `/x`, is exit 2. Returns a new layer.
+ */
+export function rewriteHomeLocalFeatures(
+  layer: ConfigObject,
+  where: string,
+  sandboxHome: string,
+  devcontainerDir: string,
+): ConfigObject {
+  const features = layer.features;
+  if (!isObj(features)) return layer;
+  const dir = homeDevcontainerDir(sandboxHome);
+  const out: Obj = {};
+  for (const [key, options] of Object.entries(features)) {
+    refuseNonLocalPath(key, where);
+    if (!key.startsWith('./')) {
+      out[key] = options;
+      continue;
+    }
+    const resolved = resolvePosix(dir, key);
+    if (resolved === dir || !isWithin(dir, resolved)) {
       throw usageError(
-        `${where}: the mount source ${b.path} does not exist; create it (mkdir -p ${b.path})`,
+        `${where}: features."${key}": a local Feature must be inside ${dir}/`,
+      );
+    }
+    out[relativePosix(devcontainerDir, resolved)] = options;
+  }
+  return { ...layer, features: out };
+}
+
+/**
+ * Refuses (exit 2) local Features in the global user file (`where`): it has no `.devcontainer/`
+ * for them to live in.
+ */
+export function refuseGlobalLocalFeatures(
+  layer: ConfigObject,
+  where: string,
+): void {
+  const features = layer.features;
+  if (!isObj(features)) return;
+  for (const key of Object.keys(features)) {
+    refuseNonLocalPath(key, where);
+    if (key.startsWith('./')) {
+      throw usageError(
+        `${where}: features."${key}": a local Feature can only be in a sandbox home's .devcontainer/, not in ${where}`,
       );
     }
   }
+}
+
+function refuseNonLocalPath(key: string, where: string): void {
+  if (key.startsWith('../') || key.startsWith('/')) {
+    throw usageError(
+      `${where}: features."${key}": write a local Feature as ./<folder> inside a sandbox home's .devcontainer/`,
+    );
+  }
+}
+
+/** The POSIX path from the directory `from` to `to` (both absolute, normalized). */
+function relativePosix(from: string, to: string): string {
+  const a = from.split('/').filter(Boolean);
+  const b = to.split('/').filter(Boolean);
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return [...a.slice(i).map(() => '..'), ...b.slice(i)].join('/') || '.';
+}
+
+/**
+ * Host mode's `initializeCommand` warning: one that names something in the home's `mount/`
+ * (`${localWorkspaceFolder}/mount…`, a word starting `mount/` or `./mount/`, or an absolute path
+ * in `<home>/mount/`), which the sandbox can write and the host would run. Every form: a string,
+ * an array, or an object of either. Returns the risks (one per command naming it).
+ */
+export function initializeCommandRisks(
+  layer: ConfigObject,
+  sandboxHome: string,
+): Risk[] {
+  const cmd = layer.initializeCommand;
+  const commands: string[] = [];
+  const add = (v: unknown) => {
+    if (typeof v === 'string') commands.push(v);
+    else if (Array.isArray(v)) {
+      for (const e of v) if (typeof e === 'string') commands.push(e);
+    }
+  };
+  if (isObj(cmd)) Object.values(cmd).forEach(add);
+  else add(cmd);
+  const mount = homeMountDir(sandboxHome);
+  const risks: Risk[] = [];
+  const seen = new Set<string>();
+  for (const c of commands) {
+    for (const word of c.split(/[\s;&|()<>'"`=]+/)) {
+      if (word === '') continue;
+      const lwf = `\${localWorkspaceFolder}/${HOME_MOUNT_DIR}`;
+      const hit = word === lwf || word.startsWith(`${lwf}/`)
+        ? word
+        : word.startsWith(`${HOME_MOUNT_DIR}/`) ||
+            word.startsWith(`./${HOME_MOUNT_DIR}/`)
+        ? word
+        : word.startsWith('/') &&
+            isWithin(mount, resolvePosix('/', word))
+        ? word
+        : null;
+      if (hit !== null && !seen.has(hit)) {
+        seen.add(hit);
+        risks.push({
+          setting: 'initializeCommand',
+          meaning:
+            `runs on your computer, and ${hit} is in ${HOME_MOUNT_DIR}/, which the sandbox can write; keep scripts it runs in .devcontainer/`,
+        });
+      }
+    }
+  }
+  return risks;
 }
 
 /** One Feature in `read-configuration`'s `featuresConfiguration`. */
@@ -1130,5 +1295,29 @@ export const STARTER_USER_DEVCONTAINER =
   // "mounts": [
   //   "type=bind,source=\${localEnv:HOME}/.config/devc-sbx/claude,target=/home/vscode/.claude"
   // ]
+}
+`;
+
+/**
+ * The starter `devc-sbx init --host|--volume` writes as a home's `.devcontainer/devc.jsonc`: the
+ * global starter's comment and mounts example, plus commented examples of what a home's
+ * `.devcontainer/` is for. It validates as is and adds nothing.
+ */
+export const STARTER_HOME_DEVCONTAINER =
+  `// devc-sbx: this home's devcontainer.json settings, layered over ~/.config/devc-sbx/devc.jsonc.
+// Only devcontainer.json keys; devc's own settings are not read. Settings that would undo the
+// sandbox (network, privileged, SYS_ADMIN, the Docker socket, devc-sbx's own files and env)
+// are refused; see the README. This folder is mounted read-only in the sandbox at /sbx-home/.devcontainer;
+// \${localWorkspaceFolder} is the home (this file's parent's parent).
+{
+  // Runs on your computer, in the home, before the sandbox is created. Keep the scripts it
+  // runs here in .devcontainer/, never in mount/ (the sandbox can write mount/).
+  // "initializeCommand": ".devcontainer/init.sh",
+
+  // Runs in the sandbox once it is created. Replaces a postCreateCommand in the global file.
+  // "postCreateCommand": "/sbx-home/.devcontainer/post-create.sh",
+
+  // A local Feature: a folder in .devcontainer/ with its devcontainer-feature.json.
+  // "features": { "./my-feature": {} }
 }
 `;

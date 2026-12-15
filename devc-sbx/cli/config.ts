@@ -11,6 +11,7 @@ import {
   DEFAULT_PROFILE,
   homeConfigDir,
   homeConfigPath,
+  SANDBOX_HOME_TARGET,
 } from './paths.ts';
 import { SandboxError, usageError } from './errors.ts';
 import { DEFAULT_MAX_REPOS } from './folder.ts';
@@ -435,6 +436,15 @@ function mountTarget(v: unknown, key: string): string {
     fail(
       key,
       `"${s}" overlaps ${HOST_FOLDER_TARGET}, where a volume sandbox mounts its home's mount/; pick a path such as /workspaces`,
+    );
+  }
+  if (
+    s === SANDBOX_HOME_TARGET || s.startsWith(`${SANDBOX_HOME_TARGET}/`) ||
+    SANDBOX_HOME_TARGET.startsWith(`${s}/`)
+  ) {
+    fail(
+      key,
+      `"${s}" overlaps ${SANDBOX_HOME_TARGET}, where every sandbox mounts its home read-only; pick a path such as /workspaces`,
     );
   }
   if (s.slice(1).split('/').some((p) => p === '' || p === '.' || p === '..')) {

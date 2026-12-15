@@ -172,7 +172,6 @@ Deno.test('volume mode: the workspace volume at the target, no folder mounts', a
     const c = buildDevcontainerConfig({
       ...(await spec(f)),
       workspace: volumeWorkspace(
-        '/h/.cache/devc-sbx/abc/devcontainer',
         'devc-sbx-abc-workspace',
         '/workspaces',
       ),

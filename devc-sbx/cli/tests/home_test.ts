@@ -22,6 +22,7 @@ import {
   writeSandboxRecord,
 } from '../names.ts';
 import { statePaths } from '../paths.ts';
+import { STARTER_HOME_DEVCONTAINER } from '../user_devcontainer.ts';
 import {
   FAKE_PEM,
   fakeDeps,
@@ -412,7 +413,7 @@ Deno.test('init --host: makes a missing folder a home: config.jsonc with the mod
     const h = `${t}/acme`;
     assertEquals(deps.lines, [
       `Wrote ${h}/.devc-sbx/config.jsonc`,
-      `Wrote ${h}/.devc-sbx/devc.jsonc`,
+      `Wrote ${h}/.devcontainer/devc.jsonc`,
       `Made  ${h}/mount/`,
       `home: ${h} · sandbox acme · workspace: mount/ at /workspaces`,
       '',
@@ -420,6 +421,8 @@ Deno.test('init --host: makes a missing folder a home: config.jsonc with the mod
       '                        the workspace',
       '  edit .devc-sbx/config.jsonc',
       '                        settings for this home only',
+      '  edit .devcontainer/devc.jsonc',
+      '                        container settings for this home only',
       `  devc-sbx up --path ${h}`,
       '                        start its sandbox',
     ]);
@@ -431,6 +434,18 @@ Deno.test('init --host: makes a missing folder a home: config.jsonc with the mod
       { workspace: { mode: 'host' } },
     );
     assert((await Deno.stat(`${h}/mount`)).isDirectory);
+    // The starter is in .devcontainer/, never in .devc-sbx/.
+    assertEquals(
+      await Deno.readTextFile(`${h}/.devcontainer/devc.jsonc`),
+      STARTER_HOME_DEVCONTAINER,
+    );
+    assertEquals(
+      await Deno.lstat(`${h}/.devc-sbx/devc.jsonc`).then(
+        () => true,
+        () => false,
+      ),
+      false,
+    );
     // It is a home up can start.
     await makeRepo(`${h}/mount/app`);
     const up1 = fakeDepsAt(home, `${h}/mount/app`);
@@ -445,7 +460,7 @@ Deno.test('init --host: makes a missing folder a home: config.jsonc with the mod
     );
     assertEquals(again.lines, [
       `Kept  ${h}/.devc-sbx/config.jsonc (exists)`,
-      `Kept  ${h}/.devc-sbx/devc.jsonc (exists)`,
+      `Kept  ${h}/.devcontainer/devc.jsonc (exists)`,
       `Kept  ${h}/mount/ (exists)`,
     ]);
     // Another mode than the file's: said, not applied.
@@ -463,13 +478,13 @@ Deno.test('init --volume: completes a partial .devc-sbx/; the volume summary; a 
     const { home } = await setup(t);
     await writeSandboxRecord(home, rec('box', `${t}/elsewhere`));
     const h = `${t}/box`;
-    await Deno.mkdir(`${h}/.devc-sbx`, { recursive: true });
-    await Deno.writeTextFile(`${h}/.devc-sbx/devcontainer.json`, '{}');
+    await Deno.mkdir(`${h}/.devcontainer`, { recursive: true });
+    await Deno.writeTextFile(`${h}/.devcontainer/devc.json`, '{}');
     const deps = fakeDepsAt(home, h);
     assertEquals(await initHome(deps, 'volume', undefined), 0);
     assertEquals(deps.lines.slice(0, 6), [
       `Wrote ${h}/.devc-sbx/config.jsonc`,
-      `Kept  ${h}/.devc-sbx/devcontainer.json (exists)`,
+      `Kept  ${h}/.devcontainer/devc.json (exists)`,
       `Made  ${h}/mount/`,
       `home: ${h} · sandbox box · workspace: a volume at /workspaces; mount/ at /host`,
       `  a sandbox named box already exists (from ${t}/elsewhere); start this one with up --name NAME`,
@@ -581,15 +596,22 @@ Deno.test('up in a host home: named after it on mount/, the layered config, the 
       'o/global',
       'o/proj',
     ]);
-    assertEquals(deps.lines.slice(0, 3), [
+    assertEquals(deps.lines.slice(0, 4), [
       'Up: proj',
       `  home: ${proj} (host; config: config.jsonc + .devc-sbx/config.jsonc)`,
+      `  home: ${proj} at /sbx-home (read-only; .devc-sbx and mount hidden)`,
       `  mount ${proj}/mount at /workspaces · 1 repo frozen`,
     ]);
-    // Nothing of the home but mount/ is mounted.
+    // The home read-only at /sbx-home, its .devc-sbx/ and mount/ hidden, in that order; nothing
+    // else of the home but mount/ is mounted.
+    assertHomeMounts(merged.mounts, proj, paths.empty);
+    assertEquals((await Deno.stat(paths.empty)).mode! & 0o777, 0o555);
     for (const m of merged.mounts as string[]) {
+      if (m.includes('/sbx-home')) continue;
       assert(!m.includes('.devc-sbx'), m);
     }
+    // The devcontainer CLI's workspace folder is the home.
+    assertEquals(dc.ups[0].slice(1, 3), ['--workspace-folder', proj]);
     // Host mode: no /host.
     for (const m of merged.mounts as string[]) {
       assert(!m.includes('target=/host'), m);
@@ -600,6 +622,19 @@ Deno.test('up in a host home: named after it on mount/, the layered config, the 
     assertEquals(viaPath.lines[0], 'Already up: proj');
   });
 });
+
+/** The home's mount at /sbx-home and its two masks, in order, in `mounts`. */
+function assertHomeMounts(mounts: string[], proj: string, empty: string) {
+  const i = mounts.indexOf(
+    `type=bind,source=${proj},target=/sbx-home,readonly`,
+  );
+  assert(i >= 0, mounts.join('\n'));
+  assertEquals(mounts.slice(i, i + 3), [
+    `type=bind,source=${proj},target=/sbx-home,readonly`,
+    `type=bind,source=${empty},target=/sbx-home/.devc-sbx,readonly`,
+    `type=bind,source=${empty},target=/sbx-home/mount,readonly`,
+  ]);
+}
 
 /** A runner whose `docker ps` shows `name`'s proxy and sandbox running. */
 function runningRunnerFor(name: string): FakeRunner {
@@ -613,7 +648,10 @@ Deno.test('up in a volume home: a volume workspace, mount/ at /host', async () =
   await withTemp(async (t) => {
     const { home, proj } = await setup(t, { homeConfig: homeConfig('volume') });
     const deps = fakeDepsAt(home, proj);
+    const dc = new FakeDevcontainer();
+    deps.devcontainer = dc;
     assertEquals(await up(deps, undefined), 0);
+    assertEquals(dc.ups[0].slice(1, 3), ['--workspace-folder', proj]);
     assertEquals(
       await readSandboxRecord(home, 'proj'),
       rec('proj', proj, 'volume'),
@@ -630,9 +668,11 @@ Deno.test('up in a volume home: a volume workspace, mount/ at /host', async () =
         `type=bind,source=${proj}/mount,target=/host`,
       ),
     );
-    assertEquals(deps.lines.slice(0, 4), [
+    assertHomeMounts(merged.mounts, proj, statePaths(home, 'proj').empty);
+    assertEquals(deps.lines.slice(0, 5), [
       'Up: proj',
       `  home: ${proj} (volume; config: config.jsonc + .devc-sbx/config.jsonc)`,
+      `  home: ${proj} at /sbx-home (read-only; .devc-sbx and mount hidden)`,
       '  volume devc-sbx-proj-workspace at /workspaces',
       `  mount ${proj}/mount at /host · 1 repo frozen`,
     ]);
@@ -765,8 +805,9 @@ Deno.test('up in a home: the home devc.jsonc is layered over the global one; use
       `${home}/.config/devc-sbx/devc.jsonc`,
       JSON.stringify({ containerEnv: { A: 'global', B: 'global' } }),
     );
+    await Deno.mkdir(`${proj}/.devcontainer`);
     await Deno.writeTextFile(
-      `${proj}/.devc-sbx/devc.jsonc`,
+      `${proj}/.devcontainer/devc.jsonc`,
       JSON.stringify({
         containerEnv: { B: 'home' },
         mounts: [`type=bind,source=${shared},target=/shared`],
@@ -787,12 +828,12 @@ Deno.test('up in a home: the home devc.jsonc is layered over the global one; use
     assertEquals(ws.userBinds, [shared]);
     // A refusal in the home file names it.
     await Deno.writeTextFile(
-      `${proj}/.devc-sbx/devc.jsonc`,
+      `${proj}/.devcontainer/devc.jsonc`,
       JSON.stringify({ privileged: true }),
     );
     assertStringIncludes(
       await usageMessage(up(fakeDepsAt(home, proj), undefined, { name: 'p2' })),
-      `${proj}/.devc-sbx/devc.jsonc`,
+      `${proj}/.devcontainer/devc.jsonc`,
     );
   });
 });

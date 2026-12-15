@@ -890,10 +890,12 @@ Deno.test("ownedTargetsFor: the sandbox layer's own trees are under a reserved p
   const { ownedTargets, ownedTrees } = ownedTargetsFor(null);
   for (const p of ownedTrees) {
     // workspace.target refuses /host on its own (config.ts's mountTarget).
-    if (p === '/host') continue;
+    if (p === '/host' || p === '/sbx-home') continue;
     assertEquals(reservedRootOf(p) !== null, true, p);
   }
   assert(ownedTrees.includes('/host'));
+  // workspace.target refuses /sbx-home on its own too; a user mount there is refused.
+  assert(ownedTrees.includes('/sbx-home'));
   assertEquals(ownedTargets, []);
 });
 

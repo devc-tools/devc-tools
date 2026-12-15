@@ -366,6 +366,43 @@ Deno.test('SandboxSource: running ones added, stopped ones listed, a stop remove
   }
 });
 
+Deno.test('SandboxSource: two sandboxes from one home are two sandboxes', async () => {
+  const { dir, argv } = await fakeSbx();
+  try {
+    await Deno.writeTextFile(
+      join(dir, 'ls.json'),
+      listJson([
+        running,
+        { ...running, name: 'acme-2', containerId: 'd'.repeat(64) },
+      ]),
+    );
+    let reconcile: () => Promise<void> = () => Promise.resolve();
+    const source = new SandboxSource('default', {
+      cli: sbxCli(argv),
+      events: (_onLine, r) => {
+        reconcile = r;
+        return { start: () => {}, stop: () => {} };
+      },
+    });
+    const added: Environment[] = [];
+    source.start({
+      onAdd: (e) => added.push(e),
+      onRemove: () => {},
+      onStoppedChange: () => {},
+      onError: () => {},
+    });
+    await reconcile();
+    assertEquals(added.map((e) => [e.id, e.kind, e.localFolder]), [
+      [sandboxEnvironmentId('acme'), 'sandbox', '/Users/me/sbx/acme'],
+      [sandboxEnvironmentId('acme-2'), 'sandbox', '/Users/me/sbx/acme'],
+    ]);
+    assertEquals(source.homes(), new Set(['/Users/me/sbx/acme']));
+    source.stop();
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test('SandboxEnvironment: execs as devc-sbx connection says, through dockerExecArgv', async () => {
   const { dir, argv } = await fakeSbx();
   try {

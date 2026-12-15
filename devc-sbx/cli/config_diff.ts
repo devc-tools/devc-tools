@@ -24,6 +24,11 @@ export interface Applied {
    * containers started): the next `up` on the running sandbox logs in again.
    */
   jiraLoginPending?: boolean;
+  /**
+   * The sandbox mounts its home read-only at `/sbx-home` (true from that change on). Missing:
+   * built before it, a `needs build:` item.
+   */
+  homeMount?: boolean;
 }
 
 /**
@@ -94,6 +99,7 @@ export function appliedAtStart(
     checkouts: c.checkouts,
     frozen: { repos: c.repos, worktrees: c.worktrees },
     claudeKind,
+    homeMount: true,
   };
 }
 
@@ -309,6 +315,7 @@ export function buildItems(
   if (!same(applied.devc, now.devc)) {
     items.push('devc.jsonc changed since the sandbox was built');
   }
+  if (applied.homeMount !== true) items.push('home mounted at /sbx-home');
   if (now.folder !== null) {
     const label = now.folderLabel ?? 'the folder';
     if ('error' in now.folder) {

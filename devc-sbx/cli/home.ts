@@ -4,16 +4,25 @@
 // made from it; the home is recorded in `sandbox.json`.
 //
 // Config is never read from anywhere a sandbox can write: a home inside a folder some sandbox
-// mounts writable is refused ({@link assertHomeTrusted}), and no sandbox may mount a known home's
-// `.devc-sbx/` ({@link assertFolderClearOfHomes}, and the user mounts' guard).
+// mounts writable is refused ({@link assertHomeTrusted}), no sandbox may mount a known home's
+// `.devc-sbx/` ({@link assertFolderClearOfHomes}, and the user mounts' guard), and none may mount
+// a known home's `.devcontainer/` (its user devcontainer file, the scripts and local Features that
+// file uses) writable. Every sandbox gets its home read-only at `/sbx-home`, with `.devc-sbx/`
+// and `mount/` hidden.
 
 import {
   cacheRoot,
   configDir,
   HOME_CONFIG_DIR,
+  HOME_DEVCONTAINER_DIR,
+  HOME_DEVCONTAINER_NAMES,
   homeConfigDir,
+  homeDevcontainerDir,
+  homeMountDir,
   statePaths,
+  USER_DEVCONTAINER_NAMES,
 } from './paths.ts';
+import { tildePath } from './output.ts';
 import { usageError } from './errors.ts';
 import { isWithin } from './folder.ts';
 import { listSandboxes } from './names.ts';
@@ -139,12 +148,27 @@ export async function knownHomeConfigDirs(
 }
 
 /**
- * Refuses (exit 2) mounting `folder` when it is, holds, or is inside one of `configDirs` (homes'
- * `.devc-sbx/`).
+ * The `.devcontainer/` dirs of every recorded home, and of `extra` (the home being started),
+ * sorted: what no sandbox may mount writable.
+ */
+export async function knownHomeDevcontainerDirs(
+  home: string,
+  extra: string | null = null,
+): Promise<string[]> {
+  const homes = new Set<string>();
+  for (const r of await listSandboxes(home)) homes.add(r.home);
+  if (extra !== null) homes.add(extra);
+  return [...homes].sort().map(homeDevcontainerDir);
+}
+
+/**
+ * Refuses (exit 2) mounting `folder` (writable: the workspace) when it is, holds, or is inside one
+ * of `configDirs` (homes' `.devc-sbx/`) or `devcontainerDirs` (homes' `.devcontainer/`).
  */
 export function assertFolderClearOfHomes(
   folder: string,
   configDirs: readonly string[],
+  devcontainerDirs: readonly string[] = [],
 ): void {
   for (const c of configDirs) {
     if (isWithin(folder, c) || isWithin(c, folder)) {
@@ -153,6 +177,136 @@ export function assertFolderClearOfHomes(
       );
     }
   }
+  for (const c of devcontainerDirs) {
+    if (isWithin(folder, c) || isWithin(c, folder)) {
+      throw usageError(
+        `refusing to mount ${folder}: it reaches ${c}, a sandbox home's container settings, which a sandbox may mount only read-only`,
+      );
+    }
+  }
+}
+
+/** The most entries a home's `.devcontainer/` may hold (walked at every read of its config). */
+export const HOME_DEVCONTAINER_MAX_ENTRIES = 1000;
+
+/**
+ * The checks run wherever a home's config is read (exit 2 on the first problem): a user
+ * devcontainer file left in `.devc-sbx/` (it moved to `.devcontainer/`), a `devcontainer.json(c)`
+ * in `.devcontainer/`, and `.devcontainer/` not a real directory, holding a link or a multiply
+ * linked file, or too big. `home` is `$HOME`, for `~` in messages.
+ */
+export async function assertHomeDevcontainer(
+  sandboxHome: string,
+  home: string,
+): Promise<void> {
+  const t = (p: string) => tildePath(p, home);
+  const cfg = homeConfigDir(sandboxHome);
+  const dir = homeDevcontainerDir(sandboxHome);
+  const present = async (p: string) => {
+    try {
+      return await Deno.lstat(p);
+    } catch (err) {
+      if (err instanceof Deno.errors.NotFound) return null;
+      throw err;
+    }
+  };
+  for (const name of USER_DEVCONTAINER_NAMES) {
+    const old = `${cfg}/${name}`;
+    if (await present(old) === null) continue;
+    const target = name.endsWith('.json') ? 'devc.json' : 'devc.jsonc';
+    let existing: string | null = null;
+    for (const n of HOME_DEVCONTAINER_NAMES) {
+      if (await present(`${dir}/${n}`) !== null) {
+        existing = n;
+        break;
+      }
+    }
+    let msg =
+      `${t(old)}: a sandbox home's devcontainer file now lives in ${
+        t(dir)
+      }/devc.jsonc; ` +
+      (existing === null
+        ? `move it (mkdir -p ${t(dir)} && mv ${t(old)} ${t(dir)}/${target})`
+        : `${t(dir)}/${existing} exists too: merge the two by hand and remove ${
+          t(old)
+        }`);
+    let text = '';
+    try {
+      text = await Deno.readTextFile(old);
+    } catch { /* unreadable: no hint */ }
+    if (text.includes('${localWorkspaceFolder}')) {
+      msg += `; it now means ${t(sandboxHome)}, not ${
+        t(homeMountDir(sandboxHome))
+      }`;
+    }
+    throw usageError(msg);
+  }
+  const info = await present(dir);
+  if (info === null) return;
+  if (info.isSymlink || !info.isDirectory) {
+    throw usageError(
+      `${
+        t(dir)
+      } must be a directory, not a link: devc-sbx reads it and your computer may run files from it`,
+    );
+  }
+  for (const name of ['devcontainer.json', 'devcontainer.jsonc']) {
+    if (await present(`${dir}/${name}`) !== null) {
+      throw usageError(
+        `${
+          t(dir)
+        }/${name}: name it devc.jsonc; a devcontainer.json there makes VS Code and the devcontainer CLI treat the home as a project they can open without devc-sbx`,
+      );
+    }
+  }
+  let count = 0;
+  const stack = [''];
+  while (stack.length > 0) {
+    const rel = stack.pop()!;
+    const at = rel === '' ? dir : `${dir}/${rel}`;
+    for await (const e of Deno.readDir(at)) {
+      const r = rel === '' ? e.name : `${rel}/${e.name}`;
+      if (++count > HOME_DEVCONTAINER_MAX_ENTRIES) {
+        throw usageError(
+          `${
+            t(dir)
+          } holds more than ${HOME_DEVCONTAINER_MAX_ENTRIES} entries (${await countEntries(
+            dir,
+          )}); keep only the container's settings there`,
+        );
+      }
+      const st = await Deno.lstat(`${dir}/${r}`);
+      if (st.isSymlink) {
+        throw usageError(
+          `${
+            t(dir)
+          }/${r} is a link; ${HOME_DEVCONTAINER_DIR}/ may not hold links (one could lead reads into a folder the sandbox can write)`,
+        );
+      }
+      if (st.isDirectory) stack.push(r);
+      else if (st.isFile && (st.nlink ?? 1) > 1) {
+        throw usageError(
+          `${
+            t(dir)
+          }/${r} has another hard link; a copy elsewhere could be written by a sandbox`,
+        );
+      }
+    }
+  }
+}
+
+/** Every entry under `dir`, at any depth (links not followed). */
+async function countEntries(dir: string): Promise<number> {
+  let n = 0;
+  const stack = [dir];
+  while (stack.length > 0) {
+    const d = stack.pop()!;
+    for await (const e of Deno.readDir(d)) {
+      n++;
+      if (e.isDirectory && !e.isSymlink) stack.push(`${d}/${e.name}`);
+    }
+  }
+  return n;
 }
 
 /**

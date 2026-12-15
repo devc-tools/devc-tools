@@ -32,7 +32,8 @@ export function configPathForProfile(profile: string, home: string): string {
 
 /**
  * A sandbox home's config dir: a folder holding it is a sandbox home (`home.ts`). Its
- * `config.jsonc` is layered over the global one, its user devcontainer file over the global one.
+ * `config.jsonc` is layered over the global one; nothing else in it is read (the home's user
+ * devcontainer file is in {@link HOME_DEVCONTAINER_DIR}).
  */
 export const HOME_CONFIG_DIR = '.devc-sbx';
 
@@ -58,14 +59,35 @@ export function homeConfigPath(sandboxHome: string): string {
 }
 
 /**
- * The home's user devcontainer file, or null when there is none; more than one candidate is
- * exit 2, as for the global one.
+ * A sandbox home's container settings: its user devcontainer file and the files that file uses
+ * (scripts, local Features). Mounted read-only in every sandbox at {@link SANDBOX_HOME_TARGET};
+ * no sandbox may write it.
+ */
+export const HOME_DEVCONTAINER_DIR = '.devcontainer';
+
+/** `<sandboxHome>/.devcontainer`. */
+export function homeDevcontainerDir(sandboxHome: string): string {
+  return `${sandboxHome}/${HOME_DEVCONTAINER_DIR}`;
+}
+
+/**
+ * The user devcontainer file's names in a home's `.devcontainer/`. Not `devcontainer.json(c)`:
+ * those would make VS Code and the devcontainer CLI open the home without devc-sbx.
+ */
+export const HOME_DEVCONTAINER_NAMES = ['devc.jsonc', 'devc.json'] as const;
+
+/** The home's path in every sandbox (read-only; `.devc-sbx/` and `mount/` hidden). */
+export const SANDBOX_HOME_TARGET = '/sbx-home';
+
+/**
+ * The home's user devcontainer file (`<home>/.devcontainer/devc.jsonc` or `devc.json`), or null
+ * when there is none; both is exit 2, as for the global one.
  */
 export async function homeDevcontainerPath(
   sandboxHome: string,
 ): Promise<string | null> {
-  const dir = homeConfigDir(sandboxHome);
-  const found = await userDevcontainerCandidates(dir);
+  const dir = homeDevcontainerDir(sandboxHome);
+  const found = await userDevcontainerCandidates(dir, HOME_DEVCONTAINER_NAMES);
   if (found.length > 1) {
     throw usageError(
       `more than one user devcontainer file in ${dir}: ${
@@ -98,9 +120,10 @@ export const CONFIG_DIR_READ_NAMES: readonly string[] = [
 /** Which user devcontainer candidates exist in `dir` (lstat: a dangling link counts). */
 export async function userDevcontainerCandidates(
   dir: string,
+  names: readonly string[] = USER_DEVCONTAINER_NAMES,
 ): Promise<string[]> {
   const found: string[] = [];
-  for (const name of USER_DEVCONTAINER_NAMES) {
+  for (const name of names) {
     try {
       await Deno.lstat(`${dir}/${name}`);
       found.push(`${dir}/${name}`);
@@ -175,6 +198,8 @@ export interface StatePaths {
   applied: string;
   /** The devcontainer config dir: `devcontainer.json`, `Dockerfile`, its `ca.crt`. */
   devcontainerDir: string;
+  /** An empty folder (0555), mounted read-only over the home's `.devc-sbx/` and `mount/`. */
+  empty: string;
   devcontainerJson: string;
 }
 
@@ -200,6 +225,7 @@ export function statePaths(home: string, name: string): StatePaths {
     connection: `${dir}/connection.json`,
     applied: `${dir}/applied.json`,
     devcontainerDir,
+    empty: `${dir}/empty`,
     devcontainerJson: `${devcontainerDir}/devcontainer.json`,
   };
 }

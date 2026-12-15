@@ -55,6 +55,12 @@ import { resumeStart, runningStarts, startInDevcd } from './host_starts.ts';
 import { noGrantMessage } from './pr_review.ts';
 
 export const LOCAL_FOLDER_LABEL = 'devcontainer.local_folder';
+/**
+ * The label every devc-sbx container carries (`sandbox`, `proxy`). Such a container is a sandbox
+ * (`env_sbx.ts`), never a devcontainer of its folder: devc-sbx starts it with `--id-label`s, so
+ * it has no {@link LOCAL_FOLDER_LABEL}, and one that had (its home) is still left out here.
+ */
+export const SBX_ROLE_LABEL = 'devc-sbx.role';
 
 /** A devcontainer. `id` is the full Docker id. */
 export interface ContainerRecord {
@@ -90,7 +96,21 @@ export type ContainerEvent = {
   localFolder: string;
 };
 
-/** Parses one `docker events` JSON line; `null` for anything not a start, die or destroy. */
+/**
+ * Parses one {@link listDevcontainers} line: `{{.Label "devc-sbx.role"}}\t` before what
+ * {@link parsePsLine} reads. `null` for a devc-sbx container (a non-empty role), or what
+ * {@link parsePsLine} rejects.
+ */
+export function parseDevcontainerPsLine(line: string): ListedContainer | null {
+  const tab = line.indexOf('\t');
+  if (tab === -1 || line.slice(0, tab).trim() !== '') return null;
+  return parsePsLine(line.slice(tab + 1));
+}
+
+/**
+ * Parses one `docker events` JSON line; `null` for anything not a start, die or destroy, and for
+ * a devc-sbx container's.
+ */
 export function parseEventLine(line: string): ContainerEvent | null {
   let ev: unknown;
   try {
@@ -104,6 +124,7 @@ export function parseEventLine(line: string): ContainerEvent | null {
     Actor?: { ID?: unknown; Attributes?: Record<string, unknown> };
   };
   if (typeof Action !== 'string' || typeof Actor?.ID !== 'string') return null;
+  if (typeof Actor.Attributes?.[SBX_ROLE_LABEL] === 'string') return null;
   const folder = Actor.Attributes?.[LOCAL_FOLDER_LABEL];
   const base = {
     id: Actor.ID,
@@ -170,10 +191,10 @@ export async function listDevcontainers(
     '--filter',
     `label=${LOCAL_FOLDER_LABEL}`,
     '--format',
-    `{{.ID}}\t{{.State}}\t{{.Label "${LOCAL_FOLDER_LABEL}"}}`,
+    `{{.Label "${SBX_ROLE_LABEL}"}}\t{{.ID}}\t{{.State}}\t{{.Label "${LOCAL_FOLDER_LABEL}"}}`,
   ]);
   if (code !== 0) throw new Error(stderr.trim() || 'docker ps failed');
-  return stdout.split('\n').map(parsePsLine).filter((r) =>
+  return stdout.split('\n').map(parseDevcontainerPsLine).filter((r) =>
     r !== null
   ) as ListedContainer[];
 }

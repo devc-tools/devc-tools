@@ -671,11 +671,14 @@ own settings, which always win.
 - **devcontainer.json keys only.** devc's own settings (`baselineFeatures`, `gitProtect`,
   `bridgeClientMount`, `$replace`) are refused: devc-sbx does not read devc's settings or its
   `~/.config/devc/` files, and never a `.devcontainer/` in `mount/`.
-- **`${localWorkspaceFolder}` is the home's `mount/`** (host mode), which the agent can write.
-  In a volume sandbox it is the sandbox's own state directory
-  (`~/.cache/devc-sbx/<name>/devcontainer`), which a mount may not reach. Keep files this file
-  points at (a seccomp profile, a script) in `~/.config/devc-sbx/` and reference them as
-  `${localEnv:HOME}/.config/devc-sbx/…`.
+- **`${localWorkspaceFolder}` is the [sandbox home](#sandbox-homes)**, in both modes (not its
+  `mount/`, as it was before). A mount of it is refused (it holds `.devc-sbx/`); mount what you
+  need under it, read-only for anything in `.devcontainer/`. Keep files the global file points at
+  (a seccomp profile, a script) in `~/.config/devc-sbx/` and reference them as
+  `${localEnv:HOME}/.config/devc-sbx/…`; a home's files go in its
+  [`.devcontainer/`](#a-homes-devcontainer).
+- **A home's own file** is `<home>/.devcontainer/devc.jsonc` (or `devc.json`), layered over this
+  one; see [A home's `.devcontainer/`](#a-homes-devcontainer).
 - **Bind mount sources must exist.** `up` stops before starting anything when one does not, and
   says what to create; devc-sbx never creates them for you.
 - Changes to this file take `devc-sbx build`: `up` on a running sandbox lists
@@ -757,9 +760,11 @@ the devcontainer CLI's merged configuration, which adds what Features and the im
   `dockerComposeFile`, `service`, `runServices`; `--name`; `devc-sbx.*` labels, also in a
   `--label-file`;
 - a mount on the home's `mount/` (or `/host`), a repo, inside any `.git`, on or inside the volume
-  workspace's target, or on `/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`; also on or inside the git metadata
+  workspace's target, or on `/etc/devc-sbx`, `/etc/gitconfig`, `/etc/claude-code`, `/sbx-home`; also on or inside the git metadata
   frozen for one of your own mounts (see [Your mounts of git repos](#your-mounts-of-git-repos-frozen));
 - a writable mount of your home folder;
+- any mount reaching a sandbox home's `.devc-sbx/` (the whole home included, read-only too), and
+  a writable one reaching a home's `.devcontainer/`;
 - a writable bind mount a Feature (or the image) declares whose source is a git repo or holds one:
   `Feature <id>: mount …: <source> is (or holds) the git repo <repo>; devc-sbx cannot freeze a
   Feature's mounts`. Its mounts are known only after the merge, so they cannot be frozen.
@@ -788,7 +793,8 @@ when it sets a `devc-sbx.*` label, or when it cannot be read and so cannot be ch
 
 Everything else passes: `securityOpt` and `--security-opt` of any value, other capabilities
 (`NET_ADMIN`), other mounts (a `node_modules` volume inside a repo is fine), Features, lifecycle
-commands (`initializeCommand` runs on your computer, from a file only you write), `remoteUser`,
+commands (`initializeCommand` runs on your computer, from a file only you write: keep it in a
+home's `.devcontainer/`; one naming something in `mount/` is warned about), `remoteUser`,
 `containerUser`, `customizations`, `forwardPorts`. Subfolders of `~/.config/devc-sbx` other than
 the files above, such as `claude/`, may be mounted.
 
@@ -1164,10 +1170,13 @@ Every sandbox comes from a sandbox home, a folder holding the sandbox's own sett
 files it works on:
 
 ```
-~/sbx/acme             ← the home; its sandbox is named acme
-  .devc-sbx/           ← never mounted
+~/sbx/acme             ← the home; its sandbox is named acme; read-only at /sbx-home
+  .devc-sbx/           ← policy; never visible in a sandbox (hidden under /sbx-home)
     config.jsonc       ← merged over ~/.config/devc-sbx/config.jsonc; sets workspace.mode
+  .devcontainer/       ← the container's settings: read-only at /sbx-home/.devcontainer
     devc.jsonc         ← layered over ~/.config/devc-sbx/devc.jsonc
+    init.sh            ← e.g. "initializeCommand": ".devcontainer/init.sh"
+    my-feature/        ← e.g. "features": { "./my-feature": {} }
   mount/               ← always mounted, writable: the workspace (host) or /host (volume)
     aaa/
     aaa.worktrees/
@@ -1176,7 +1185,8 @@ files it works on:
 
 `devc-sbx init --host` (or `--volume`) makes the current folder, or `--path P` (created if
 missing), a home: it writes `.devc-sbx/config.jsonc` (a commented starter whose only setting is
-`"workspace": { "mode": "host" }`), `.devc-sbx/devc.jsonc` and `mount/`, never overwriting
+`"workspace": { "mode": "host" }`), `.devcontainer/devc.jsonc` (commented examples) and `mount/`,
+never overwriting
 (`Kept … (exists)`; a kept `config.jsonc` with another or no mode is said, not changed). Nothing
 new to make is exit 2. Clone the repos the sandbox should have into `mount/`, set its rules in
 `.devc-sbx/config.jsonc`, then `devc-sbx up` anywhere under the home starts the sandbox named
@@ -1203,13 +1213,43 @@ after it.
   `mount/` (with its own volume in volume mode). An existing `--name` is used as it was created.
 - **What protects the settings.** A home inside a folder some sandbox mounts writable (any home's
   `mount/`, in either mode, or a `devc.jsonc` bind) is refused: a sandbox could have written its
-  `.devc-sbx/`. No sandbox may mount a known home's `.devc-sbx/`, read-only included. A
-  `.devc-sbx/` an agent makes inside `mount/` is not a home and is ignored.
+  `.devc-sbx/` or `.devcontainer/`. No sandbox may mount a known home's `.devc-sbx/`, read-only
+  included, nor its `.devcontainer/` writable (read-only is fine). Every sandbox gets its home
+  read-only at `/sbx-home`, with `.devc-sbx/` and `mount/` hidden under empty read-only folders;
+  `up` and `status` say `home: ~/sbx/acme at /sbx-home (read-only; .devc-sbx and mount hidden)`.
+  A `.devc-sbx/` an agent makes inside `mount/` is not a home and is ignored.
+
+### A home's `.devcontainer/`
+
+A home behaves like a devcontainer project folder whose container settings live in
+`.devcontainer/`. The home is the devcontainer CLI's workspace folder (`${localWorkspaceFolder}`,
+in both modes), so a relative path in `initializeCommand` means what it says.
+
+- **The file** is `.devcontainer/devc.jsonc` or `devc.json` (both: `up` stops). Not
+  `devcontainer.json`: that would make VS Code and the devcontainer CLI offer to open the home
+  without devc-sbx, so it is refused. A devcontainer file still in `.devc-sbx/` (where it lived
+  before) stops every command that reads the home's config, saying how to move it.
+- **`initializeCommand`** runs on your computer, in the home, before the sandbox is created:
+  `".devcontainer/init.sh"`. Keep the scripts it runs in `.devcontainer/`, never in `mount/`
+  (which the sandbox can write): `up` and `status` warn when it names something in `mount/`.
+- **`postCreateCommand`** runs in the sandbox once it is created; name the script by its sandbox
+  path, `"/sbx-home/.devcontainer/post-create.sh"`. It replaces a `postCreateCommand` in the
+  global file. A changed script runs again only at the next `devc-sbx build`.
+- **Local Features**: `"features": { "./my-feature": {} }` for `.devcontainer/my-feature/`. A
+  local Feature outside `.devcontainer/` (`../x`, `/x`) is refused, as is one in the global file.
+  Its mounts, env and settings are checked like any Feature's.
+- **What is refused in it:** `.devcontainer` as a link or a file, a link anywhere under it, a
+  file with another hard link, or more than 1000 entries: devc-sbx reads it and your computer
+  may run files from it.
+- Edits show in the sandbox at once (it is a bind mount); a changed `devc.jsonc` is a
+  `needs build:` item, as is a sandbox built before `/sbx-home` existed
+  (`home mounted at /sbx-home`).
 
 ## What is where
 
 - `~/.config/devc-sbx/config.jsonc` — your settings; `devc.jsonc` — your devcontainer settings.
-- `<home>/.devc-sbx/` — a [sandbox home](#sandbox-homes)'s own `config.jsonc` and `devc.jsonc`.
+- `<home>/.devc-sbx/` — a [sandbox home](#sandbox-homes)'s own `config.jsonc`;
+  `<home>/.devcontainer/` — its `devc.jsonc` and the files that uses.
 - `~/.cache/devc-sbx/<name>/` — one sandbox's state: its record (`sandbox.json`: its name, mode,
   home and the home's `mount/`; written once, when `up` creates it), the resolved rules
   (`policy.json`), your
@@ -1220,8 +1260,8 @@ after it.
   sandbox was built and last brought in line with (`applied.json`, no secrets),
   the workspace it mounted and the folders its `devc.jsonc` binds write to (`workspace.json`), the repos whose relative-worktree question you
   answered no (`relative-worktrees-declined.json`), the sandbox's environment for login shells
-  (`login-env.sh`) and the generated container config (`devcontainer/`, also a volume sandbox's
-  `${localWorkspaceFolder}`).
+  (`login-env.sh`), the generated container config (`devcontainer/`) and an empty folder
+  (`empty/`, mounted read-only over the home's `.devc-sbx/` and `mount/` at `/sbx-home`).
 - Docker: containers `devc-sbx-<name>-proxy` and `devc-sbx-<name>-sandbox`, network
   `devc-sbx-<name>-int` (no route to the internet; only the proxy has one, and it listens only on
   this network, not on the default one it uses to reach the internet), volumes

@@ -1,5 +1,9 @@
 import { assertEquals } from 'jsr:@std/assert';
-import { parseEventLine, parsePsLine } from '../web/containers.ts';
+import {
+  parseDevcontainerPsLine,
+  parseEventLine,
+  parsePsLine,
+} from '../web/containers.ts';
 
 Deno.test('parsePsLine splits id, state and local folder on the first two tabs', () => {
   assertEquals(parsePsLine('abc123\trunning\t/Users/me/src/my app'), {
@@ -42,4 +46,34 @@ Deno.test('parseEventLine reads start, die and destroy, and ignores everything e
   assertEquals(parseEventLine(line('kill')), null);
   assertEquals(parseEventLine('garbage'), null);
   assertEquals(parseEventLine(JSON.stringify({ Action: 'start' })), null);
+});
+
+Deno.test('a devc-sbx container is never a devcontainer, even with a local folder (its home)', () => {
+  // listDevcontainers' rows: the devc-sbx role first, empty for a devcontainer.
+  assertEquals(parseDevcontainerPsLine('\tabc123\trunning\t/src/app'), {
+    id: 'abc123',
+    running: true,
+    localFolder: '/src/app',
+  });
+  // Two sandboxes from one home: neither is a devcontainer of the home.
+  assertEquals(
+    parseDevcontainerPsLine('sandbox\tabc123\trunning\t/sbx/acme'),
+    null,
+  );
+  assertEquals(
+    parseDevcontainerPsLine('sandbox\tdef456\trunning\t/sbx/acme'),
+    null,
+  );
+  assertEquals(parseDevcontainerPsLine('abc123\trunning'), null);
+  const event = JSON.stringify({
+    Action: 'start',
+    Actor: {
+      ID: 'f00d',
+      Attributes: {
+        'devcontainer.local_folder': '/sbx/acme',
+        'devc-sbx.role': 'sandbox',
+      },
+    },
+  });
+  assertEquals(parseEventLine(event), null);
 });

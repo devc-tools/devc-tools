@@ -84,11 +84,15 @@ import {
   configDir,
   DEFAULT_PROFILE,
   HOME_CONFIG_DIR as HOME_CONFIG_DIR_NAME,
+  HOME_DEVCONTAINER_DIR,
+  HOME_DEVCONTAINER_NAMES,
   HOME_MOUNT_DIR,
   homeConfigDir,
   homeConfigPath,
+  homeDevcontainerDir,
   homeDevcontainerPath,
   homeMountDir,
+  SANDBOX_HOME_TARGET,
   type StatePaths,
   statePaths,
   userDevcontainerCandidates,
@@ -99,21 +103,27 @@ import {
   type GuardContext,
   guardMergedConfiguration,
   guardUserLayer,
+  initializeCommandRisks,
   isLegacyRepoRisk,
   loadUserDevcontainer,
   ownedTargetsFor,
+  refuseGlobalLocalFeatures,
+  rewriteHomeLocalFeatures,
   type Risk,
   riskWarning,
+  STARTER_HOME_DEVCONTAINER,
   STARTER_USER_DEVCONTAINER,
 } from './user_devcontainer.ts';
 import { type ConfigObject, mergeConfigs } from '@devc-tools/core/merge.ts';
 import {
   assertFolderClearOfHomes,
   assertHomeAllowed,
+  assertHomeDevcontainer,
   assertHomeNotNested,
   assertHomeTrusted,
   findSandboxHome,
   knownHomeConfigDirs,
+  knownHomeDevcontainerDirs,
 } from './home.ts';
 import {
   assertValidPolicy,
@@ -582,6 +592,28 @@ async function writeServiceFiles(
   return changed;
 }
 
+/**
+ * Makes `path` an empty folder, mode 0555: mounted read-only over the home's `.devc-sbx/` and
+ * `mount/` in the sandbox. Anything found in it is exit 1 (devc-sbx never writes there).
+ */
+async function ensureEmptyDir(path: string): Promise<void> {
+  try {
+    await Deno.mkdir(path, { mode: 0o555 });
+  } catch (err) {
+    if (!(err instanceof Deno.errors.AlreadyExists)) throw err;
+  }
+  const info = await Deno.lstat(path);
+  if (!info.isDirectory) {
+    throw new SandboxError(`${path} must be an empty folder`);
+  }
+  for await (const _ of Deno.readDir(path)) {
+    throw new SandboxError(
+      `${path} must be an empty folder (it hides parts of the home in the sandbox); empty it`,
+    );
+  }
+  await Deno.chmod(path, 0o555);
+}
+
 async function removeIfExists(path: string): Promise<void> {
   await Deno.remove(path).catch((err) => {
     if (!isNotFound(err)) throw err;
@@ -683,14 +715,28 @@ async function userDevcontainer(
   home: string,
   profile: string,
   sandboxHome: string | null = null,
+  devcontainerDir: string | null = null,
 ): Promise<UserDevcontainer> {
-  const files = [
-    await userDevcontainerPathForProfile(profile, home),
-    sandboxHome === null ? null : await homeDevcontainerPath(sandboxHome),
-  ].filter((p): p is string => p !== null);
+  if (sandboxHome !== null) await assertHomeDevcontainer(sandboxHome, home);
+  const global = await userDevcontainerPathForProfile(profile, home);
+  const local = sandboxHome === null
+    ? null
+    : await homeDevcontainerPath(sandboxHome);
+  const files = [global, local].filter((p): p is string => p !== null);
   const layers = [];
   for (const path of files) {
-    layers.push({ path, layer: await loadUserDevcontainer(path) });
+    let layer = await loadUserDevcontainer(path);
+    if (path === global) refuseGlobalLocalFeatures(layer, path);
+    else if (sandboxHome !== null && devcontainerDir !== null) {
+      // Local Features resolve against the written config's folder (the state dir).
+      layer = rewriteHomeLocalFeatures(
+        layer,
+        path,
+        sandboxHome,
+        devcontainerDir,
+      );
+    }
+    layers.push({ path, layer });
   }
   return {
     path: files.length === 0 ? null : files.join(' + '),
@@ -725,7 +771,10 @@ async function sandboxConfig(
   sandboxHome: string | null,
   missing: 'error' | 'defaults' = 'error',
 ): Promise<LoadedConfig> {
-  if (sandboxHome !== null) await assertHomeTrusted(sandboxHome, deps.home);
+  if (sandboxHome !== null) {
+    await assertHomeTrusted(sandboxHome, deps.home);
+    await assertHomeDevcontainer(sandboxHome, deps.home);
+  }
   return await loadSandboxConfig(deps.home, sandboxHome, { missing });
 }
 
@@ -744,6 +793,13 @@ function homeLine(
   return `home: ${tildePath(sandboxHome, home)} (${mode}; config: ${
     shown.length === 0 ? 'defaults' : shown.join(' + ')
   })`;
+}
+
+/** `home: ~/some-sbx at /sbx-home (read-only; …)`: the home's mount in the sandbox. */
+function homeMountLine(sandboxHome: string, home: string): string {
+  return `home: ${
+    tildePath(sandboxHome, home)
+  } at ${SANDBOX_HOME_TARGET} (read-only; ${HOME_CONFIG_DIR_NAME} and ${HOME_MOUNT_DIR} hidden)`;
 }
 
 /**
@@ -994,10 +1050,12 @@ export async function up(
   const volumeMode = record.mode === 'volume';
   const folder = record.folder;
   const sandboxHome = record.home;
-  // No sandbox may mount a known home's .devc-sbx/ (nor the one this sandbox comes from).
+  // No sandbox may mount a known home's .devc-sbx/ (nor the one this sandbox comes from), nor
+  // its .devcontainer/ writable.
   const homeDirs = await knownHomeConfigDirs(deps.home, sandboxHome);
+  const homeDevcDirs = await knownHomeDevcontainerDirs(deps.home, sandboxHome);
   assertFolderAllowed(folder, deps.home);
-  assertFolderClearOfHomes(folder, homeDirs);
+  assertFolderClearOfHomes(folder, homeDirs, homeDevcDirs);
   const profile = DEFAULT_PROFILE;
   const capture = captureRequested(deps);
   const loaded = await sandboxConfig(deps, sandboxHome);
@@ -1012,7 +1070,13 @@ export async function up(
       `${CONFIG_FILE}: workspace.target: "${HOST_TARGET}" is for a host-mode sandbox (mount/ at its own path); a volume sandbox needs a path such as ${DEFAULT_TARGET}`,
     );
   }
-  const userFile = await userDevcontainer(deps.home, profile, sandboxHome);
+  const paths = statePaths(deps.home, name);
+  const userFile = await userDevcontainer(
+    deps.home,
+    profile,
+    sandboxHome,
+    paths.devcontainerDir,
+  );
   const devc = await devcFiles(userFile.files);
   // Printed under the heading: where the config comes from, and what of it is not applied.
   const headLines: string[] = [
@@ -1021,9 +1085,8 @@ export async function up(
   const drift = modeDrift(record, config);
   if (drift !== null) headLines.push(drift);
 
-  const paths = statePaths(deps.home, name);
   // The home's mount/ is walked and mounted in both modes: the workspace in host mode, at /host
-  // in volume mode (whose devcontainer CLI local folder is its state's devcontainer/ dir). An
+  // in volume mode. The devcontainer CLI's local folder is the home in both. An
   // existing sandbox's folder that cannot be walked any more is refused only once it is known not
   // to be running (a running one gets it as a `needs build:` item).
   let plan: FolderPlan | null = null;
@@ -1034,12 +1097,11 @@ export async function up(
     if (isNew || !(err instanceof SandboxError)) throw err;
     planError = err;
   }
-  const localFolder = volumeMode ? paths.devcontainerDir : folder;
+  const localFolder = sandboxHome;
   const workspace: WorkspaceSpec | null = plan === null
     ? null
     : volumeMode
     ? volumeWorkspace(
-      localFolder,
       workspaceVolumeName(name),
       config.workspace.target,
       plan,
@@ -1053,16 +1115,22 @@ export async function up(
     containerFolder: workspace.workspaceFolder,
     ...ownedTargetsFor(plan, volumeMode ? config.workspace.target : null),
     homeConfigDirs: homeDirs,
+    homeDevcontainerDirs: homeDevcDirs,
   };
   let risks: Risk[] = [];
   let userMounts: UserMountPlan[] = [];
   let userBinds: string[] = [];
   if (userFile.path !== null && guardCtx !== null) {
     const guarded = await guardUserDevcontainer(userFile, guardCtx);
-    await assertBindSourcesExist(userFile.path, guarded.binds);
+    await assertBindSourcesExist(userFile.path, guarded.binds, sandboxHome);
     // Recorded at start (workspace.json): a sandbox home inside one is refused.
     userBinds = await realPaths(guarded.writable.map((b) => b.source));
-    risks = guarded.risks;
+    risks = [
+      ...guarded.risks,
+      ...(volumeMode
+        ? []
+        : initializeCommandRisks(userFile.layer, sandboxHome)),
+    ];
     // The git repos the user file's writable binds reach: frozen like the folder's.
     userMounts = await planUserMounts(userFile.path, guarded, {
       home: deps.home,
@@ -1187,7 +1255,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   const name = record.name;
   const volumeMode = record.mode === 'volume';
   const folder = record.folder;
-  const localFolder = volumeMode ? paths.devcontainerDir : folder;
+  const localFolder = record.home;
   const profile = DEFAULT_PROFILE;
   const names = resourceNames(name);
   const sandboxHome = record.home;
@@ -1225,6 +1293,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   // The sandbox's devcontainer config, checked by the devcontainer CLI's own merged view (which
   // adds what Features and the image declare) before anything is started.
   await Deno.mkdir(paths.devcontainerDir, { recursive: true });
+  await ensureEmptyDir(paths.empty);
   const placeholder = generatePlaceholder();
   const placeholders = newPlaceholders(config, secrets, placeholder);
   const entries = sortEntries(
@@ -1264,6 +1333,10 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     servicePlaceholdersPath: paths.servicePlaceholdersDir,
     herdrVolume: herdrVolumeName(name),
     userMountFreezes: userMountSpecs(ctx.userMounts),
+    homeMount: {
+      source: await Deno.realPath(record.home),
+      empty: paths.empty,
+    },
   };
   const merged = buildDevcontainerConfig(sandboxSpec);
   const problems = mountSpecProblems(merged, localFolder);
@@ -1547,6 +1620,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   const replaced = ctx.rebuild && ctx.existing.length > 0;
   deps.out(`${replaced ? HEADING.rebuilt : HEADING.up} ${name}`);
   for (const l of ctx.headLines) deps.out(`  ${l}`);
+  deps.out(`  ${homeMountLine(record.home, deps.home)}`);
   if (volumeMode) {
     deps.out(
       `  volume ${workspaceVolumeName(name)} at ${workspace.workspaceFolder}${
@@ -2387,6 +2461,7 @@ export async function status(
           (p) => tildePath(p, deps.home),
         )
       ) deps.out(`  ${l}`);
+      deps.out(`  ${homeMountLine(sandboxHome, deps.home)}`);
     } catch (err) {
       configError = err instanceof Error ? err.message : String(err);
       deps.out(`  home: ${tildePath(sandboxHome, deps.home)}`);
@@ -2478,14 +2553,13 @@ export async function status(
         deps.home,
         DEFAULT_PROFILE,
         sandboxHome,
+        paths.devcontainerDir,
       );
       userPath = user.path;
       devc = await devcFiles(user.files);
       userLines.push(`  devc.jsonc: ${user.path ?? 'none'}`);
       if (user.path !== null) {
-        const localFolder = record?.mode === 'host'
-          ? record.folder
-          : paths.devcontainerDir;
+        const localFolder = sandboxHome!;
         const guarded = await guardUserDevcontainer(user, {
           home: deps.home,
           folder: localFolder,
@@ -2493,8 +2567,17 @@ export async function status(
             localFolder,
           ...ownedTargetsFor(plan, volumeTarget),
           homeConfigDirs: await knownHomeConfigDirs(deps.home, sandboxHome),
+          homeDevcontainerDirs: await knownHomeDevcontainerDirs(
+            deps.home,
+            sandboxHome,
+          ),
         });
-        userRisks = guarded.risks;
+        userRisks = [
+          ...guarded.risks,
+          ...(record?.mode === 'host'
+            ? initializeCommandRisks(user.layer, localFolder)
+            : []),
+        ];
         for (
           const m of await planUserMounts(user.path, guarded, {
             home: deps.home,
@@ -2937,7 +3020,8 @@ export async function init(deps: Deps): Promise<number> {
 /**
  * `init --host|--volume [--path P]`: makes P (default: the current folder; created when missing)
  * a sandbox home: `.devc-sbx/config.jsonc` (the home starter, setting `workspace.mode`),
- * `.devc-sbx/devc.jsonc` (unless a user devcontainer file is there) and `mount/`. Refuses, before
+ * `.devcontainer/devc.jsonc` (unless a user devcontainer file is there, or still in `.devc-sbx/`)
+ * and `mount/`. Refuses, before
  * writing anything, a folder that cannot be a home. Never overwrites; exit 2 when nothing was
  * written or made.
  */
@@ -2960,8 +3044,9 @@ export async function initHome(
   const sandboxHome = await resolveFolder(given, deps.cwd);
   await refusals(sandboxHome);
   const configDirPath = homeConfigDir(sandboxHome);
+  const devcDir = homeDevcontainerDir(sandboxHome);
   const mount = homeMountDir(sandboxHome);
-  for (const p of [configDirPath, mount]) {
+  for (const p of [configDirPath, devcDir, mount]) {
     let info: Deno.FileInfo | null = null;
     try {
       info = await Deno.lstat(p);
@@ -3004,12 +3089,25 @@ export async function initHome(
       );
     }
   }
-  const existing = await userDevcontainerCandidates(configDirPath);
+  const existing = await userDevcontainerCandidates(
+    devcDir,
+    HOME_DEVCONTAINER_NAMES,
+  );
+  const old = await userDevcontainerCandidates(configDirPath);
   if (existing.length > 0) {
     for (const p of existing) lines.push(`Kept  ${show(p)} (exists)`);
+  } else if (old.length > 0) {
+    for (const p of old) {
+      lines.push(
+        `Kept  ${show(p)} (exists; move it to ${
+          show(devcDir)
+        }/devc.jsonc, where a home's devcontainer file now lives)`,
+      );
+    }
   } else {
-    const path = `${configDirPath}/devc.jsonc`;
-    if (await writeNewFile(path, STARTER_USER_DEVCONTAINER)) {
+    await Deno.mkdir(devcDir, { recursive: true });
+    const path = `${devcDir}/devc.jsonc`;
+    if (await writeNewFile(path, STARTER_HOME_DEVCONTAINER)) {
       lines.push(`Wrote ${show(path)}`);
       made++;
     }
@@ -3059,6 +3157,10 @@ export async function initHome(
     [
       `edit ${HOME_CONFIG_DIR_NAME}/${CONFIG_FILE}`,
       'settings for this home only',
+    ],
+    [
+      `edit ${HOME_DEVCONTAINER_DIR}/devc.jsonc`,
+      'container settings for this home only',
     ],
     [
       here ? `${PROG} up` : `${PROG} up --path ${show(sandboxHome)}`,

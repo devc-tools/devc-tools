@@ -16,6 +16,11 @@ import {
   SANDBOX_SERVICES_DIR,
 } from './resources.ts';
 import { CLAUDE_CONFIG_DIR, claudeEnv, placeholderKind } from './claude.ts';
+import {
+  HOME_CONFIG_DIR,
+  HOME_MOUNT_DIR,
+  SANDBOX_HOME_TARGET,
+} from './paths.ts';
 
 export const AGENTS_FEATURE = 'ghcr.io/devc-tools/features/agents:0';
 export const NODE_FEATURE = 'ghcr.io/devcontainers/features/node:1';
@@ -41,11 +46,6 @@ export const LOGIN_ENV_TARGET = '/etc/profile.d/devc-sbx-env.sh';
  */
 export interface WorkspaceSpec {
   mode: SandboxMode;
-  /**
-   * The devcontainer CLI's local folder (`--workspace-folder`, `${localWorkspaceFolder}`): a host
-   * sandbox's folder, or a volume sandbox's state `devcontainer/` dir (nothing of it mounted).
-   */
-  localFolder: string;
   /** devcontainer.json's `workspaceMount`. */
   workspaceMount: string;
   /** devcontainer.json's `workspaceFolder`: the workspace's path in the sandbox. */
@@ -58,7 +58,6 @@ export interface WorkspaceSpec {
 export function hostWorkspace(plan: FolderPlan): WorkspaceSpec {
   return {
     mode: 'host',
-    localFolder: plan.folder,
     workspaceMount: plan.workspaceMount,
     workspaceFolder: plan.workspaceFolder,
     mounts: plan.mounts,
@@ -67,17 +66,15 @@ export function hostWorkspace(plan: FolderPlan): WorkspaceSpec {
 
 /**
  * A volume sandbox's workspace: `volume` at `target`, and the home's `mount/` (`hostPlan`, planned
- * at `/host`) beside it. Nothing of `localFolder` is mounted.
+ * at `/host`) beside it.
  */
 export function volumeWorkspace(
-  localFolder: string,
   volume: string,
   target: string,
   hostPlan: FolderPlan | null = null,
 ): WorkspaceSpec {
   return {
     mode: 'volume',
-    localFolder,
     workspaceMount: `type=volume,source=${volume},target=${target}`,
     workspaceFolder: target,
     mounts: hostPlan === null
@@ -115,6 +112,25 @@ export interface SandboxSpec {
    * workspace's mounts. Not the user's mounts themselves: those stay in the user layer.
    */
   userMountFreezes?: string[];
+  /**
+   * The sandbox home, mounted read-only at {@link SANDBOX_HOME_TARGET} with `empty` (an empty
+   * state folder) over its `.devc-sbx/` and `mount/`. Always set by `up`.
+   */
+  homeMount?: { source: string; empty: string };
+}
+
+/**
+ * The home's read-only mount at {@link SANDBOX_HOME_TARGET} and its two masks, in order: devc-sbx's
+ * own mounts, not subject to the user guards.
+ */
+export function homeMountSpecs(
+  homeMount: { source: string; empty: string },
+): string[] {
+  return [
+    `type=bind,source=${homeMount.source},target=${SANDBOX_HOME_TARGET},readonly`,
+    `type=bind,source=${homeMount.empty},target=${SANDBOX_HOME_TARGET}/${HOME_CONFIG_DIR},readonly`,
+    `type=bind,source=${homeMount.empty},target=${SANDBOX_HOME_TARGET}/${HOME_MOUNT_DIR},readonly`,
+  ];
 }
 
 /**
@@ -242,6 +258,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
     `type=bind,source=${spec.gitconfigPath},target=/etc/gitconfig,readonly`,
     `type=bind,source=${spec.loginEnvPath},target=${LOGIN_ENV_TARGET},readonly`,
     `type=bind,source=${spec.servicePlaceholdersPath},target=${SANDBOX_SERVICES_DIR},readonly`,
+    ...(spec.homeMount === undefined ? [] : homeMountSpecs(spec.homeMount)),
   ];
   if (config.agents.includes('claude')) {
     mounts.push(
@@ -405,6 +422,8 @@ export function agentNoteText(
 You are in a devc-sbx container.
 
 ${workspace}
+- ${SANDBOX_HOME_TARGET} is the user's sandbox home, read-only: its \`.devcontainer/\` holds this
+  container's settings and scripts. Do not work there.
 - git fetch and push, and \`gh\`, go through a proxy that applies the user's rules. The token in
   this container is a placeholder; only the proxy holds the real one.
 - The GitHub API is refused for now, so \`gh\` commands that use it fail with a \`devc-sbx:\`
