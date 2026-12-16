@@ -59,7 +59,9 @@ meant for mirrors and the test harness.
   prints the line to add. It still installs.
 - **Docker:** `devc` and `devc-sbx` run containers through Docker, so install
   it first. The installer warns if it's missing. devc-sbx pulls its proxy image
-  (`ghcr.io/devc-tools/devc-sbx-proxy:<version>`) on its first `up`.
+  (`ghcr.io/devc-tools/devc-sbx-proxy:src-<hash>`, tagged by the proxy's source
+  hash, so an upgrade that leaves the proxy alone downloads nothing) on its first
+  `up`.
 - **Platforms:** macOS and Linux. The `devc-bridge` host CLI is macOS-only,
   because every command it ships is macOS (`caffeinate`). Windows is not
   supported.

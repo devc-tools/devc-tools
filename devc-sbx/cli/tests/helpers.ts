@@ -220,6 +220,7 @@ export function fakeDeps(
     gid: 20,
     proxySource: `${home}/proxy-src`,
     standalone: false,
+    releasedProxyHash: null,
     self: "'/opt/devc-sbx'",
     isTty: false,
     ask: (q) => {

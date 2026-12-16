@@ -142,8 +142,14 @@ never add to them:
    built, writes `checksums.txt`, stamps the tag into `install.sh` (and into
    `install-devc-sbx.sh`, the same script defaulting to devc-sbx alone) and
    publishes. It also pushes devc-sbx's proxy image,
-   `ghcr.io/devc-tools/devc-sbx-proxy:<version>` (amd64 and arm64); after the
-   first release, make that package public on ghcr.io once.
+   `ghcr.io/devc-tools/devc-sbx-proxy:src-<16 hex>` (amd64 and arm64), tagged by
+   the hash of `devc-sbx/proxy/` and the policy schema (`write_proxy_source.ts`),
+   not by the version: when that tag is already published the image jobs log
+   `proxy unchanged: … already published` and push nothing. Each build also moves
+   `:cache-<arch>` (its layer cache for the next build). There is no
+   `:<version>` tag; older releases keep theirs, and nothing is deleted. The
+   binary legs fail if a devc-sbx embeds another hash than the gate computed.
+   After the first release, make that package public on ghcr.io once.
    Assets are named `<tool>-<version>-<triple>.tar.gz` — the version sits in the
    middle so the assets group by tool on the release page (digits sort before
    letters, so `devc-bridge-*` cannot wedge into the middle of `devc-*`) and a

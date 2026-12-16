@@ -2,7 +2,7 @@
 
 # Deferred checks
 
-Every `[~]` item, newest plan first: 320 in 89 plans. Run them, then tick
+Every `[~]` item, newest plan first: 322 in 90 plans. Run them, then tick
 `[x]` in the plan, or waive with `[-] … — waived: reason`.
 
 ### [devc-sbx-access-file](archived/devc-sbx-access-file.md) — 2026-12-16
@@ -10,6 +10,13 @@ Every `[~]` item, newest plan first: 320 in 89 plans. Run them, then tick
 How to run them: [devc-sbx-access-file](archived/devc-sbx-access-file.md#validation).
 
 - Host check (deferrable): in a built sandbox, `cat /etc/devc-sbx/policy.txt` shows the
+
+### [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md) — 2026-12-16
+
+How to run them: [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md#validation).
+
+- Release dry run (CI, deferrable): with the proxy unchanged since the last published
+- Host check (deferrable): after the first release with this plan, a sandbox started on
 
 ### [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — 2026-12-15
 

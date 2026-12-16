@@ -30,7 +30,7 @@ alias. So `up` can replace the proxy container alone.
 ### When `up` swaps
 
 On a running sandbox (`converge`), after the policy and credential files are written and before
-the Herdr step, when [devc-sbx-proxy-image-by-source](devc-sbx-proxy-image-by-source.md)'s
+the Herdr step, when [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md)'s
 `proxyImageItem` would give an item, the proxy has no `devc-sbx.capture` label, and the CA
 check passes:
 

@@ -275,3 +275,23 @@ server (`--live-yolo`, or an updated `devc`):
 - [ ] A sandbox built before this change shows `needs build: policy file at
       /etc/devc-sbx/policy.txt`, and `build` fixes it; Claude in the sandbox reads the file when
       asked what it may do
+
+## Proxy image tagged by source ([devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md))
+
+- [ ] Release dry run (`workflow_dispatch`, `dry_run`) with the proxy unchanged since the last
+      published `:src-…` image: both sandbox-proxy-image legs log `proxy unchanged:
+      ghcr.io/devc-tools/devc-sbx-proxy:src-<16> already published` and skip every later step,
+      the tag job logs the same, nothing is pushed
+- [ ] Release dry run with a proxy change: both architectures build, the smoke test prints
+      `devc-sbx-proxy src-<16>`, the label check passes, and every binary leg's
+      "devc-sbx embeds the gate's proxy source hash" step passes
+- [ ] After the first real release with this change: ghcr.io has `:src-<16>` (multi-arch) and
+      `:cache-amd64`/`:cache-arm64`, no `:<version>` for that release; `docker run --rm
+      ghcr.io/devc-tools/devc-sbx-proxy:src-<16> version` prints `devc-sbx-proxy src-<16>`;
+      `docker image inspect` shows the `devc-sbx.source` label with the full hash
+- [ ] A sandbox started on the previous release lists `needs build:` once after upgrading
+      (`proxy image is …:src-<16>; the sandbox's proxy runs …:<old version>`); after
+      `devc-sbx build`, a following release with no proxy change gives no `needs build:` and
+      `up` runs no `docker pull`
+- [ ] A release that changes the proxy code only: the build log shows the `apk add` layer
+      `CACHED` (from `:cache-<arch>`), and a pull on the host downloads only the binary layer

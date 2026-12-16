@@ -2,3 +2,5 @@
 /devc-sbx
 # `git describe` stamp `deno task build` embeds (see version_info.ts)
 /build_info.json
+# The proxy source hash `deno task build`/`build:release` embed (see write_proxy_source.ts)
+/proxy_source.json

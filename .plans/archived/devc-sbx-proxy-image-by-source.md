@@ -1,5 +1,6 @@
 ---
-status: ready
+status: done
+completed: 2026-12-16
 ---
 
 # devc-sbx-proxy-image-by-source — the released proxy image is tagged by its source, so a release that leaves the proxy alone pulls nothing
@@ -109,45 +110,46 @@ until now a rebuilt `devc-sbx-proxy:dev` was never noticed.
 
 ## Checklist
 
-- [ ] `write_proxy_source.ts`; `proxy_source.json` gitignored
-- [ ] `build` and `build:release` tasks write and include `proxy_source.json`
-- [ ] The embedded hash read at startup into `Deps`; `proxyImageRef` uses the `src-` tag
-- [ ] `proxyImageItem` compares source labels when a wanted hash is known
-- [ ] Dockerfile bases pinned by digest
-- [ ] release.yml: gate outputs, the existence check, the build with label, cache and stamp,
+- [x] `write_proxy_source.ts`; `proxy_source.json` gitignored
+- [x] `build` and `build:release` tasks write and include `proxy_source.json`
+- [x] The embedded hash read at startup into `Deps`; `proxyImageRef` uses the `src-` tag
+- [x] `proxyImageItem` compares source labels when a wanted hash is known
+- [x] Dockerfile bases pinned by digest
+- [x] release.yml: gate outputs, the existence check, the build with label, cache and stamp,
       the push of the cache tag, the tag job without `:$VERSION`, and the hash check in the
       binary legs
-- [ ] README ("Install" paragraph on the proxy image and upgrades; "Developing" on
+- [x] README ("Install" paragraph on the proxy image and upgrades; "Developing" on
       `DEVC_SBX_PROXY_IMAGE` unchanged), `docs/install.md` and
       `docs/maintainers/releasing.md`: the `:src-<hash>` tag instead of `:<version>`
-- [ ] Host checks added to `.plans/devc-sbx-host-tests.md`
-- [ ] Tests (below)
+- [x] Host checks added to `.plans/devc-sbx-host-tests.md`
+- [x] Tests (below)
 
 ## Validation
 
 From `devc-sbx/cli` unless noted.
 
-- [ ] `deno task check`, `deno lint` and `deno task test` pass
-- [ ] `deno run --allow-read write_proxy_source.ts` prints exactly `proxySourceHash` of
+- [x] `deno task check`, `deno lint` and `deno task test` pass
+- [x] `deno run --allow-read write_proxy_source.ts` prints exactly `proxySourceHash` of
       `../proxy` (a test runs the script and compares)
-- [ ] `proxyImageRef` tests: compiled with a hash → `…:src-<16>`; compiled without →
+- [x] `proxyImageRef` tests: compiled with a hash → `…:src-<16>`; compiled without →
       `…:<VERSION>`; the override env wins over both; from source → `devc-sbx-proxy:dev`
-- [ ] `needs build:` tests (`up` on a running sandbox, and `status`): a proxy container whose
+- [x] `needs build:` tests (`up` on a running sandbox, and `status`): a proxy container whose
       `devc-sbx.source` label equals the wanted hash gives no item even though its ref is
       `…:0.19.0`; a different label gives the item naming both refs; no label gives the item;
       with `DEVC_SBX_PROXY_IMAGE` set, refs are compared as before
-- [ ] A local-checkout test: a running proxy whose label differs from the checkout's current
+- [x] A local-checkout test: a running proxy whose label differs from the checkout's current
       source hash is a `needs build:` item
-- [ ] After `deno task build`, `proxy_source.json` holds the hash `write_proxy_source.ts`
+- [x] After `deno task build`, `proxy_source.json` holds the hash `write_proxy_source.ts`
       prints
-- [ ] `deno fmt --check` on touched files; `deno task plans check` (repo root) passes
-- [ ] Release dry run (CI, deferrable): with the proxy unchanged since the last published
-      image, the image jobs log "already published" and push nothing; with a proxy change, both
-      architectures build, smoke test `devc-sbx-proxy src-…`, and the binary legs' hash check
-      passes
-- [ ] Host check (deferrable): after the first release with this plan, a sandbox started on
-      the previous release lists `needs build:` once; after `build`, a following release with
-      no proxy change gives no `needs build:` and `docker pull` is not run by `up`
+- [x] `deno fmt --check` on touched files; `deno task plans check` (repo root) passes
+- [~] Release dry run (CI, deferrable): with the proxy unchanged since the last published
+  image, the image jobs log "already published" and push nothing; with a proxy change, both
+  architectures build, smoke test `devc-sbx-proxy src-…`, and the binary legs' hash check
+  passes (not run here: needs a CI run; in devc-sbx-host-tests.md)
+- [~] Host check (deferrable): after the first release with this plan, a sandbox started on
+  the previous release lists `needs build:` once; after `build`, a following release with
+  no proxy change gives no `needs build:` and `docker pull` is not run by `up` (not run here: needs a
+  release and a Docker host; in devc-sbx-host-tests.md)
 
 ## Relevant Files
 
@@ -163,3 +165,19 @@ From `devc-sbx/cli` unless noted.
 - `.github/workflows/release.yml`
 - `devc-sbx/README.md`, `docs/install.md`, `docs/maintainers/releasing.md`
 - `.plans/devc-sbx-host-tests.md`
+
+## Outcome
+
+Built as specified. `write_proxy_source.ts` prints the proxy source hash and writes
+`proxy_source.json`, which `build` and `build:release` (via a new `build:proxy-source` task)
+embed; `defaultDeps()` reads it into `Deps.releasedProxyHash`, and a compiled devc-sbx uses
+`ghcr.io/devc-tools/devc-sbx-proxy:src-<16 hex>` (`:<VERSION>` without a hash). `proxyImageItem`
+compares the running proxy's `devc-sbx.source` label with the wanted hash (the embedded one, or
+the checkout's) and falls back to refs with `DEVC_SBX_PROXY_IMAGE` or no known hash. The
+Dockerfile pins both bases by digest. release.yml: the gate outputs `proxy_hash`/`proxy_tag`;
+both image jobs check `imagetools inspect $IMAGE:$PROXY_TAG` first (the tag job repeats it, so
+`:$PROXY_TAG` is never created twice) and skip when it exists; the build stamps
+`VERSION=$PROXY_TAG`, labels the hash, uses inline cache from `:cache-<arch>` and pushes that tag
+too; the binary legs check `proxy_source.json` against the gate. Verified here: unit tests, and
+a locally compiled binary pulling `:src-…` against a fake docker. Not run: the release dry run and
+the host checks (listed in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md)).

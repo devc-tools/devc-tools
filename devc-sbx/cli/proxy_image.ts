@@ -1,29 +1,68 @@
 // The proxy image a sandbox runs. From a checkout: `devc-sbx-proxy:dev`, built from the
 // checkout's source; it carries a label with a hash of that source, so `up` rebuilds it when the
 // proxy or the policy schema changed (an older proxy refuses a policy with keys it does not
-// know). A compiled devc-sbx: the image the release of its own version published, pulled when
-// missing and never built.
+// know). A compiled devc-sbx: the released image tagged by the hash of the proxy source it was
+// built from (`:src-<16 hex>`, embedded as proxy_source.json by write_proxy_source.ts), pulled
+// when missing and never built; a release that leaves the proxy alone publishes no new image.
 
 import { dirnamePosix } from '@devc-tools/core/posix.ts';
 import { PROXY_IMAGE } from './resources.ts';
 import { VERSION } from './version.ts';
 
-/** Where the release publishes the proxy image (`<repo>:<version>`, no leading `v`). */
+/**
+ * Where the release publishes the proxy image: `<repo>:src-<16 hex>` (see
+ * {@link releasedProxyTag}); releases before that published `<repo>:<version>`.
+ */
 export const RELEASED_PROXY_REPO = 'ghcr.io/devc-tools/devc-sbx-proxy';
+
+/** The file `deno task build`/`build:release` embeds: `{"hash":"<64 hex>"}`. */
+export const PROXY_SOURCE_FILE = 'proxy_source.json';
+
+/** The released image's tag for a source hash: `src-` and the hash's first 16 hex characters. */
+export function releasedProxyTag(hash: string): string {
+  return `src-${hash.slice(0, 16)}`;
+}
+
+/**
+ * The proxy source hash embedded in a compiled devc-sbx ({@link PROXY_SOURCE_FILE} beside this
+ * module): null when it is missing or unreadable (a from-source run, or a binary built without
+ * it).
+ */
+export function readReleasedProxyHash(
+  url: URL = new URL(`./${PROXY_SOURCE_FILE}`, import.meta.url),
+): string | null {
+  try {
+    const hash = JSON.parse(Deno.readTextFileSync(url))?.hash;
+    return typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)
+      ? hash
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Overrides the proxy image ref (to try a compiled build before its release exists). */
 export const PROXY_IMAGE_ENV = 'DEVC_SBX_PROXY_IMAGE';
 
 /**
- * The proxy image ref: `DEVC_SBX_PROXY_IMAGE` when set and non-empty; the released image of this
- * version for a compiled devc-sbx; else the checkout's local build, {@link PROXY_IMAGE}.
+ * The proxy image ref: `DEVC_SBX_PROXY_IMAGE` when set and non-empty; for a compiled devc-sbx,
+ * the released image of its embedded source hash (`:src-<16 hex>`), or of its version when it
+ * has none; else the checkout's local build, {@link PROXY_IMAGE}.
  */
 export function proxyImageRef(
-  deps: { env(name: string): string | undefined; standalone: boolean },
+  deps: {
+    env(name: string): string | undefined;
+    standalone: boolean;
+    releasedProxyHash: string | null;
+  },
 ): string {
   const override = deps.env(PROXY_IMAGE_ENV);
   if (override !== undefined && override !== '') return override;
-  if (deps.standalone) return `${RELEASED_PROXY_REPO}:${VERSION}`;
+  if (deps.standalone) {
+    return deps.releasedProxyHash === null
+      ? `${RELEASED_PROXY_REPO}:${VERSION}`
+      : `${RELEASED_PROXY_REPO}:${releasedProxyTag(deps.releasedProxyHash)}`;
+  }
   return PROXY_IMAGE;
 }
 

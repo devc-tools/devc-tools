@@ -12,7 +12,7 @@ it to install time: the installer asks the new devc-sbx to fetch its own image.
 
 1. **The binary pulls, not the script.** `devc-sbx pull` knows its image ref and already has
    the pull and build logic. `install.sh` stays free of image refs, so changes to how the ref is
-   chosen ([devc-sbx-proxy-image-by-source](devc-sbx-proxy-image-by-source.md)) never touch
+   chosen ([devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md)) never touch
    the script.
 2. **Never fatal.** Docker missing or not running, an older binary without `pull`, or a failed
    pull each leave the install successful. The next `up` pulls as it does today.

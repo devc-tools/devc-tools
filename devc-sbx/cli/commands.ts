@@ -76,8 +76,10 @@ import {
 import {
   isLocalProxyImage,
   LABEL_SOURCE,
+  PROXY_IMAGE_ENV,
   proxyImageRef,
   proxySourceHash,
+  readReleasedProxyHash,
 } from './proxy_image.ts';
 import { EXIT, SandboxError, usageError } from './errors.ts';
 import {
@@ -245,6 +247,11 @@ export interface Deps {
   proxySource: string;
   /** `Deno.build.standalone`: a compiled devc-sbx, which pulls its released proxy image. */
   standalone: boolean;
+  /**
+   * The proxy source hash a compiled devc-sbx embeds (proxy_source.json): its released proxy
+   * image is `:src-<first 16>`. Null when missing (a from-source run, or an older binary).
+   */
+  releasedProxyHash: string | null;
   /** Whether stdin and stdout are a terminal (exec's `-t`, rm's confirmation). */
   isTty: boolean;
   /** Prints `question` and reads one line from the terminal; null at end of input. */
@@ -405,6 +412,7 @@ export function defaultDeps(): Deps {
     gid: Deno.gid(),
     proxySource: fromFileUrl(new URL('../proxy', import.meta.url)),
     standalone: Deno.build.standalone,
+    releasedProxyHash: readReleasedProxyHash(),
     isTty: Deno.stdin.isTerminal() && Deno.stdout.isTerminal(),
     ask: (q) => Promise.resolve(prompt(q.trimEnd())),
     env: (name) => Deno.env.get(name),
@@ -3310,8 +3318,27 @@ async function ensureProxyImage(deps: Deps, docker: Docker): Promise<string> {
 }
 
 /**
- * The `needs build:` item for a running proxy container created from another image than the
- * one this devc-sbx uses (after an upgrade): null when they match or the container's is unknown.
+ * The source hash the proxy image this devc-sbx uses is built from: the embedded one for a
+ * compiled devc-sbx's released image, the checkout's for its local image (when the source is
+ * there); null when unknown or when `DEVC_SBX_PROXY_IMAGE` is set.
+ */
+async function wantedProxyHash(deps: Deps): Promise<string | null> {
+  const override = deps.env(PROXY_IMAGE_ENV);
+  if (override !== undefined && override !== '') return null;
+  if (deps.standalone) return deps.releasedProxyHash;
+  try {
+    await Deno.stat(`${deps.proxySource}/Dockerfile`);
+  } catch {
+    return null;
+  }
+  return await proxySourceHash(deps.proxySource);
+}
+
+/**
+ * The `needs build:` item for a running proxy container that is not the proxy this devc-sbx
+ * uses (after an upgrade, or a checkout's proxy source change). With a known wanted source hash,
+ * by the container's source label (its image's), whatever ref it was started from; otherwise by
+ * ref. Null when they match or the container's is unknown.
  */
 async function proxyImageItem(
   deps: Deps,
@@ -3319,8 +3346,12 @@ async function proxyImageItem(
   proxyId: string,
 ): Promise<string | null> {
   const want = proxyImageRef(deps);
+  const wantHash = await wantedProxyHash(deps);
+  if (wantHash !== null) {
+    const label = await docker.containerLabel(proxyId, LABEL_SOURCE);
+    if (label === null || label === wantHash) return null;
+  }
   const runs = await docker.containerImage(proxyId);
-  return runs === null || runs === want
-    ? null
-    : `proxy image is ${want}; the sandbox's proxy runs ${runs}`;
+  if (runs === null || (wantHash === null && runs === want)) return null;
+  return `proxy image is ${want}; the sandbox's proxy runs ${runs}`;
 }

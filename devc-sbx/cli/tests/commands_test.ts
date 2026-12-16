@@ -30,7 +30,9 @@ import {
   isLocalProxyImage,
   proxyImageRef,
   proxySourceHash,
+  readReleasedProxyHash,
 } from '../proxy_image.ts';
+import { fromFileUrl } from '@std/path';
 import { VERSION } from '../version.ts';
 import { SandboxError } from '../errors.ts';
 import { policyProblems } from '../policy.ts';
@@ -449,30 +451,41 @@ Deno.test('up keeps a proxy image whose source label matches, or with no checkou
 
 const RELEASED = `ghcr.io/devc-tools/devc-sbx-proxy:${VERSION}`;
 
+const HASH = '3f2a9c01d4e5b6a7'.padEnd(64, '0');
+const RELEASED_SRC = 'ghcr.io/devc-tools/devc-sbx-proxy:src-3f2a9c01d4e5b6a7';
+
 Deno.test("the proxy image: the checkout's local build, the released one when compiled, or the override", () => {
   const env = (vars: Record<string, string>) => (n: string) => vars[n];
-  assertEquals(
-    proxyImageRef({ env: env({}), standalone: false }),
-    'devc-sbx-proxy:dev',
-  );
-  assertEquals(isLocalProxyImage({ env: env({}), standalone: false }), true);
-  assertEquals(proxyImageRef({ env: env({}), standalone: true }), RELEASED);
-  assertEquals(isLocalProxyImage({ env: env({}), standalone: true }), false);
-  assert(!RELEASED.includes(':v'));
-  for (const standalone of [false, true]) {
-    const vars = { DEVC_SBX_PROXY_IMAGE: 'registry.example/p:1' };
+  for (const releasedProxyHash of [null, HASH]) {
+    // From source: the local build, whether or not a hash is embedded.
     assertEquals(
-      proxyImageRef({ env: env(vars), standalone }),
-      'registry.example/p:1',
+      proxyImageRef({ env: env({}), standalone: false, releasedProxyHash }),
+      'devc-sbx-proxy:dev',
     );
-    assertEquals(isLocalProxyImage({ env: env(vars), standalone }), false);
-    // Empty is unset.
-    const empty = { DEVC_SBX_PROXY_IMAGE: '' };
+    assertEquals(isLocalProxyImage({ env: env({}), standalone: false }), true);
+    // Compiled: by the embedded hash; by the version without one.
+    const compiled = releasedProxyHash === null ? RELEASED : RELEASED_SRC;
     assertEquals(
-      proxyImageRef({ env: env(empty), standalone }),
-      standalone ? RELEASED : 'devc-sbx-proxy:dev',
+      proxyImageRef({ env: env({}), standalone: true, releasedProxyHash }),
+      compiled,
     );
+    assertEquals(isLocalProxyImage({ env: env({}), standalone: true }), false);
+    for (const standalone of [false, true]) {
+      const vars = { DEVC_SBX_PROXY_IMAGE: 'registry.example/p:1' };
+      assertEquals(
+        proxyImageRef({ env: env(vars), standalone, releasedProxyHash }),
+        'registry.example/p:1',
+      );
+      assertEquals(isLocalProxyImage({ env: env(vars), standalone }), false);
+      // Empty is unset.
+      const empty = { DEVC_SBX_PROXY_IMAGE: '' };
+      assertEquals(
+        proxyImageRef({ env: env(empty), standalone, releasedProxyHash }),
+        standalone ? compiled : 'devc-sbx-proxy:dev',
+      );
+    }
   }
+  assert(!RELEASED.includes(':v'));
 });
 
 Deno.test('a compiled devc-sbx pulls its released proxy image when missing, never builds it', async () => {
@@ -633,6 +646,127 @@ Deno.test('a running proxy from another image than this devc-sbx uses needs buil
     const dev = fakeDeps(home, image('devc-sbx-proxy:dev'));
     assertEquals(await status(dev, 'work'), 0);
     assertEquals(dev.lines.join('\n').includes('needs build'), false);
+  });
+});
+
+/** A runner whose running proxy was started from `runs` and carries `label` as its source. */
+function proxyRunner(runs: string, label: string): FakeRunner {
+  return runningRunner()
+    .on(
+      (c) =>
+        c.cmd === 'docker' && c.args[0] === 'container' &&
+        c.args[1] === 'inspect' && c.args.includes('{{.Config.Image}}'),
+      { stdout: runs + '\n' },
+    )
+    .on(
+      (c) =>
+        c.cmd === 'docker' && c.args[0] === 'container' &&
+        c.args[1] === 'inspect' &&
+        c.args.includes('{{index .Config.Labels "devc-sbx.source"}}'),
+      { stdout: (label === '' ? '<no value>' : label) + '\n' },
+    );
+}
+
+Deno.test('a compiled devc-sbx with an embedded hash: a running proxy is current by its source label (up and status)', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const old = 'ghcr.io/devc-tools/devc-sbx-proxy:0.19.0';
+    const compiled = (runner: FakeRunner) => ({
+      ...fakeDeps(home, runner),
+      standalone: true,
+      releasedProxyHash: HASH,
+    });
+
+    // The same source, started from a `:<version>` ref: nothing to build.
+    const same = compiled(proxyRunner(old, HASH));
+    assertEquals(await up(same, folder), 0);
+    assertEquals(same.lines.join('\n').includes('needs build'), false);
+    const sameStatus = compiled(proxyRunner(old, HASH));
+    assertEquals(await status(sameStatus, 'work'), 0);
+    assertEquals(sameStatus.lines.join('\n').includes('needs build'), false);
+
+    // Another source, or none (an image from before source labels): the item, naming both refs.
+    const item =
+      `    proxy image is ${RELEASED_SRC}; the sandbox's proxy runs ${old}`;
+    for (const label of ['f'.repeat(64), '']) {
+      const u = compiled(proxyRunner(old, label));
+      assertEquals(await up(u, folder), 0);
+      assertStringIncludes(u.lines.join('\n'), `  needs build:\n${item}`);
+      const s = compiled(proxyRunner(old, label));
+      assertEquals(await status(s, 'work'), 0);
+      assertStringIncludes(s.lines.join('\n'), `  needs build:\n${item}`);
+    }
+
+    // DEVC_SBX_PROXY_IMAGE set: refs compared, the label ignored.
+    const mine = 'registry.example/p:1';
+    const o1 = compiled(proxyRunner(mine, 'f'.repeat(64)));
+    o1.envVars.DEVC_SBX_PROXY_IMAGE = mine;
+    assertEquals(await status(o1, 'work'), 0);
+    assertEquals(o1.lines.join('\n').includes('needs build'), false);
+    const o2 = compiled(proxyRunner(old, HASH));
+    o2.envVars.DEVC_SBX_PROXY_IMAGE = mine;
+    assertEquals(await status(o2, 'work'), 0);
+    assertStringIncludes(
+      o2.lines.join('\n'),
+      `  needs build:\n    proxy image is ${mine}; the sandbox's proxy runs ${old}`,
+    );
+  });
+});
+
+Deno.test("from a checkout: a running proxy whose source label differs from the checkout's source needs build", async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    const probe = fakeDeps(home, healthyRunner());
+    await Deno.mkdir(probe.proxySource, { recursive: true });
+    await Deno.writeTextFile(`${probe.proxySource}/Dockerfile`, 'FROM x\n');
+    const hash = await proxySourceHash(probe.proxySource);
+    await up(fakeDeps(home, healthyRunner()), folder);
+
+    const stale = fakeDeps(home, proxyRunner('devc-sbx-proxy:dev', 'stale'));
+    assertEquals(await status(stale, 'work'), 0);
+    assertStringIncludes(
+      stale.lines.join('\n'),
+      "  needs build:\n    proxy image is devc-sbx-proxy:dev; the sandbox's proxy runs devc-sbx-proxy:dev",
+    );
+    const current = fakeDeps(home, proxyRunner('devc-sbx-proxy:dev', hash));
+    assertEquals(await status(current, 'work'), 0);
+    assertEquals(current.lines.join('\n').includes('needs build'), false);
+  });
+});
+
+Deno.test('write_proxy_source.ts prints the proxy source hash and writes it to OUT', async () => {
+  await withTemp(async (t) => {
+    const script = fromFileUrl(
+      new URL('../write_proxy_source.ts', import.meta.url),
+    );
+    const want = await proxySourceHash(
+      fromFileUrl(new URL('../../proxy', import.meta.url)),
+    );
+    const run = async (args: string[]) => {
+      const res = await new Deno.Command(Deno.execPath(), {
+        args: ['run', ...args],
+        stdout: 'piped',
+        stderr: 'piped',
+      }).output();
+      assertEquals(res.code, 0, new TextDecoder().decode(res.stderr));
+      return new TextDecoder().decode(res.stdout);
+    };
+    assertEquals(await run(['--allow-read', script]), want + '\n');
+    const out = `${t}/proxy_source.json`;
+    assertEquals(
+      await run(['--allow-read', `--allow-write=${out}`, script, out]),
+      want + '\n',
+    );
+    assertEquals(
+      await Deno.readTextFile(out),
+      JSON.stringify({ hash: want }) + '\n',
+    );
+    assertEquals(readReleasedProxyHash(new URL(`file://${out}`)), want);
+    assertEquals(
+      readReleasedProxyHash(new URL(`file://${t}/missing.json`)),
+      null,
+    );
   });
 });
 

@@ -11,11 +11,13 @@
     "run": "deno run --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net main.ts",
     // `build` stamps `git describe` into the binary (build_info.json, see version_info.ts) so its
     // `--version` shows how far it is from the release; `build:release` never embeds it. The
-    // permissions are `run`'s. The proxy is not embedded: a compiled devc-sbx pulls the image
-    // its release published (proxy_image.ts).
+    // permissions are `run`'s. The proxy is not embedded: both first write proxy_source.json
+    // (the proxy source hash, write_proxy_source.ts) and embed that, and a compiled devc-sbx
+    // pulls the image released for that hash, `:src-<16 hex>` (proxy_image.ts).
+    "build:proxy-source": "deno run --allow-read --allow-write=proxy_source.json write_proxy_source.ts proxy_source.json",
     "build:info": "deno run --allow-run=git --allow-read --allow-write=build_info.json ../../version-info/write_build_info.ts build_info.json",
-    "build": "deno task build:info && deno compile --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net --include build_info.json --output devc-sbx main.ts",
-    "build:release": "deno compile --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net --target $DEVC_TARGET --output ../../dist/devc-sbx/devc-sbx main.ts"
+    "build": "deno task build:info && deno task build:proxy-source && deno compile --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net --include build_info.json --include proxy_source.json --output devc-sbx main.ts",
+    "build:release": "deno task build:proxy-source && deno compile --allow-run --allow-read --allow-write --allow-env --allow-sys --allow-net --include proxy_source.json --target $DEVC_TARGET --output ../../dist/devc-sbx/devc-sbx main.ts"
   },
   "fmt": {
     "useTabs": false,

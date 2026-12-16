@@ -51,9 +51,10 @@ so the commands they suggest are ones you can type (run from source with a plain
 shows `devc-sbx`).
 
 The first `up` downloads the proxy (a small program in a container image,
-`ghcr.io/devc-tools/devc-sbx-proxy:<version>`, the one released with your devc-sbx). After an
-upgrade, `devc-sbx status` lists a running sandbox's proxy under `needs build:`;
-`devc-sbx build` moves it to the new one.
+`ghcr.io/devc-tools/devc-sbx-proxy:src-<hash>`, tagged by a hash of the proxy's source, the one
+your devc-sbx was released with). A release that leaves the proxy alone ships the same image, so
+upgrading downloads nothing new. After an upgrade that changed the proxy, `devc-sbx status` lists
+a running sandbox's proxy under `needs build:`; `devc-sbx build` moves it to the new one.
 
 ## What you need
 
@@ -1379,8 +1380,9 @@ it whenever the checkout's source no longer matches.
 
 `deno task build` in `devc-sbx/cli` compiles a `devc-sbx` binary there (its `--version` says how
 far it is from the release); `deno task build:release` is what the release runs. A compiled
-devc-sbx never builds the proxy: it pulls the released image of its own version. To try one
-before that release exists, point it at an image you have with `DEVC_SBX_PROXY_IMAGE` (any image
+devc-sbx never builds the proxy: it pulls the released image of the proxy source it was built
+from (`:src-<first 16 hex of the hash>`; both tasks embed the hash as `proxy_source.json`). To try
+one before that image is released, point it at an image you have with `DEVC_SBX_PROXY_IMAGE` (any image
 ref, used as is and pulled when missing; it applies from a checkout too):
 
 ```sh

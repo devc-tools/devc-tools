@@ -11,9 +11,11 @@ name: Release
 # NOT the whole repo: the Features under features/ carry their own versions and are
 # published by publish-feature.yml on a push to main
 # (.plans/archived/feature-independent-versions.md). The one thing this workflow pushes to
-# ghcr.io is devc-sbx's proxy image, ghcr.io/devc-tools/devc-sbx-proxy:<version>, which a
-# released devc-sbx pulls (jobs sandbox-proxy-image and sandbox-proxy-image-tag; see
-# .plans/archived/devc-sbx-install.md).
+# ghcr.io is devc-sbx's proxy image, ghcr.io/devc-tools/devc-sbx-proxy:src-<16 hex>, tagged by
+# the hash of its source, which a released devc-sbx pulls (jobs sandbox-proxy-image and
+# sandbox-proxy-image-tag; see .plans/archived/devc-sbx-install.md and
+# .plans/archived/devc-sbx-proxy-image-by-source.md). A release whose proxy source is unchanged
+# pushes no image.
 #
 # `workflow_dispatch` with `dry_run` (the default) runs the whole matrix and uploads the
 # assets as workflow artifacts *without* creating a release, so the pipeline can be
@@ -49,6 +51,8 @@ jobs:
     outputs:
       version: ${{ steps.guard.outputs.version }}
       tag: ${{ steps.guard.outputs.tag }}
+      proxy_hash: ${{ steps.proxy.outputs.proxy_hash }}
+      proxy_tag: ${{ steps.proxy.outputs.proxy_tag }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
@@ -96,6 +100,23 @@ jobs:
           fi
           echo "version=$devc" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # The proxy image's tag is its source hash, not the version: a release that leaves
+      # devc-sbx/proxy/ alone finds its image already published and pushes nothing. The binary
+      # legs embed the same hash (build:release) and check it against this one.
+      - name: Proxy source hash
+        id: proxy
+        working-directory: devc-sbx/cli
+        run: |
+          set -euo pipefail
+          hash="$(deno run --allow-read write_proxy_source.ts)"
+          if ! printf '%s' "$hash" | grep -qE '^[0-9a-f]{64}$'; then
+            echo "::error::write_proxy_source.ts printed '$hash', not a 64-hex hash"
+            exit 1
+          fi
+          echo "proxy source hash $hash"
+          echo "proxy_hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "proxy_tag=src-${hash:0:16}" >> "$GITHUB_OUTPUT"
 
       # A release must not be publishable from a red tree. Both suites, not just devc's:
       # the bridge host is one of the binaries this workflow ships.
@@ -212,18 +233,26 @@ jobs:
       - name: go test
         run: go test ./...
 
-  # devc-sbx's proxy image, ghcr.io/devc-tools/devc-sbx-proxy:<version>: a released devc-sbx
-  # pulls the image of its own version and never builds it (an image, not a bare binary: the
-  # proxy needs git and CA certificates beside it). Built natively per platform on the same
-  # two runners `build` uses — no QEMU — then joined into one multi-arch tag by
-  # sandbox-proxy-image-tag. Prerelease tags publish `:<version>` too; there is no `latest`.
+  # devc-sbx's proxy image, ghcr.io/devc-tools/devc-sbx-proxy:src-<16 hex> (the gate's
+  # proxy_tag, from the hash of devc-sbx/proxy/ and the policy schema): a released devc-sbx
+  # pulls the image of the source it was built from and never builds it (an image, not a bare
+  # binary: the proxy needs git and CA certificates beside it). Built natively per platform on
+  # the same two runners `build` uses — no QEMU — then joined into one multi-arch tag by
+  # sandbox-proxy-image-tag. There is no `:<version>` tag (releases before the source tag keep
+  # theirs) and no `latest`; nothing is ever deleted.
+  #
+  # First, both legs ask the registry whether `:<proxy_tag>` already exists (the package is
+  # public: no login, so this runs in dry runs too). When it does, the proxy is unchanged since
+  # an earlier release and every later step is skipped.
   #
   # The `docker` CLI already on the runners, not third-party actions: fewer third parties
-  # in a publishing path. Each leg pushes a per-platform tag (`:<version>-amd64`,
-  # `:<version>-arm64`), the inputs `imagetools create` needs from the registry. Every push
-  # is gated like `Publish release` (a `v*` tag and not a dry run), so a dry run builds and
-  # smoke-tests both platforms and pushes nothing. Job-level permissions replace the
-  # workflow's: no `contents: write` here.
+  # in a publishing path. Each leg pushes a per-platform tag (`:<proxy_tag>-amd64`,
+  # `:<proxy_tag>-arm64`), the inputs `imagetools create` needs from the registry, and the
+  # same image as `:cache-<arch>`: the next build's inline layer cache (base images are pinned
+  # by digest, so a proxy code change reuses the `apk add` layer). Moving the cache tag adds no
+  # package version. Every push is gated like `Publish release` (a `v*` tag and not a dry run),
+  # so a dry run builds and smoke-tests both platforms and pushes nothing. Job-level
+  # permissions replace the workflow's: no `contents: write` here.
   sandbox-proxy-image:
     needs: [gate, sandbox-proxy]
     strategy:
@@ -240,52 +269,85 @@ jobs:
       packages: write
     env:
       VERSION: ${{ needs.gate.outputs.version }}
+      PROXY_HASH: ${{ needs.gate.outputs.proxy_hash }}
+      PROXY_TAG: ${{ needs.gate.outputs.proxy_tag }}
       IMAGE: ghcr.io/devc-tools/devc-sbx-proxy
       ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Is the proxy image already published
+        id: published
+        run: |
+          set -euo pipefail
+          if docker buildx imagetools inspect "$IMAGE:$PROXY_TAG" >/dev/null 2>&1; then
+            echo "proxy unchanged: $IMAGE:$PROXY_TAG already published"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "not published yet: $IMAGE:$PROXY_TAG"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
 
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: ${{ steps.published.outputs.exists != 'true' }}
+
+      # A missing cache image (the first build) is only a warning.
       - name: Build proxy image
+        if: ${{ steps.published.outputs.exists != 'true' }}
         run: |
           set -euo pipefail
           docker build \
-            --build-arg "VERSION=$VERSION" \
+            --build-arg "VERSION=$PROXY_TAG" \
+            --build-arg BUILDKIT_INLINE_CACHE=1 \
+            --cache-from "$IMAGE:cache-$ARCH" \
+            --label "devc-sbx.source=$PROXY_HASH" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.version=$VERSION" \
-            -t "$IMAGE:$VERSION-$ARCH" \
+            --label "org.opencontainers.image.version=$PROXY_TAG" \
+            -t "$IMAGE:$PROXY_TAG-$ARCH" \
             devc-sbx/proxy
 
-      # The proxy's own version is its build arg: equal to devc-sbx's for a release.
+      # The proxy's own version is its build arg: the source tag.
       - name: Smoke test proxy image
+        if: ${{ steps.published.outputs.exists != 'true' }}
         run: |
           set -euo pipefail
-          got="$(docker run --rm "$IMAGE:$VERSION-$ARCH" version)"
-          if [ "$got" != "devc-sbx-proxy $VERSION" ]; then
-            echo "::error::the proxy image printed '$got', expected 'devc-sbx-proxy $VERSION'"
+          got="$(docker run --rm "$IMAGE:$PROXY_TAG-$ARCH" version)"
+          if [ "$got" != "devc-sbx-proxy $PROXY_TAG" ]; then
+            echo "::error::the proxy image printed '$got', expected 'devc-sbx-proxy $PROXY_TAG'"
             exit 1
           fi
-          arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE:$VERSION-$ARCH")"
+          arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE:$PROXY_TAG-$ARCH")"
           if [ "$arch" != "$ARCH" ]; then
             echo "::error::the proxy image is $arch, expected $ARCH"
             exit 1
           fi
-          echo "  ok   $IMAGE:$VERSION-$ARCH -> $got ($arch)"
+          label="$(docker image inspect --format '{{index .Config.Labels "devc-sbx.source"}}' "$IMAGE:$PROXY_TAG-$ARCH")"
+          if [ "$label" != "$PROXY_HASH" ]; then
+            echo "::error::the proxy image's devc-sbx.source label is '$label', expected $PROXY_HASH"
+            exit 1
+          fi
+          echo "  ok   $IMAGE:$PROXY_TAG-$ARCH -> $got ($arch)"
 
       - name: Log in to ghcr.io (proxy image)
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run && steps.published.outputs.exists != 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
+      # The per-platform tag, and the same manifest as the next build's cache.
       - name: Push proxy image (per platform)
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run && steps.published.outputs.exists != 'true' }}
         run: |
-          docker push "$IMAGE:$VERSION-$ARCH"
+          set -euo pipefail
+          docker tag "$IMAGE:$PROXY_TAG-$ARCH" "$IMAGE:cache-$ARCH"
+          for ref in "$IMAGE:$PROXY_TAG-$ARCH" "$IMAGE:cache-$ARCH"; do
+            docker push "$ref"
+          done
 
-  # The multi-arch `:<version>` tag from the two per-platform images. In a dry run there is
-  # nothing in the registry to join, and its steps are skipped (the job still runs, so
-  # `publish`, which needs it, does too).
+  # The multi-arch `:<proxy_tag>` from the two per-platform images. It asks the registry again
+  # whether `:<proxy_tag>` exists, so it never creates it twice: when it does (the legs skipped
+  # their build, or another run published it meanwhile), it does nothing and says why. In a dry
+  # run there is nothing in the registry to join, and its steps are skipped (the job still runs,
+  # so `publish`, which needs it, does too).
   sandbox-proxy-image-tag:
     needs: [gate, sandbox-proxy-image]
     runs-on: ubuntu-latest
@@ -293,30 +355,41 @@ jobs:
       contents: read
       packages: write
     env:
-      VERSION: ${{ needs.gate.outputs.version }}
+      PROXY_TAG: ${{ needs.gate.outputs.proxy_tag }}
       IMAGE: ghcr.io/devc-tools/devc-sbx-proxy
     steps:
-      - name: Dry run
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') || inputs.dry_run }}
+      - name: Is the proxy image already published
+        id: published
         run: |
-          echo "dry run: would tag $IMAGE:$VERSION from $IMAGE:$VERSION-amd64 and $IMAGE:$VERSION-arm64"
+          set -euo pipefail
+          if docker buildx imagetools inspect "$IMAGE:$PROXY_TAG" >/dev/null 2>&1; then
+            echo "proxy unchanged: $IMAGE:$PROXY_TAG already published; nothing to tag"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Dry run
+        if: ${{ (!startsWith(github.ref, 'refs/tags/v') || inputs.dry_run) && steps.published.outputs.exists != 'true' }}
+        run: |
+          echo "dry run: would tag $IMAGE:$PROXY_TAG from $IMAGE:$PROXY_TAG-amd64 and $IMAGE:$PROXY_TAG-arm64"
 
       - name: Log in to ghcr.io (proxy image tag)
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run && steps.published.outputs.exists != 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Tag proxy image (multi-arch)
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run && steps.published.outputs.exists != 'true' }}
         run: |
           set -euo pipefail
           docker buildx imagetools create \
-            -t "$IMAGE:$VERSION" \
-            "$IMAGE:$VERSION-amd64" \
-            "$IMAGE:$VERSION-arm64"
-          docker buildx imagetools inspect "$IMAGE:$VERSION"
+            -t "$IMAGE:$PROXY_TAG" \
+            "$IMAGE:$PROXY_TAG-amd64" \
+            "$IMAGE:$PROXY_TAG-arm64"
+          docker buildx imagetools inspect "$IMAGE:$PROXY_TAG"
 
   # One job per target. The two Linux legs build and *run* what they just built (decision
   # 4 in release-and-installer.md — a native runner can execute what it compiled, so "does
@@ -374,6 +447,21 @@ jobs:
       - name: Build devc-sbx
         working-directory: devc-sbx/cli
         run: deno task build:release
+
+      # The binary pulls `:src-<first 16 of the hash it embeds>`; the image jobs published (or
+      # found) the gate's. One commit, one hash: anything else fails the release.
+      - name: devc-sbx embeds the gate's proxy source hash
+        working-directory: devc-sbx/cli
+        env:
+          PROXY_HASH: ${{ needs.gate.outputs.proxy_hash }}
+        run: |
+          set -euo pipefail
+          got="$(sed -n 's/^{"hash":"\([0-9a-f]\{64\}\)"}$/\1/p' proxy_source.json)"
+          if [ "$got" != "$PROXY_HASH" ]; then
+            echo "::error::proxy_source.json holds '$got', but the gate's proxy_hash is $PROXY_HASH"
+            exit 1
+          fi
+          echo "  ok   proxy_source.json -> $got"
 
       # macOS-target only (by $DEVC_TARGET, not runner.os — every leg here runs on Linux
       # now). Every command the bridge host ships is macOS (`caffeinate`), so a Linux

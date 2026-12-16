@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (104 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (109 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -21,7 +21,7 @@ Designed, and every plan in `depends_on` is done.
 - [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
 - [devc-sbx-install-pull](devc-sbx-install-pull.md) — `install.sh` pulls the proxy image while installing, through a new `devc-sbx pull` (13 open)
-- [devc-sbx-proxy-image-by-source](devc-sbx-proxy-image-by-source.md) — the released proxy image is tagged by its source, so a release that leaves the proxy alone pulls nothing (18 open)
+- [devc-sbx-proxy-swap](devc-sbx-proxy-swap.md) — `up` replaces only the proxy of a running sandbox when its image is out of date (17 open)
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
 - [devc-show](devc-show.md) — agents show you a file or a PR diff in devc web (25 open)
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) (6 open)
@@ -31,7 +31,6 @@ Designed, and every plan in `depends_on` is done.
 ## Blocked
 
 - [devc-sbx-cloudflare](devc-sbx-cloudflare.md) — a Cloudflare built-in that keeps an agent to its project's resources (13 open) — blocked by [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md)
-- [devc-sbx-proxy-swap](devc-sbx-proxy-swap.md) — `up` replaces only the proxy of a running sandbox when its image is out of date (17 open) — blocked by [devc-sbx-proxy-image-by-source](devc-sbx-proxy-image-by-source.md)
 - [devc-show-local-diff](devc-show-local-diff.md) — `show --changes`: diffs of local work (12 open) — blocked by [devc-show](devc-show.md)
 - [devc-web-lsp-java](devc-web-lsp-java.md) — devc web language servers — Java: `java-lsp` Feature (JDT LS, no repo writes, Gradle build/reload actions) (36 open) — blocked by [devc-web-lsp-python](devc-web-lsp-python.md)
 
@@ -117,7 +116,7 @@ mount, and no string mount).
 
 ## Deferred checks
 
-Items marked `[~]` — done for now, still outstanding: 320 in 89 plans.
+Items marked `[~]` — done for now, still outstanding: 322 in 90 plans.
 Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newest
 5 plans are listed item by item; all are in [DEFERRED.md](DEFERRED.md).
 
@@ -126,6 +125,13 @@ Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newes
 How to run them: [devc-sbx-access-file](archived/devc-sbx-access-file.md#validation).
 
 - Host check (deferrable): in a built sandbox, `cat /etc/devc-sbx/policy.txt` shows the
+
+### [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md) — 2026-12-16
+
+How to run them: [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md#validation).
+
+- Release dry run (CI, deferrable): with the proxy unchanged since the last published
+- Host check (deferrable): after the first release with this plan, a sandbox started on
 
 ### [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — 2026-12-15
 
@@ -150,17 +156,9 @@ How to run them: [devc-desktop-containers-column](archived/devc-desktop-containe
 - **Requests.** **Push…** on a repo card's menu in the pane: a card under the pane's HOST strip
 - **`--live`.** With `desktopWebArgs: ["--live"]`: Start, Add project and its folder picker
 
-### [devc-desktop-host-actions](archived/devc-desktop-host-actions.md) — 2026-12-12
-
-How to run them: [devc-desktop-host-actions](archived/devc-desktop-host-actions.md#validation).
-
-- **Start** on a stopped container: the toast says `asked devc-desktop…`. The drawer stays shut
-- **Push…** on a container repo's card menu: the card shows branch → remote, the SHA and the
-- With `desktopDevc: "devc2"`, the push card says devc runs from the checkout.
-- A hostile page: in devc web's developer tools, send `request_push` every 100 ms. Within 10 s
-
 ### Older
 
+- [devc-desktop-host-actions](archived/devc-desktop-host-actions.md): 4 deferred (2026-12-12)
 - [devc-web-git-pull](archived/devc-web-git-pull.md): 7 deferred (2026-12-12)
 - [devc-web-granted-push](archived/devc-web-granted-push.md): 7 deferred (2026-12-12)
 - [devc-web-light-mode](archived/devc-web-light-mode.md): 4 deferred (2026-12-12)
@@ -170,13 +168,13 @@ How to run them: [devc-desktop-host-actions](archived/devc-desktop-host-actions.
 - [devc-sbx-install](archived/devc-sbx-install.md): 4 deferred (2026-12-10)
 - [devc-web-host-keepawake](archived/devc-web-host-keepawake.md): 1 deferred (2026-12-10)
 - [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md): 1 deferred (2026-12-08)
-- [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md): 1 deferred (2026-12-08)
-- 74 older plans with 269 deferred: [DEFERRED.md](DEFERRED.md)
+- 75 older plans with 270 deferred: [DEFERRED.md](DEFERRED.md)
 
 ## Recently done
 
 - 2026-12-16 [devc-sbx-access-file](archived/devc-sbx-access-file.md) — agents read their current access from `/etc/devc-sbx/policy.txt`
 - 2026-12-16 [devc-sbx-config-env-values](archived/devc-sbx-config-env-values.md) — `${localEnv:NAME}` in every string value under `services`
+- 2026-12-16 [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md) — the released proxy image is tagged by its source, so a release that leaves the proxy alone pulls nothing
 - 2026-12-15 [devc-sbx-config-env](archived/devc-sbx-config-env.md) — `${localEnv:NAME}` in `services.github.repos` keys, from `.env` files
 - 2026-12-15 [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home`
 - 2026-12-12 [bridge-task-add](archived/bridge-task-add.md) — agents add tasks to devc web's task list
@@ -189,5 +187,4 @@ How to run them: [devc-desktop-host-actions](archived/devc-desktop-host-actions.
 - 2026-12-12 [devc-web-granted-push](archived/devc-web-granted-push.md) — devc web: Push with no confirmation, under the container's own `gh-push` grant
 - 2026-12-12 [devc-web-herdr-workspaces](archived/devc-web-herdr-workspaces.md) — devc web: one Herdr workspace per repo
 - 2026-12-12 [devc-web-host-environments](archived/devc-web-host-environments.md) — devc web: environments — devcontainers and this machine
-- 2026-12-12 [devc-web-light-mode](archived/devc-web-light-mode.md) — devc web light mode — light palettes for every theme; follows the OS, View → Appearance in the app
-- All 203 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 204 done plans: [archived/INDEX.md](archived/INDEX.md)
