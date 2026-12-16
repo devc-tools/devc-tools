@@ -196,6 +196,7 @@ Commands:
                                       group it has, the applied ones marked)
   exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
   connection [NAME]                   how to reach a running sandbox, as JSON (for programs)
+  pull                                get the proxy image this devc-sbx uses
   version                             print the version (also --version)
 
 Options for every command:
@@ -232,6 +233,16 @@ Deno.test("help: each command's block with <cmd> --help, -h and help <cmd>; --he
     ],
   );
   assertEquals(
+    COMMAND_HELP.pull,
+    [
+      'Usage: devc-sbx pull',
+      '',
+      'Gets the proxy image this devc-sbx uses, so the next "devc-sbx up" need not: pulls the',
+      'released image when it is missing (from a checkout, builds the local one when its',
+      'source changed). The installer runs it.',
+    ].join('\n'),
+  );
+  assertEquals(
     COMMAND_HELP.version,
     'Usage: devc-sbx version\n\nPrints the version (also devc-sbx --version).',
   );
@@ -247,6 +258,7 @@ Deno.test("help: each command's block with <cmd> --help, -h and help <cmd>; --he
       'policy',
       'exec',
       'connection',
+      'pull',
       'version',
     ]
   ) {

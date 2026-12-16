@@ -90,6 +90,34 @@ EOF
   rm -rf "$stage"
 }
 
+# devc-sbx also answers `pull --help` (exit 0, or 2 when `.fake-sbx-no-pull` exists in HOME:
+# a release from before `pull`) and `pull`, which logs each call to `.fake-sbx-pull-calls`,
+# prints `proxy image: … (pulled)`, and fails when `.fake-sbx-pull-fails` exists. Anything
+# else prints the marker, like the other fakes.
+make_sbx_archive() { # make_sbx_archive <release-dir> <asset> <marker>
+  local dir="$1" asset="$2" marker="$3"
+  local stage; stage="$(mktemp -d "$WORK/stage.XXXXXX")"
+  cat > "$stage/devc-sbx" <<EOF
+#!/bin/sh
+case "\${1:-}" in
+  pull)
+    if [ "\${2:-}" = --help ]; then
+      [ ! -e "\$HOME/.fake-sbx-no-pull" ] || exit 2
+      echo 'Usage: devc-sbx pull'; exit 0
+    fi
+    echo pull >> "\$HOME/.fake-sbx-pull-calls"
+    if [ -e "\$HOME/.fake-sbx-pull-fails" ]; then
+      echo 'devc-sbx: pulling the proxy image x failed' >&2; exit 1
+    fi
+    echo 'proxy image: ghcr.io/x/devc-sbx-proxy:src-0 (pulled)' ;;
+  *) echo "$marker" ;;
+esac
+EOF
+  chmod 0755 "$stage/devc-sbx"
+  tar -czf "$dir/$asset" -C "$stage" devc-sbx
+  rm -rf "$stage"
+}
+
 # Builds a complete twelve-archive release plus checksums.txt, exactly the matrix
 # .github/workflows/release.yml publishes.
 make_release() { # make_release <dir> <version-marker>
@@ -100,7 +128,7 @@ make_release() { # make_release <dir> <version-marker>
   local t
   for t in "${TRIPLES[@]}"; do
     make_archive "$dir" "devc-$b-$t.tar.gz" devc "devc $v $t"
-    make_archive "$dir" "devc-sbx-$b-$t.tar.gz" devc-sbx "sbx $v $t"
+    make_sbx_archive "$dir" "devc-sbx-$b-$t.tar.gz" "sbx $v $t"
   done
   for t in "${DARWIN[@]}"; do
     make_host_archive "$dir" "devc-bridge-host-$b-$t.tar.gz" "host $v $t"
@@ -127,6 +155,17 @@ case "${1:-}" in
 esac
 EOF
 chmod 0755 "$STUB/uname"
+
+# A stub docker shadows any real one (CI runners have Docker): `version` exits
+# $FAKE_DOCKER_VERSION_EXIT (default 0, Docker running); anything else exits 0.
+cat > "$STUB/docker" <<'EOF'
+#!/bin/sh
+case "${1:-}" in
+  version) exit "${FAKE_DOCKER_VERSION_EXIT:-0}" ;;
+  *) exit 0 ;;
+esac
+EOF
+chmod 0755 "$STUB/docker"
 
 # --- the runner ------------------------------------------------------------------------
 
@@ -469,6 +508,57 @@ run_install bridge-not-installed Darwin arm64 DEVC_TOOLS=devc,client
 check "exit 0" test $? -eq 0
 check "stop never called" test "$(stop_calls)" = 0
 check "still running" test -e "$HOME_DIR/.fake-bridge-running"
+
+# --- 14: the devc-sbx proxy image ------------------------------------------------------
+
+pull_calls() { cat "$HOME_DIR/.fake-sbx-pull-calls" 2>/dev/null | wc -l | tr -d ' '; }
+
+echo "case 14: Docker running — the new devc-sbx pulls its proxy image"
+run_install pull-up Darwin arm64
+check "exit 0" test $? -eq 0
+check "pull called once" test "$(pull_calls)" = 1
+check_out "says it is getting the image" 'devc-tools: getting the devc-sbx proxy image…'
+check_out "shows devc-sbx's output" 'proxy image: ghcr.io/x/devc-sbx-proxy:src-0 (pulled)'
+
+echo "case 14b: DEVC_NO_PULL=1 skips it silently"
+run_install pull-skip Linux x86_64 DEVC_NO_PULL=1
+check "exit 0" test $? -eq 0
+check "pull never called" test "$(pull_calls)" = 0
+check_no_out "nothing about the image" 'proxy image'
+
+echo "case 14c: Docker not running — says so, skips, still succeeds"
+run_install pull-down Linux x86_64 FAKE_DOCKER_VERSION_EXIT=1
+check "exit 0" test $? -eq 0
+check "pull never called" test "$(pull_calls)" = 0
+check_out "says Docker is not running" \
+  'devc-tools: Docker is not running; the first devc-sbx up downloads the proxy image'
+check_no_out "no getting line" 'getting the devc-sbx proxy image'
+
+echo "case 14d: a failed pull warns on stderr and never fails the install"
+seed_home pull-fails .fake-sbx-pull-fails
+HOME_DIR="$WORK/home/pull-fails"
+env -i PATH="$STUB:/usr/local/bin:/usr/bin:/bin" HOME="$HOME_DIR" \
+  FAKE_OS=Darwin FAKE_ARCH=arm64 \
+  DEVC_RELEASE_BASE="file://$WORK/release" DEVC_VERSION=v9.9.9 \
+  sh "$SCRIPT" > "$WORK/out.log" 2> "$WORK/err.log"
+check "exit 0" test $? -eq 0
+check "pull called once" test "$(pull_calls)" = 1
+check "the warning is on stderr" grep -qF \
+  'devc-tools: could not get the proxy image; the next devc-sbx up tries again' "$WORK/err.log"
+check_no_out "and not on stdout" 'could not get the proxy image'
+
+echo "case 14e: a devc-sbx without pull (an older release) is skipped silently"
+seed_home pull-old .fake-sbx-no-pull
+run_install pull-old Linux x86_64
+check "exit 0" test $? -eq 0
+check "pull never called" test "$(pull_calls)" = 0
+check_no_out "nothing about the image" 'proxy image'
+
+echo "case 14f: without devc-sbx in DEVC_TOOLS there is nothing to pull"
+run_install pull-no-sbx Linux x86_64 DEVC_TOOLS=devc
+check "exit 0" test $? -eq 0
+check "pull never called" test "$(pull_calls)" = 0
+check_no_out "nothing about the image" 'proxy image'
 
 # --- 13: the matrix this installer expects ---------------------------------------------
 

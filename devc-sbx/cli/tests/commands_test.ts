@@ -20,6 +20,7 @@ import {
   ls,
   policyCmd,
   policyFileText,
+  pull,
   rm,
   selfCommand,
   status,
@@ -585,6 +586,82 @@ Deno.test('a failed pull of the proxy image is exit 1 naming the ref; nothing st
       `pulling the proxy image ${RELEASED} failed`,
     );
     assertEquals(runner.find('docker', 'run').length, 0);
+  });
+});
+
+Deno.test('pull: a present image is already here, nothing pulled; no sandbox or config read', async () => {
+  await withTemp(async (home) => {
+    const runner = new FakeRunner();
+    const deps = { ...fakeDeps(home, runner), standalone: true };
+    assertEquals(await pull(deps), 0);
+    assertEquals(deps.lines, [`proxy image: ${RELEASED} (already here)`]);
+    assertEquals(runner.find('docker', 'pull').length, 0);
+    assertEquals(runner.find('docker', 'build').length, 0);
+    assertEquals(
+      runner.calls.map((c) => c.args.slice(0, 2).join(' ')),
+      ['version --format', 'image inspect'],
+    );
+    // Nothing was written under the home.
+    assertEquals([...Deno.readDirSync(home)], []);
+  });
+});
+
+Deno.test('pull: a compiled devc-sbx pulls its missing released image once', async () => {
+  await withTemp(async (home) => {
+    const runner = new FakeRunner().on(starts('docker', 'image', 'inspect'), {
+      code: 1,
+    });
+    const deps = { ...fakeDeps(home, runner), standalone: true };
+    assertEquals(await pull(deps), 0);
+    assertEquals(argsOf(runner.find('docker', 'pull')), ['pull', RELEASED]);
+    assertEquals(runner.find('docker', 'pull').length, 1);
+    assertEquals(deps.errs, [`Pulling the proxy image ${RELEASED}…`]);
+    assertEquals(deps.lines, [`proxy image: ${RELEASED} (pulled)`]);
+  });
+});
+
+Deno.test('pull: from a checkout, the local image is built when its source changed', async () => {
+  await withTemp(async (home) => {
+    const runner = new FakeRunner().on(starts('docker', 'image', 'inspect'), {
+      stdout: 'stale\n',
+    });
+    const deps = fakeDeps(home, runner);
+    await Deno.mkdir(deps.proxySource, { recursive: true });
+    await Deno.writeTextFile(`${deps.proxySource}/Dockerfile`, 'FROM x\n');
+    assertEquals(await pull(deps), 0);
+    assertEquals(runner.find('docker', 'build').length, 1);
+    assertEquals(runner.find('docker', 'pull').length, 0);
+    assertEquals(deps.errs, [
+      'Rebuilding the proxy image (its source changed)…',
+    ]);
+    assertEquals(deps.lines, ['proxy image: devc-sbx-proxy:dev (built)']);
+  });
+});
+
+Deno.test('pull: Docker not running is exit 3; a failed pull is exit 1 naming the ref', async () => {
+  await withTemp(async (home) => {
+    const down = new FakeRunner().on(starts('docker', 'version'), { code: 1 });
+    const deps = { ...fakeDeps(home, down), standalone: true };
+    const err = await assertRejects(() => pull(deps), SandboxError);
+    assertEquals(err.code, 3);
+    assertEquals(
+      err.message,
+      'Docker is installed but not running. Start Docker Desktop and try again.',
+    );
+    assertEquals(down.find('docker', 'pull').length, 0);
+    assertEquals(deps.lines, []);
+
+    const failing = new FakeRunner()
+      .on(starts('docker', 'image', 'inspect'), { code: 1 })
+      .on(starts('docker', 'pull'), { code: 1 });
+    const deps2 = { ...fakeDeps(home, failing), standalone: true };
+    const err2 = await assertRejects(() => pull(deps2), SandboxError);
+    assertEquals(err2.code, 1);
+    assertStringIncludes(
+      err2.message,
+      `pulling the proxy image ${RELEASED} failed`,
+    );
+    assertEquals(deps2.lines, []);
   });
 });
 

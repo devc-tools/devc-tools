@@ -1392,7 +1392,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   ];
   await writeInPlace(paths.warnings, JSON.stringify(risks) + '\n', 0o644);
 
-  const proxyImage = await ensureProxyImage(deps, docker);
+  const proxyImage = (await ensureProxyImage(deps, docker)).ref;
 
   // Host state. The sandbox mounts none of policy.json or secrets/.
   const policy = resolvePolicy(config, placeholder, entries);
@@ -2332,7 +2332,7 @@ export async function policyCmd(
     config = loaded;
     const doc = configPolicy(loaded);
     await docker.assertRunning();
-    const proxyImage = await ensureProxyImage(deps, docker);
+    const proxyImage = (await ensureProxyImage(deps, docker)).ref;
     rs = await proxyRules(deps, [
       'run',
       '--rm',
@@ -2393,7 +2393,7 @@ export async function policyCmd(
       rs = fromRunning;
       meta = { sandbox: name, source: 'running' };
     } else {
-      const proxyImage = await ensureProxyImage(deps, docker);
+      const proxyImage = (await ensureProxyImage(deps, docker)).ref;
       rs = await proxyRules(deps, [
         'run',
         '--rm',
@@ -3276,20 +3276,23 @@ export async function initHome(
 }
 
 /**
- * Makes the proxy image ({@link proxyImageRef}) present and returns its ref. The checkout's local
+ * Makes the proxy image ({@link proxyImageRef}) present and returns its ref and what it took:
+ * `already here`, `pulled` or `built`. The checkout's local
  * image is built from the checkout when it is missing, or when its source label differs from
  * the checkout's source hash (or is absent); without a checkout, an existing one is used as is.
  * A released or overridden ref is pulled when missing, never built. Progress, the build log and
  * the pull's progress go to stderr.
  */
-async function ensureProxyImage(deps: Deps, docker: Docker): Promise<string> {
+async function ensureProxyImage(
+  deps: Deps,
+  docker: Docker,
+): Promise<{ ref: string; state: ProxyImageState }> {
   const ref = proxyImageRef(deps);
   if (!isLocalProxyImage(deps)) {
-    if (!(await docker.imageExists(ref))) {
-      deps.err(`Pulling the proxy image ${ref}…`);
-      await docker.pull(ref);
-    }
-    return ref;
+    if (await docker.imageExists(ref)) return { ref, state: 'already here' };
+    deps.err(`Pulling the proxy image ${ref}…`);
+    await docker.pull(ref);
+    return { ref, state: 'pulled' };
   }
   let haveSource = true;
   try {
@@ -3304,17 +3307,32 @@ async function ensureProxyImage(deps: Deps, docker: Docker): Promise<string> {
         `the proxy image ${ref} is missing and there is no proxy source at ${deps.proxySource} to build it from`,
       );
     }
-    return ref;
+    return { ref, state: 'already here' };
   }
   const source = await proxySourceHash(deps.proxySource);
-  if (label === source) return ref;
+  if (label === source) return { ref, state: 'already here' };
   deps.err(
     label === null
       ? 'Building the proxy image (first run only)…'
       : 'Rebuilding the proxy image (its source changed)…',
   );
   await docker.build(ref, deps.proxySource, { [LABEL_SOURCE]: source });
-  return ref;
+  return { ref, state: 'built' };
+}
+
+/** What {@link ensureProxyImage} took to make the proxy image present. */
+type ProxyImageState = 'already here' | 'pulled' | 'built';
+
+/**
+ * `devc-sbx pull`: makes the proxy image this devc-sbx uses present (as `up` does) and prints
+ * `proxy image: <ref> (<state>)`. Reads no sandbox, config or credential.
+ */
+export async function pull(deps: Deps): Promise<number> {
+  const docker = new Docker(deps.runner);
+  await docker.assertRunning();
+  const { ref, state } = await ensureProxyImage(deps, docker);
+  deps.out(`proxy image: ${ref} (${state})`);
+  return EXIT.ok;
 }
 
 /**

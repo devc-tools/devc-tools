@@ -2,7 +2,7 @@
 
 # Deferred checks
 
-Every `[~]` item, newest plan first: 322 in 90 plans. Run them, then tick
+Every `[~]` item, newest plan first: 323 in 91 plans. Run them, then tick
 `[x]` in the plan, or waive with `[-] … — waived: reason`.
 
 ### [devc-sbx-access-file](archived/devc-sbx-access-file.md) — 2026-12-16
@@ -10,6 +10,12 @@ Every `[~]` item, newest plan first: 322 in 90 plans. Run them, then tick
 How to run them: [devc-sbx-access-file](archived/devc-sbx-access-file.md#validation).
 
 - Host check (deferrable): in a built sandbox, `cat /etc/devc-sbx/policy.txt` shows the
+
+### [devc-sbx-install-pull](archived/devc-sbx-install-pull.md) — 2026-12-16
+
+How to run them: [devc-sbx-install-pull](archived/devc-sbx-install-pull.md#validation).
+
+- Host check (deferrable): on the Mac with Docker running, the release's `install.sh`
 
 ### [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md) — 2026-12-16
 

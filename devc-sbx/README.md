@@ -50,10 +50,11 @@ devc looks for it by that name. devc-sbx's help and messages show the name it wa
 so the commands they suggest are ones you can type (run from source with a plain `deno run`, it
 shows `devc-sbx`).
 
-The first `up` downloads the proxy (a small program in a container image,
+devc-sbx runs its proxy (a small program in a container image,
 `ghcr.io/devc-tools/devc-sbx-proxy:src-<hash>`, tagged by a hash of the proxy's source, the one
-your devc-sbx was released with). A release that leaves the proxy alone ships the same image, so
-upgrading downloads nothing new. After an upgrade that changed the proxy, `devc-sbx status` lists
+your devc-sbx was released with). When Docker is running, the installer downloads it
+(`devc-sbx pull`; `DEVC_NO_PULL=1` skips that); otherwise the first `up` does. A release that
+leaves the proxy alone ships the same image, so upgrading downloads nothing new. After an upgrade that changed the proxy, `devc-sbx status` lists
 a running sandbox's proxy under `needs build:`; `devc-sbx build` moves it to the new one.
 
 ## What you need
@@ -972,6 +973,7 @@ devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]
                                     the rules the proxy enforces (SERVICE: every group, applied marked)
 devc-sbx exec [NAME] [-- cmd…]      a shell (or a command) in a sandbox
 devc-sbx connection [NAME]          how to reach a running sandbox, as JSON (for programs)
+devc-sbx pull                       get the proxy image this devc-sbx uses (the installer runs it)
 devc-sbx version                    the version (also --version)
 ```
 

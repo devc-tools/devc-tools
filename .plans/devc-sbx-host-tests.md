@@ -295,3 +295,13 @@ server (`--live-yolo`, or an updated `devc`):
       `up` runs no `docker pull`
 - [ ] A release that changes the proxy code only: the build log shows the `apk add` layer
       `CACHED` (from `:cache-<arch>`), and a pull on the host downloads only the binary layer
+
+## The installer pulls the proxy image ([devc-sbx-install-pull](archived/devc-sbx-install-pull.md))
+
+- [ ] On the Mac with Docker running, the release's `install.sh` (or `install-devc-sbx.sh`)
+      prints `devc-tools: getting the devc-sbx proxy image…` and `proxy image: … (pulled)`;
+      running it again prints `(already here)`; the next `devc-sbx up` prints no
+      `Pulling the proxy image` line
+- [ ] With Docker Desktop quit: the installer prints `devc-tools: Docker is not running; the
+      first devc-sbx up downloads the proxy image` and exits 0
+- [ ] `DEVC_NO_PULL=1` with Docker running: nothing about the proxy image is printed

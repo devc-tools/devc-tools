@@ -31,6 +31,7 @@
 #                      into containers
 #   DEVC_RELEASE_BASE  release URL base (mirrors, and the test harness's file:// fixture)
 #   DEVC_API_LATEST    latest-release API URL, used only by an unstamped copy
+#   DEVC_NO_PULL       1: do not download devc-sbx's proxy image while installing
 #
 # Never uses sudo. If the install dir is not on PATH it says so and prints the line to
 # add, rather than silently installing something unreachable. A running host bridge is
@@ -282,6 +283,25 @@ report_stopped_bridge() {
   say 'as they were, with nothing to re-up.'
 }
 
+# --- the devc-sbx proxy image ---------------------------------------------------------
+
+# Have the new devc-sbx fetch the proxy image it uses, so the wait lands now rather than on
+# the next `devc-sbx up`. The binary knows its own image ref (`devc-sbx pull`); this script
+# names none. Never fails the install: Docker missing or not running, a devc-sbx too old to
+# have `pull` (DEVC_VERSION), or a failed pull each leave the next `up` to pull as before.
+pull_proxy_image() {
+  [ "${DEVC_NO_PULL:-}" != '1' ] || return 0
+  have docker || return 0 # check_prereqs says so
+  if ! docker version --format '{{.Server.Version}}' >/dev/null 2>&1; then
+    say 'Docker is not running; the first devc-sbx up downloads the proxy image'
+    return 0
+  fi
+  "$INSTALL_DIR/devc-sbx" pull --help >/dev/null 2>&1 || return 0
+  say 'getting the devc-sbx proxy image…'
+  "$INSTALL_DIR/devc-sbx" pull ||
+    warn 'could not get the proxy image; the next devc-sbx up tries again'
+}
+
 # --- advice --------------------------------------------------------------------------
 
 # Report, never block. An installer that refuses because Docker is not running is worse
@@ -366,6 +386,7 @@ main() {
   fi
   echo
 
+  if want sbx; then pull_proxy_image; fi
   check_path
   check_prereqs
 

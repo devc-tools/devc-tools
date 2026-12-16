@@ -51,6 +51,7 @@ Commands:
                                       show the rules the proxy enforces (SERVICE: every
                                       group it has, the applied ones marked)
   exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
+  pull                                get the proxy image this devc-sbx uses
   version                             print the version (also --version)
 
 Options for every command:
@@ -571,6 +572,30 @@ $ devc-sbx exec scratch -- false
 $ devc-sbx exec scratch
 devc-sbx: scratch is not running; start it with "devc-sbx up --name scratch"                   # exit 1
 ```
+
+## pull
+
+Gets the proxy image this devc-sbx uses, as `up` would, and nothing else: no sandbox, config or
+credential is read. The installer runs it when Docker is running (`DEVC_NO_PULL=1` skips it), so
+the next `up` does not wait for the download.
+
+```
+$ devc-sbx pull                      # compiled, the image missing
+Pulling the proxy image ghcr.io/devc-tools/devc-sbx-proxy:src-3f2a9c01d4e5b6a7…   # stderr
+proxy image: ghcr.io/devc-tools/devc-sbx-proxy:src-3f2a9c01d4e5b6a7 (pulled)
+
+$ devc-sbx pull                      # again
+proxy image: ghcr.io/devc-tools/devc-sbx-proxy:src-3f2a9c01d4e5b6a7 (already here)
+
+$ devc-sbx pull                      # from a checkout whose proxy source changed
+Rebuilding the proxy image (its source changed)…                     # stderr
+proxy image: devc-sbx-proxy:dev (built)
+
+$ devc-sbx pull
+devc-sbx: Docker is installed but not running. Start Docker Desktop and try again.   # exit 3
+```
+
+A failed pull or build is exit 1 with the message `up` prints, naming the ref.
 
 ## version
 

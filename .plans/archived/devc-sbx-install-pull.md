@@ -1,5 +1,6 @@
 ---
-status: ready
+status: done
+completed: 2026-12-16
 ---
 
 # devc-sbx-install-pull — `install.sh` pulls the proxy image while installing, through a new `devc-sbx pull`
@@ -12,7 +13,7 @@ it to install time: the installer asks the new devc-sbx to fetch its own image.
 
 1. **The binary pulls, not the script.** `devc-sbx pull` knows its image ref and already has
    the pull and build logic. `install.sh` stays free of image refs, so changes to how the ref is
-   chosen ([devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md)) never touch
+   chosen ([devc-sbx-proxy-image-by-source](devc-sbx-proxy-image-by-source.md)) never touch
    the script.
 2. **Never fatal.** Docker missing or not running, an older binary without `pull`, or a failed
    pull each leave the install successful. The next `up` pulls as it does today.
@@ -67,23 +68,23 @@ After the "installed" summary and before `check_path`, when `sbx` was installed:
 
 ## Checklist
 
-- [ ] `pull` in `main.ts` (`USAGE`, `USAGE_LINE`, `COMMAND_HELP`, the dispatch) and its
+- [x] `pull` in `main.ts` (`USAGE`, `USAGE_LINE`, `COMMAND_HELP`, the dispatch) and its
       function in `commands.ts`
-- [ ] `ensureProxyImage` reports `already here`, `pulled` or `built`
-- [ ] `install.sh`: the step above
-- [ ] Docs (above)
-- [ ] Host checks added to `.plans/devc-sbx-host-tests.md`
-- [ ] Tests (below)
+- [x] `ensureProxyImage` reports `already here`, `pulled` or `built`
+- [x] `install.sh`: the step above
+- [x] Docs (above)
+- [x] Host checks added to `.plans/devc-sbx-host-tests.md`
+- [x] Tests (below)
 
 ## Validation
 
-- [ ] From `devc-sbx/cli`: `deno task check`, `deno lint` and `deno task test` pass
-- [ ] `pull` tests (fake runner): the image present → `proxy image: <ref> (already here)`, no
+- [x] From `devc-sbx/cli`: `deno task check`, `deno lint` and `deno task test` pass
+- [x] `pull` tests (fake runner): the image present → `proxy image: <ref> (already here)`, no
       `docker pull`; missing (compiled) → one `docker pull <ref>` and `(pulled)`; the local
       image with a changed source → a build and `(built)`; Docker not running → exit 3 with
       the message; a failing pull → exit 1 naming the ref
-- [ ] `main_test.ts`: `pull --help` prints the help text; `USAGE` lists `pull`
-- [ ] `bash tests/install_test.sh install.sh` (repo root) passes, with new cases. The fake
+- [x] `main_test.ts`: `pull --help` prints the help text; `USAGE` lists `pull`
+- [x] `bash tests/install_test.sh install.sh` (repo root) passes, with new cases. The fake
       `devc-sbx` answers `pull --help` with exit 0 and records `pull` calls in a file in the
       test's HOME. A stub `docker` on `PATH` shadows the real one (CI runners have Docker), its
       `version` exit chosen per case:
@@ -93,11 +94,11 @@ After the "installed" summary and before `check_path`, when `sbx` was installed:
   - `pull` exits 1: the warning on stderr, exit 0
   - A fake `devc-sbx` whose `pull --help` exits 2: not called, nothing printed
   - `DEVC_TOOLS=devc`: not called
-- [ ] `sh -n install.sh` and `shellcheck install.sh` (if the repo runs it) pass
-- [ ] `deno fmt --check` on touched files; `deno task plans check` (repo root) passes
-- [ ] Host check (deferrable): on the Mac with Docker running, the release's `install.sh`
-      prints the "getting" line and `proxy image: … (pulled)`; running it again prints
-      `(already here)`; the next `up` prints no `Pulling the proxy image` line
+- [x] `sh -n install.sh` and `shellcheck install.sh` (if the repo runs it) pass
+- [x] `deno fmt --check` on touched files; `deno task plans check` (repo root) passes
+- [~] Host check (deferrable): on the Mac with Docker running, the release's `install.sh`
+  prints the "getting" line and `proxy image: … (pulled)`; running it again prints
+  `(already here)`; the next `up` prints no `Pulling the proxy image` line
 
 ## Relevant Files
 
@@ -110,3 +111,16 @@ After the "installed" summary and before `check_path`, when `sbx` was installed:
 - `devc-sbx/README.md`
 - `.plans/design/devc-sbx-cli-surface.md`
 - `.plans/devc-sbx-host-tests.md`
+
+## Outcome
+
+Built as specified. `devc-sbx pull` asserts Docker is running (exit 3 otherwise), runs the same
+`ensureProxyImage` as `up`, which now returns the ref with `already here`, `pulled` or `built`,
+and prints `proxy image: <ref> (<state>)`; it reads no sandbox, config or credential. `install.sh`
+gained `pull_proxy_image`, run after the "installed" summary when `sbx` was installed, with the
+skips in the order specified (`DEVC_NO_PULL=1`, no `docker`, Docker not running, a devc-sbx
+without `pull`); a failed pull only warns. `tests/install_test.sh` now shadows `docker` with a
+stub in every case (default: running) and its fake `devc-sbx` answers `pull`/`pull --help`; case
+14 covers the six scenarios. Verified here: the devc-sbx unit tests, `tests/install_test.sh`,
+`sh -n install.sh`. `shellcheck` is not installed here and no workflow runs it, so it was not run.
+Not run: the host check (listed in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md)).

@@ -14,6 +14,7 @@ import {
   ls,
   POLICY_USAGE_LINE,
   policyCmd,
+  pull,
   rm,
   status,
   up,
@@ -50,6 +51,7 @@ Commands:
                                       group it has, the applied ones marked)
   exec    [NAME] [-- cmd…]            open a shell (or run a command) in a sandbox
   connection [NAME]                   how to reach a running sandbox, as JSON (for programs)
+  pull                                get the proxy image this devc-sbx uses
   version                             print the version (also --version)
 
 Options for every command:
@@ -74,6 +76,7 @@ const USAGE_LINE: Record<string, string> = {
   policy: POLICY_USAGE_LINE,
   exec: `Usage: ${PROG} exec [NAME] [-- cmd…]`,
   connection: `Usage: ${PROG} connection [NAME]`,
+  pull: `Usage: ${PROG} pull`,
   version: `Usage: ${PROG} version`,
 };
 
@@ -186,6 +189,11 @@ in the sandbox. NAME and failures are as for exec.
 
 A program refuses a document whose version it does not know; adding a field keeps
 the version.`,
+  pull: `${USAGE_LINE.pull}
+
+Gets the proxy image this devc-sbx uses, so the next "${PROG} up" need not: pulls the
+released image when it is missing (from a checkout, builds the local one when its
+source changed). The installer runs it.`,
   version: `${USAGE_LINE.version}
 
 Prints the version (also ${PROG} --version).`,
@@ -222,6 +230,7 @@ const FLAGS: Record<string, string[]> = {
   policy: ['--name', '--config', '--json'],
   exec: [],
   connection: [],
+  pull: [],
   version: [],
 };
 
@@ -403,6 +412,8 @@ export async function run(
       return await exec(d, p.name, p.cmd);
     case 'connection':
       return await connection(d, p.name);
+    case 'pull':
+      return await pull(d);
   }
   throw unknownCommand(p.command);
 }

@@ -30,11 +30,12 @@ Feature downloads when the image is built.
 
 The installer is piped to `sh`, so it takes env vars instead of flags:
 
-| Variable           | Default            | Does                                                 |
-| ------------------ | ------------------ | ---------------------------------------------------- |
-| `DEVC_VERSION`     | the latest release | Install a specific tag, e.g. `v0.1.0`                |
-| `DEVC_INSTALL_DIR` | `~/.local/bin`     | Where `devc`/`devc-sbx`/`devc-bridge` go             |
-| `DEVC_TOOLS`       | all that apply     | Subset to install: `devc`, `sbx`, `bridge`, `client` |
+| Variable           | Default            | Does                                                         |
+| ------------------ | ------------------ | ------------------------------------------------------------ |
+| `DEVC_VERSION`     | the latest release | Install a specific tag, e.g. `v0.1.0`                        |
+| `DEVC_INSTALL_DIR` | `~/.local/bin`     | Where `devc`/`devc-sbx`/`devc-bridge` go                     |
+| `DEVC_TOOLS`       | all that apply     | Subset to install: `devc`, `sbx`, `bridge`, `client`         |
+| `DEVC_NO_PULL`     | unset              | `1`: do not download devc-sbx's proxy image while installing |
 
 `install-devc-sbx.sh` defaults `DEVC_TOOLS` to `sbx`; set it to install more.
 
