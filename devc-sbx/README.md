@@ -651,9 +651,13 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
 `devc-sbx policy jira` lists these groups with their rules, the ones your config allows marked
 (see [Seeing the policy](#seeing-the-policy)).
 
-- **`issue.read`** passes `GET`, `HEAD` and `OPTIONS` on both prefixes, and the three `POST`s a
-  search sends (`…/rest/api/3/jql/parse`, `…/issue/search/jql`,
-  `…/issue/search/approximate-count`).
+- **`issue.read`** passes `GET`, `HEAD` and `OPTIONS` on both prefixes, the three `POST`s an
+  acli search sends (`…/rest/api/3/jql/parse`, `…/issue/search/jql`,
+  `…/issue/search/approximate-count`), and REST's reads sent as `POST`
+  (`…/rest/api/3/search/jql`, `…/search/approximate-count`, `…/issue/bulkfetch`), so a REST
+  client can search with the stand-in on `https://api.atlassian.com/ex/jira/<cloud id>`.
+  Your site's own URL (`https://<site>/rest/api/3/…`) never gets the token. Not included: the
+  deprecated `POST …/rest/api/3/search` and `…/expression/eval`.
 - **List `issue.read` alongside write groups** when a command looks issues up first: every
   `--jql` or `--filter` form (`edit`, `assign`, `transition`, `delete`, `archive`, `clone`,
   `comment create`) searches before it writes. A command on given keys makes no read first.

@@ -15,6 +15,9 @@
         "methods": ["POST"],
         "paths": [
           "/ex/jira/{cloudId}/rest/api/3/jql/parse",
+          "/ex/jira/{cloudId}/rest/api/3/search/jql",
+          "/ex/jira/{cloudId}/rest/api/3/search/approximate-count",
+          "/ex/jira/{cloudId}/rest/api/3/issue/bulkfetch",
           "/cli/{cloudId}/api/v1/jira/issue/search/jql",
           "/cli/{cloudId}/api/v1/jira/issue/search/approximate-count"
         ]

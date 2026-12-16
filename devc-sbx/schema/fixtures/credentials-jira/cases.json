@@ -33,6 +33,26 @@
       },
       {
         "method": "POST",
+        "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/search/jql",
+        "want": "allow"
+      },
+      {
+        "method": "POST",
+        "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/search/approximate-count",
+        "want": "allow"
+      },
+      {
+        "method": "POST",
+        "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/issue/bulkfetch",
+        "want": "allow"
+      },
+      {
+        "method": "POST",
+        "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/search",
+        "want": "refuse"
+      },
+      {
+        "method": "POST",
         "path": "/cli/0a1b2c3d-4e5f-6789-abcd-ef0123456789/api/v1/jira/issue/search/approximate-count",
         "want": "allow"
       },

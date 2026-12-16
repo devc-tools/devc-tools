@@ -151,25 +151,25 @@ Checked in this order. Refusals are JSON, `{"message":"devc-sbx: <reason>"}`, fo
 where acli has none). Paths below drop the prefixes: `/cli/…` is `/cli/{cloudId}/api/v1/jira`,
 `/ex/…` is `/ex/jira/{cloudId}/rest/api/3`.
 
-| Group               | Requests (acli command, or REST where acli has none)                                                                                           |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `issue.read`        | `GET`, `HEAD`, `OPTIONS` on `/ex/**` and `/cli/**`; `POST /ex/…/jql/parse`, `/cli/…/issue/search/jql`, `/cli/…/issue/search/approximate-count` |
-| `issue.create`      | `POST /cli/…/issue` (`create`, sub-tasks), `/cli/…/issue/bulk-create` (`create-bulk`), `/cli/…/issue/clone` (`clone`)                          |
-| `issue.edit`        | `PUT /cli/…/issue` (`edit`), `/cli/…/issue/assign` (`assign`)                                                                                  |
-| `issue.transition`  | `POST /cli/…/issue/transition`                                                                                                                 |
-| `issue.delete`      | `DELETE /cli/…/issue`                                                                                                                          |
-| `issue.archive`     | `PUT /cli/…/issue/archive`, `/cli/…/issue/unarchive`                                                                                           |
-| `comment.add`       | `POST /cli/…/issue/comment` (`comment create`)                                                                                                 |
-| `comment.edit`      | `PUT /cli/…/issue/*/comment/*` (`comment update`), `/cli/…/issue/comment` (`comment create --edit-last`)                                       |
-| `comment.delete`    | `DELETE /cli/…/issue/*/comment/*`                                                                                                              |
-| `worklog.add`       | REST `POST /ex/…/issue/*/worklog`                                                                                                              |
-| `worklog.edit`      | REST `PUT /ex/…/issue/*/worklog/*`                                                                                                             |
-| `worklog.delete`    | REST `DELETE /ex/…/issue/*/worklog/*`                                                                                                          |
-| `attachment.add`    | REST `POST /ex/…/issue/*/attachments`                                                                                                          |
-| `attachment.delete` | `DELETE /cli/…/issue/attachment/delete/*`                                                                                                      |
-| `watcher.delete`    | `DELETE /cli/…/issue/*/watcher` (`watcher remove`; acli has no watcher add)                                                                    |
-| `link.add`          | `POST /cli/…/issue/link` (`link create`)                                                                                                       |
-| `link.delete`       | `DELETE /cli/…/issue/link/delete/*` (`link delete`)                                                                                            |
+| Group               | Requests (acli command, or REST where acli has none)                                                                                                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `issue.read`        | `GET`, `HEAD`, `OPTIONS` on `/ex/**` and `/cli/**`; `POST /ex/…/jql/parse`, `/ex/…/search/jql`, `/ex/…/search/approximate-count`, `/ex/…/issue/bulkfetch`, `/cli/…/issue/search/jql`, `/cli/…/issue/search/approximate-count` |
+| `issue.create`      | `POST /cli/…/issue` (`create`, sub-tasks), `/cli/…/issue/bulk-create` (`create-bulk`), `/cli/…/issue/clone` (`clone`)                                                                                                         |
+| `issue.edit`        | `PUT /cli/…/issue` (`edit`), `/cli/…/issue/assign` (`assign`)                                                                                                                                                                 |
+| `issue.transition`  | `POST /cli/…/issue/transition`                                                                                                                                                                                                |
+| `issue.delete`      | `DELETE /cli/…/issue`                                                                                                                                                                                                         |
+| `issue.archive`     | `PUT /cli/…/issue/archive`, `/cli/…/issue/unarchive`                                                                                                                                                                          |
+| `comment.add`       | `POST /cli/…/issue/comment` (`comment create`)                                                                                                                                                                                |
+| `comment.edit`      | `PUT /cli/…/issue/*/comment/*` (`comment update`), `/cli/…/issue/comment` (`comment create --edit-last`)                                                                                                                      |
+| `comment.delete`    | `DELETE /cli/…/issue/*/comment/*`                                                                                                                                                                                             |
+| `worklog.add`       | REST `POST /ex/…/issue/*/worklog`                                                                                                                                                                                             |
+| `worklog.edit`      | REST `PUT /ex/…/issue/*/worklog/*`                                                                                                                                                                                            |
+| `worklog.delete`    | REST `DELETE /ex/…/issue/*/worklog/*`                                                                                                                                                                                         |
+| `attachment.add`    | REST `POST /ex/…/issue/*/attachments`                                                                                                                                                                                         |
+| `attachment.delete` | `DELETE /cli/…/issue/attachment/delete/*`                                                                                                                                                                                     |
+| `watcher.delete`    | `DELETE /cli/…/issue/*/watcher` (`watcher remove`; acli has no watcher add)                                                                                                                                                   |
+| `link.add`          | `POST /cli/…/issue/link` (`link create`)                                                                                                                                                                                      |
+| `link.delete`       | `DELETE /cli/…/issue/link/delete/*` (`link delete`)                                                                                                                                                                           |
 
 A group covers acli's endpoints for the operation; acli sends no write through the documented
 REST paths, so only the worklog and attachment-add groups (which acli has no command for) name

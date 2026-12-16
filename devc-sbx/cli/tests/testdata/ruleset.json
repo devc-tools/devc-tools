@@ -1162,6 +1162,27 @@
               "methods": [
                 "POST"
               ],
+              "path": "/ex/jira/3f2a0000-0000-0000-0000-000000000000/rest/api/3/search/jql"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/3f2a0000-0000-0000-0000-000000000000/rest/api/3/search/approximate-count"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/3f2a0000-0000-0000-0000-000000000000/rest/api/3/issue/bulkfetch"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
               "path": "/cli/3f2a0000-0000-0000-0000-000000000000/api/v1/jira/issue/search/jql"
             },
             {
