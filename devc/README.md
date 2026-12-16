@@ -677,7 +677,11 @@ environment, its repo, its title), so the Herdr app can group them.
   show no tag chip, and name their container). **Repo** (a branch): a box per
   repo under its name, holding its card and its linked worktrees' cards,
   whatever container each is in (a card outside every repo goes in its
-  container's box). Kept across reloads, in every scope.
+  container's box). A container's box name has the container's right-click
+  menu, as its Containers row does: **Open terminal here**, **Open Host
+  Terminal…**, **Open in Code**, **Reveal in Finder**, **New task here…**,
+  **Copy path** and **Stop**, for the folder it mounts as its workspace. Kept
+  across reloads, in every scope.
 - **Input:** keys go through as typed. A multi-line paste is sent as one
   bracketed paste, so a shell or agent prompt does not submit each line. The page's terminal
   is a full emulator fed the program's own output: when the app tracks the mouse, clicks,
@@ -1218,7 +1222,8 @@ environment, its repo, its title), so the Herdr app can group them.
   **↑N**: `request_push`) when no `gh-push` grant applies, or when `gh-push`
   refused what only you may waive (the server queues it then), and **Start**
   on a stopped project (`request_project`); and **Open Host Terminal…** on a
-  repo card, on a file or diff tile (its tab, its body and its sidebar row) in
+  repo card, on a container (its Containers row, and its header in In use
+  grouped by container: the folder it mounts as its workspace), on a file or diff tile (its tab, its body and its sidebar row) in
   its file's repo, or on a terminal or agent tile (its tab, its body and its sidebar
   row) in the repo its pane's folder is in (`request_terminal`; under `--live` and `--live-yolo` too: the app
   checks the folder itself). The item shows only in the app, never in a plain

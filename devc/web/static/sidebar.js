@@ -101,6 +101,7 @@ import {
 import {
   applyFilter,
   cardsMessage,
+  containerMenuItems,
   containerNameOf,
   fileTree,
   holdSections,
@@ -747,6 +748,11 @@ function inUseRows(cards, only, empty = 'Nothing open') {
     (card) => rank.get(card),
   );
   for (const run of runs) {
+    // A container's box (by container, or by repo for cards outside every repo): its header has
+    // the container's menu, as its Containers row does.
+    const container = run.key.startsWith('container\n')
+      ? run.cards[0].localFolder
+      : null;
     // Not by container: each card names its container itself.
     rows.push(
       run.name === null ? h('div', { class: 'in-use-run flat' }) : h(
@@ -758,7 +764,13 @@ function inUseRows(cards, only, empty = 'Nothing open') {
         },
         h(
           'div',
-          { class: 'in-use-run-name' },
+          {
+            class: 'in-use-run-name',
+            ...(container === null ? {} : {
+              title: container,
+              oncontextmenu: (e) => openMenu(e, containerMenuItems(container)),
+            }),
+          },
           h('span', { class: 'label' }, run.name),
         ),
       ),

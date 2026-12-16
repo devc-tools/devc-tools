@@ -4340,6 +4340,22 @@ export function dirMenuGroups(fr, path, opts = {}) {
   };
 }
 
+/**
+ * A container's menu, wherever its own row is (Containers' container and project rows, In use's
+ * container header): its project's Start, Stop and Remove, then its folder's (the repo it mounts
+ * as its workspace) as a repo card's root has them, **Open Host Terminal…** included.
+ *
+ * @param {string} localFolder
+ */
+export function containerMenuItems(localFolder) {
+  return menuOf(
+    projectMenuGroups(localFolder),
+    dirMenuGroups({ localFolder, root: localFolder }, '', {
+      hostTerminal: true,
+    }),
+  );
+}
+
 /** **Rename…** and **Delete…** for an entry (not a root) of `fr`, as menu groups. */
 function changeEntryGroups(fr, path, kind) {
   return {

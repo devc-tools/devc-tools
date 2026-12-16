@@ -339,7 +339,7 @@ window you used last, which comes to the front.
 
 devc web's page can **ask** for a push, a container start or a host terminal: under `--live`,
 **Push** on a repo card (its menu, or a click on **↑N**) when no `gh-push` grant applies and
-**Start** on a stopped project; and **Open Host Terminal…** on a repo card. It can never confirm
+**Start** on a stopped project; and **Open Host Terminal…** on a repo card or a container's row. It can never confirm
 one. Without `--live` (no `--live`, `--live-yolo` or `--source` in the `devc web` arguments the
 app runs), devc web's page is its built-in copy, which pushes itself after its own push dialog,
 and the app opens a requested host terminal (the page's, or the Containers pane's own) as soon

@@ -66,7 +66,6 @@ import {
   downProject,
   followOutput,
   projectBusyKey,
-  projectMenuGroups,
   projectRequest,
   setMenuContext,
   startProject,
@@ -77,8 +76,8 @@ import {
   cardMatchesFilter,
   cardsMessage,
   cardTagItems,
+  containerMenuItems,
   containerNameOf,
-  dirMenuGroups,
   dirMenuItems,
   fileTree,
   fileTrees,
@@ -485,17 +484,7 @@ function containerRows(c, cards, inUse) {
       title: c.error ? `${c.localFolder}\n${c.error}` : c.localFolder,
       'aria-expanded': String(!collapsed),
       onclick: () => toggleContainer(c),
-      oncontextmenu: (e) =>
-        openMenu(
-          e,
-          menuOf(
-            projectMenuGroups(c.localFolder),
-            dirMenuGroups(
-              { localFolder: c.localFolder, root: c.localFolder },
-              '',
-            ),
-          ),
-        ),
+      oncontextmenu: (e) => openMenu(e, containerMenuItems(c.localFolder)),
     },
     h(
       'span',
@@ -869,17 +858,7 @@ function projectRow(p) {
       'aria-expanded': String(sidebarState.projectsOpen.has(p.localFolder)),
       title: [p.localFolder, output.at(-1) ?? ''].filter((s) => s).join('\n'),
       onclick: () => toggleProject(p.localFolder),
-      oncontextmenu: (e) =>
-        openMenu(
-          e,
-          menuOf(
-            projectMenuGroups(p.localFolder),
-            dirMenuGroups(
-              { localFolder: p.localFolder, root: p.localFolder },
-              '',
-            ),
-          ),
-        ),
+      oncontextmenu: (e) => openMenu(e, containerMenuItems(p.localFolder)),
     },
     h(
       'span',
