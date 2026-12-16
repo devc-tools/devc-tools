@@ -225,17 +225,24 @@ credential, where a service has more than one, is detected from the value (see `
     also needs the `push`/`tags` rule a push would, and a merge bringing workflow files needs
     `workflows: true`. A group of the other level is refused naming where it goes; a repo not
     listed gets no API access.
-- **`${localEnv:NAME}` in repo keys** ([devc-sbx-config-env](../archived/devc-sbx-config-env.md)):
-  `NAME` is `^[A-Za-z_][A-Za-z0-9_]*$`; a key may hold several. Values come **only** from
-  `~/.config/devc-sbx/.env`, `~/.config/devc-sbx/.env.local`, `<home>/.devc-sbx/.env`,
-  `<home>/.devc-sbx/.env.local`, in that order, a later file winning (the last two only with a
-  sandbox home); never the terminal's environment (unlike `devc.jsonc`). Substituted in each
-  file's parsed config before any validation. A value must match `^[A-Za-z0-9._-]+$`; after
-  substitution a key is validated as a written one (a written trailing `*` stays a wildcard).
-  Exit 2, before any other check: an undefined name (every one listed in one error, with the
-  files), an empty value, a value that is not a name, any other `${…}` in a repo key
-  (`${localEnv:N:default}`, `${env:N}`), and `${localEnv:` anywhere else in the file. Only the
-  resolved names are recorded and shown (`policy.json`, `applied.json`, `status`, `policy`).
+- **`${localEnv:NAME}` in repo keys and `services` values**
+  ([devc-sbx-config-env](../archived/devc-sbx-config-env.md),
+  [devc-sbx-config-env-values](../archived/devc-sbx-config-env-values.md)): `NAME` is
+  `^[A-Za-z_][A-Za-z0-9_]*$`; a key or value may hold several, mixed with text. Values come
+  **only** from `~/.config/devc-sbx/.env`, `~/.config/devc-sbx/.env.local`,
+  `<home>/.devc-sbx/.env`, `<home>/.devc-sbx/.env.local`, in that order, a later file winning
+  (the last two only with a sandbox home); never the terminal's environment (unlike
+  `devc.jsonc`). Substituted in each file's parsed config before any validation and before the
+  global/home merge, in one pass (a substituted value is not scanned again). **Where:**
+  `services.github.repos` keys, and every string value under `services` (every service, any
+  depth, array elements included). A repo key's variable must match `^[A-Za-z0-9._-]+$`; a
+  value's may be any non-empty text, the result validated as if written. Exit 2, before any
+  other check: an undefined name (every one listed in one error, with the files), an empty
+  value, a repo key's value that is not a name, any other `${…}` in a repo key or beside a
+  `${localEnv:` in a value (`${localEnv:N:default}`, `${env:N}`), and `${localEnv:` in any
+  other key or outside `services` (`… is substituted only in services values and
+  services.github.repos keys`). A value with no `${localEnv:` is left as written. Only the
+  resolved values are recorded and shown (`policy.json`, `applied.json`, `status`, `policy`).
   `.env` format: `NAME=value` (optional `export`), `#` and blank lines ignored, value trimmed,
   one pair of matching outer quotes removed, nothing expanded, no inline comments, last line
   wins; any other line is exit 2 `<file>:<line>: not NAME=value`. A mount of the global `.env`

@@ -58,7 +58,7 @@ export function homeMountDir(sandboxHome: string): string {
 export const ENV_FILE_NAMES = ['.env', '.env.local'] as const;
 
 /**
- * The `.env` files whose variables `${localEnv:NAME}` in a config's repo keys reads, in order (a
+ * The `.env` files whose variables `${localEnv:NAME}` in a config's `services` reads, in order (a
  * later one's value wins): `~/.config/devc-sbx/.env`, `.env.local`, then, with a sandbox home,
  * its `.devc-sbx/.env` and `.env.local`. Whether or not they exist.
  */

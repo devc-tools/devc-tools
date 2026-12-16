@@ -20,7 +20,6 @@ Designed, and every plan in `depends_on` is done.
 - [devc-port-forwarding](devc-port-forwarding.md) (14 open)
 - [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
-- [devc-sbx-config-env-values](devc-sbx-config-env-values.md) — `${localEnv:NAME}` in every string value under `services` (24 open)
 - [devc-sbx-install-pull](devc-sbx-install-pull.md) — `install.sh` pulls the proxy image while installing, through a new `devc-sbx pull` (13 open)
 - [devc-sbx-proxy-image-by-source](devc-sbx-proxy-image-by-source.md) — the released proxy image is tagged by its source, so a release that leaves the proxy alone pulls nothing (18 open)
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
@@ -177,6 +176,7 @@ How to run them: [devc-desktop-host-actions](archived/devc-desktop-host-actions.
 ## Recently done
 
 - 2026-12-16 [devc-sbx-access-file](archived/devc-sbx-access-file.md) — agents read their current access from `/etc/devc-sbx/policy.txt`
+- 2026-12-16 [devc-sbx-config-env-values](archived/devc-sbx-config-env-values.md) — `${localEnv:NAME}` in every string value under `services`
 - 2026-12-15 [devc-sbx-config-env](archived/devc-sbx-config-env.md) — `${localEnv:NAME}` in `services.github.repos` keys, from `.env` files
 - 2026-12-15 [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home`
 - 2026-12-12 [bridge-task-add](archived/bridge-task-add.md) — agents add tasks to devc web's task list
@@ -190,5 +190,4 @@ How to run them: [devc-desktop-host-actions](archived/devc-desktop-host-actions.
 - 2026-12-12 [devc-web-herdr-workspaces](archived/devc-web-herdr-workspaces.md) — devc web: one Herdr workspace per repo
 - 2026-12-12 [devc-web-host-environments](archived/devc-web-host-environments.md) — devc web: environments — devcontainers and this machine
 - 2026-12-12 [devc-web-light-mode](archived/devc-web-light-mode.md) — devc web light mode — light palettes for every theme; follows the OS, View → Appearance in the app
-- 2026-12-12 [devc-web-push-arrow](archived/devc-web-push-arrow.md) — devc web: one Push — the ↑N mark and the menu item are the same action
-- All 202 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 203 done plans: [archived/INDEX.md](archived/INDEX.md)

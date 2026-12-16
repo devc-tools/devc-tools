@@ -1,10 +1,11 @@
 ---
-status: ready
+status: done
+completed: 2026-12-16
 ---
 
 # devc-sbx-config-env-values — `${localEnv:NAME}` in every string value under `services`
 
-[devc-sbx-config-env](archived/devc-sbx-config-env.md) built `${localEnv:NAME}` for
+[devc-sbx-config-env](devc-sbx-config-env.md) built `${localEnv:NAME}` for
 `services.github.repos` keys only, and left widening it to a later plan. This is that plan. With
 it, a home config can name the Jira site and account without hard-coding them:
 
@@ -83,60 +84,60 @@ An undefined name is reported once per error, at its first use, as today.
 
 ## Checklist
 
-- [ ] `config.ts`: substitute every string value under `services` (decision 1), keep repo keys
+- [x] `config.ts`: substitute every string value under `services` (decision 1), keep repo keys
       as they are, refuse other keys and anything outside `services` with the new message;
       undefined names from values and repo keys collected into the one error
-- [ ] Values: empty refused, no character rule (decision 4); repo keys keep `ENV_VALUE_RE`
-- [ ] Resolved values flow through every config loader (`loadSandboxConfig` with and without a
+- [x] Values: empty refused, no character rule (decision 4); repo keys keep `ENV_VALUE_RE`
+- [x] Resolved values flow through every config loader (`loadSandboxConfig` with and without a
       home, `loadConfig`, `loadConfigOrDefaults`) before validation and before the merge, as repo
       keys do today
-- [ ] `init` starter comments (global and home, `config.ts`): say `${localEnv:NAME}` works in
+- [x] `init` starter comments (global and home, `config.ts`): say `${localEnv:NAME}` works in
       repo names and in any value under `services` (one or two lines each)
-- [ ] `env_files.ts` and `paths.ts` doc comments: "in a config's repo keys" →
+- [x] `env_files.ts` and `paths.ts` doc comments: "in a config's repo keys" →
       "in a config's `services`"
-- [ ] README: rename "Variables in repo names" to "Variables in config" and move it out of
+- [x] README: rename "Variables in repo names" to "Variables in config" and move it out of
       `services.github` to sit after the services sections; cover decisions 1–4 with a Jira
       `site`/`email` example next to the repo one; update both pointers ("see …" at the config
       example, line ~138, and the files tree, line ~1238) and the Jira section's step 3 with one
       line pointing to it
-- [ ] `.plans/design/devc-sbx-config.md`: the `${localEnv:NAME}` bullet updated to the new scope
-- [ ] Tests (below)
+- [x] `.plans/design/devc-sbx-config.md`: the `${localEnv:NAME}` bullet updated to the new scope
+- [x] Tests (below)
 
 ## Validation
 
 All from `devc-sbx/cli` unless noted.
 
-- [ ] `deno task check` and `deno task test` pass
-- [ ] Jira: `site` and `email` from `${localEnv:…}` (global `.env` and home `.env.local`) resolve,
+- [x] `deno task check` and `deno task test` pass
+- [x] Jira: `site` and `email` from `${localEnv:…}` (global `.env` and home `.env.local`) resolve,
       and `devc-sbx policy jira --config` (or the equivalent config test) shows the resolved site
       and email with no `${` in the output
-- [ ] Mixed text: `"${localEnv:U}@example.com"` resolves to `me@example.com`; two variables in
+- [x] Mixed text: `"${localEnv:U}@example.com"` resolves to `me@example.com`; two variables in
       one value resolve
-- [ ] A custom service's `hosts[0]`, `allow[0].paths[0]` and `credential.source.file` resolve;
+- [x] A custom service's `hosts[0]`, `allow[0].paths[0]` and `credential.source.file` resolve;
       a credential `source.command` element resolves; a github profile `push[0].branch` and a repo
       entry naming a profile (`"o/r": "${localEnv:P}"`) resolve
-- [ ] A resolved value is validated as written: `site` from a value `https://x.atlassian.net`
+- [x] A resolved value is validated as written: `site` from a value `https://x.atlassian.net`
       gets the existing site error; a host from `Foo.com` the existing host error; the
       message names the field's key path
-- [ ] Values may hold `@`, `/`, `~`, `*`, spaces: accepted at substitution (then the field's own
+- [x] Values may hold `@`, `/`, `~`, `*`, spaces: accepted at substitution (then the field's own
       check decides); an empty value is refused with the `empty` row at the value's key path
-- [ ] Repo keys unchanged: `a/b`, `*` and `a b` still refused with the repo-key "bad value" row
-- [ ] Undefined names in a value and in a repo key, in one file: one error, both lines, each with
+- [x] Repo keys unchanged: `a/b`, `*` and `a b` still refused with the repo-key "bad value" row
+- [x] Undefined names in a value and in a repo key, in one file: one error, both lines, each with
       its key path
-- [ ] Refused with the new message: `${localEnv:X}` in `workspace.mode`, in an `egress.allow`
+- [x] Refused with the new message: `${localEnv:X}` in `workspace.mode`, in an `egress.allow`
       element, in a service name key (`"${localEnv:S}": {…}`), in a profile name key
-- [ ] Bad form in a value (`${env:X}`, `${localEnv:X:d}` alongside a `${localEnv:Y}`) gives the
+- [x] Bad form in a value (`${env:X}`, `${localEnv:X:d}` alongside a `${localEnv:Y}`) gives the
       bad-form row; a value holding only a non-`localEnv` `${…}` is left as written
-- [ ] One pass: a `.env` value `${localEnv:B}` is not substituted again
-- [ ] Global and home layering: a home value from `${localEnv:…}` replaces a global literal, and
+- [x] One pass: a `.env` value `${localEnv:B}` is not substituted again
+- [x] Global and home layering: a home value from `${localEnv:…}` replaces a global literal, and
       a home `credential` from a variable replaces the global one whole
-- [ ] The terminal's environment is ignored for values too: a name set only in `Deno.env` is
+- [x] The terminal's environment is ignored for values too: a name set only in `Deno.env` is
       refused as undefined
-- [ ] No file read when no value or repo key holds `${localEnv:`: a config with an unreadable
+- [x] No file read when no value or repo key holds `${localEnv:`: a config with an unreadable
       `.env` (a directory) and no variable loads
-- [ ] Existing devc-sbx-config-env tests updated only where the "outside repo keys" message
+- [x] Existing devc-sbx-config-env tests updated only where the "outside repo keys" message
       changed
-- [ ] `deno fmt --check` on every touched file; `deno task plans check` (repo root) passes
+- [x] `deno fmt --check` on every touched file; `deno task plans check` (repo root) passes
 
 ## Relevant Files
 
@@ -149,3 +150,13 @@ All from `devc-sbx/cli` unless noted.
 - `devc-sbx/cli/tests/commands_test.ts` — resolved values in `policy`/`status` output
 - `devc-sbx/README.md` — "Variables in config" section, its pointers, the Jira step 3 line
 - `.plans/design/devc-sbx-config.md` — the `${localEnv:NAME}` bullet
+
+## Outcome
+
+Built as specified. `ConfigVars.substitute` (`devc-sbx/cli/config.ts`) walks the whole parsed
+file: repo keys keep the name-only rule, every string under `services` holding `${localEnv:` is
+substituted (any non-empty text), any other key or anything outside `services` is refused with
+`… is substituted only in services values and services.github.repos keys`. The Jira site is not
+in the proxy's policy (it only gives the cloud id), so the `policy --config` test checks the
+resolved email there and the config tests check the site. README section renamed "Variables in
+config" and moved after "Your own services".

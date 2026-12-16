@@ -135,7 +135,7 @@ this order.
           "allow": ["repo.read", "pr.create", "pr.comment"] // what gh may do; none: no API
         },
         "your-name/other-repo": {}, // listed: fetch with your token, no pushes
-        "${localEnv:GITHUB_USER}/fork": {}, // from a .env file; see "Variables in repo names"
+        "${localEnv:GITHUB_USER}/fork": {}, // from a .env file; see "Variables in config"
         "acme/*": "readonly" // every acme repo not listed itself; see "Wildcards" below
       } // repos not listed follow "egress" (see "services.github" below)
     },
@@ -375,51 +375,6 @@ only to the proxy (`secrets/github-token`); the sandbox gets the stand-in. `up` 
 sandbox reads it again (`credential updated: github`), so a rotated token reaches it without a
 rebuild.
 
-### Variables in repo names
-
-A repo key under `services.github.repos` may use `${localEnv:NAME}` for a part you do not want to
-write in the file, such as your GitHub user in a fork workflow:
-
-```jsonc
-"repos": {
-  "deephaven/deephaven-core": "upstream",
-  "${localEnv:GITHUB_USER}/deephaven-core": "fork"
-}
-```
-
-with `GITHUB_USER=your-name` in one of these files, read on your machine (the sandbox never sees
-them), in this order, a later file's value replacing an earlier one's:
-
-1. `~/.config/devc-sbx/.env`
-2. `~/.config/devc-sbx/.env.local`
-3. `<home>/.devc-sbx/.env` (the [sandbox home](#sandbox-homes)'s)
-4. `<home>/.devc-sbx/.env.local`
-
-All are optional; `init` creates none. Use `.env.local` for values you keep out of a shared or
-committed `.env`. A command that reads only the global config uses 1 and 2.
-
-- **Only the files, never your terminal's environment**, unlike `${localEnv:…}` in
-  [`devc.jsonc`](#your-own-devcontainer-settings-devcjsonc): every command, from any terminal,
-  reads the same config `up` applied.
-- **Only in repo keys.** `${localEnv:` anywhere else in `config.jsonc` (a value, another key, a
-  profile, a push rule) is refused. A key may hold several (`"${localEnv:ORG}/${localEnv:PREFIX}-api"`);
-  a trailing `*` you write stays a wildcard (`"${localEnv:ORG}/*"`). There are no defaults
-  (`${localEnv:NAME:default}` is refused), and `${env:…}` is not substituted.
-- **A value is a GitHub name**: letters, digits, `.`, `_` and `-`. So it can never make a
-  wildcard, add an owner or repo segment, or reach another key. Only names the config uses are
-  checked.
-- **Undefined or empty stops every command** that reads the config, before anything else, with
-  one message listing every undefined name and the files looked in.
-- **The resolved name is what is used and shown**: `policy.json`, `status` and
-  `devc-sbx policy github` show `your-name/deephaven-core`. Changing a value is an ordinary
-  config change on the next `up` (the old repo removed, the new one added).
-
-The `.env` format: `NAME=value` lines (an optional `export` prefix); blank lines and lines
-starting `#` are ignored. The value is trimmed, and one pair of matching quotes around it (`"` or
-`'`) is removed; nothing is unescaped or expanded, and there are no inline comments
-(`A=b # c` is the value `b # c`). A later line for a name wins. Any other line stops devc-sbx
-naming the file and line number (never the line's text).
-
 ### GitHub API groups
 
 `gh` and anything else using `api.github.com` (and `uploads.github.com` for release assets) gets
@@ -588,6 +543,7 @@ the proxy swaps it for the real token on `api.atlassian.com`, only on the reques
 
    The credential forms and their checks are those of
    [the GitHub credential](#the-github-credential). `site` is the host only (no `https://`).
+   `site` and `email` may come from a `.env` file: see [Variables in config](#variables-in-config).
    `egress.deny` may not cover `api.atlassian.com` or the site; under an `egress` allowlist the
    site is added for you (acli reads the cloud id there).
 
@@ -718,6 +674,71 @@ HTTPS API on hosts you name, whose token the proxy holds.
   on these hosts whatever the rules.
 - The summary's `services:` line shows `sentry (2 rules)`; `devc-sbx status` lists the hosts, the
   auth form (never a value), the variable names and every rule.
+
+### Variables in config
+
+A repo key under `services.github.repos`, and any string value under `services`, may use
+`${localEnv:NAME}` for a part you do not want to write in the file, such as your GitHub user in
+a fork workflow, or your Jira site and account:
+
+```jsonc
+"services": {
+  "github": {
+    "repos": {
+      "deephaven/deephaven-core": "upstream",
+      "${localEnv:GITHUB_USER}/deephaven-core": "fork"
+    }
+  },
+  "jira": {
+    "credential": { "source": { "file": "~/.config/devc-sbx/jira-token" } },
+    "site": "${localEnv:JIRA_SITE}",
+    "email": "${localEnv:JIRA_USER}@example.com",
+    "allow": ["issue.read"]
+  }
+}
+```
+
+with `GITHUB_USER=your-name` (and so on) in one of these files, read on your machine (the
+sandbox never sees them), in this order, a later file's value replacing an earlier one's:
+
+1. `~/.config/devc-sbx/.env`
+2. `~/.config/devc-sbx/.env.local`
+3. `<home>/.devc-sbx/.env` (the [sandbox home](#sandbox-homes)'s)
+4. `<home>/.devc-sbx/.env.local`
+
+All are optional; `init` creates none. Use `.env.local` for values you keep out of a shared or
+committed `.env`. A command that reads only the global config uses 1 and 2.
+
+- **Only the files, never your terminal's environment**, unlike `${localEnv:…}` in
+  [`devc.jsonc`](#your-own-devcontainer-settings-devcjsonc): every command, from any terminal,
+  reads the same config `up` applied.
+- **Where:** any string value under `services`, for every service (built-in or your own), at any
+  depth, list items included: Jira's `site` and `email`, a `credential.source` file, variable or
+  command word, a custom service's `hosts` and `paths`, a profile's push rules, a repo's profile
+  name. And `services.github.repos` keys. A value may hold several and mix them with text
+  (`"${localEnv:USER}@example.com"`). `${localEnv:` in any other key (a service or profile
+  name) or outside `services` (`workspace`, `egress`, …) is refused. There are no defaults
+  (`${localEnv:NAME:default}` is refused), and `${env:…}` is not substituted; a value with no
+  `${localEnv:` is left as written, `${…}` and all.
+- **In a value, a variable may hold any text** (an email's `@`, a path's `/`). The result is
+  checked as if you had written it in the file: a bad site or host gets that field's usual
+  error. A value is never substituted twice (a `.env` value of `${localEnv:B}` stays that text).
+- **In a repo key, a variable is a GitHub name**: letters, digits, `.`, `_` and `-`. So it can
+  never make a wildcard, add an owner or repo segment, or reach another key. A key may hold
+  several (`"${localEnv:ORG}/${localEnv:PREFIX}-api"`); a trailing `*` you write stays a wildcard
+  (`"${localEnv:ORG}/*"`).
+- **Undefined or empty stops every command** that reads the config, before anything else, with
+  one message listing every undefined name and the files looked in. Only names the config uses
+  are checked.
+- **The resolved value is what is used and shown**: `policy.json`, `status` and `devc-sbx policy`
+  show `your-name/deephaven-core`. Changing a value is an ordinary config change on the next
+  `up` (a repo removed and another added, a new Jira login, `needs build:`, as for the field).
+
+The `.env` format: `NAME=value` lines (an optional `export` prefix); blank lines and lines
+starting `#` are ignored. The value is trimmed, and one pair of matching quotes around it (`"` or
+`'`) is removed; nothing is unescaped or expanded, and there are no inline comments
+(`A=b # c` is the value `b # c`). A later line for a name wins. Any other line stops devc-sbx
+naming the file and line number (never the line's text).
 
 ## Your own devcontainer settings: `devc.jsonc`
 
@@ -1239,7 +1260,7 @@ files it works on:
 ~/sbx/acme             ← the home; its sandbox is named acme; read-only at /sbx-home
   .devc-sbx/           ← policy; never visible in a sandbox (hidden under /sbx-home)
     config.jsonc       ← merged over ~/.config/devc-sbx/config.jsonc; sets workspace.mode
-    .env, .env.local   ← optional: ${localEnv:NAME} in repo keys (see "Variables in repo names")
+    .env, .env.local   ← optional: ${localEnv:NAME} in services (see "Variables in config")
   .devcontainer/       ← the container's settings: read-only at /sbx-home/.devcontainer
     devc.jsonc         ← layered over ~/.config/devc-sbx/devc.jsonc
     init.sh            ← e.g. "initializeCommand": ".devcontainer/init.sh"

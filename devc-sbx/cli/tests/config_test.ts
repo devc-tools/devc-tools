@@ -1,4 +1,5 @@
 import {
+  assert,
   assertEquals,
   assertRejects,
   assertStringIncludes,
@@ -1045,7 +1046,7 @@ Deno.test('pushDefaultBranch: false or { branch, force? }; the old "default" pus
   );
 });
 
-// ---- ${localEnv:NAME} in services.github.repos keys ----
+// ---- ${localEnv:NAME} in services.github.repos keys and services values ----
 
 /** Writes the global config `raw` and the global `.env` (`env`, and `.env.local` when given). */
 async function globalWithEnv(
@@ -1077,6 +1078,18 @@ async function loadMessage(home: string): Promise<string> {
 
 const GLOBAL_ENV_FILES =
   '~/.config/devc-sbx/.env, ~/.config/devc-sbx/.env.local';
+
+const JIRA_OK = {
+  credential: { source: { file: '~/.config/devc-sbx/jira-token' } },
+  site: 'yourcompany.atlassian.net',
+  email: 'you@example.com',
+  allow: ['issue.read'],
+};
+
+/** A config with `services.jira`, `over` replacing keys of a valid block. */
+function jiraWith(over: Record<string, unknown>): unknown {
+  return { services: { jira: { ...JIRA_OK, ...over } } };
+}
 
 Deno.test('${localEnv:NAME} in a repo key: one and two variables, a profile, use, a wildcard', async () => {
   await withTemp(async (home) => {
@@ -1206,30 +1219,40 @@ Deno.test('${localEnv:NAME}: every error row, exact', async () => {
         }"${text}" is not a variable devc-sbx substitutes here; write \${localEnv:NAME} (NAME: letters, digits and _), set in ${GLOBAL_ENV_FILES}`,
       );
     }
-    // outside repo keys
+    // empty in a value, at the value's key path
+    await globalWithEnv(home, jiraWith({ site: '${localEnv:S}' }), 'S=\n');
+    assertEquals(
+      await loadMessage(home),
+      'config.jsonc: services.jira.site: ${localEnv:S} is empty in ~/.config/devc-sbx/.env',
+    );
+    // bad form in a value that also holds ${localEnv:…}
+    for (const text of ['${env:U}', '${localEnv:U:d}']) {
+      await globalWithEnv(
+        home,
+        jiraWith({ email: `\${localEnv:U}${text}` }),
+        'U=me\n',
+      );
+      assertEquals(
+        await loadMessage(home),
+        `config.jsonc: services.jira.email: "${text}" is not a variable devc-sbx substitutes here; write \${localEnv:NAME} (NAME: letters, digits and _), set in ${GLOBAL_ENV_FILES}`,
+      );
+    }
+    // outside services values and repo keys
     const outside: [unknown, string][] = [
-      [
-        githubRepos({ 'o/r': 'work' }, {
-          work: { push: [{ branch: '${localEnv:U}' }] },
-        }),
-        'services.github.profiles.work.push[0].branch',
-      ],
-      [
-        githubRepos({ 'o/r': { use: '${localEnv:U}' } }),
-        'services.github.repos."o/r".use',
-      ],
       [{ image: '${localEnv:U}' }, 'image'],
+      [{ workspace: { mode: '${localEnv:U}' } }, 'workspace.mode'],
       [{ egress: { allow: ['a', '${localEnv:U}.com'] } }, 'egress.allow[1]'],
       [
         githubRepos({}, { '${localEnv:U}': {} }),
         'services.github.profiles."${localEnv:U}"',
       ],
+      [{ services: { '${localEnv:U}': {} } }, 'services."${localEnv:U}"'],
     ];
     for (const [raw, path] of outside) {
       await globalWithEnv(home, raw, 'U=me\n');
       assertEquals(
         await loadMessage(home),
-        `config.jsonc: ${path}: \${localEnv:…} is substituted only in services.github.repos keys`,
+        `config.jsonc: ${path}: \${localEnv:…} is substituted only in services values and services.github.repos keys`,
       );
     }
   });
@@ -1306,7 +1329,7 @@ Deno.test("${localEnv:NAME}: the terminal's environment is never read", async ()
   });
 });
 
-Deno.test('${localEnv:NAME}: the .env files are read only when a repo key uses one', async () => {
+Deno.test('${localEnv:NAME}: the .env files are read only when the config uses a variable', async () => {
   await withTemp(async (home) => {
     await globalWithEnv(home, githubRepos({ 'o/r': {} }), 'not a line\n');
     assertEquals(
@@ -1318,5 +1341,200 @@ Deno.test('${localEnv:NAME}: the .env files are read only when a repo key uses o
       await loadMessage(home),
       '~/.config/devc-sbx/.env:1: not NAME=value',
     );
+  });
+});
+
+Deno.test('${localEnv:NAME} in services values: Jira, mixed text, custom services, credentials, profiles', async () => {
+  await withTemp(async (home) => {
+    const written = {
+      services: {
+        github: {
+          profiles: {
+            work: {
+              allow: ['repo.read'],
+              push: [{ branch: '${localEnv:BR}/*' }],
+            },
+          },
+          repos: {
+            'o/a': '${localEnv:PROFILE}',
+            'o/b': { use: '${localEnv:PROFILE}' },
+          },
+        },
+        jira: {
+          credential: { source: { file: '${localEnv:TOKEN_FILE}' } },
+          site: '${localEnv:JIRA_SITE}',
+          email: '${localEnv:USER}@${localEnv:DOMAIN}',
+          allow: ['${localEnv:GROUP}'],
+        },
+        sentry: {
+          credential: {
+            source: { command: ['pass', '${localEnv:PASS_ENTRY}'] },
+            target: { env: 'SENTRY_AUTH_TOKEN' },
+          },
+          hosts: ['${localEnv:SENTRY_HOST}'],
+          allow: [{
+            methods: ['GET'],
+            paths: ['/api/0/projects/${localEnv:ORG}/**'],
+          }],
+        },
+      },
+    };
+    await globalWithEnv(
+      home,
+      written,
+      [
+        'BR=agent',
+        'PROFILE=work',
+        'TOKEN_FILE=~/.config/devc-sbx/jira-token',
+        'JIRA_SITE=yourcompany.atlassian.net',
+        'USER=me',
+        'DOMAIN=example.com',
+        'GROUP=issue.read',
+        'PASS_ENTRY=work/sentry token',
+        'SENTRY_HOST=sentry.io',
+        'ORG=acme',
+      ].join('\n') + '\n',
+    );
+    const resolved = {
+      services: {
+        github: {
+          profiles: {
+            work: { allow: ['repo.read'], push: [{ branch: 'agent/*' }] },
+          },
+          repos: { 'o/a': 'work', 'o/b': { use: 'work' } },
+        },
+        jira: {
+          credential: { source: { file: '~/.config/devc-sbx/jira-token' } },
+          site: 'yourcompany.atlassian.net',
+          email: 'me@example.com',
+          allow: ['issue.read'],
+        },
+        sentry: {
+          credential: {
+            source: { command: ['pass', 'work/sentry token'] },
+            target: { env: 'SENTRY_AUTH_TOKEN' },
+          },
+          hosts: ['sentry.io'],
+          allow: [{ methods: ['GET'], paths: ['/api/0/projects/acme/**'] }],
+        },
+      },
+    };
+    const { config } = await loadConfig(home);
+    assertEquals(config, validateConfig(resolved));
+    assertEquals(await loadConfigOrDefaults(home), config);
+    assertEquals((await loadSandboxConfig(home, null)).config, config);
+  });
+});
+
+Deno.test('${localEnv:NAME} in services values: the result is checked as if written; any text passes substitution', async () => {
+  await withTemp(async (home) => {
+    const literal = (raw: unknown) =>
+      assertThrows(() => validateConfig(raw), SandboxError).message;
+    // The field's own message, at its key path.
+    for (
+      const [over, value] of [
+        [{ site: '${localEnv:V}' }, 'https://x.atlassian.net'],
+        [{ email: '${localEnv:V}' }, 'a b@example.com'],
+        [{ allow: ['${localEnv:V}'] }, 'issue.*'],
+      ] as const
+    ) {
+      await globalWithEnv(home, jiraWith(over), `V=${value}\n`);
+      const written = JSON.parse(
+        JSON.stringify(over).replace('${localEnv:V}', value),
+      );
+      assertEquals(await loadMessage(home), literal(jiraWith(written)));
+    }
+    const sentry = (host: string) => ({
+      services: {
+        sentry: {
+          credential: { source: { env: 'T' }, target: {} },
+          hosts: [host],
+        },
+      },
+    });
+    await globalWithEnv(home, sentry('${localEnv:V}'), 'V=Foo.com\n');
+    const msg = await loadMessage(home);
+    assertEquals(msg, literal(sentry('Foo.com')));
+    assertStringIncludes(msg, 'services.sentry.hosts');
+    // @, /, ~, * and spaces are not refused by substitution (only repo keys keep the name rule).
+    for (const value of ['a@b', 'a/b', '~/x', '*', 'a b']) {
+      await globalWithEnv(
+        home,
+        jiraWith({ email: '${localEnv:V}' }),
+        `V=${value}\n`,
+      );
+      const m = await loadConfig(home).then(() => '', (e) => e.message);
+      assert(!m.includes('a value here may only hold'), m);
+      assert(!m.includes('${localEnv:V}'), m);
+    }
+  });
+});
+
+Deno.test('${localEnv:NAME}: undefined names in a value and a repo key, one error', async () => {
+  await withTemp(async (home) => {
+    await globalWithEnv(
+      home,
+      {
+        services: {
+          github: { repos: { '${localEnv:A}/x': {} } },
+          jira: {
+            ...JIRA_OK,
+            site: '${localEnv:B}',
+            email: '${localEnv:A}@x.com',
+          },
+        },
+      },
+      null,
+    );
+    assertEquals(
+      await loadMessage(home),
+      [
+        `config.jsonc: services.github.repos."\${localEnv:A}/x": \${localEnv:A} is not defined; set A in one of ${GLOBAL_ENV_FILES}`,
+        `config.jsonc: services.jira.site: \${localEnv:B} is not defined; set B in one of ${GLOBAL_ENV_FILES}`,
+      ].join('\n'),
+    );
+  });
+});
+
+Deno.test('${localEnv:NAME} in services values: one pass, other ${…} left as written, the environment never read, no read without a variable', async () => {
+  await withTemp(async (home) => {
+    const command = (argv: string[]) => ({
+      services: { github: { credential: { source: { command: argv } } } },
+    });
+    // A value holding ${localEnv:B} is not substituted again.
+    await globalWithEnv(
+      home,
+      command(['echo', '${localEnv:A}']),
+      'A=${localEnv:B}\nB=no\n',
+    );
+    assertEquals(
+      (await loadConfig(home)).config.services.github.credential.source,
+      { command: ['echo', '${localEnv:B}'] },
+    );
+    // A string with only another ${…}: as written, and no .env read (.env is a directory).
+    const dir = `${home}/.config/devc-sbx`;
+    await Deno.remove(`${dir}/.env`);
+    await Deno.mkdir(`${dir}/.env`);
+    await globalWithEnv(home, command(['sh', '-c', 'echo ${HOME}']), null);
+    assertEquals(
+      (await loadConfig(home)).config.services.github.credential.source,
+      { command: ['sh', '-c', 'echo ${HOME}'] },
+    );
+    await Deno.remove(`${dir}/.env`);
+    // The terminal's environment is never read.
+    await globalWithEnv(
+      home,
+      jiraWith({ site: '${localEnv:DEVC_SBX_TEST_SITE}' }),
+      'OTHER=1\n',
+    );
+    Deno.env.set('DEVC_SBX_TEST_SITE', 'yourcompany.atlassian.net');
+    try {
+      assertStringIncludes(
+        await loadMessage(home),
+        'services.jira.site: ${localEnv:DEVC_SBX_TEST_SITE} is not defined',
+      );
+    } finally {
+      Deno.env.delete('DEVC_SBX_TEST_SITE');
+    }
   });
 });

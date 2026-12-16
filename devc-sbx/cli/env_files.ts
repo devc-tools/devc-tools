@@ -1,6 +1,6 @@
-// The `.env` files whose variables `${localEnv:NAME}` in a `services.github.repos` key reads
-// (`config.ts`). Read on this machine only: the sandbox never sees them. The terminal's own
-// environment is never read for these.
+// The `.env` files whose variables `${localEnv:NAME}` reads in a `services.github.repos` key or
+// a value under `services` (`config.ts`). Read on this machine only: the sandbox never sees
+// them. The terminal's own environment is never read for these.
 
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import { usageError } from './errors.ts';

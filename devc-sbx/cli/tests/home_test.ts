@@ -971,6 +971,40 @@ Deno.test('${localEnv:NAME}: the four .env files in order, a later one winning; 
   });
 });
 
+Deno.test('${localEnv:NAME} in services values: a home value replaces a global literal; a home credential from a variable replaces the global one whole', async () => {
+  await withTemp(async (t) => {
+    const jira = {
+      credential: { source: { file: '~/.config/devc-sbx/jira-token' } },
+      site: 'global.atlassian.net',
+      email: 'global@example.com',
+      allow: ['issue.read'],
+    };
+    const { home, proj } = await setup(t, {
+      global: JSON.stringify({ services: { jira } }),
+      homeConfig: JSON.stringify({
+        workspace: { mode: 'host' },
+        services: {
+          jira: {
+            site: '${localEnv:JIRA_SITE}',
+            credential: { source: { env: '${localEnv:TOKEN_VAR}' } },
+          },
+        },
+      }),
+    });
+    await Deno.writeTextFile(
+      `${proj}/.devc-sbx/.env.local`,
+      'JIRA_SITE=home.atlassian.net\nTOKEN_VAR=JIRA_HOME_TOKEN\n',
+    );
+    const { config } = await loadSandboxConfig(home, proj);
+    assertEquals(config.services.jira, {
+      credential: { source: { env: 'JIRA_HOME_TOKEN' } },
+      site: 'home.atlassian.net',
+      email: 'global@example.com',
+      allow: ['issue.read'],
+    });
+  });
+});
+
 Deno.test('${localEnv:NAME}: up and status show the resolved repo; policy.json and applied.json hold no ${', async () => {
   await withTemp(async (t) => {
     const { home, proj } = await setup(t, {

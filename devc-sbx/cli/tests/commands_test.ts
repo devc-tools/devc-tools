@@ -5370,6 +5370,34 @@ Deno.test('policy --config: the policy config.jsonc would give, no sandbox, no c
   });
 });
 
+Deno.test('policy --config: Jira email (and site) from ${localEnv:…} are resolved; no ${ reaches the proxy', async () => {
+  await withTemp(async (t) => {
+    const { home } = await setup(
+      t,
+      jiraConfig({
+        site: '${localEnv:JIRA_SITE}',
+        email: '${localEnv:JIRA_EMAIL}',
+      }),
+    );
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/.env`,
+      'JIRA_SITE=resolved.atlassian.net\nJIRA_EMAIL=me@example.com\n',
+    );
+    const runner = new FakeRunner().on(starts('docker', 'run'), {
+      stdout: RULESET,
+    });
+    const deps = fakeDeps(home, runner);
+    assertEquals(await policyCmd(deps, undefined, { config: true }), 0);
+    const policyJson = argsOf(runner.find('docker', 'run'))[6];
+    assert(!policyJson.includes('${'), policyJson);
+    // The site only gives the cloud id (not read by --config); the email is the basic user.
+    const jira = JSON.parse(policyJson).credentials.find((
+      c: { service: string },
+    ) => c.service === 'jira');
+    assertEquals(jira.auth, { basic: 'me@example.com' });
+  });
+});
+
 Deno.test('policy: an unknown SERVICE is exit 2 naming the services; a sandbox with no policy says how to get one', async () => {
   await withTemp(async (t) => {
     const home = await policySandbox(t);

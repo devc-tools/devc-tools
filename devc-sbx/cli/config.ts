@@ -1106,7 +1106,7 @@ function relabel(err: unknown, label: string): unknown {
   return err;
 }
 
-// ---- ${localEnv:NAME} in repo keys ------------------------------------------------------------
+// ---- ${localEnv:NAME} in repo keys and services values ------------------------------------
 
 /**
  * For a `services.github.repos` object whose keys were substituted: each resolved key → the key as
@@ -1122,6 +1122,9 @@ const DOLLAR_BRACE_RE = /\$\{[^}]*\}?/g;
 
 const LOCAL_ENV_RE = /^\$\{localEnv:([^}]*)\}$/;
 
+const OUTSIDE_SERVICES =
+  '${localEnv:…} is substituted only in services values and services.github.repos keys';
+
 /** A config path segment: `.name`, or `."quoted"` when it is not a plain name. */
 function pathSegment(k: string): string {
   return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(k)
@@ -1130,9 +1133,9 @@ function pathSegment(k: string): string {
 }
 
 /**
- * `${localEnv:NAME}` in the `services.github.repos` keys of a sandbox's config files, from the
- * `.env` files that apply ({@link envFilePaths}), never the terminal's environment. The files are
- * read once, and only when a repo key holds a `${`.
+ * `${localEnv:NAME}` in the `services.github.repos` keys and the `services` values of a sandbox's
+ * config files, from the `.env` files that apply ({@link envFilePaths}), never the terminal's
+ * environment. The files are read once, and only when the config uses a variable.
  */
 class ConfigVars {
   readonly #files: string[];
@@ -1153,10 +1156,12 @@ class ConfigVars {
   }
 
   /**
-   * `raw` (one file's parsed config, its messages prefixed `label`) with its repo keys
-   * substituted; `raw` itself when no repo key holds a `${`. `${localEnv:` anywhere else, a
-   * `${…}` that is not `${localEnv:NAME}`, an undefined (all reported together), empty or
-   * non-name value: exit 2.
+   * `raw` (one file's parsed config, its messages prefixed `label`) with `${localEnv:NAME}`
+   * substituted in its `services.github.repos` keys and in every string value under `services`;
+   * `raw` itself when none holds one. `${localEnv:` in any other key or outside `services`, a
+   * `${…}` that is not `${localEnv:NAME}` beside one, an undefined (all reported together) or
+   * empty value, or a repo key's value that is not a name: exit 2. One pass: a substituted value
+   * is never scanned again.
    */
   async substitute(raw: unknown, label: string): Promise<unknown> {
     const fail: (key: string, why: string) => never = (key, why) => {
@@ -1165,51 +1170,48 @@ class ConfigVars {
     const services = isObj(raw) ? raw.services : undefined;
     const github = isObj(services) ? services.github : undefined;
     const repos = isObj(github) ? github.repos : undefined;
-    const uses: { written: string; key: string; names: string[] }[] = [];
-    const walk = (v: unknown, path: string): void => {
+    const uses: { key: string; names: string[] }[] = [];
+    /** The `${localEnv:NAME}` names in `text`, any other `${…}` refused; [] for none. */
+    const namesIn = (text: string, key: string): string[] => {
+      const names: string[] = [];
+      for (const [t] of text.matchAll(DOLLAR_BRACE_RE)) {
+        const name = LOCAL_ENV_RE.exec(t)?.[1];
+        if (name === undefined || !ENV_NAME_RE.test(name)) {
+          fail(
+            key,
+            `"${t}" is not a variable devc-sbx substitutes here; write \${localEnv:NAME} (NAME: letters, digits and _), set in ${this.#fileList()}`,
+          );
+        }
+        names.push(name);
+      }
+      return names;
+    };
+    const walk = (v: unknown, path: string, inServices: boolean): void => {
       if (Array.isArray(v)) {
-        v.forEach((x, i) => walk(x, `${path}[${i}]`));
+        v.forEach((x, i) => walk(x, `${path}[${i}]`, inServices));
         return;
       }
       if (typeof v === 'string') {
-        if (v.includes('${localEnv:')) {
-          fail(
-            path,
-            '${localEnv:…} is substituted only in services.github.repos keys',
-          );
-        }
+        if (!v.includes('${localEnv:')) return;
+        if (!inServices) fail(path, OUTSIDE_SERVICES);
+        uses.push({ key: path, names: namesIn(v, path) });
         return;
       }
       if (!isObj(v)) return;
       for (const [k, x] of Object.entries(v)) {
-        const at = path === '' ? k : `${path}${pathSegment(k)}`;
         if (v === repos) {
           const key = `services.github.repos.${JSON.stringify(k)}`;
-          const names: string[] = [];
-          for (const [text] of k.matchAll(DOLLAR_BRACE_RE)) {
-            const name = LOCAL_ENV_RE.exec(text)?.[1];
-            if (name === undefined || !ENV_NAME_RE.test(name)) {
-              fail(
-                key,
-                `"${text}" is not a variable devc-sbx substitutes here; write \${localEnv:NAME} (NAME: letters, digits and _), set in ${this.#fileList()}`,
-              );
-            }
-            names.push(name);
-          }
-          if (names.length > 0) uses.push({ written: k, key, names });
-          walk(x, key);
+          const names = namesIn(k, key);
+          if (names.length > 0) uses.push({ key, names });
+          walk(x, key, true);
           continue;
         }
-        if (k.includes('${localEnv:')) {
-          fail(
-            at,
-            '${localEnv:…} is substituted only in services.github.repos keys',
-          );
-        }
-        walk(x, at);
+        const at = path === '' ? k : `${path}${pathSegment(k)}`;
+        if (k.includes('${localEnv:')) fail(at, OUTSIDE_SERVICES);
+        walk(x, at, inServices || (path === '' && k === 'services'));
       }
     };
-    walk(raw, '');
+    walk(raw, '', false);
     if (uses.length === 0) return raw;
 
     this.#vars ??= readEnvFiles(this.#files, this.#home);
@@ -1229,51 +1231,61 @@ class ConfigVars {
       throw usageError(undefinedLines.join('\n'));
     }
 
-    const resolved: Obj = {};
-    const written = new Map<string, string>();
-    const seen = new Map<string, string>();
-    for (const [k, entry] of Object.entries(repos as Obj)) {
-      const use = uses.find((u) => u.written === k);
-      let name = k;
-      if (use !== undefined) {
-        name = k.replace(DOLLAR_BRACE_RE, (text) => {
-          const n = LOCAL_ENV_RE.exec(text)![1];
-          const { value, file } = vars.get(n)!;
-          if (value === '') {
-            fail(use.key, `\${localEnv:${n}} is empty in ${this.#show(file)}`);
-          }
-          if (!ENV_VALUE_RE.test(value)) {
+    /** `text` with every `${localEnv:NAME}` replaced; `nameOnly` for a repo key's rule. */
+    const resolve = (text: string, key: string, nameOnly: boolean): string =>
+      text.replace(DOLLAR_BRACE_RE, (t) => {
+        const n = LOCAL_ENV_RE.exec(t)![1];
+        const { value, file } = vars.get(n)!;
+        if (value === '') {
+          fail(key, `\${localEnv:${n}} is empty in ${this.#show(file)}`);
+        }
+        if (nameOnly && !ENV_VALUE_RE.test(value)) {
+          fail(
+            key,
+            `\${localEnv:${n}} is "${value}" (from ${
+              this.#show(file)
+            }); a value here may only hold letters, digits, ".", "_" and "-"`,
+          );
+        }
+        return value;
+      });
+
+    const build = (v: unknown, path: string): unknown => {
+      if (Array.isArray(v)) return v.map((x, i) => build(x, `${path}[${i}]`));
+      if (typeof v === 'string') {
+        return v.includes('${localEnv:') ? resolve(v, path, false) : v;
+      }
+      if (!isObj(v)) return v;
+      if (v === repos) {
+        const resolved: Obj = {};
+        const written = new Map<string, string>();
+        const seen = new Map<string, string>();
+        for (const [k, entry] of Object.entries(v)) {
+          const key = `services.github.repos.${JSON.stringify(k)}`;
+          const name = k.includes('${') ? resolve(k, key, true) : k;
+          // Two keys giving one name would collapse into one: the validator's "listed twice".
+          const other = seen.get(name.toLowerCase());
+          if (other !== undefined) {
             fail(
-              use.key,
-              `\${localEnv:${n}} is "${value}" (from ${
-                this.#show(file)
-              }); a value here may only hold letters, digits, ".", "_" and "-"`,
+              key,
+              `listed twice (also as "${other}"); repo names ignore case`,
             );
           }
-          return value;
-        });
+          seen.set(name.toLowerCase(), k);
+          resolved[name] = build(entry, key);
+          if (name !== k) written.set(name, k);
+        }
+        WRITTEN_REPO_KEYS.set(resolved, written);
+        return resolved;
       }
-      // Two keys giving one name would collapse into one: the validator's "listed twice" here.
-      const other = seen.get(name.toLowerCase());
-      if (other !== undefined) {
-        fail(
-          `services.github.repos.${JSON.stringify(k)}`,
-          `listed twice (also as "${other}"); repo names ignore case`,
-        );
+      const out: Obj = {};
+      for (const [k, x] of Object.entries(v)) {
+        out[k] = build(x, path === '' ? k : `${path}${pathSegment(k)}`);
       }
-      seen.set(name.toLowerCase(), k);
-      resolved[name] = entry;
-      if (name !== k) written.set(name, k);
-    }
-    WRITTEN_REPO_KEYS.set(resolved, written);
-    const rawObj = raw as Obj;
-    return {
-      ...rawObj,
-      services: {
-        ...(services as Obj),
-        github: { ...(github as Obj), repos: resolved },
-      },
+      return out;
     };
+    const rawObj = raw as Obj;
+    return { ...rawObj, services: build(services, 'services') };
   }
 }
 
@@ -1475,9 +1487,10 @@ export const STARTER_CONFIG =
       // The GitHub repos the sandbox may use. A listed repo can be fetched with your token.
       // A repo not listed here follows "egress": with "*", public ones can be cloned without
       // your token; with an allowlist, it is refused. Pushes to it are always refused, and it
-      // gets no API access. A repo name may use \${localEnv:NAME} (e.g.
-      // "\${localEnv:GITHUB_USER}/your-repo"), set in ~/.config/devc-sbx/.env or .env.local, or a
-      // sandbox home's .devc-sbx/.env or .env.local; never from the terminal's environment.
+      // gets no API access. A repo name, and any value under "services", may use
+      // \${localEnv:NAME} (e.g. "\${localEnv:GITHUB_USER}/your-repo"), set in ~/.config/devc-sbx/.env
+      // or .env.local, or a sandbox home's .devc-sbx/.env or .env.local; never from the terminal's
+      // environment.
       "repos": {
         // "your-name/work-repo": "work",
         // "your-name/your-repo": {
@@ -1599,8 +1612,8 @@ export function homeStarterConfig(mode: WorkspaceMode): string {
     "mode": "${mode}"
   }
 
-  // A repo name may use \${localEnv:NAME}, set in this home's .devc-sbx/.env or .env.local (or the
-  // global ones in ~/.config/devc-sbx/).
+  // A repo name, and any value under "services", may use \${localEnv:NAME}, set in this home's
+  // .devc-sbx/.env or .env.local (or the global ones in ~/.config/devc-sbx/).
   // A repo only this sandbox may push to, for example:
   // ,"services": {
   //   "github": {
