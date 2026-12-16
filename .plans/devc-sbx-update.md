@@ -1,5 +1,5 @@
 ---
-status: ready
+status: pending
 ---
 
 # devc-sbx-update — `devc-sbx update`: install the latest release of devc-sbx over itself

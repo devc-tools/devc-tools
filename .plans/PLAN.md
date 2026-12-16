@@ -20,8 +20,10 @@ Designed, and every plan in `depends_on` is done.
 - [devc-port-forwarding](devc-port-forwarding.md) (14 open)
 - [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
+- [devc-sbx-config-env-values](devc-sbx-config-env-values.md) — `${localEnv:NAME}` in every string value under `services` (24 open)
+- [devc-sbx-install-pull](devc-sbx-install-pull.md) — `install.sh` pulls the proxy image while installing, through a new `devc-sbx pull` (13 open)
+- [devc-sbx-proxy-image-by-source](devc-sbx-proxy-image-by-source.md) — the released proxy image is tagged by its source, so a release that leaves the proxy alone pulls nothing (18 open)
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
-- [devc-sbx-update](devc-sbx-update.md) — `devc-sbx update`: install the latest release of devc-sbx over itself (17 open)
 - [devc-show](devc-show.md) — agents show you a file or a PR diff in devc web (25 open)
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) (6 open)
 - [devc-web-lsp-python](devc-web-lsp-python.md) — devc web language servers — Python: `python-lsp` Feature (basedpyright, nearest-project root) (30 open)
@@ -30,6 +32,7 @@ Designed, and every plan in `depends_on` is done.
 ## Blocked
 
 - [devc-sbx-cloudflare](devc-sbx-cloudflare.md) — a Cloudflare built-in that keeps an agent to its project's resources (13 open) — blocked by [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md)
+- [devc-sbx-proxy-swap](devc-sbx-proxy-swap.md) — `up` replaces only the proxy of a running sandbox when its image is out of date (17 open) — blocked by [devc-sbx-proxy-image-by-source](devc-sbx-proxy-image-by-source.md)
 - [devc-show-local-diff](devc-show-local-diff.md) — `show --changes`: diffs of local work (12 open) — blocked by [devc-show](devc-show.md)
 - [devc-web-lsp-java](devc-web-lsp-java.md) — devc web language servers — Java: `java-lsp` Feature (JDT LS, no repo writes, Gradle build/reload actions) (36 open) — blocked by [devc-web-lsp-python](devc-web-lsp-python.md)
 
@@ -37,6 +40,7 @@ Designed, and every plan in `depends_on` is done.
 
 Not ready to implement yet: decisions or design still open.
 
+- [devc-sbx-update](devc-sbx-update.md) — `devc-sbx update`: install the latest release of devc-sbx over itself (17 open)
 - [devc-web-outbox](devc-web-outbox.md) — placeholder: agents reach devc web from sandboxes
 - [feature-headless-vscode](feature-headless-vscode.md) — `headless-vscode` Feature — Electron runtime libraries plus a headless VS Code launcher (23 open)
 - [vscode-git-credential-forwarding](vscode-git-credential-forwarding.md) — keep VS Code from handing the Mac's GitHub credentials into containers it attaches to (8 open)
