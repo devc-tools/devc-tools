@@ -59,7 +59,7 @@ are made and recorded under "Implementation notes" at the end of this file.
 - `devc-sbx/cli/commands.ts` — `Deps` and `defaultDeps()`. `Deps` already has `fetch`, `env`,
   `standalone`, `runner`, `home`, `out`, `err`. `ls` shows how to list sandboxes and their
   containers (`listSandboxEntries`, `docker.containers`, `byRole`); `proxyImageItem` is the
-  existing "proxy runs another image" check, which compares against the *running* binary's
+  existing "proxy runs another image" check, which compares against the _running_ binary's
   version and so cannot be reused as is (see Concept boundaries).
 - `devc-sbx/cli/proxy_image.ts` — `RELEASED_PROXY_REPO` (`ghcr.io/devc-tools/devc-sbx-proxy`);
   the released image of version `X.Y.Z` is `${RELEASED_PROXY_REPO}:X.Y.Z` (no `v`).
@@ -157,12 +157,12 @@ so tests can choose it.
 
 ## Concept boundaries
 
-- **`update` vs `up` vs `build`.** `up` brings a *sandbox* in line with the config; `build`
-  replaces a sandbox's containers; `update` replaces the *devc-sbx binary* and never touches a
+- **`update` vs `up` vs `build`.** `up` brings a _sandbox_ in line with the config; `build`
+  replaces a sandbox's containers; `update` replaces the _devc-sbx binary_ and never touches a
   sandbox. The help text for `update` says so in one line.
 - **`proxyImageItem` / `needs build:` in `status` and `up`** compare a running proxy with the
-  image of the *running* devc-sbx (`proxyImageRef`). After `update` the running process is still
-  the old version, so step 6 compares with the *new* version's image instead. Don't call
+  image of the _running_ devc-sbx (`proxyImageRef`). After `update` the running process is still
+  the old version, so step 6 compares with the _new_ version's image instead. Don't call
   `proxyImageRef` there.
 - **`DEVC_RELEASE_BASE`** keeps the installer's meaning exactly; `update` passes it through so
   a mirror serves both the redirect and the assets.
