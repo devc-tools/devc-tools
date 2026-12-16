@@ -290,6 +290,10 @@ $ devc-sbx up                        # a credential changed
 Already up: default
   credential updated: jira
 
+$ devc-sbx up                        # after an upgrade that changed the proxy
+Already up: default
+  proxy replaced: ghcr.io/devc-tools/devc-sbx-proxy:src-3f2a9c01d4e5b6a7 → ghcr.io/devc-tools/devc-sbx-proxy:src-8b1e04c2f97a5d36
+
 $ devc-sbx up                        # the Herdr machine is missing; "herdr": "prompt"
 Already up: default
 Add this sandbox to Herdr as devc-sbx-default? [Y/n] y

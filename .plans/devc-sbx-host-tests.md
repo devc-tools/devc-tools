@@ -289,10 +289,10 @@ server (`--live-yolo`, or an updated `devc`):
       `:cache-amd64`/`:cache-arm64`, no `:<version>` for that release; `docker run --rm
       ghcr.io/devc-tools/devc-sbx-proxy:src-<16> version` prints `devc-sbx-proxy src-<16>`;
       `docker image inspect` shows the `devc-sbx.source` label with the full hash
-- [ ] A sandbox started on the previous release lists `needs build:` once after upgrading
-      (`proxy image is …:src-<16>; the sandbox's proxy runs …:<old version>`); after
-      `devc-sbx build`, a following release with no proxy change gives no `needs build:` and
-      `up` runs no `docker pull`
+- [ ] A sandbox started on the previous release lists its proxy once after upgrading (under
+      `config changed:`, `proxy image …:src-<16> (the sandbox's proxy runs …:<old version>)`, since
+      [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md)); after the `up` that replaces it, a
+      following release with no proxy change lists nothing and `up` runs no `docker pull`
 - [ ] A release that changes the proxy code only: the build log shows the `apk add` layer
       `CACHED` (from `:cache-<arch>`), and a pull on the host downloads only the binary layer
 
@@ -305,3 +305,13 @@ server (`--live-yolo`, or an updated `devc`):
 - [ ] With Docker Desktop quit: the installer prints `devc-tools: Docker is not running; the
       first devc-sbx up downloads the proxy image` and exits 0
 - [ ] `DEVC_NO_PULL=1` with Docker running: nothing about the proxy image is printed
+
+## `up` replaces an out-of-date proxy ([devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md))
+
+- [ ] On a running sandbox, change the proxy (from a checkout: edit a file under
+      `devc-sbx/proxy/`; or install a release that changed it). `devc-sbx status` lists
+      `proxy image … (the sandbox's proxy runs …)` under `config changed:`; `devc-sbx up` prints
+      `proxy replaced: <old> → <new>`. `docker ps` shows the same sandbox container ID as before
+      and a new proxy container; a program running in a Herdr terminal is still running; in the
+      sandbox, `git fetch` and `gh api user` work through the new proxy
+- [ ] `docker ps -a` after the swap: no `devc-sbx-<name>-proxy-next` left over

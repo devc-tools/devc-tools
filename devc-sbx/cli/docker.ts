@@ -323,6 +323,18 @@ export class Docker {
     await this.must(['rm', '-f', ...ids], 'removing the sandbox containers');
   }
 
+  /** `docker rm -f <name>`; a container that does not exist is not an error. */
+  async removeIfExists(name: string): Promise<void> {
+    const res = await this.docker(['rm', '-f', name]);
+    if (res.code !== 0 && !/no such container/i.test(res.stderr)) {
+      throw new SandboxError(
+        `removing ${name} failed: ${
+          firstLine(res.stderr) || `docker exited ${res.code}`
+        }`,
+      );
+    }
+  }
+
   async inspect(id: string, format: string): Promise<string> {
     return (await this.must(
       ['inspect', '--format', format, id],

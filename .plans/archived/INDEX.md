@@ -2,13 +2,14 @@
 
 # Done plans
 
-Every done plan, newest first (205). Archived plans are history, not current
+Every done plan, newest first (206). Archived plans are history, not current
 behavior. Open work: [../PLAN.md](../PLAN.md).
 
 - 2026-12-16 [devc-sbx-access-file](devc-sbx-access-file.md) — agents read their current access from `/etc/devc-sbx/policy.txt` (1 deferred)
 - 2026-12-16 [devc-sbx-config-env-values](devc-sbx-config-env-values.md) — `${localEnv:NAME}` in every string value under `services`
 - 2026-12-16 [devc-sbx-install-pull](devc-sbx-install-pull.md) — `install.sh` pulls the proxy image while installing, through a new `devc-sbx pull` (1 deferred)
 - 2026-12-16 [devc-sbx-proxy-image-by-source](devc-sbx-proxy-image-by-source.md) — the released proxy image is tagged by its source, so a release that leaves the proxy alone pulls nothing (2 deferred)
+- 2026-12-16 [devc-sbx-proxy-swap](devc-sbx-proxy-swap.md) — `up` replaces only the proxy of a running sandbox when its image is out of date (1 deferred)
 - 2026-12-15 [devc-sbx-config-env](devc-sbx-config-env.md) — `${localEnv:NAME}` in `services.github.repos` keys, from `.env` files
 - 2026-12-15 [devc-sbx-home-devcontainer](devc-sbx-home-devcontainer.md) — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home` (5 deferred)
 - 2026-12-12 [bridge-task-add](bridge-task-add.md) — agents add tasks to devc web's task list (1 deferred)

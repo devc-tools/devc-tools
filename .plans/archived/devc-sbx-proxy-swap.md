@@ -1,6 +1,7 @@
 ---
-status: ready
+status: done
 depends_on: [devc-sbx-proxy-image-by-source]
+completed: 2026-12-16
 ---
 
 # devc-sbx-proxy-swap — `up` replaces only the proxy of a running sandbox when its image is out of date
@@ -30,7 +31,7 @@ alias. So `up` can replace the proxy container alone.
 ### When `up` swaps
 
 On a running sandbox (`converge`), after the policy and credential files are written and before
-the Herdr step, when [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md)'s
+the Herdr step, when [devc-sbx-proxy-image-by-source](devc-sbx-proxy-image-by-source.md)'s
 `proxyImageItem` would give an item, the proxy has no `devc-sbx.capture` label, and the CA
 check passes:
 
@@ -90,44 +91,44 @@ absent, the line is shown under `config changed:`.
 
 ## Checklist
 
-- [ ] The proxy's create arguments in one function, used by `start` (`run -d`) and the swap
+- [x] The proxy's create arguments in one function, used by `start` (`run -d`) and the swap
       (`create`)
-- [ ] The swap in `converge`, in the order above, with its output line and both failure
+- [x] The swap in `converge`, in the order above, with its output line and both failure
       messages
-- [ ] The capture-proxy and CA cases stay `needs build:` items
-- [ ] `-proxy-next` ignored when picking a sandbox's proxy
-- [ ] `status`: the swappable case under `config changed:`
-- [ ] README: "`up` on a running sandbox" gains the proxy swap; the "Install" paragraph about
+- [x] The capture-proxy and CA cases stay `needs build:` items
+- [x] `-proxy-next` ignored when picking a sandbox's proxy
+- [x] `status`: the swappable case under `config changed:`
+- [x] README: "`up` on a running sandbox" gains the proxy swap; the "Install" paragraph about
       upgrades says the next `up` moves a running sandbox to the new proxy (no `build`);
       `.plans/design/devc-sbx-cli-surface.md`, its `up` on a running sandbox example
-- [ ] Host checks added to `.plans/devc-sbx-host-tests.md`
-- [ ] Tests (below)
+- [x] Host checks added to `.plans/devc-sbx-host-tests.md`
+- [x] Tests (below)
 
 ## Validation
 
 From `devc-sbx/cli`.
 
-- [ ] `deno task check`, `deno lint` and `deno task test` pass
-- [ ] A swap test (fake runner): a running sandbox whose proxy's source label differs. `up`
+- [x] `deno task check`, `deno lint` and `deno task test` pass
+- [x] A swap test (fake runner): a running sandbox whose proxy's source label differs. `up`
       runs, in order, `docker create` with `start`'s proxy arguments except `create` and the
       `-proxy-next` name (assert the argument lists are equal after that substitution),
       `rm -f` of the old proxy, `rename`, `start`, `network connect bridge`. It sends no
       `kill -s HUP`, prints `proxy replaced: <old> → <new>`, prints no `needs build:`, and
       exits 0
-- [ ] A swap with a policy change in the same `up`: the policy lines, then the swap line; the
+- [x] A swap with a policy change in the same `up`: the policy lines, then the swap line; the
       new proxy is created after `policy.json` is written; no HUP
-- [ ] Failure tests: `create` fails → exit 1 with the "running one is unchanged" message, the
+- [x] Failure tests: `create` fails → exit 1 with the "running one is unchanged" message, the
       old proxy never removed; `start` fails → exit 1 with the `build` message
-- [ ] A capture proxy and a CA mismatch: no create or rm; the `needs build:` item as specified
-- [ ] A leftover `devc-sbx-<name>-proxy-next` container in `docker ps`: `status` and `ls` show
+- [x] A capture proxy and a CA mismatch: no create or rm; the `needs build:` item as specified
+- [x] A leftover `devc-sbx-<name>-proxy-next` container in `docker ps`: `status` and `ls` show
       the real proxy, and a swap removes the leftover first
-- [ ] `status` on a sandbox `up` would swap: the line under `config changed:`, no
+- [x] `status` on a sandbox `up` would swap: the line under `config changed:`, no
       `needs build:` for it, no pull
-- [ ] `deno fmt --check` on touched files; `deno task plans check` (repo root) passes
-- [ ] Host check (deferrable): on a running sandbox, change the proxy (a local checkout:
-      edit a proxy source file; or a new release), run `up`: the swap line, the sandbox
-      container's ID unchanged (`docker ps`), a program running in it (a Herdr terminal) still
-      running, and `git fetch` and `gh api user` working through the new proxy
+- [x] `deno fmt --check` on touched files; `deno task plans check` (repo root) passes
+- [~] Host check (deferrable): on a running sandbox, change the proxy (a local checkout:
+  edit a proxy source file; or a new release), run `up`: the swap line, the sandbox
+  container's ID unchanged (`docker ps`), a program running in it (a Herdr terminal) still
+  running, and `git fetch` and `gh api user` working through the new proxy
 
 ## Relevant Files
 
@@ -139,3 +140,19 @@ From `devc-sbx/cli`.
 - `devc-sbx/README.md`
 - `.plans/design/devc-sbx-cli-surface.md`
 - `.plans/devc-sbx-host-tests.md`
+
+## Outcome
+
+Built as specified. `start`'s proxy arguments live in `proxyContainerArgs` (used by `run -d` and
+the swap's `create`), and its CA read in `readProxyCa`. On a running sandbox, `converge` checks
+`proxyImageDrift` after writing policy.json and secrets/: a capture proxy stays a `needs build:`
+item; otherwise `swapProxy` gets the image (`ensureProxyImage`), compares its CA with
+`paths.caCert` (a difference is the `its CA differs` build item), removes a leftover `-proxy-next`
+(`Docker.removeIfExists`), creates `devc-sbx-<name>-proxy-next`, then `rm -f` the old proxy,
+`rename`, `start`, `network connect bridge`, and prints `proxy replaced: <old> → <new>`; no
+SIGHUP after a swap. A failure before the old proxy is removed HUPs it when files were written
+(so it applies them) and reports "the running one is unchanged"; a later failure points at
+`build`. `byRole` ignores `-proxy-next`, which covers `ls`, `status` and `up`. `status` lists a
+swappable proxy under `config changed:` (counting for the `up` hint), reads the CA only from an
+image already present, and never pulls. Verified here: unit tests with the fake runner. Not run:
+the host check (listed in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md)).

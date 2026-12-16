@@ -683,49 +683,6 @@ Deno.test('policy --config from a compiled devc-sbx runs the released image', as
   });
 });
 
-Deno.test('a running proxy from another image than this devc-sbx uses needs build (up and status)', async () => {
-  await withTemp(async (t) => {
-    const { home, folder } = await setup(t);
-    await up(fakeDeps(home, healthyRunner()), folder);
-    const old = 'ghcr.io/devc-tools/devc-sbx-proxy:0.0.1';
-    const image = (runs: string) =>
-      runningRunner().on(
-        (c) =>
-          c.cmd === 'docker' && c.args[0] === 'container' &&
-          c.args[1] === 'inspect' && c.args.includes('{{.Config.Image}}'),
-        { stdout: runs + '\n' },
-      );
-    const item =
-      `    proxy image is ${RELEASED}; the sandbox's proxy runs ${old}`;
-
-    const u = { ...fakeDeps(home, image(old)), standalone: true };
-    assertEquals(await up(u, folder), 0);
-    assertEquals(u.lines, [
-      'Already up: work',
-      workHome(t),
-      '  needs build:',
-      item,
-      '',
-      '  devc-sbx build --name work',
-      '                        rebuild with these changes',
-    ]);
-
-    const s = { ...fakeDeps(home, image(old)), standalone: true };
-    assertEquals(await status(s, 'work'), 0);
-    const text = s.lines.join('\n');
-    assertStringIncludes(text, `  needs build:\n${item}`);
-    assertStringIncludes(text, 'devc-sbx build --name work');
-
-    // The same image, or a checkout's (always devc-sbx-proxy:dev): nothing.
-    const same = { ...fakeDeps(home, image(RELEASED)), standalone: true };
-    assertEquals(await up(same, folder), 0);
-    assertEquals(same.lines.join('\n').includes('needs build'), false);
-    const dev = fakeDeps(home, image('devc-sbx-proxy:dev'));
-    assertEquals(await status(dev, 'work'), 0);
-    assertEquals(dev.lines.join('\n').includes('needs build'), false);
-  });
-});
-
 /** A runner whose running proxy was started from `runs` and carries `label` as its source. */
 function proxyRunner(runs: string, label: string): FakeRunner {
   return runningRunner()
@@ -744,54 +701,323 @@ function proxyRunner(runs: string, label: string): FakeRunner {
     );
 }
 
-Deno.test('a compiled devc-sbx with an embedded hash: a running proxy is current by its source label (up and status)', async () => {
+/** Puts a rule ahead of the runner's own (its rules match first-come). */
+function first(
+  runner: FakeRunner,
+  match: (c: Call) => boolean,
+  answer: { code?: number; stdout?: string; stderr?: string },
+): FakeRunner {
+  runner.rules.unshift({ match, answer });
+  return runner;
+}
+
+/** The docker calls a proxy swap makes, as `verb …` strings, in order. */
+function swapCalls(runner: FakeRunner): string[] {
+  return runner.calls
+    .filter((c) =>
+      c.cmd === 'docker' &&
+      (['create', 'rename', 'start', 'kill'].includes(c.args[0]) ||
+        (c.args[0] === 'rm' && c.args[1] === '-f') ||
+        (c.args[0] === 'network' && c.args[1] === 'connect'))
+    )
+    .map((c) => c.args[0] === 'create' ? 'create' : c.args.join(' '));
+}
+
+const OLD_PROXY = 'ghcr.io/devc-tools/devc-sbx-proxy:0.19.0';
+const OTHER_HASH = 'f'.repeat(64);
+
+/** A sandbox `work` started by a compiled devc-sbx without an embedded hash (`:<VERSION>`). */
+async function startedCompiled(t: string) {
+  const { home, folder } = await setup(t);
+  const runner = healthyRunner();
+  assertEquals(
+    await up({ ...fakeDeps(home, runner), standalone: true }, folder),
+    0,
+  );
+  const startArgs = argsOf(runner.find('docker', 'run', '-d'));
+  const compiled = (r: FakeRunner) => ({
+    ...fakeDeps(home, r),
+    standalone: true,
+    releasedProxyHash: HASH,
+  });
+  return { home, folder, startArgs, compiled };
+}
+
+Deno.test("up on a running sandbox whose proxy is out of date replaces the proxy alone, with start's arguments", async () => {
   await withTemp(async (t) => {
-    const { home, folder } = await setup(t);
-    await up(fakeDeps(home, healthyRunner()), folder);
-    const old = 'ghcr.io/devc-tools/devc-sbx-proxy:0.19.0';
-    const compiled = (runner: FakeRunner) => ({
-      ...fakeDeps(home, runner),
-      standalone: true,
-      releasedProxyHash: HASH,
+    const { folder, startArgs, compiled } = await startedCompiled(t);
+    const runner = proxyRunner(OLD_PROXY, OTHER_HASH);
+    const deps = compiled(runner);
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(swapCalls(runner), [
+      'rm -f devc-sbx-work-proxy-next',
+      'create',
+      'rm -f p1',
+      'rename devc-sbx-work-proxy-next devc-sbx-work-proxy',
+      'start devc-sbx-work-proxy',
+      'network connect bridge devc-sbx-work-proxy',
+    ]);
+    // start's `run -d` arguments, but `create`, the -next name and the new image.
+    const create = argsOf(runner.find('docker', 'create'));
+    assertEquals(
+      create.slice(1),
+      startArgs.slice(2).map((a) =>
+        a === 'devc-sbx-work-proxy'
+          ? 'devc-sbx-work-proxy-next'
+          : a === RELEASED
+          ? RELEASED_SRC
+          : a
+      ),
+    );
+    assertEquals(runner.find('docker', 'kill').length, 0);
+    assertEquals(deps.lines, [
+      'Already up: work',
+      workHome(t),
+      `  proxy replaced: ${OLD_PROXY} → ${RELEASED_SRC}`,
+    ]);
+  });
+});
+
+Deno.test('up: a policy change and a proxy swap together; the new proxy is created after policy.json is written, no SIGHUP', async () => {
+  await withTemp(async (t) => {
+    const { home, folder, compiled } = await startedCompiled(t);
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      JSON.stringify({
+        git: { email: 'cfg@example.com' },
+        workspace: { target: 'host' },
+        services: { github: { repos: { 'o/new': {} } } },
+      }),
+    );
+    const paths = statePaths(home, 'work');
+    let policyAtCreate = '';
+    const runner = proxyRunner(OLD_PROXY, OTHER_HASH);
+    runner.rules.unshift({
+      match: starts('docker', 'create'),
+      answer: () => {
+        policyAtCreate = Deno.readTextFileSync(paths.policy);
+        return {};
+      },
     });
+    const deps = compiled(runner);
+    assertEquals(await up(deps, folder), 0);
+    assertEquals(deps.lines, [
+      'Already up: work',
+      workHome(t),
+      '  policy updated: o/new added (fetch only)',
+      '  policy updated: o/r removed',
+      `  proxy replaced: ${OLD_PROXY} → ${RELEASED_SRC}`,
+    ]);
+    assertStringIncludes(policyAtCreate, 'o/new');
+    assertEquals(runner.find('docker', 'kill').length, 0);
+  });
+});
 
-    // The same source, started from a `:<version>` ref: nothing to build.
-    const same = compiled(proxyRunner(old, HASH));
-    assertEquals(await up(same, folder), 0);
-    assertEquals(same.lines.join('\n').includes('needs build'), false);
-    const sameStatus = compiled(proxyRunner(old, HASH));
-    assertEquals(await status(sameStatus, 'work'), 0);
-    assertEquals(sameStatus.lines.join('\n').includes('needs build'), false);
+Deno.test('up: a proxy swap whose create fails leaves the old proxy; one whose start fails points at build', async () => {
+  await withTemp(async (t) => {
+    const { folder, compiled } = await startedCompiled(t);
+    const creating = first(
+      proxyRunner(OLD_PROXY, OTHER_HASH),
+      starts('docker', 'create'),
+      { code: 1, stderr: 'boom\n' },
+    );
+    const err = await assertRejects(
+      () => up(compiled(creating), folder),
+      SandboxError,
+    );
+    assertEquals(err.code, 1);
+    assertEquals(
+      err.message,
+      'could not prepare the new proxy (creating the new proxy failed: boom); the running one is unchanged',
+    );
+    assertEquals(
+      creating.calls.some((c) =>
+        c.cmd === 'docker' && c.args.join(' ') === 'rm -f p1'
+      ),
+      false,
+    );
 
-    // Another source, or none (an image from before source labels): the item, naming both refs.
-    const item =
-      `    proxy image is ${RELEASED_SRC}; the sandbox's proxy runs ${old}`;
-    for (const label of ['f'.repeat(64), '']) {
-      const u = compiled(proxyRunner(old, label));
-      assertEquals(await up(u, folder), 0);
-      assertStringIncludes(u.lines.join('\n'), `  needs build:\n${item}`);
-      const s = compiled(proxyRunner(old, label));
-      assertEquals(await status(s, 'work'), 0);
-      assertStringIncludes(s.lines.join('\n'), `  needs build:\n${item}`);
-    }
-
-    // DEVC_SBX_PROXY_IMAGE set: refs compared, the label ignored.
-    const mine = 'registry.example/p:1';
-    const o1 = compiled(proxyRunner(mine, 'f'.repeat(64)));
-    o1.envVars.DEVC_SBX_PROXY_IMAGE = mine;
-    assertEquals(await status(o1, 'work'), 0);
-    assertEquals(o1.lines.join('\n').includes('needs build'), false);
-    const o2 = compiled(proxyRunner(old, HASH));
-    o2.envVars.DEVC_SBX_PROXY_IMAGE = mine;
-    assertEquals(await status(o2, 'work'), 0);
-    assertStringIncludes(
-      o2.lines.join('\n'),
-      `  needs build:\n    proxy image is ${mine}; the sandbox's proxy runs ${old}`,
+    const starting = first(
+      proxyRunner(OLD_PROXY, OTHER_HASH),
+      starts('docker', 'start'),
+      { code: 1, stderr: 'boom\n' },
+    );
+    const err2 = await assertRejects(
+      () => up(compiled(starting), folder),
+      SandboxError,
+    );
+    assertEquals(err2.code, 1);
+    assertEquals(
+      err2.message,
+      'the sandbox has no working proxy (starting the new proxy failed: boom); run "devc-sbx build --name work"',
     );
   });
 });
 
-Deno.test("from a checkout: a running proxy whose source label differs from the checkout's source needs build", async () => {
+Deno.test('up: a capture proxy, or a new image whose CA differs, is not swapped; it needs build', async () => {
+  await withTemp(async (t) => {
+    const { folder, compiled } = await startedCompiled(t);
+    const capture = first(
+      proxyRunner(OLD_PROXY, OTHER_HASH),
+      (c) =>
+        c.cmd === 'docker' &&
+        c.args.includes('{{index .Config.Labels "devc-sbx.capture"}}'),
+      { stdout: 'github-api\n' },
+    );
+    const u = compiled(capture);
+    assertEquals(await up(u, folder), 0);
+    assertEquals(swapCalls(capture), []);
+    assertStringIncludes(
+      u.lines.join('\n'),
+      `  needs build:\n    proxy image is ${RELEASED_SRC}; the sandbox's proxy runs ${OLD_PROXY}`,
+    );
+
+    const otherCa = first(
+      proxyRunner(OLD_PROXY, OTHER_HASH),
+      (c) => c.cmd === 'docker' && c.args.includes('ca-cert'),
+      {
+        stdout:
+          '-----BEGIN CERTIFICATE-----\nMIIBother\n-----END CERTIFICATE-----\n',
+      },
+    );
+    const v = compiled(otherCa);
+    assertEquals(await up(v, folder), 0);
+    assertEquals(swapCalls(otherCa), []);
+    assertStringIncludes(
+      v.lines.join('\n'),
+      `  needs build:\n    proxy image is ${RELEASED_SRC}; its CA differs from the sandbox's`,
+    );
+    assertEquals(v.lines.join('\n').includes('proxy replaced'), false);
+  });
+});
+
+Deno.test('a leftover devc-sbx-<name>-proxy-next: status and ls show the real proxy; a swap removes it first', async () => {
+  await withTemp(async (t) => {
+    const { home, folder, compiled } = await startedCompiled(t);
+    const ps = {
+      stdout: 'n1\tdevc-sbx-work-proxy-next\tproxy\tcreated\tdefault\n' +
+        'p1\tdevc-sbx-work-proxy\tproxy\trunning\tdefault\n' +
+        's1\tdevc-sbx-work-sandbox\tsandbox\trunning\tdefault\n',
+    };
+    const s = fakeDeps(
+      home,
+      first(runningRunner(), starts('docker', 'ps'), ps),
+    );
+    assertEquals(await status(s, 'work'), 0);
+    assert(s.lines.includes('  proxy: running (devc-sbx-work-proxy)'));
+    const l = fakeDeps(
+      home,
+      first(runningRunner(), starts('docker', 'ps'), ps),
+    );
+    assertEquals(await ls(l, { json: true }), 0);
+    assertEquals(JSON.parse(l.lines[0]).sandboxes[0].state, 'running');
+
+    const runner = first(
+      proxyRunner(OLD_PROXY, OTHER_HASH),
+      starts('docker', 'ps'),
+      ps,
+    );
+    assertEquals(await up(compiled(runner), folder), 0);
+    assertEquals(swapCalls(runner).slice(0, 3), [
+      'rm -f devc-sbx-work-proxy-next',
+      'create',
+      'rm -f p1',
+    ]);
+  });
+});
+
+Deno.test('status: a proxy up would swap is a config change, not needs build; it never pulls', async () => {
+  await withTemp(async (t) => {
+    const { compiled } = await startedCompiled(t);
+    const line =
+      `  config changed:\n    proxy image ${RELEASED_SRC} (the sandbox's proxy runs ${OLD_PROXY})`;
+    // The image here: its CA read, the sandbox's.
+    const present = proxyRunner(OLD_PROXY, OTHER_HASH);
+    const s = compiled(present);
+    assertEquals(await status(s, 'work'), 0);
+    const text = s.lines.join('\n');
+    assertStringIncludes(text, line);
+    assertEquals(text.includes('needs build'), false);
+    assertStringIncludes(text, 'apply the policy change');
+    assertEquals(
+      present.find('docker', 'run').filter((c) => c.args.includes('ca-cert'))
+        .length,
+      1,
+    );
+    // Absent: no pull, no CA read, the same line.
+    const absent = first(
+      proxyRunner(OLD_PROXY, OTHER_HASH),
+      starts('docker', 'image', 'inspect'),
+      { code: 1 },
+    );
+    const a = compiled(absent);
+    assertEquals(await status(a, 'work'), 0);
+    assertStringIncludes(a.lines.join('\n'), line);
+    assertEquals(absent.find('docker', 'pull').length, 0);
+    assertEquals(
+      absent.calls.some((c) =>
+        c.cmd === 'docker' && c.args.includes('ca-cert')
+      ),
+      false,
+    );
+    // A capture proxy stays a build item.
+    const capture = first(
+      proxyRunner(OLD_PROXY, OTHER_HASH),
+      (c) =>
+        c.cmd === 'docker' &&
+        c.args.includes('{{index .Config.Labels "devc-sbx.capture"}}'),
+      { stdout: 'github-api\n' },
+    );
+    const c = compiled(capture);
+    assertEquals(await status(c, 'work'), 0);
+    assertStringIncludes(
+      c.lines.join('\n'),
+      `  needs build:\n    proxy image is ${RELEASED_SRC}; the sandbox's proxy runs ${OLD_PROXY}`,
+    );
+  });
+});
+
+Deno.test('a compiled devc-sbx with an embedded hash: a running proxy is current by its source label', async () => {
+  await withTemp(async (t) => {
+    const { home, folder, compiled } = await startedCompiled(t);
+    // The same source, started from a `:<version>` ref: nothing to do.
+    const same = compiled(proxyRunner(OLD_PROXY, HASH));
+    assertEquals(await up(same, folder), 0);
+    assertEquals(same.lines.join('\n').includes('proxy'), false);
+    const sameStatus = compiled(proxyRunner(OLD_PROXY, HASH));
+    assertEquals(await status(sameStatus, 'work'), 0);
+    assertEquals(sameStatus.lines.join('\n').includes('proxy image'), false);
+
+    // Another source, or none (an image from before source labels): swapped.
+    for (const label of [OTHER_HASH, '']) {
+      const u = compiled(proxyRunner(OLD_PROXY, label));
+      assertEquals(await up(u, folder), 0);
+      assert(
+        u.lines.includes(`  proxy replaced: ${OLD_PROXY} → ${RELEASED_SRC}`),
+      );
+    }
+
+    // DEVC_SBX_PROXY_IMAGE set: refs compared, the label ignored.
+    const mine = 'registry.example/p:1';
+    const o1 = compiled(proxyRunner(mine, OTHER_HASH));
+    o1.envVars.DEVC_SBX_PROXY_IMAGE = mine;
+    assertEquals(await status(o1, 'work'), 0);
+    assertEquals(o1.lines.join('\n').includes('proxy image'), false);
+    const o2 = compiled(proxyRunner(OLD_PROXY, HASH));
+    o2.envVars.DEVC_SBX_PROXY_IMAGE = mine;
+    assertEquals(await status(o2, 'work'), 0);
+    assertStringIncludes(
+      o2.lines.join('\n'),
+      `  config changed:\n    proxy image ${mine} (the sandbox's proxy runs ${OLD_PROXY})`,
+    );
+    // A plain ref match with no hash known: nothing.
+    const dev = fakeDeps(home, proxyRunner('devc-sbx-proxy:dev', ''));
+    assertEquals(await status(dev, 'work'), 0);
+    assertEquals(dev.lines.join('\n').includes('proxy image'), false);
+  });
+});
+
+Deno.test("from a checkout: a running proxy whose source label differs from the checkout's source is swapped", async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     const probe = fakeDeps(home, healthyRunner());
@@ -804,11 +1030,19 @@ Deno.test("from a checkout: a running proxy whose source label differs from the 
     assertEquals(await status(stale, 'work'), 0);
     assertStringIncludes(
       stale.lines.join('\n'),
-      "  needs build:\n    proxy image is devc-sbx-proxy:dev; the sandbox's proxy runs devc-sbx-proxy:dev",
+      "  config changed:\n    proxy image devc-sbx-proxy:dev (the sandbox's proxy runs devc-sbx-proxy:dev)",
+    );
+    const swap = proxyRunner('devc-sbx-proxy:dev', 'stale');
+    const u = fakeDeps(home, swap);
+    assertEquals(await up(u, folder), 0);
+    assert(
+      u.lines.includes(
+        '  proxy replaced: devc-sbx-proxy:dev → devc-sbx-proxy:dev',
+      ),
     );
     const current = fakeDeps(home, proxyRunner('devc-sbx-proxy:dev', hash));
     assertEquals(await status(current, 'work'), 0);
-    assertEquals(current.lines.join('\n').includes('needs build'), false);
+    assertEquals(current.lines.join('\n').includes('proxy image'), false);
   });
 });
 

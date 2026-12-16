@@ -55,7 +55,8 @@ devc-sbx runs its proxy (a small program in a container image,
 your devc-sbx was released with). When Docker is running, the installer downloads it
 (`devc-sbx pull`; `DEVC_NO_PULL=1` skips that); otherwise the first `up` does. A release that
 leaves the proxy alone ships the same image, so upgrading downloads nothing new. After an upgrade that changed the proxy, `devc-sbx status` lists
-a running sandbox's proxy under `needs build:`; `devc-sbx build` moves it to the new one.
+a running sandbox's proxy under `config changed:`, and the next `devc-sbx up` moves it to the new
+one without a `build` (see [`up` on a running sandbox](#up-on-a-running-sandbox)).
 
 ## What you need
 
@@ -1071,6 +1072,14 @@ it changed:
   differently, is rewritten in place from what the sandbox was built with
   (`agent note updated (new agent sessions read it)`). Claude Code reads it when a session
   starts, so sessions already open keep the old text.
+- **A proxy from another image** than this devc-sbx uses (after an upgrade that changed the
+  proxy, or a checkout's proxy source change) is replaced alone: the new proxy container is
+  created first, then swapped in for the old one (`proxy replaced: <old ref> → <new ref>`). The
+  sandbox container and the programs running in it are kept; connections through the proxy in
+  that second or two drop, and whoever made them retries. A failure before the old proxy is
+  removed leaves it running. Not replaced, and listed under `needs build:` instead: a proxy
+  started for the GitHub API capture pass, and a new image whose CA certificate differs from the
+  one the sandbox trusts.
 - **A missing Herdr machine** is added again (see [Herdr](#herdr)).
 - **Changes that need a new container** are listed under `needs build:`, with
   `devc-sbx build` as the hint: `agents`, `git`, `image`, `workspace.target`, a service added or
@@ -1084,7 +1093,8 @@ was. Volumes and the network are kept, as by `down`. Running programs in the san
 
 `status` shows the same two lists for a running sandbox, without reading any credential:
 `config changed:` (what `up` would apply, as key paths such as
-`services.github.repos."acme/api".push`) and `needs build:`. They are measured against
+`services.github.repos."acme/api".push`, and `proxy image <ref> (the sandbox's proxy runs <ref>)`
+for a proxy `up` would replace) and `needs build:`. They are measured against
 `~/.cache/devc-sbx/<name>/applied.json`, what the sandbox was built and last brought in line
 with.
 

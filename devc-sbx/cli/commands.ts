@@ -629,8 +629,17 @@ async function removeIfExists(path: string): Promise<void> {
   });
 }
 
+/** The suffix of the container `up` creates while it replaces a running sandbox's proxy. */
+const PROXY_NEXT_SUFFIX = '-proxy-next';
+
+/**
+ * A sandbox's container in `role`. A `devc-sbx-<name>-proxy-next` left by a failed proxy swap
+ * carries the proxy's labels and is never picked.
+ */
 function byRole(rows: ContainerRow[], role: string): ContainerRow | undefined {
-  return rows.find((r) => r.role === role);
+  return rows.find((r) =>
+    r.role === role && !r.name.endsWith(PROXY_NEXT_SUFFIX)
+  );
 }
 
 /** `--user` for the proxy on a Linux engine, where it must read the 0600 credential file. */
@@ -1258,6 +1267,78 @@ interface StartContext {
 }
 
 /** Starts a new or stopped sandbox (or replaces a running one, for `build`). */
+/**
+ * The proxy container's arguments after `docker run -d` (`start`) or `docker create` (the swap in
+ * `converge`): one list, so the two cannot drift.
+ */
+function proxyContainerArgs(o: {
+  containerName: string;
+  labels: Record<string, string>;
+  network: string;
+  userArgs: string[];
+  paths: StatePaths;
+  image: string;
+  internalSubnets: string[];
+  capture: boolean;
+}): string[] {
+  return [
+    '--name',
+    o.containerName,
+    ...labelArgs(o.labels),
+    '--network',
+    o.network,
+    '--network-alias',
+    PROXY_ALIAS,
+    ...o.userArgs,
+    '-v',
+    `${PROXY_CACHE_VOLUME}:${PROXY_STATE_DIR}`,
+    '--mount',
+    `type=bind,source=${o.paths.policy},target=${PROXY_POLICY_PATH},readonly`,
+    '--mount',
+    `type=bind,source=${o.paths.secretsDir},target=${PROXY_SECRETS_DIR},readonly`,
+    o.image,
+    '--policy',
+    PROXY_POLICY_PATH,
+    '--state-dir',
+    PROXY_STATE_DIR,
+    '--listen',
+    `:${PROXY_PORT}`,
+    '--listen-net',
+    o.internalSubnets.join(','),
+    '--credential-file',
+    `${PROXY_SECRETS_DIR}/github-token`,
+    '--service-credentials-dir',
+    PROXY_SERVICES_DIR,
+    ...(o.capture ? ['--capture-github-api'] : []),
+  ];
+}
+
+/** The CA certificate (PEM) the proxy `image` serves, from the shared state volume. */
+async function readProxyCa(
+  docker: Docker,
+  image: string,
+  userArgs: string[],
+): Promise<string> {
+  const pem = await docker.must(
+    [
+      'run',
+      '--rm',
+      ...userArgs,
+      '-v',
+      `${PROXY_CACHE_VOLUME}:${PROXY_STATE_DIR}`,
+      image,
+      'ca-cert',
+      '--state-dir',
+      PROXY_STATE_DIR,
+    ],
+    "reading the proxy's CA certificate",
+  );
+  if (!pem.includes('-----BEGIN CERTIFICATE-----')) {
+    throw new SandboxError('the proxy printed no CA certificate');
+  }
+  return pem;
+}
+
 async function start(deps: Deps, ctx: StartContext): Promise<number> {
   const { record, config, userFile, plan, workspace, guardCtx, paths, docker } =
     ctx;
@@ -1450,23 +1531,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     );
   }
 
-  const pem = await docker.must(
-    [
-      'run',
-      '--rm',
-      ...userArgs,
-      '-v',
-      `${PROXY_CACHE_VOLUME}:${PROXY_STATE_DIR}`,
-      proxyImage,
-      'ca-cert',
-      '--state-dir',
-      PROXY_STATE_DIR,
-    ],
-    "reading the proxy's CA certificate",
-  );
-  if (!pem.includes('-----BEGIN CERTIFICATE-----')) {
-    throw new SandboxError('the proxy printed no CA certificate');
-  }
+  const pem = await readProxyCa(docker, proxyImage, userArgs);
   await writeInPlace(paths.caCert, pem, 0o644);
   await writeInPlace(`${paths.devcontainerDir}/ca.crt`, pem, 0o644);
 
@@ -1474,34 +1539,16 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     [
       'run',
       '-d',
-      '--name',
-      names.proxy,
-      ...labelArgs(proxyLabels),
-      '--network',
-      names.network,
-      '--network-alias',
-      PROXY_ALIAS,
-      ...userArgs,
-      '-v',
-      `${PROXY_CACHE_VOLUME}:${PROXY_STATE_DIR}`,
-      '--mount',
-      `type=bind,source=${paths.policy},target=${PROXY_POLICY_PATH},readonly`,
-      '--mount',
-      `type=bind,source=${paths.secretsDir},target=${PROXY_SECRETS_DIR},readonly`,
-      proxyImage,
-      '--policy',
-      PROXY_POLICY_PATH,
-      '--state-dir',
-      PROXY_STATE_DIR,
-      '--listen',
-      `:${PROXY_PORT}`,
-      '--listen-net',
-      internalSubnets.join(','),
-      '--credential-file',
-      `${PROXY_SECRETS_DIR}/github-token`,
-      '--service-credentials-dir',
-      PROXY_SERVICES_DIR,
-      ...(ctx.capture ? ['--capture-github-api'] : []),
+      ...proxyContainerArgs({
+        containerName: names.proxy,
+        labels: proxyLabels,
+        network: names.network,
+        userArgs,
+        paths,
+        image: proxyImage,
+        internalSubnets,
+        capture: ctx.capture,
+      }),
     ],
     'starting the proxy',
   );
@@ -1869,7 +1916,28 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
     lines.push(`  credential updated: ${svc}`);
     written = true;
   }
-  if (written) await docker.signal(ctx.proxy.id, 'HUP');
+  // An out-of-date proxy is replaced (the new one reads the files at start), unless it runs the
+  // GitHub API capture pass or the new image's CA is not the sandbox's: those need build.
+  let proxyItem: string | null = null;
+  let swapped = false;
+  const drift = await proxyImageDrift(deps, docker, ctx.proxy.id);
+  if (drift !== null) {
+    if (
+      await docker.containerLabel(ctx.proxy.id, LABEL_CAPTURE) ===
+        CAPTURE_GITHUB_API
+    ) {
+      proxyItem = proxyImageItem(drift);
+    } else {
+      const res = await swapProxy(deps, ctx, drift, written);
+      if ('line' in res) {
+        lines.push(res.line);
+        swapped = true;
+      } else {
+        proxyItem = res.item;
+      }
+    }
+  }
+  if (written && !swapped) await docker.signal(ctx.proxy.id, 'HUP');
   const was = applied.config.services.jira;
   const now = config.services.jira;
   let loggedIn = false;
@@ -1918,8 +1986,7 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
     folderLabel,
     claudeKind: secrets.claude?.kind ?? null,
   });
-  const imageItem = await proxyImageItem(deps, docker, ctx.proxy.id);
-  if (imageItem !== null) items.push(imageItem);
+  if (proxyItem !== null) items.push(proxyItem);
   if (items.length > 0) {
     deps.out('  needs build:');
     for (const i of items) deps.out(`    ${i}`);
@@ -2517,6 +2584,42 @@ function indented(lines: string[], indent: number): string[] {
  * Herdr machine and the policy; on a running sandbox, what in the config it does not match yet.
  * Reads no credential, starts nothing, and always exits 0 for a known sandbox.
  */
+/**
+ * `status` on a running sandbox whose proxy is out of date: a `config changed:` line when `up`
+ * would replace it, else the `needs build:` item (a capture proxy; a present new image whose CA
+ * differs from the sandbox's). Never pulls: the CA is read only from an image already here.
+ */
+async function statusProxySwap(
+  deps: Deps,
+  docker: Docker,
+  paths: StatePaths,
+  proxy: ContainerRow,
+  drift: ProxyImageDrift,
+): Promise<
+  { item: string; change?: undefined } | { item?: undefined; change: string }
+> {
+  if (
+    await docker.containerLabel(proxy.id, LABEL_CAPTURE) === CAPTURE_GITHUB_API
+  ) {
+    return { item: proxyImageItem(drift) };
+  }
+  if (await docker.imageExists(drift.want)) {
+    const user = await proxyUser(deps, docker);
+    const pem = await readProxyCa(
+      docker,
+      drift.want,
+      user === null ? [] : ['--user', user],
+    ).catch(() => null);
+    if (pem !== null && pem !== await trustedCa(paths)) {
+      return { item: proxyCaItem(drift) };
+    }
+  }
+  return {
+    change:
+      `proxy image ${drift.want} (the sandbox's proxy runs ${drift.runs})`,
+  };
+}
+
 export async function status(
   deps: Deps,
   nameArg: string | undefined,
@@ -2741,8 +2844,12 @@ export async function status(
         folderLabel: record?.folder,
       });
     }
-    const imageItem = await proxyImageItem(deps, docker, proxy!.id);
-    if (imageItem !== null) items.push(imageItem);
+    const drift = await proxyImageDrift(deps, docker, proxy!.id);
+    if (drift !== null) {
+      const swap = await statusProxySwap(deps, docker, paths, proxy!, drift);
+      if (swap.item !== undefined) items.push(swap.item);
+      else changes.push(swap.change);
+    }
     if (changes.length > 0) {
       deps.out('  config changed:');
       for (const c of changes) deps.out(`    ${c}`);
@@ -3352,17 +3459,23 @@ async function wantedProxyHash(deps: Deps): Promise<string | null> {
   return await proxySourceHash(deps.proxySource);
 }
 
+/** A running proxy that is not the proxy this devc-sbx uses: the ref it wants, the one it runs. */
+interface ProxyImageDrift {
+  want: string;
+  runs: string;
+}
+
 /**
- * The `needs build:` item for a running proxy container that is not the proxy this devc-sbx
- * uses (after an upgrade, or a checkout's proxy source change). With a known wanted source hash,
- * by the container's source label (its image's), whatever ref it was started from; otherwise by
- * ref. Null when they match or the container's is unknown.
+ * Whether a running proxy container is not the proxy this devc-sbx uses (after an upgrade, or a
+ * checkout's proxy source change). With a known wanted source hash, by the container's source
+ * label (its image's), whatever ref it was started from; otherwise by ref. Null when they match
+ * or the container's is unknown.
  */
-async function proxyImageItem(
+async function proxyImageDrift(
   deps: Deps,
   docker: Docker,
   proxyId: string,
-): Promise<string | null> {
+): Promise<ProxyImageDrift | null> {
   const want = proxyImageRef(deps);
   const wantHash = await wantedProxyHash(deps);
   if (wantHash !== null) {
@@ -3371,5 +3484,109 @@ async function proxyImageItem(
   }
   const runs = await docker.containerImage(proxyId);
   if (runs === null || (wantHash === null && runs === want)) return null;
-  return `proxy image is ${want}; the sandbox's proxy runs ${runs}`;
+  return { want, runs };
+}
+
+/** The `needs build:` item for a drifted proxy `up` does not swap (a capture proxy). */
+function proxyImageItem(d: ProxyImageDrift): string {
+  return `proxy image is ${d.want}; the sandbox's proxy runs ${d.runs}`;
+}
+
+/** The `needs build:` item for a new proxy image whose CA the sandbox does not trust. */
+function proxyCaItem(d: ProxyImageDrift): string {
+  return `proxy image is ${d.want}; its CA differs from the sandbox's`;
+}
+
+/** The CA the sandbox trusts (written by `start`), or null when there is none. */
+async function trustedCa(paths: StatePaths): Promise<string | null> {
+  try {
+    return await Deno.readTextFile(paths.caCert);
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
+}
+
+function reasonOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * `up` on a running sandbox whose proxy is out of date (`drift`): the new proxy is created as
+ * `devc-sbx-<name>-proxy-next` with `start`'s arguments, then swapped in for the old one. The
+ * new process reads policy.json and secrets/ at start (no SIGHUP). Returns the
+ * `proxy replaced:` line, or a `needs build:` item when the new image's CA differs from the one
+ * the sandbox trusts. A failure before the old proxy is removed leaves it running.
+ */
+async function swapProxy(
+  deps: Deps,
+  ctx: ConvergeContext,
+  drift: ProxyImageDrift,
+  written: boolean,
+): Promise<{ line: string } | { item: string }> {
+  const { name, record, paths, docker } = ctx;
+  const names = resourceNames(name);
+  const next = `${names.proxy}-next`;
+  let created = false;
+  let image: string;
+  try {
+    image = (await ensureProxyImage(deps, docker)).ref;
+    const user = await proxyUser(deps, docker);
+    const userArgs = user === null ? [] : ['--user', user];
+    const pem = await readProxyCa(docker, image, userArgs);
+    if (pem !== await trustedCa(paths)) return { item: proxyCaItem(drift) };
+    await docker.removeIfExists(next);
+    const internalSubnets = await docker.networkSubnets(names.network);
+    const labels = containerLabels(
+      name,
+      'proxy',
+      record.mode,
+      record.folder,
+      DEFAULT_PROFILE,
+      record.home,
+    );
+    await docker.must(
+      [
+        'create',
+        ...proxyContainerArgs({
+          containerName: next,
+          labels,
+          network: names.network,
+          userArgs,
+          paths,
+          image,
+          internalSubnets,
+          capture: false,
+        }),
+      ],
+      'creating the new proxy',
+    );
+    created = true;
+  } catch (err) {
+    if (created) await docker.removeIfExists(next).catch(() => {});
+    // The running proxy stays: it takes the files `up` just wrote before this is reported.
+    if (written) await docker.signal(ctx.proxy.id, 'HUP').catch(() => {});
+    throw new SandboxError(
+      `could not prepare the new proxy (${
+        reasonOf(err)
+      }); the running one is unchanged`,
+    );
+  }
+  try {
+    await docker.must(['rm', '-f', ctx.proxy.id], 'removing the old proxy');
+    await docker.must(['rename', next, names.proxy], 'renaming the new proxy');
+    await docker.must(['start', names.proxy], 'starting the new proxy');
+    // As `start` does: the proxy alone reaches the internet.
+    await docker.must(
+      ['network', 'connect', 'bridge', names.proxy],
+      'connecting the proxy to the internet',
+    );
+  } catch (err) {
+    throw new SandboxError(
+      `the sandbox has no working proxy (${reasonOf(err)}); run "${
+        commandFor('build', name, null)
+      }"`,
+    );
+  }
+  return { line: `  proxy replaced: ${drift.runs} → ${image}` };
 }

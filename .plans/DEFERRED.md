@@ -2,7 +2,7 @@
 
 # Deferred checks
 
-Every `[~]` item, newest plan first: 323 in 91 plans. Run them, then tick
+Every `[~]` item, newest plan first: 324 in 92 plans. Run them, then tick
 `[x]` in the plan, or waive with `[-] … — waived: reason`.
 
 ### [devc-sbx-access-file](archived/devc-sbx-access-file.md) — 2026-12-16
@@ -23,6 +23,12 @@ How to run them: [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-
 
 - Release dry run (CI, deferrable): with the proxy unchanged since the last published
 - Host check (deferrable): after the first release with this plan, a sandbox started on
+
+### [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md) — 2026-12-16
+
+How to run them: [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md#validation).
+
+- Host check (deferrable): on a running sandbox, change the proxy (a local checkout:
 
 ### [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — 2026-12-15
 
