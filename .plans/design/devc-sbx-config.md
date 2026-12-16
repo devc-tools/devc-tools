@@ -225,6 +225,21 @@ credential, where a service has more than one, is detected from the value (see `
     also needs the `push`/`tags` rule a push would, and a merge bringing workflow files needs
     `workflows: true`. A group of the other level is refused naming where it goes; a repo not
     listed gets no API access.
+- **`${localEnv:NAME}` in repo keys** ([devc-sbx-config-env](../archived/devc-sbx-config-env.md)):
+  `NAME` is `^[A-Za-z_][A-Za-z0-9_]*$`; a key may hold several. Values come **only** from
+  `~/.config/devc-sbx/.env`, `~/.config/devc-sbx/.env.local`, `<home>/.devc-sbx/.env`,
+  `<home>/.devc-sbx/.env.local`, in that order, a later file winning (the last two only with a
+  sandbox home); never the terminal's environment (unlike `devc.jsonc`). Substituted in each
+  file's parsed config before any validation. A value must match `^[A-Za-z0-9._-]+$`; after
+  substitution a key is validated as a written one (a written trailing `*` stays a wildcard).
+  Exit 2, before any other check: an undefined name (every one listed in one error, with the
+  files), an empty value, a value that is not a name, any other `${…}` in a repo key
+  (`${localEnv:N:default}`, `${env:N}`), and `${localEnv:` anywhere else in the file. Only the
+  resolved names are recorded and shown (`policy.json`, `applied.json`, `status`, `policy`).
+  `.env` format: `NAME=value` (optional `export`), `#` and blank lines ignored, value trimmed,
+  one pair of matching outer quotes removed, nothing expanded, no inline comments, last line
+  wins; any other line is exit 2 `<file>:<line>: not NAME=value`. A mount of the global `.env`
+  or `.env.local` is refused, as `config.jsonc` is; the home's are under the hidden `.devc-sbx/`.
 - **Repos not listed** (no setting; cut 2026-12-07): follow `egress`. With `"*"` in
   `egress.allow`, public ones can be cloned and fetched without your credential, as any public
   site can be reached (their archives on `codeload.github.com` already can); with an allowlist,

@@ -9,6 +9,8 @@ import {
   homeStarterConfig,
   initConfig,
   loadConfig,
+  loadConfigOrDefaults,
+  loadSandboxConfig,
   parseConfig,
   parseConfigText,
   reservedRootOf,
@@ -1041,4 +1043,280 @@ Deno.test('pushDefaultBranch: false or { branch, force? }; the old "default" pus
     message({ push: [{ branch: '*', default: false }] }),
     'push[0].default: "default" is no longer a push rule setting; remove it',
   );
+});
+
+// ---- ${localEnv:NAME} in services.github.repos keys ----
+
+/** Writes the global config `raw` and the global `.env` (`env`, and `.env.local` when given). */
+async function globalWithEnv(
+  home: string,
+  raw: unknown,
+  env: string | null,
+  local?: string,
+): Promise<void> {
+  const dir = `${home}/.config/devc-sbx`;
+  await Deno.mkdir(dir, { recursive: true });
+  await Deno.writeTextFile(`${dir}/config.jsonc`, JSON.stringify(raw));
+  if (env !== null) await Deno.writeTextFile(`${dir}/.env`, env);
+  if (local !== undefined) await Deno.writeTextFile(`${dir}/.env.local`, local);
+}
+
+function githubRepos(repos: unknown, profiles?: unknown): unknown {
+  return {
+    services: {
+      github: profiles === undefined ? { repos } : { profiles, repos },
+    },
+  };
+}
+
+async function loadMessage(home: string): Promise<string> {
+  const err = await assertRejects(() => loadConfig(home), SandboxError);
+  assertEquals(err.code, 2, err.message);
+  return err.message;
+}
+
+const GLOBAL_ENV_FILES =
+  '~/.config/devc-sbx/.env, ~/.config/devc-sbx/.env.local';
+
+Deno.test('${localEnv:NAME} in a repo key: one and two variables, a profile, use, a wildcard', async () => {
+  await withTemp(async (home) => {
+    const profiles = {
+      work: { allow: ['repo.read'], push: [{ branch: '*' }] },
+    };
+    await globalWithEnv(
+      home,
+      githubRepos({
+        'deephaven/deephaven-core': {},
+        '${localEnv:GITHUB_USER}/deephaven-core': 'work',
+        '${localEnv:ORG}/${localEnv:PREFIX}-api': {
+          use: 'work',
+          workflows: true,
+        },
+        '${localEnv:ORG}/*': { allow: ['repo.read'] },
+      }, profiles),
+      'GITHUB_USER=bmingles\nORG=acme\nPREFIX=svc\nUNUSED=a b/*\n',
+    );
+    const { config } = await loadConfig(home);
+    assertEquals(
+      config,
+      validateConfig(githubRepos({
+        'deephaven/deephaven-core': {},
+        'bmingles/deephaven-core': 'work',
+        'acme/svc-api': { use: 'work', workflows: true },
+        'acme/*': { allow: ['repo.read'] },
+      }, profiles)),
+    );
+    // loadConfigOrDefaults and loadSandboxConfig without a home substitute too.
+    assertEquals(
+      Object.keys(
+        (await loadSandboxConfig(home, null)).config.services.github.repos,
+      ),
+      Object.keys(config.services.github.repos),
+    );
+    assertEquals(
+      Object.keys((await loadConfigOrDefaults(home)).services.github.repos),
+      Object.keys(config.services.github.repos),
+    );
+  });
+});
+
+Deno.test('${localEnv:NAME}: two keys resolving to one repo are "listed twice", naming both as written', async () => {
+  await withTemp(async (home) => {
+    await globalWithEnv(
+      home,
+      githubRepos({ '${localEnv:U}/x': {}, 'bmingles/X': {} }),
+      'U=bmingles\n',
+    );
+    assertEquals(
+      await loadMessage(home),
+      'config.jsonc: services.github.repos."bmingles/X": listed twice (also as "${localEnv:U}/x"); repo names ignore case',
+    );
+    // A later error in a substituted entry names the key as written.
+    await globalWithEnv(home, githubRepos({ '${localEnv:U}': {} }), 'U=me\n');
+    assertEquals(
+      await loadMessage(home),
+      'config.jsonc: services.github.repos."${localEnv:U}": not owner/repo or owner/<prefix>*',
+    );
+    await globalWithEnv(
+      home,
+      githubRepos({ '${localEnv:U}/x': { push: 'no' } }),
+      'U=me\n',
+    );
+    assertStringIncludes(
+      await loadMessage(home),
+      'config.jsonc: services.github.repos."${localEnv:U}/x".push:',
+    );
+  });
+});
+
+Deno.test('${localEnv:NAME}: every error row, exact', async () => {
+  await withTemp(async (home) => {
+    const k = (key: string) => `config.jsonc: services.github.repos."${key}": `;
+    // undefined
+    await globalWithEnv(home, githubRepos({ '${localEnv:U}/x': {} }), null);
+    assertEquals(
+      await loadMessage(home),
+      `${
+        k('${localEnv:U}/x')
+      }\${localEnv:U} is not defined; set U in one of ${GLOBAL_ENV_FILES}`,
+    );
+    // empty, named by the file that set it last
+    await globalWithEnv(
+      home,
+      githubRepos({ '${localEnv:U}/x': {} }),
+      'U=me\n',
+      'U=\n',
+    );
+    assertEquals(
+      await loadMessage(home),
+      `${
+        k('${localEnv:U}/x')
+      }\${localEnv:U} is empty in ~/.config/devc-sbx/.env.local`,
+    );
+    await Deno.remove(`${home}/.config/devc-sbx/.env.local`);
+    // bad value
+    await globalWithEnv(
+      home,
+      githubRepos({ '${localEnv:U}/x': {} }),
+      'U=a b\n',
+    );
+    assertEquals(
+      await loadMessage(home),
+      `${
+        k('${localEnv:U}/x')
+      }\${localEnv:U} is "a b" (from ~/.config/devc-sbx/.env); a value here may only hold letters, digits, ".", "_" and "-"`,
+    );
+    // bad form
+    for (
+      const [key, text] of [
+        ['${localEnv:U:me}/x', '${localEnv:U:me}'],
+        ['${env:U}/x', '${env:U}'],
+        ['${localEnv:}/x', '${localEnv:}'],
+        ['${localEnv:a.b}/x', '${localEnv:a.b}'],
+        ['${localEnv:1U}/x', '${localEnv:1U}'],
+        ['${localEnv:U/x', '${localEnv:U/x'],
+        ['o/${x}', '${x}'],
+      ]
+    ) {
+      await globalWithEnv(home, githubRepos({ [key]: {} }), 'U=me\n');
+      assertEquals(
+        await loadMessage(home),
+        `${
+          k(key)
+        }"${text}" is not a variable devc-sbx substitutes here; write \${localEnv:NAME} (NAME: letters, digits and _), set in ${GLOBAL_ENV_FILES}`,
+      );
+    }
+    // outside repo keys
+    const outside: [unknown, string][] = [
+      [
+        githubRepos({ 'o/r': 'work' }, {
+          work: { push: [{ branch: '${localEnv:U}' }] },
+        }),
+        'services.github.profiles.work.push[0].branch',
+      ],
+      [
+        githubRepos({ 'o/r': { use: '${localEnv:U}' } }),
+        'services.github.repos."o/r".use',
+      ],
+      [{ image: '${localEnv:U}' }, 'image'],
+      [{ egress: { allow: ['a', '${localEnv:U}.com'] } }, 'egress.allow[1]'],
+      [
+        githubRepos({}, { '${localEnv:U}': {} }),
+        'services.github.profiles."${localEnv:U}"',
+      ],
+    ];
+    for (const [raw, path] of outside) {
+      await globalWithEnv(home, raw, 'U=me\n');
+      assertEquals(
+        await loadMessage(home),
+        `config.jsonc: ${path}: \${localEnv:…} is substituted only in services.github.repos keys`,
+      );
+    }
+  });
+});
+
+Deno.test('${localEnv:NAME}: several undefined names in one error, a line each, before any other check', async () => {
+  await withTemp(async (home) => {
+    await globalWithEnv(
+      home,
+      {
+        herdr: 'never',
+        ...(githubRepos({
+          '${localEnv:A}/x': {},
+          '${localEnv:A}/y': {},
+          '${localEnv:B}/${localEnv:C}': {},
+          '${localEnv:D}/z': {},
+        }) as object),
+      },
+      'D=ok\n',
+    );
+    const k = (key: string) => `config.jsonc: services.github.repos."${key}": `;
+    assertEquals(
+      await loadMessage(home),
+      [
+        `${
+          k('${localEnv:A}/x')
+        }\${localEnv:A} is not defined; set A in one of ${GLOBAL_ENV_FILES}`,
+        `${
+          k('${localEnv:B}/${localEnv:C}')
+        }\${localEnv:B} is not defined; set B in one of ${GLOBAL_ENV_FILES}`,
+        `${
+          k('${localEnv:B}/${localEnv:C}')
+        }\${localEnv:C} is not defined; set C in one of ${GLOBAL_ENV_FILES}`,
+      ].join('\n'),
+    );
+  });
+});
+
+Deno.test('${localEnv:NAME}: a value of *, a/b, "a b" or empty never reaches repo validation', async () => {
+  await withTemp(async (home) => {
+    for (const value of ['*', 'a/b', 'a b', '', 'x*', '..*']) {
+      await globalWithEnv(
+        home,
+        githubRepos({ 'acme/${localEnv:R}': {} }),
+        `R=${value}\n`,
+      );
+      const msg = await loadMessage(home);
+      assertStringIncludes(
+        msg,
+        value === ''
+          ? 'is empty in ~/.config/devc-sbx/.env'
+          : `\${localEnv:R} is "${value}" (from ~/.config/devc-sbx/.env)`,
+      );
+    }
+  });
+});
+
+Deno.test("${localEnv:NAME}: the terminal's environment is never read", async () => {
+  await withTemp(async (home) => {
+    await globalWithEnv(
+      home,
+      githubRepos({ '${localEnv:DEVC_SBX_TEST_USER}/x': {} }),
+      'OTHER=1\n',
+    );
+    Deno.env.set('DEVC_SBX_TEST_USER', 'fromshell');
+    try {
+      assertStringIncludes(
+        await loadMessage(home),
+        '${localEnv:DEVC_SBX_TEST_USER} is not defined',
+      );
+    } finally {
+      Deno.env.delete('DEVC_SBX_TEST_USER');
+    }
+  });
+});
+
+Deno.test('${localEnv:NAME}: the .env files are read only when a repo key uses one', async () => {
+  await withTemp(async (home) => {
+    await globalWithEnv(home, githubRepos({ 'o/r': {} }), 'not a line\n');
+    assertEquals(
+      Object.keys((await loadConfig(home)).config.services.github.repos),
+      ['o/r'],
+    );
+    await globalWithEnv(home, githubRepos({ '${localEnv:U}/r': {} }), 'nope\n');
+    assertEquals(
+      await loadMessage(home),
+      '~/.config/devc-sbx/.env:1: not NAME=value',
+    );
+  });
 });

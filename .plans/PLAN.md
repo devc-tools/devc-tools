@@ -178,6 +178,7 @@ How to run them: [devc-web-git-pull](archived/devc-web-git-pull.md#validation).
 
 ## Recently done
 
+- 2026-12-15 [devc-sbx-config-env](archived/devc-sbx-config-env.md) — `${localEnv:NAME}` in `services.github.repos` keys, from `.env` files
 - 2026-12-15 [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home`
 - 2026-12-12 [bridge-task-add](archived/bridge-task-add.md) — agents add tasks to devc web's task list
 - 2026-12-12 [devc-desktop-containers-column](archived/devc-desktop-containers-column.md) — devc-desktop: Containers in a trusted pane below devc web's sidebar
@@ -192,5 +193,4 @@ How to run them: [devc-web-git-pull](archived/devc-web-git-pull.md#validation).
 - 2026-12-12 [devc-web-light-mode](archived/devc-web-light-mode.md) — devc web light mode — light palettes for every theme; follows the OS, View → Appearance in the app
 - 2026-12-12 [devc-web-push-arrow](archived/devc-web-push-arrow.md) — devc web: one Push — the ↑N mark and the menu item are the same action
 - 2026-12-12 [devc-web-screenshots](archived/devc-web-screenshots.md) — give an agent a screenshot from devc web
-- 2026-12-12 [devc-web-stage-commit](archived/devc-web-stage-commit.md) — devc web: stage, unstage and commit from the Uncommitted row
-- All 200 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 201 done plans: [archived/INDEX.md](archived/INDEX.md)

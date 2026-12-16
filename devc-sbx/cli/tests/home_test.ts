@@ -899,3 +899,114 @@ Deno.test('status: the home line, and a workspace.mode that is not applied', asy
     );
   });
 });
+
+// ---- ${localEnv:NAME} in repo keys, from the four .env files ----
+
+Deno.test('${localEnv:NAME}: the four .env files in order, a later one winning; each alone works', async () => {
+  await withTemp(async (t) => {
+    const { home, proj } = await setup(t, {
+      global: JSON.stringify({
+        services: { github: { repos: { '${localEnv:U}/global': {} } } },
+      }),
+      homeConfig: JSON.stringify({
+        workspace: { mode: 'host' },
+        services: { github: { repos: { '${localEnv:U}/proj': {} } } },
+      }),
+    });
+    const files = [
+      `${home}/.config/devc-sbx/.env`,
+      `${home}/.config/devc-sbx/.env.local`,
+      `${proj}/.devc-sbx/.env`,
+      `${proj}/.devc-sbx/.env.local`,
+    ];
+    const repos = async (sandboxHome: string | null) =>
+      Object.keys(
+        (await loadSandboxConfig(home, sandboxHome)).config.services.github
+          .repos,
+      );
+    // In all four: the home's .env.local; without a home, the global .env.local.
+    for (const [i, f] of files.entries()) {
+      await Deno.writeTextFile(f, `U=u${i}\n`);
+    }
+    assertEquals(await repos(proj), ['u3/global', 'u3/proj']);
+    assertEquals(await repos(null), ['u1/global']);
+    // Each alone.
+    for (const [i, f] of files.entries()) {
+      for (const g of files) await Deno.remove(g).catch(() => {});
+      await Deno.writeTextFile(f, `U=u${i}\n`);
+      assertEquals(await repos(proj), [`u${i}/global`, `u${i}/proj`]);
+    }
+    // None: undefined, every file that applies listed (the home's in full: it is not under ~).
+    for (const g of files) await Deno.remove(g).catch(() => {});
+    assertEquals(
+      await usageMessage(loadSandboxConfig(home, proj)),
+      `config.jsonc: services.github.repos."\${localEnv:U}/global": \${localEnv:U} is not defined; set U in one of ~/.config/devc-sbx/.env, ~/.config/devc-sbx/.env.local, ${proj}/.devc-sbx/.env, ${proj}/.devc-sbx/.env.local`,
+    );
+    // The home file's own error is named by its path.
+    await Deno.writeTextFile(files[0], 'U=me\n');
+    await Deno.writeTextFile(
+      `${proj}/.devc-sbx/config.jsonc`,
+      JSON.stringify({
+        workspace: { mode: 'host' },
+        services: { github: { repos: { '${localEnv:V}/proj': {} } } },
+      }),
+    );
+    assertStringIncludes(
+      await usageMessage(loadSandboxConfig(home, proj)),
+      `${proj}/.devc-sbx/config.jsonc: services.github.repos."\${localEnv:V}/proj": \${localEnv:V} is not defined`,
+    );
+    // A home key resolving to a global repo replaces it whole, as a written one does.
+    await Deno.writeTextFile(
+      `${proj}/.devc-sbx/config.jsonc`,
+      JSON.stringify({
+        workspace: { mode: 'host' },
+        services: {
+          github: { repos: { 'me/global': { allow: ['repo.read'] } } },
+        },
+      }),
+    );
+    const merged = (await loadSandboxConfig(home, proj)).config.services
+      .github.repos;
+    assertEquals(Object.keys(merged), ['me/global']);
+  });
+});
+
+Deno.test('${localEnv:NAME}: up and status show the resolved repo; policy.json and applied.json hold no ${', async () => {
+  await withTemp(async (t) => {
+    const { home, proj } = await setup(t, {
+      homeConfig: JSON.stringify({
+        workspace: { mode: 'host' },
+        services: {
+          github: {
+            repos: {
+              '${localEnv:GITHUB_USER}/deephaven-core': {
+                push: [{ branch: '*' }],
+              },
+            },
+          },
+        },
+      }),
+    });
+    await Deno.writeTextFile(
+      `${proj}/.devc-sbx/.env`,
+      'GITHUB_USER=bmingles\n',
+    );
+    const deps = fakeDepsAt(home, `${proj}/mount/app`);
+    assertEquals(await up(deps, undefined), 0);
+    const paths = statePaths(home, 'proj');
+    const policyText = await Deno.readTextFile(paths.policy);
+    assert(!policyText.includes('${'), policyText);
+    assertEquals(Object.keys(JSON.parse(policyText).github.repos).sort(), [
+      'bmingles/deephaven-core',
+      'o/global',
+    ]);
+    const applied = await Deno.readTextFile(paths.applied);
+    assert(!applied.includes('${'), applied);
+    assertStringIncludes(applied, 'bmingles/deephaven-core');
+    const st = fakeDepsAt(home, `${proj}/mount/app`);
+    assertEquals(await status(st, undefined), 0);
+    const out = st.lines.join('\n');
+    assert(!out.includes('${'), out);
+    assertStringIncludes(out, 'bmingles/deephaven-core');
+  });
+});

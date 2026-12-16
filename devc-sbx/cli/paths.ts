@@ -32,7 +32,8 @@ export function configPathForProfile(profile: string, home: string): string {
 
 /**
  * A sandbox home's config dir: a folder holding it is a sandbox home (`home.ts`). Its
- * `config.jsonc` is layered over the global one; nothing else in it is read (the home's user
+ * `config.jsonc` is layered over the global one, and its `.env` and `.env.local` are read for
+ * `${localEnv:NAME}` ({@link envFilePaths}); nothing else in it is read (the home's user
  * devcontainer file is in {@link HOME_DEVCONTAINER_DIR}).
  */
 export const HOME_CONFIG_DIR = '.devc-sbx';
@@ -51,6 +52,23 @@ export const HOME_MOUNT_DIR = 'mount';
 /** `<sandboxHome>/mount`. */
 export function homeMountDir(sandboxHome: string): string {
   return `${sandboxHome}/${HOME_MOUNT_DIR}`;
+}
+
+/** The `.env` files `configDir` and a home's config dir may hold, in the order they are read. */
+export const ENV_FILE_NAMES = ['.env', '.env.local'] as const;
+
+/**
+ * The `.env` files whose variables `${localEnv:NAME}` in a config's repo keys reads, in order (a
+ * later one's value wins): `~/.config/devc-sbx/.env`, `.env.local`, then, with a sandbox home,
+ * its `.devc-sbx/.env` and `.env.local`. Whether or not they exist.
+ */
+export function envFilePaths(
+  home: string,
+  sandboxHome: string | null,
+): string[] {
+  const dirs = [configDir(home)];
+  if (sandboxHome !== null) dirs.push(homeConfigDir(sandboxHome));
+  return dirs.flatMap((d) => ENV_FILE_NAMES.map((n) => `${d}/${n}`));
 }
 
 /** `<sandboxHome>/.devc-sbx/config.jsonc`. */
@@ -113,6 +131,7 @@ export const USER_DEVCONTAINER_NAMES = [
  */
 export const CONFIG_DIR_READ_NAMES: readonly string[] = [
   'config.jsonc',
+  ...ENV_FILE_NAMES,
   ...USER_DEVCONTAINER_NAMES,
   'profiles',
 ];

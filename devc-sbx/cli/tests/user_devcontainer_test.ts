@@ -397,6 +397,40 @@ Deno.test("refused: devc-sbx's own config and cache, however reached; other conf
   });
 });
 
+Deno.test("refused: devc-sbx's .env and .env.local in its config dir, read-only too; claude/ still passes", async () => {
+  await withTemp(async (t) => {
+    const ctx = await setup(t);
+    const { cfg } = ctx;
+    await Deno.writeTextFile(`${cfg}/.env`, 'U=me\n');
+    await Deno.writeTextFile(`${cfg}/.env.local`, 'U=me\n');
+    for (const name of ['.env', '.env.local']) {
+      for (const ro of ['', ',readonly']) {
+        for (
+          const source of [
+            `${cfg}/${name}`,
+            `\${localEnv:HOME}/.config/devc-sbx/${name}`,
+          ]
+        ) {
+          await refused(
+            { mounts: [`type=bind,source=${source},target=/x${ro}`] },
+            ctx,
+            `devc-sbx's own ${cfg}/${name}`,
+          );
+        }
+      }
+    }
+    const ok = await passes(
+      {
+        mounts: [
+          'type=bind,source=${localEnv:HOME}/.config/devc-sbx/claude,target=/home/vscode/.claude,readonly',
+        ],
+      },
+      ctx,
+    );
+    assertEquals(ok.binds.map((b) => b.path), [`${cfg}/claude`]);
+  });
+});
+
 Deno.test('refused: sources that cannot be resolved', async () => {
   await withTemp(async (t) => {
     const ctx = await setup(t);

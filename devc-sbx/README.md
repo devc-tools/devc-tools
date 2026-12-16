@@ -135,6 +135,7 @@ this order.
           "allow": ["repo.read", "pr.create", "pr.comment"] // what gh may do; none: no API
         },
         "your-name/other-repo": {}, // listed: fetch with your token, no pushes
+        "${localEnv:GITHUB_USER}/fork": {}, // from a .env file; see "Variables in repo names"
         "acme/*": "readonly" // every acme repo not listed itself; see "Wildcards" below
       } // repos not listed follow "egress" (see "services.github" below)
     },
@@ -366,6 +367,51 @@ The value must be one word (surrounding whitespace and the final newline are tri
 only to the proxy (`secrets/github-token`); the sandbox gets the stand-in. `up` on a running
 sandbox reads it again (`credential updated: github`), so a rotated token reaches it without a
 rebuild.
+
+### Variables in repo names
+
+A repo key under `services.github.repos` may use `${localEnv:NAME}` for a part you do not want to
+write in the file, such as your GitHub user in a fork workflow:
+
+```jsonc
+"repos": {
+  "deephaven/deephaven-core": "upstream",
+  "${localEnv:GITHUB_USER}/deephaven-core": "fork"
+}
+```
+
+with `GITHUB_USER=your-name` in one of these files, read on your machine (the sandbox never sees
+them), in this order, a later file's value replacing an earlier one's:
+
+1. `~/.config/devc-sbx/.env`
+2. `~/.config/devc-sbx/.env.local`
+3. `<home>/.devc-sbx/.env` (the [sandbox home](#sandbox-homes)'s)
+4. `<home>/.devc-sbx/.env.local`
+
+All are optional; `init` creates none. Use `.env.local` for values you keep out of a shared or
+committed `.env`. A command that reads only the global config uses 1 and 2.
+
+- **Only the files, never your terminal's environment**, unlike `${localEnv:…}` in
+  [`devc.jsonc`](#your-own-devcontainer-settings-devcjsonc): every command, from any terminal,
+  reads the same config `up` applied.
+- **Only in repo keys.** `${localEnv:` anywhere else in `config.jsonc` (a value, another key, a
+  profile, a push rule) is refused. A key may hold several (`"${localEnv:ORG}/${localEnv:PREFIX}-api"`);
+  a trailing `*` you write stays a wildcard (`"${localEnv:ORG}/*"`). There are no defaults
+  (`${localEnv:NAME:default}` is refused), and `${env:…}` is not substituted.
+- **A value is a GitHub name**: letters, digits, `.`, `_` and `-`. So it can never make a
+  wildcard, add an owner or repo segment, or reach another key. Only names the config uses are
+  checked.
+- **Undefined or empty stops every command** that reads the config, before anything else, with
+  one message listing every undefined name and the files looked in.
+- **The resolved name is what is used and shown**: `policy.json`, `status` and
+  `devc-sbx policy github` show `your-name/deephaven-core`. Changing a value is an ordinary
+  config change on the next `up` (the old repo removed, the new one added).
+
+The `.env` format: `NAME=value` lines (an optional `export` prefix); blank lines and lines
+starting `#` are ignored. The value is trimmed, and one pair of matching quotes around it (`"` or
+`'`) is removed; nothing is unescaped or expanded, and there are no inline comments
+(`A=b # c` is the value `b # c`). A later line for a name wins. Any other line stops devc-sbx
+naming the file and line number (never the line's text).
 
 ### GitHub API groups
 
@@ -753,8 +799,8 @@ the devcontainer CLI's merged configuration, which adds what Features and the im
 - `runArgs` `--privileged`; `"privileged": true`;
 - `--cap-add` / `capAdd` with `SYS_ADMIN` or `ALL`;
 - a mount of the Docker or Podman socket, or of `/`, `/var`, `/var/run` or `/run`;
-- a mount of `~/.config/devc-sbx` (or a folder holding it), of `config.jsonc`, the user file or
-  `profiles` in it, or of anything in `~/.cache/devc-sbx`;
+- a mount of `~/.config/devc-sbx` (or a folder holding it), of `config.jsonc`, `.env`,
+  `.env.local`, the user file or `profiles` in it, or of anything in `~/.cache/devc-sbx`;
 - a mount source devc-sbx cannot resolve (a variable left, a relative path);
 - `GH_TOKEN`, `DEVC_SBX_*`, the proxy variables (any case), `NODE_EXTRA_CA_CERTS`, and the
   Claude ones (any case: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
@@ -1178,6 +1224,7 @@ files it works on:
 ~/sbx/acme             ← the home; its sandbox is named acme; read-only at /sbx-home
   .devc-sbx/           ← policy; never visible in a sandbox (hidden under /sbx-home)
     config.jsonc       ← merged over ~/.config/devc-sbx/config.jsonc; sets workspace.mode
+    .env, .env.local   ← optional: ${localEnv:NAME} in repo keys (see "Variables in repo names")
   .devcontainer/       ← the container's settings: read-only at /sbx-home/.devcontainer
     devc.jsonc         ← layered over ~/.config/devc-sbx/devc.jsonc
     init.sh            ← e.g. "initializeCommand": ".devcontainer/init.sh"

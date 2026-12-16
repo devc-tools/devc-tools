@@ -6,9 +6,12 @@ import { PROG } from './prog.ts';
 import { basename } from '@std/path';
 import { parse, type ParseError } from 'jsonc-parser';
 import { isNotFound } from '@devc-tools/core/errors.ts';
+import { ENV_NAME_RE, type EnvValue, readEnvFiles } from './env_files.ts';
+import { tildePath } from './output.ts';
 import {
   configPathForProfile,
   DEFAULT_PROFILE,
+  envFilePaths,
   homeConfigDir,
   homeConfigPath,
   SANDBOX_HOME_TARGET,
@@ -624,10 +627,13 @@ function readGitHub(
     profiles[name] = readRepo(entry, key);
   }
   const reposRaw = obj(github.repos, `${where}.repos`);
+  const written = WRITTEN_REPO_KEYS.get(reposRaw);
   const repos: Record<string, RepoEntry> = {};
   const seen = new Map<string, string>();
   for (const [name, entry] of Object.entries(reposRaw)) {
-    const key = `${where}.repos.${JSON.stringify(name)}`;
+    // A key from `${localEnv:…}` is named in messages as written.
+    const asWritten = written?.get(name) ?? name;
+    const key = `${where}.repos.${JSON.stringify(asWritten)}`;
     if (!REPO_KEY_RE.test(name) && !REPO_PATTERN_RE.test(name)) {
       fail(key, 'not owner/repo or owner/<prefix>*');
     }
@@ -636,7 +642,7 @@ function readGitHub(
     if (other !== undefined) {
       fail(key, `listed twice (also as "${other}"); repo names ignore case`);
     }
-    seen.set(lower, name);
+    seen.set(lower, asWritten);
     repos[name] = readRepoEntry(
       entry,
       key,
@@ -1009,7 +1015,19 @@ export async function loadConfig(
     }
     throw err;
   }
-  return { config: parseConfig(text, path), path };
+  return { config: await parseGlobalConfig(text, path, home), path };
+}
+
+/** The global file's text parsed, its `${localEnv:…}` substituted, validated. */
+async function parseGlobalConfig(
+  text: string,
+  path: string,
+  home: string,
+): Promise<SandboxConfig> {
+  const label = basename(path);
+  const raw = parseConfigText(text, label);
+  const vars = new ConfigVars(home, null);
+  return validateConfig(await vars.substitute(raw, label));
 }
 
 /**
@@ -1028,7 +1046,7 @@ export async function loadConfigOrDefaults(
     if (isNotFound(err)) return validateConfig({});
     throw err;
   }
-  return parseConfig(text, path);
+  return await parseGlobalConfig(text, path, home);
 }
 
 /** A file's text, or null when it does not exist. */
@@ -1057,6 +1075,14 @@ export function mergeConfigRaw(
   for (const [k, v] of Object.entries(over)) {
     out[k] = k in base ? mergeConfigRaw(base[k], v, [...path, k]) : v;
   }
+  const baseWritten = WRITTEN_REPO_KEYS.get(base);
+  const overWritten = WRITTEN_REPO_KEYS.get(over);
+  if (baseWritten !== undefined || overWritten !== undefined) {
+    WRITTEN_REPO_KEYS.set(
+      out,
+      new Map([...(baseWritten ?? []), ...(overWritten ?? [])]),
+    );
+  }
   return out;
 }
 
@@ -1078,6 +1104,177 @@ function relabel(err: unknown, label: string): unknown {
     return usageError(`${label}: ${err.message.slice(prefix.length)}`);
   }
   return err;
+}
+
+// ---- ${localEnv:NAME} in repo keys ------------------------------------------------------------
+
+/**
+ * For a `services.github.repos` object whose keys were substituted: each resolved key → the key as
+ * written, so messages name what the file says. Carried through {@link mergeConfigRaw}.
+ */
+const WRITTEN_REPO_KEYS = new WeakMap<object, Map<string, string>>();
+
+/** What a variable's value may be: a GitHub name, so it never makes a wildcard or a segment. */
+const ENV_VALUE_RE = /^[A-Za-z0-9._-]+$/;
+
+/** Every `${…}` in a string (an unclosed one to the end). */
+const DOLLAR_BRACE_RE = /\$\{[^}]*\}?/g;
+
+const LOCAL_ENV_RE = /^\$\{localEnv:([^}]*)\}$/;
+
+/** A config path segment: `.name`, or `."quoted"` when it is not a plain name. */
+function pathSegment(k: string): string {
+  return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(k)
+    ? `.${k}`
+    : `.${JSON.stringify(k)}`;
+}
+
+/**
+ * `${localEnv:NAME}` in the `services.github.repos` keys of a sandbox's config files, from the
+ * `.env` files that apply ({@link envFilePaths}), never the terminal's environment. The files are
+ * read once, and only when a repo key holds a `${`.
+ */
+class ConfigVars {
+  readonly #files: string[];
+  readonly #home: string;
+  #vars: Promise<Map<string, EnvValue>> | null = null;
+
+  constructor(home: string, sandboxHome: string | null) {
+    this.#home = home;
+    this.#files = envFilePaths(home, sandboxHome);
+  }
+
+  #show(path: string): string {
+    return tildePath(path, this.#home);
+  }
+
+  #fileList(): string {
+    return this.#files.map((f) => this.#show(f)).join(', ');
+  }
+
+  /**
+   * `raw` (one file's parsed config, its messages prefixed `label`) with its repo keys
+   * substituted; `raw` itself when no repo key holds a `${`. `${localEnv:` anywhere else, a
+   * `${…}` that is not `${localEnv:NAME}`, an undefined (all reported together), empty or
+   * non-name value: exit 2.
+   */
+  async substitute(raw: unknown, label: string): Promise<unknown> {
+    const fail: (key: string, why: string) => never = (key, why) => {
+      throw usageError(`${label}: ${key}: ${why}`);
+    };
+    const services = isObj(raw) ? raw.services : undefined;
+    const github = isObj(services) ? services.github : undefined;
+    const repos = isObj(github) ? github.repos : undefined;
+    const uses: { written: string; key: string; names: string[] }[] = [];
+    const walk = (v: unknown, path: string): void => {
+      if (Array.isArray(v)) {
+        v.forEach((x, i) => walk(x, `${path}[${i}]`));
+        return;
+      }
+      if (typeof v === 'string') {
+        if (v.includes('${localEnv:')) {
+          fail(
+            path,
+            '${localEnv:…} is substituted only in services.github.repos keys',
+          );
+        }
+        return;
+      }
+      if (!isObj(v)) return;
+      for (const [k, x] of Object.entries(v)) {
+        const at = path === '' ? k : `${path}${pathSegment(k)}`;
+        if (v === repos) {
+          const key = `services.github.repos.${JSON.stringify(k)}`;
+          const names: string[] = [];
+          for (const [text] of k.matchAll(DOLLAR_BRACE_RE)) {
+            const name = LOCAL_ENV_RE.exec(text)?.[1];
+            if (name === undefined || !ENV_NAME_RE.test(name)) {
+              fail(
+                key,
+                `"${text}" is not a variable devc-sbx substitutes here; write \${localEnv:NAME} (NAME: letters, digits and _), set in ${this.#fileList()}`,
+              );
+            }
+            names.push(name);
+          }
+          if (names.length > 0) uses.push({ written: k, key, names });
+          walk(x, key);
+          continue;
+        }
+        if (k.includes('${localEnv:')) {
+          fail(
+            at,
+            '${localEnv:…} is substituted only in services.github.repos keys',
+          );
+        }
+        walk(x, at);
+      }
+    };
+    walk(raw, '');
+    if (uses.length === 0) return raw;
+
+    this.#vars ??= readEnvFiles(this.#files, this.#home);
+    const vars = await this.#vars;
+    const undefinedLines: string[] = [];
+    const reported = new Set<string>();
+    for (const { key, names } of uses) {
+      for (const name of names) {
+        if (vars.has(name) || reported.has(name)) continue;
+        reported.add(name);
+        undefinedLines.push(
+          `${label}: ${key}: \${localEnv:${name}} is not defined; set ${name} in one of ${this.#fileList()}`,
+        );
+      }
+    }
+    if (undefinedLines.length > 0) {
+      throw usageError(undefinedLines.join('\n'));
+    }
+
+    const resolved: Obj = {};
+    const written = new Map<string, string>();
+    const seen = new Map<string, string>();
+    for (const [k, entry] of Object.entries(repos as Obj)) {
+      const use = uses.find((u) => u.written === k);
+      let name = k;
+      if (use !== undefined) {
+        name = k.replace(DOLLAR_BRACE_RE, (text) => {
+          const n = LOCAL_ENV_RE.exec(text)![1];
+          const { value, file } = vars.get(n)!;
+          if (value === '') {
+            fail(use.key, `\${localEnv:${n}} is empty in ${this.#show(file)}`);
+          }
+          if (!ENV_VALUE_RE.test(value)) {
+            fail(
+              use.key,
+              `\${localEnv:${n}} is "${value}" (from ${
+                this.#show(file)
+              }); a value here may only hold letters, digits, ".", "_" and "-"`,
+            );
+          }
+          return value;
+        });
+      }
+      // Two keys giving one name would collapse into one: the validator's "listed twice" here.
+      const other = seen.get(name.toLowerCase());
+      if (other !== undefined) {
+        fail(
+          `services.github.repos.${JSON.stringify(k)}`,
+          `listed twice (also as "${other}"); repo names ignore case`,
+        );
+      }
+      seen.set(name.toLowerCase(), k);
+      resolved[name] = entry;
+      if (name !== k) written.set(name, k);
+    }
+    WRITTEN_REPO_KEYS.set(resolved, written);
+    const rawObj = raw as Obj;
+    return {
+      ...rawObj,
+      services: {
+        ...(services as Obj),
+        github: { ...(github as Obj), repos: resolved },
+      },
+    };
+  }
 }
 
 /** The config a sandbox runs with, and the files it was read from (in layering order). */
@@ -1144,21 +1341,25 @@ export async function loadSandboxConfig(
       );
     }
     return {
-      config: parseConfig(globalText, globalPath),
+      config: await parseGlobalConfig(globalText, globalPath, home),
       files: [globalPath],
       redefinedProfiles: [],
     };
   }
   const homeLabel = homePath!;
+  const vars = new ConfigVars(home, sandboxHome);
   const globalRaw = globalText === null
     ? {}
     : parseConfigText(globalText, CONFIG_FILE);
-  const homeRaw = parseConfigText(homeText, homeLabel);
+  const homeParsed = parseConfigText(homeText, homeLabel);
+  // Before any check, so an undefined variable is the first thing reported.
+  const globalSubst = await vars.substitute(globalRaw, CONFIG_FILE);
+  const homeRaw = await vars.substitute(homeParsed, homeLabel);
   const files = globalText === null ? [homeLabel] : [globalPath, homeLabel];
   // Each file on its own first, so an error names the file it is in. The home's alone may fail a
   // rule another key in the global file satisfies: then only the merge counts. Nor are profile
   // names resolved in it: it may use a profile only the global file defines.
-  if (globalText !== null) validateConfig(globalRaw);
+  if (globalText !== null) validateConfig(globalSubst);
   let homeAlone: unknown = null;
   try {
     validateConfig(homeRaw, { homeConfig: true, resolveProfiles: false });
@@ -1167,7 +1368,7 @@ export async function loadSandboxConfig(
   }
   let config: SandboxConfig;
   try {
-    config = validateConfig(mergeConfigRaw(globalRaw, homeRaw), {
+    config = validateConfig(mergeConfigRaw(globalSubst, homeRaw), {
       homeConfig: true,
     });
   } catch (err) {
@@ -1274,7 +1475,9 @@ export const STARTER_CONFIG =
       // The GitHub repos the sandbox may use. A listed repo can be fetched with your token.
       // A repo not listed here follows "egress": with "*", public ones can be cloned without
       // your token; with an allowlist, it is refused. Pushes to it are always refused, and it
-      // gets no API access.
+      // gets no API access. A repo name may use \${localEnv:NAME} (e.g.
+      // "\${localEnv:GITHUB_USER}/your-repo"), set in ~/.config/devc-sbx/.env or .env.local, or a
+      // sandbox home's .devc-sbx/.env or .env.local; never from the terminal's environment.
       "repos": {
         // "your-name/work-repo": "work",
         // "your-name/your-repo": {
@@ -1396,6 +1599,8 @@ export function homeStarterConfig(mode: WorkspaceMode): string {
     "mode": "${mode}"
   }
 
+  // A repo name may use \${localEnv:NAME}, set in this home's .devc-sbx/.env or .env.local (or the
+  // global ones in ~/.config/devc-sbx/).
   // A repo only this sandbox may push to, for example:
   // ,"services": {
   //   "github": {
