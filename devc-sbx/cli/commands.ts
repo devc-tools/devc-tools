@@ -1579,10 +1579,13 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     remoteWorkspaceFolder: String(
       outcome.remoteWorkspaceFolder ?? workspace.workspaceFolder,
     ),
+    // `docker exec` gets these as -e pairs, which nothing else expands: `${containerEnv:PATH}`
+    // left as written would be the exec's whole PATH, and not even `sh` would be found.
     remoteEnv: resolveRemoteEnv(
       merged,
       workspace.workspaceFolder,
       localFolder,
+      await docker.containerEnv(String(outcome.containerId)),
     ),
   };
   await writeInPlace(

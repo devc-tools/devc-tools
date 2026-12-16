@@ -130,6 +130,38 @@ export class Docker {
     }
   }
 
+  /**
+   * Container `id`'s own environment (`.Config.Env`), what `${containerEnv:NAME}` in `remoteEnv`
+   * resolves against. Empty when it cannot be inspected, which leaves those tokens unresolved
+   * rather than substituting a wrong value.
+   */
+  async containerEnv(id: string): Promise<Record<string, string>> {
+    const res = await this.docker([
+      'container',
+      'inspect',
+      '--format',
+      '{{json .Config.Env}}',
+      id,
+    ]);
+    if (res.code !== 0) return {};
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(res.stdout);
+    } catch {
+      return {};
+    }
+    // `.Config.Env` is null, not [], on a container that declares none.
+    if (!Array.isArray(parsed)) return {};
+    const env: Record<string, string> = {};
+    for (const entry of parsed) {
+      if (typeof entry !== 'string') continue;
+      const eq = entry.indexOf('=');
+      if (eq === -1) continue;
+      env[entry.slice(0, eq)] = entry.slice(eq + 1);
+    }
+    return env;
+  }
+
   /** The image ref a container was created from (`.Config.Image`): null when unknown. */
   async containerImage(id: string): Promise<string | null> {
     const res = await this.docker([

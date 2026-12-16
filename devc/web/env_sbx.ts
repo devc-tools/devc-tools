@@ -681,7 +681,9 @@ export class SandboxEnvironment implements Environment {
     if (r.kind !== 'exit' || r.code !== 0) {
       throw new Error(
         r.kind === 'exit'
-          ? `finding the sandbox's repos failed: ${r.stderr.trim()}`
+          ? `finding the sandbox's repos failed (exit ${r.code}): ${
+            (r.stderr.trim() || r.stdout.trim()).slice(-500) || 'no output'
+          }`
           : "finding the sandbox's repos took too long",
       );
     }

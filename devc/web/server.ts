@@ -1774,7 +1774,9 @@ export async function startWeb(
     // A sandbox's repos are found in it, and its container may be new: read them afresh.
     if (env.kind === 'sandbox') containerRepos.delete(id);
     // First, so the projects told next say its repos are being read.
-    void loadRepos(env);
+    loadRepos(env).catch((e) =>
+      console.error(`devc web: ${env.localFolder}: ${errorText(e)}`)
+    );
     broadcast(containersMessage());
     broadcastProjects();
     void gitWatch.refresh();
@@ -1872,7 +1874,10 @@ export async function startWeb(
     onStoppedChange: () => {
       // First, so the projects told next say their repos are being read.
       for (const r of source.stopped().values()) {
-        void loadRepos(source.environment(r));
+        const env = source.environment(r);
+        loadRepos(env).catch((e) =>
+          console.error(`devc web: ${env.localFolder}: ${errorText(e)}`)
+        );
       }
       broadcastProjects();
       void gitWatch.refresh();

@@ -1392,6 +1392,38 @@ Deno.test('status: no user file is "none"', async () => {
   });
 });
 
+Deno.test('up: ${containerEnv:NAME} in remoteEnv resolves against the started container', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await writeUser(
+      home,
+      JSON.stringify({
+        remoteEnv: {
+          PATH: '/shim:${containerEnv:PATH}:/stub',
+          GONE: 'x${containerEnv:NOT_SET}y',
+        },
+      }),
+    );
+    const runner = healthyRunner().on(
+      (c) =>
+        c.cmd === 'docker' && c.args[0] === 'container' &&
+        c.args[1] === 'inspect' && c.args.includes('{{json .Config.Env}}'),
+      { stdout: '["PATH=/usr/bin:/bin","EMPTY=","BARE"]\n' },
+    );
+    assertEquals(await up(fakeDeps(home, runner), folder), 0);
+    const saved = JSON.parse(
+      await Deno.readTextFile(statePaths(home, 'work').connection),
+    );
+    assertEquals(saved.remoteEnv.PATH, '/shim:/usr/bin:/bin:/stub');
+    assertEquals(saved.remoteEnv.GONE, 'xy');
+    // The started container's, by the id `devcontainer up` reported.
+    const inspect = runner.calls.find((c) =>
+      c.args.includes('{{json .Config.Env}}')
+    );
+    assertEquals(inspect?.args.at(-1), 'sandbox123');
+  });
+});
+
 Deno.test('up on a running sandbox: a changed devc.jsonc is a needs-build item', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
