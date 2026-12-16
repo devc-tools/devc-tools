@@ -19,6 +19,7 @@ import {
   initHome,
   ls,
   policyCmd,
+  policyFileText,
   rm,
   selfCommand,
   status,
@@ -34,7 +35,7 @@ import { VERSION } from '../version.ts';
 import { SandboxError } from '../errors.ts';
 import { policyProblems } from '../policy.ts';
 import { statePaths } from '../paths.ts';
-import { readApplied } from '../config_diff.ts';
+import { readApplied, writeApplied } from '../config_diff.ts';
 import { type SandboxRecord, writeSandboxRecord } from '../names.ts';
 import { parseConfig } from '../config.ts';
 import { parseUserDevcontainer } from '../user_devcontainer.ts';
@@ -1060,6 +1061,136 @@ Deno.test('exec goes through devc-core dockerExecArgv with the saved connection'
     );
     await exec(fakeDeps(home, runner), 'work', ['git', 'status']);
     assertEquals(runner.calls.at(-1)!.args.slice(-3), ['s1', 'git', 'status']);
+  });
+});
+
+/** The policy.txt `up` should have written now: from policy.json and applied.json, at its own time. */
+async function expectedPolicyFile(home: string, name: string): Promise<string> {
+  const paths = statePaths(home, name);
+  const text = await Deno.readTextFile(paths.policyText);
+  const when = text.match(/^updated: (.+)$/m)![1];
+  return policyFileText(
+    JSON.parse(await Deno.readTextFile(paths.policy)),
+    (await readApplied(paths.applied))!.config,
+    new Date(when),
+  );
+}
+
+Deno.test('up writes policy.txt beside policy.json: the text of the applied policy, 0644', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    assertEquals(await up(fakeDeps(home, healthyRunner()), folder), 0);
+    const paths = statePaths(home, 'work');
+    const text = await Deno.readTextFile(paths.policyText);
+    assertEquals(text, await expectedPolicyFile(home, 'work'));
+    assertStringIncludes(text, '\npolicy:\n  o/r: fetch; push *\n');
+    assertMatch(text, /^updated: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/m);
+    assertEquals((await Deno.stat(paths.policyText)).mode! & 0o777, 0o644);
+    assertEquals((await readApplied(paths.applied))!.policyFile, true);
+  });
+});
+
+Deno.test('up on a running sandbox: a push rule change rewrites policy.txt in place; no change leaves it', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const paths = statePaths(home, 'work');
+    const before = await Deno.readTextFile(paths.policyText);
+    const inode = (await Deno.stat(paths.policyText)).ino;
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      JSON.stringify({
+        git: { email: 'cfg@example.com' },
+        workspace: { target: 'host' },
+        services: {
+          github: { repos: { 'o/r': { push: [{ branch: 'feature/*' }] } } },
+        },
+      }),
+    );
+    assertEquals(await up(fakeDeps(home, runningRunner()), folder), 0);
+    const after = await Deno.readTextFile(paths.policyText);
+    assertNotEquals(after, before);
+    assertStringIncludes(after, '\n  o/r: fetch; push feature/*\n');
+    assertEquals(after, await expectedPolicyFile(home, 'work'));
+    // In place: the sandbox's single-file bind mount follows the same inode.
+    const st = await Deno.stat(paths.policyText);
+    assertEquals(st.ino, inode);
+
+    // Nothing changed: not rewritten.
+    await new Promise((r) => setTimeout(r, 20));
+    assertEquals(await up(fakeDeps(home, runningRunner()), folder), 0);
+    assertEquals(
+      (await Deno.stat(paths.policyText)).mtime!.getTime(),
+      st.mtime!.getTime(),
+    );
+    assertEquals(await Deno.readTextFile(paths.policyText), after);
+  });
+});
+
+Deno.test('up on a running sandbox: a stale agent note is rewritten in place, from what was built', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const paths = statePaths(home, 'work');
+    const current = await Deno.readTextFile(paths.agentNote);
+    assertEquals((await readApplied(paths.applied))!.userMountsFrozen, false);
+    // As an older devc-sbx wrote it.
+    const stale = current.replace(
+      /- What this sandbox may do[\s\S]*?`repo\.read`\.\n/,
+      '- The GitHub API is refused for now.\n',
+    );
+    assertNotEquals(stale, current);
+    await Deno.writeTextFile(paths.agentNote, stale);
+    const inode = (await Deno.stat(paths.agentNote)).ino;
+    // A build key changed since: the note still follows what the sandbox was built with.
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      CONFIG.replace('"target": "host"', '"target": "/workspaces"'),
+    );
+    const deps = fakeDeps(home, runningRunner());
+    assertEquals(await up(deps, folder), 0);
+    assert(
+      deps.lines.includes('  agent note updated (new agent sessions read it)'),
+      deps.lines.join('\n'),
+    );
+    assertEquals(await Deno.readTextFile(paths.agentNote), current);
+    assertEquals((await Deno.stat(paths.agentNote)).ino, inode);
+    // Up to date: not rewritten, not reported.
+    const again = fakeDeps(home, runningRunner());
+    assertEquals(await up(again, folder), 0);
+    assertEquals(
+      again.lines.some((l) => l.includes('agent note')),
+      false,
+      again.lines.join('\n'),
+    );
+  });
+});
+
+Deno.test('status: applied.json without policyFile: needs build: policy file at /etc/devc-sbx/policy.txt', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await up(fakeDeps(home, healthyRunner()), folder);
+    const paths = statePaths(home, 'work');
+    const ok = fakeDeps(home, runningRunner());
+    assertEquals(await status(ok, 'work'), 0);
+    assertEquals(
+      ok.lines.includes('  needs build:'),
+      false,
+      ok.lines.join('\n'),
+    );
+    const applied = (await readApplied(paths.applied))!;
+    delete applied.policyFile;
+    await writeApplied(paths.applied, applied);
+    const deps = fakeDeps(home, runningRunner());
+    assertEquals(await status(deps, 'work'), 0);
+    const at = deps.lines.indexOf('  needs build:');
+    assert(at >= 0, deps.lines.join('\n'));
+    assert(
+      deps.lines.slice(at + 1).includes(
+        '    policy file at /etc/devc-sbx/policy.txt',
+      ),
+      deps.lines.join('\n'),
+    );
   });
 });
 

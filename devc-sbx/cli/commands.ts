@@ -36,6 +36,7 @@ import {
   writeNewFile,
 } from './config.ts';
 import {
+  type Applied,
   appliedAfterLive,
   appliedAtStart,
   buildItems,
@@ -1331,6 +1332,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
       Object.keys(config.services.custom).map((n) => [n, placeholders.get(n)!]),
     ),
     servicePlaceholdersPath: paths.servicePlaceholdersDir,
+    policyTextPath: paths.policyText,
     herdrVolume: herdrVolumeName(name),
     userMountFreezes: userMountSpecs(ctx.userMounts),
     homeMount: {
@@ -1388,6 +1390,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   const policy = resolvePolicy(config, placeholder, entries);
   assertValidPolicy(policy);
   await writeInPlace(paths.policy, policyText(policy), 0o644);
+  await writePolicyFile(paths, policy, config);
   await writeCredential(paths, token);
   await writeServiceFiles(
     paths,
@@ -1531,10 +1534,12 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   );
   await writeInPlace(
     paths.agentNote,
-    agentNoteText(record.mode, workspace.workspaceFolder, {
-      userMountsFrozen: ctx.userMounts.length > 0,
-      relativeWorktrees: config.workspace.target !== HOST_TARGET,
-    }),
+    agentNoteFor(
+      record.mode,
+      workspace.workspaceFolder,
+      config,
+      ctx.userMounts.length > 0,
+    ),
     0o644,
   );
   const state: WorkspaceState = {
@@ -1595,12 +1600,10 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   );
   const jira = entries.find((e) => e.service === 'jira');
   const loginDue = jira !== undefined && (jira.groups ?? []).length > 0;
-  const started = appliedAtStart(
-    config,
-    ctx.devc,
-    plan,
-    secrets.claude?.kind ?? null,
-  );
+  const started: Applied = {
+    ...appliedAtStart(config, ctx.devc, plan, secrets.claude?.kind ?? null),
+    userMountsFrozen: ctx.userMounts.length > 0,
+  };
   // Written before the login: the containers are up whatever it does, and a failed login leaves
   // a record the next `up` converges against (it logs in again) rather than damaged state.
   await writeApplied(
@@ -1723,6 +1726,52 @@ interface ConvergeContext {
   proxy: ContainerRow;
 }
 
+/**
+ * The agent note for a sandbox in `mode` with its workspace at `target`, built from `config` (the
+ * config the sandbox was built with) and whether its user mounts' repos were frozen.
+ */
+function agentNoteFor(
+  mode: SandboxMode,
+  target: string,
+  config: SandboxConfig,
+  userMountsFrozen: boolean,
+): string {
+  return agentNoteText(mode, target, {
+    userMountsFrozen,
+    relativeWorktrees: config.workspace.target !== HOST_TARGET,
+  });
+}
+
+/**
+ * `up` on a running sandbox: the agent note brought up to date with this devc-sbx, from what the
+ * sandbox was built with, in place (the sandbox binds it). True when it changed.
+ */
+async function refreshAgentNote(
+  paths: StatePaths,
+  record: SandboxRecord,
+  applied: Applied,
+  userMounts: readonly UserMountPlan[],
+): Promise<boolean> {
+  const ws = await readWorkspaceState(paths);
+  if (ws === null) return false;
+  let old: string;
+  try {
+    old = await Deno.readTextFile(paths.agentNote);
+  } catch (err) {
+    if (isNotFound(err)) return false;
+    throw err;
+  }
+  const note = agentNoteFor(
+    record.mode,
+    ws.target,
+    applied.config,
+    applied.userMountsFrozen ?? userMounts.length > 0,
+  );
+  if (note === old) return false;
+  await writeInPlace(paths.agentNote, note, 0o644);
+  return true;
+}
+
 /** A credential file's value, or null when there is none. */
 async function readSecret(path: string): Promise<string | null> {
   try {
@@ -1791,6 +1840,11 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
   let written = false;
   if (policyText(policy) !== policyText(old)) {
     await writeInPlace(paths.policy, policyText(policy), 0o644);
+    await writePolicyFile(
+      paths,
+      policy,
+      appliedAfterLive(applied, config).config,
+    );
     for (const c of policyChanges(old, policy)) {
       lines.push(`  policy updated: ${c}`);
     }
@@ -1827,6 +1881,10 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
       now,
     );
     loggedIn = true;
+  }
+
+  if (await refreshAgentNote(paths, record, applied, ctx.userMounts)) {
+    lines.push('  agent note updated (new agent sessions read it)');
   }
 
   // The running sandbox's gitconfig is the one it was built with.
@@ -2404,6 +2462,41 @@ export function serviceStatusLines(
     }
   }
   return out;
+}
+
+/**
+ * The sandbox's `/etc/devc-sbx/policy.txt`: what it may do, from the lines `status` prints under
+ * `policy:` and `services:` (`built`: the config the sandbox was built with, for env names), each
+ * two spaces less indented. No credential, placeholder or secret path: only what `status` shows.
+ */
+export function policyFileText(
+  policy: Policy,
+  built: SandboxConfig | null,
+  now: Date = new Date(),
+): string {
+  const lines = [
+    "# What this sandbox may do. Written by devc-sbx on the user's computer from the user's",
+    '# rules, and rewritten when they change: read it again rather than remembering it.',
+    '# Anything not listed is refused; a refusal\'s message starts with "devc-sbx:".',
+    `updated: ${now.toISOString().replace(/\.\d+Z$/, 'Z')}`,
+    '',
+    'policy:',
+    ...indented(policySummary(policy), 2),
+  ];
+  const services = serviceStatusLines(policy, built);
+  if (services.length > 0) {
+    lines.push('', ...services.map((l) => l.slice(2)));
+  }
+  return lines.join('\n') + '\n';
+}
+
+/** Writes {@link policyFileText} to the state file, in place (the sandbox binds it). */
+async function writePolicyFile(
+  paths: StatePaths,
+  policy: Policy,
+  built: SandboxConfig | null,
+): Promise<void> {
+  await writeInPlace(paths.policyText, policyFileText(policy, built), 0o644);
 }
 
 /** `rule`'s lines indented `indent` spaces. */

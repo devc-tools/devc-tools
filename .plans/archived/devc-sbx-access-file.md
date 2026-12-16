@@ -1,5 +1,6 @@
 ---
-status: ready
+status: done
+completed: 2026-12-16
 ---
 
 # devc-sbx-access-file — agents read their current access from `/etc/devc-sbx/policy.txt`
@@ -79,38 +80,38 @@ same as no access listed).
 
 ## Checklist
 
-- [ ] State path `policy.txt` beside `policy.json`; the target constant `/etc/devc-sbx/policy.txt`
-- [ ] The read-only bind in the sandbox layer
-- [ ] The text builder (format above), from the functions `status` uses
-- [ ] Written at sandbox start and on the live policy apply, in place, only when `policy.json`
+- [x] State path `policy.txt` beside `policy.json`; the target constant `/etc/devc-sbx/policy.txt`
+- [x] The read-only bind in the sandbox layer
+- [x] The text builder (format above), from the functions `status` uses
+- [x] Written at sandbox start and on the live policy apply, in place, only when `policy.json`
       is written
-- [ ] Agent note: the bullet replaced (text above)
-- [ ] `applied.json` flag and the `needs build:` item
-- [ ] README: the "Seeing the policy" section says agents see `/etc/devc-sbx/policy.txt`; the
+- [x] Agent note: the bullet replaced (text above)
+- [x] `applied.json` flag and the `needs build:` item
+- [x] README: the "Seeing the policy" section says agents see `/etc/devc-sbx/policy.txt`; the
       "What is where" list gains the state file and the mount
-- [ ] Tests (below)
+- [x] Tests (below)
 
 ## Validation
 
 From `devc-sbx/cli`.
 
-- [ ] `deno task check` and `deno task test` pass
-- [ ] A unit test of the text: a config with listed repos (one with `pushDefaultBranch`, one fetch
+- [x] `deno task check` and `deno task test` pass
+- [x] A unit test of the text: a config with listed repos (one with `pushDefaultBranch`, one fetch
       only), account API groups, an egress allowlist and a Jira service gives the exact file
       above; with no services, no `services:` block
-- [ ] A test that the text holds no placeholder (`devcsbx_`), no credential value and no
+- [x] A test that the text holds no placeholder (`devcsbx_`), no credential value and no
       `secrets/` path
-- [ ] An `up` test: the state file exists after start and equals the text for the applied policy
-- [ ] A live-apply test: on a running sandbox, a config change to a repo's push rules rewrites
+- [x] An `up` test: the state file exists after start and equals the text for the applied policy
+- [x] A live-apply test: on a running sandbox, a config change to a repo's push rules rewrites
       the file (new content, same inode); `up` with no policy change leaves its mtime unchanged
-- [ ] A sandbox-config test: the generated devcontainer config binds the state file read-only
+- [x] A sandbox-config test: the generated devcontainer config binds the state file read-only
       at `/etc/devc-sbx/policy.txt`
-- [ ] An agent-note test: the note holds the new bullet verbatim and not "refused for now"
-- [ ] A `status` test: a sandbox whose `applied.json` lacks the flag lists
+- [x] An agent-note test: the note holds the new bullet verbatim and not "refused for now"
+- [x] A `status` test: a sandbox whose `applied.json` lacks the flag lists
       `policy file at /etc/devc-sbx/policy.txt` under `needs build:`
-- [ ] `deno fmt --check` on every touched file; `deno task plans check` (repo root) passes
-- [ ] Host check (deferrable): in a built sandbox, `cat /etc/devc-sbx/policy.txt` shows the
-      rules; editing a repo's rules and running `up` changes what `cat` shows without a rebuild
+- [x] `deno fmt --check` on every touched file; `deno task plans check` (repo root) passes
+- [~] Host check (deferrable): in a built sandbox, `cat /etc/devc-sbx/policy.txt` shows the
+  rules; editing a repo's rules and running `up` changes what `cat` shows without a rebuild
 
 ## Relevant Files
 
@@ -125,3 +126,17 @@ From `devc-sbx/cli`.
 - `devc-sbx/cli/tests/policy_test.ts`, `devc-sbx/cli/tests/commands_test.ts`,
   `devc-sbx/cli/tests/sandbox_config_test.ts` — the tests above
 - `devc-sbx/README.md` — "Seeing the policy" and "What is where"
+
+## Outcome
+
+Built as planned. The text builder is `policyFileText` in `commands.ts`, beside
+`serviceStatusLines` (policy.ts cannot import from commands.ts). `up` writes `policy.txt` right
+after `policy.json` at start, and in the converge path only when `policy.json` changed, with
+env names from the config the sandbox was built with (`appliedAfterLive`). `applied.json` gains
+`policyFile`. The host check is in [devc-sbx-host-tests](../devc-sbx-host-tests.md).
+
+Follow-up, same day (asked by the user): the note is no longer rewritten only at start. `up` on
+a running sandbox rewrites it in place when it differs, from what the sandbox was built with
+(`applied.json` gains `userMountsFrozen`; an older record uses the user file's mounts now), and
+prints `agent note updated (new agent sessions read it)`. So a running sandbox loses the stale
+"refused for now" bullet on its next `up`; the `policy.txt` mount still takes a `build`.

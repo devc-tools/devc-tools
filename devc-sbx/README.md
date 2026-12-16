@@ -346,6 +346,13 @@ private  refused (this machine and the local network)
   groups, descriptions and notes are in [proxy/catalog/](proxy/catalog/). An unknown group in
   `allow` ends with the `devc-sbx policy` command that lists them.
 
+Agents in the sandbox see a summary of the same rules at `/etc/devc-sbx/policy.txt` (read-only):
+the lines `devc-sbx status` prints under `policy:` and `services:`, and when they were written.
+`up` rewrites it whenever it changes the policy, on a running sandbox too, and the agent note
+tells agents to read it before relying on some access and again after a refusal. It holds no
+credential or placeholder. A sandbox built before the file existed lists it under
+`needs build:` until `devc-sbx build`.
+
 ### The GitHub credential
 
 `services.github.credential.source` says where `up` reads your GitHub token, on your
@@ -1032,6 +1039,10 @@ it changed:
   now pushes feature/*`, `policy updated: services.sentry now allows 2 rules`,
   `credential updated: jira`); a new Jira `site` or `email`, or a first group, logs acli in
   again.
+- **The note to the agent** (`/etc/claude-code/CLAUDE.md`), when a newer devc-sbx writes it
+  differently, is rewritten in place from what the sandbox was built with
+  (`agent note updated (new agent sessions read it)`). Claude Code reads it when a session
+  starts, so sessions already open keep the old text.
 - **A missing Herdr machine** is added again (see [Herdr](#herdr)).
 - **Changes that need a new container** are listed under `needs build:`, with
   `devc-sbx build` as the hint: `agents`, `git`, `image`, `workspace.target`, a service added or
@@ -1304,7 +1315,8 @@ in both modes), so a relative path in `initializeCommand` means what it says.
   `<home>/.devcontainer/` — its `devc.jsonc` and the files that uses.
 - `~/.cache/devc-sbx/<name>/` — one sandbox's state: its record (`sandbox.json`: its name, mode,
   home and the home's `mount/`; written once, when `up` creates it), the resolved rules
-  (`policy.json`), your
+  (`policy.json`) and their summary for agents (`policy.txt`, mounted read-only in the sandbox
+  at `/etc/devc-sbx/policy.txt`), your
   token (`secrets/github-token`, readable only by you, seen only by the proxy), every other
   service's credential (`secrets/services/<name>`, the same), their stand-ins
   (`services/<name>`, mounted read-only in the sandbox at `/run/devc-sbx/services`), the proxy's

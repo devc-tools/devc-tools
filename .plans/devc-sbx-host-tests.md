@@ -267,3 +267,11 @@ server (`--live-yolo`, or an updated `devc`):
       `needs build: home mounted at /sbx-home`, and `build` fixes it
 - [ ] devc web: a sandbox from a home still shows as a sandbox (not as a devcontainer of the
       home), and a second sandbox from the same home (`up --name`) shows separately
+
+## Agents' access file ([devc-sbx-access-file](archived/devc-sbx-access-file.md))
+
+- [ ] In a built sandbox, `cat /etc/devc-sbx/policy.txt` shows the rules `status` prints; editing
+      a repo's rules and running `up` changes what `cat` shows without a rebuild
+- [ ] A sandbox built before this change shows `needs build: policy file at
+      /etc/devc-sbx/policy.txt`, and `build` fixes it; Claude in the sandbox reads the file when
+      asked what it may do

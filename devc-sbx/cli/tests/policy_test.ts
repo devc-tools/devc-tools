@@ -15,6 +15,8 @@ import {
   repoText,
   resolvePolicy,
 } from '../policy.ts';
+import { jiraEntry } from '../jira.ts';
+import { policyFileText } from '../commands.ts';
 
 const SCHEMA_DIR = new URL('../../schema/', import.meta.url);
 
@@ -363,4 +365,96 @@ Deno.test('pushDefaultBranch becomes the proxy\'s "default": true rule; false an
     'fetch; push *; push default branch main (force)',
   );
   assertEquals(repoText(repos['o/none']), 'fetch; push *');
+});
+
+// ---- /etc/devc-sbx/policy.txt ----
+
+function accessConfig(jira: boolean) {
+  return validateConfig({
+    egress: { allow: ['registry.npmjs.org'] },
+    services: {
+      github: {
+        allow: ['user.read'],
+        repos: {
+          'acme/api': {
+            pushDefaultBranch: { branch: 'main' },
+            allow: ['repo.read', 'pr.comment'],
+          },
+          'acme/docs': {},
+        },
+      },
+      ...(jira
+        ? {
+          jira: {
+            credential: { source: { env: 'JIRA_SBX_TOKEN' } },
+            site: 'acme.atlassian.net',
+            email: 'me@example.org',
+            allow: ['issue.read'],
+          },
+        }
+        : {}),
+    },
+  });
+}
+
+const WHEN = new Date(Date.UTC(2026, 11, 16, 15, 4, 5, 123));
+
+const FILE_HEAD = [
+  "# What this sandbox may do. Written by devc-sbx on the user's computer from the user's",
+  '# rules, and rewritten when they change: read it again rather than remembering it.',
+  '# Anything not listed is refused; a refusal\'s message starts with "devc-sbx:".',
+  'updated: 2026-12-16T15:04:05Z',
+  '',
+  'policy:',
+  '  GitHub API, no repo: user.read',
+  '  acme/api: fetch; push default branch main; api repo.read, pr.comment',
+  '  acme/docs: fetch only',
+  '  other GitHub repos: refused',
+];
+
+Deno.test('policy.txt: the status lines under policy: and services:, two spaces less indented', () => {
+  const config = accessConfig(true);
+  const jiraPh = generatePlaceholder();
+  const policy = resolvePolicy(config, generatePlaceholder(), [
+    jiraEntry(jiraPh, config.services.jira!, '0123'),
+  ]);
+  assertEquals(
+    policyFileText(policy, config, WHEN),
+    [
+      ...FILE_HEAD,
+      '  other sites: only registry.npmjs.org, acme.atlassian.net',
+      '  this machine and local network: refused',
+      '',
+      'services:',
+      '  jira (acme.atlassian.net):',
+      '    hosts: api.atlassian.com',
+      '    auth:  Authorization: Basic (user me@example.org)',
+      '    allow: issue.read',
+      '',
+    ].join('\n'),
+  );
+  // No services: no services: block.
+  const bare = accessConfig(false);
+  assertEquals(
+    policyFileText(resolvePolicy(bare, generatePlaceholder()), bare, WHEN),
+    [
+      ...FILE_HEAD,
+      '  other sites: only registry.npmjs.org',
+      '  this machine and local network: refused',
+      '',
+    ].join('\n'),
+  );
+});
+
+Deno.test('policy.txt holds no placeholder, credential or secret path', () => {
+  const config = accessConfig(true);
+  const ph = generatePlaceholder();
+  const jiraPh = generatePlaceholder();
+  const policy = resolvePolicy(config, ph, [
+    jiraEntry(jiraPh, config.services.jira!, '0123'),
+  ]);
+  const text = policyFileText(policy, config, WHEN);
+  for (const bad of [ph, jiraPh, 'devcsbx_', 'JIRA_SBX_TOKEN', 'secrets/']) {
+    assertEquals(text.toLowerCase().includes(bad.toLowerCase()), false, bad);
+  }
 });

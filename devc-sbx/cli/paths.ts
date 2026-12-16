@@ -183,6 +183,11 @@ export interface StatePaths {
   record: string;
   /** The resolved policy the proxy reads (0644). */
   policy: string;
+  /**
+   * What the sandbox may do, as text (0644, no secrets), mounted read-only at
+   * `/etc/devc-sbx/policy.txt`; rewritten in place whenever {@link policy} is.
+   */
+  policyText: string;
   /** The directory only the proxy mounts (0700). */
   secretsDir: string;
   /** The real GitHub token (0600). */
@@ -230,6 +235,7 @@ export function statePaths(home: string, name: string): StatePaths {
     dir,
     record: `${dir}/sandbox.json`,
     policy: `${dir}/policy.json`,
+    policyText: `${dir}/policy.txt`,
     secretsDir: `${dir}/secrets`,
     token: `${dir}/secrets/github-token`,
     serviceSecretsDir: `${dir}/secrets/services`,

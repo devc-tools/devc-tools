@@ -36,6 +36,7 @@ async function spec(f: string, raw: unknown = {}): Promise<SandboxSpec> {
     agentNotePath: '/h/.cache/devc-sbx/abc/agent-note.md',
     loginEnvPath: '/h/.cache/devc-sbx/abc/login-env.sh',
     servicePlaceholdersPath: '/h/.cache/devc-sbx/abc/services',
+    policyTextPath: '/h/.cache/devc-sbx/abc/policy.txt',
     herdrVolume: 'devc-sbx-abc-herdr-core',
   };
 }
@@ -90,6 +91,13 @@ Deno.test('the merged config: env, mounts, network; no secrets in the sandbox', 
     assertEquals(
       mounts.includes(
         'type=bind,source=/h/.cache/devc-sbx/abc/gitconfig,target=/etc/gitconfig,readonly',
+      ),
+      true,
+    );
+    // What the sandbox may do, read-only.
+    assertEquals(
+      mounts.includes(
+        'type=bind,source=/h/.cache/devc-sbx/abc/policy.txt,target=/etc/devc-sbx/policy.txt,readonly',
       ),
       true,
     );
@@ -259,12 +267,17 @@ Deno.test('the gitconfig parses: credential helper, SSH rewrites, safe.directory
   });
 });
 
-Deno.test('the agent note says the API is refused and to clone with git', () => {
+Deno.test('the agent note points at /etc/devc-sbx/policy.txt, not "refused for now"', () => {
+  const bullet =
+    '- What this sandbox may do (GitHub repos, pushes, `gh` API groups, other services, websites) is\n' +
+    "  in `/etc/devc-sbx/policy.txt`, kept current by the user's devc-sbx. Read it before relying on\n" +
+    '  some access, and again after a refusal: the user may have changed the rules since you last\n' +
+    '  looked. Use `git clone https://github.com/<owner>/<repo>`, not `gh repo clone`, unless the\n' +
+    '  file gives that repo `repo.read`.\n';
   for (const mode of ['host', 'volume'] as const) {
     const note = agentNoteText(mode, '/workspaces');
-    assertStringIncludes(note, 'git clone https://github.com/<owner>/<repo>');
-    assertStringIncludes(note, '`gh repo clone`');
-    assertStringIncludes(note, 'GitHub API is refused');
+    assertStringIncludes(note, bullet);
+    assertEquals(note.includes('refused for now'), false);
     assertEquals(note.includes('DEVC_SBX_CLONES'), false);
     assertEquals(note.includes('read-only, so new repos'), false);
   }

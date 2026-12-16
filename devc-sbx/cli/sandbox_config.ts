@@ -13,6 +13,7 @@ import {
   PROXY_ALIAS,
   PROXY_PORT,
   SANDBOX_CA_PATH,
+  SANDBOX_POLICY_TEXT_PATH,
   SANDBOX_SERVICES_DIR,
 } from './resources.ts';
 import { CLAUDE_CONFIG_DIR, claudeEnv, placeholderKind } from './claude.ts';
@@ -105,6 +106,8 @@ export interface SandboxSpec {
   customPlaceholders?: Record<string, string>;
   /** The host dir of the services' placeholder files, mounted at {@link SANDBOX_SERVICES_DIR}. */
   servicePlaceholdersPath: string;
+  /** The host file of the policy's text, mounted at {@link SANDBOX_POLICY_TEXT_PATH}. */
+  policyTextPath: string;
   /** The herdr-core state volume. */
   herdrVolume: string;
   /**
@@ -241,7 +244,7 @@ export function featuresFor(config: SandboxConfig): Record<string, unknown> {
 /**
  * The merged devcontainer config. Layers: devc-sbx's defaults (the build, Features), then the
  * user devcontainer file, then the sandbox layer (the workspace and its mounts, CA, gitconfig,
- * the services' placeholder files, the agent note, env, network, name and labels). A user mount on a Feature's target (the agents
+ * the services' placeholder files, the policy's text, the agent note, env, network, name and labels). A user mount on a Feature's target (the agents
  * Feature's `~/.claude` volume) replaces it; the sandbox layer's settings always win. Pure.
  */
 export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
@@ -258,6 +261,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
     `type=bind,source=${spec.gitconfigPath},target=/etc/gitconfig,readonly`,
     `type=bind,source=${spec.loginEnvPath},target=${LOGIN_ENV_TARGET},readonly`,
     `type=bind,source=${spec.servicePlaceholdersPath},target=${SANDBOX_SERVICES_DIR},readonly`,
+    `type=bind,source=${spec.policyTextPath},target=${SANDBOX_POLICY_TEXT_PATH},readonly`,
     ...(spec.homeMount === undefined ? [] : homeMountSpecs(spec.homeMount)),
   ];
   if (config.agents.includes('claude')) {
@@ -426,9 +430,11 @@ ${workspace}
   container's settings and scripts. Do not work there.
 - git fetch and push, and \`gh\`, go through a proxy that applies the user's rules. The token in
   this container is a placeholder; only the proxy holds the real one.
-- The GitHub API is refused for now, so \`gh\` commands that use it fail with a \`devc-sbx:\`
-  message. That includes \`gh repo clone\` (it looks the repo up through the API first): use
-  \`git clone https://github.com/<owner>/<repo>\` instead.
+- What this sandbox may do (GitHub repos, pushes, \`gh\` API groups, other services, websites) is
+  in \`${SANDBOX_POLICY_TEXT_PATH}\`, kept current by the user's devc-sbx. Read it before relying on
+  some access, and again after a refusal: the user may have changed the rules since you last
+  looked. Use \`git clone https://github.com/<owner>/<repo>\`, not \`gh repo clone\`, unless the
+  file gives that repo \`repo.read\`.
 - When the proxy refuses something, the message starts with \`devc-sbx:\`. Report the refusal
   to the user; do not try to work around it.${frozen}
 `;

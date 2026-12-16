@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (102 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (104 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -18,7 +18,6 @@ Designed, and every plan in `depends_on` is done.
 - [core-git-files-split](core-git-files-split.md) — git-as-data helpers out of devc-core's bridge module (6 open)
 - [devc-feature-lockfile](devc-feature-lockfile.md) — devc Feature lockfile — `devc lock` on demand; project-mode starts honor an existing lock (19 open)
 - [devc-port-forwarding](devc-port-forwarding.md) (14 open)
-- [devc-sbx-access-file](devc-sbx-access-file.md) — agents read their current access from `/etc/devc-sbx/policy.txt` (18 open)
 - [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
@@ -115,9 +114,15 @@ mount, and no string mount).
 
 ## Deferred checks
 
-Items marked `[~]` — done for now, still outstanding: 319 in 88 plans.
+Items marked `[~]` — done for now, still outstanding: 320 in 89 plans.
 Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newest
 5 plans are listed item by item; all are in [DEFERRED.md](DEFERRED.md).
+
+### [devc-sbx-access-file](archived/devc-sbx-access-file.md) — 2026-12-16
+
+How to run them: [devc-sbx-access-file](archived/devc-sbx-access-file.md#validation).
+
+- Host check (deferrable): in a built sandbox, `cat /etc/devc-sbx/policy.txt` shows the
 
 ### [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — 2026-12-15
 
@@ -151,20 +156,9 @@ How to run them: [devc-desktop-host-actions](archived/devc-desktop-host-actions.
 - With `desktopDevc: "devc2"`, the push card says devc runs from the checkout.
 - A hostile page: in devc web's developer tools, send `request_push` every 100 ms. Within 10 s
 
-### [devc-web-git-pull](archived/devc-web-git-pull.md) — 2026-12-12
-
-How to run them: [devc-web-git-pull](archived/devc-web-git-pull.md#validation).
-
-- Manual (the user): the states and clicks under Validation, on a container project and a
-- Manual, on a container project and a host project, with a second clone pushing to the same
-- Push 2 from the other clone. Within 5 min (or after a `devc web` restart), the card shows
-- Click `↓2`: the mark clears (a level repo shows no mark since 0454952; it showed `✓`
-- With an agent mid-turn in the project, Pull toasts `Pull failed: an agent is working in
-- With a local commit (`↑1 ↓1`), the `↓1` is not clickable and the menu has no Pull.
-- Under `--live`, Pull works the same.
-
 ### Older
 
+- [devc-web-git-pull](archived/devc-web-git-pull.md): 7 deferred (2026-12-12)
 - [devc-web-granted-push](archived/devc-web-granted-push.md): 7 deferred (2026-12-12)
 - [devc-web-light-mode](archived/devc-web-light-mode.md): 4 deferred (2026-12-12)
 - [devc-web-push-arrow](archived/devc-web-push-arrow.md): 7 deferred (2026-12-12)
@@ -174,11 +168,11 @@ How to run them: [devc-web-git-pull](archived/devc-web-git-pull.md#validation).
 - [devc-web-host-keepawake](archived/devc-web-host-keepawake.md): 1 deferred (2026-12-10)
 - [devc-sbx-jira-groups](archived/devc-sbx-jira-groups.md): 1 deferred (2026-12-08)
 - [devc-sbx-service-cmd](archived/devc-sbx-service-cmd.md): 1 deferred (2026-12-08)
-- [devc-sbx-herdr-auto-update](archived/devc-sbx-herdr-auto-update.md): 2 deferred (2026-12-07)
-- 73 older plans with 267 deferred: [DEFERRED.md](DEFERRED.md)
+- 74 older plans with 269 deferred: [DEFERRED.md](DEFERRED.md)
 
 ## Recently done
 
+- 2026-12-16 [devc-sbx-access-file](archived/devc-sbx-access-file.md) — agents read their current access from `/etc/devc-sbx/policy.txt`
 - 2026-12-15 [devc-sbx-config-env](archived/devc-sbx-config-env.md) — `${localEnv:NAME}` in `services.github.repos` keys, from `.env` files
 - 2026-12-15 [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home`
 - 2026-12-12 [bridge-task-add](archived/bridge-task-add.md) — agents add tasks to devc web's task list
@@ -193,5 +187,4 @@ How to run them: [devc-web-git-pull](archived/devc-web-git-pull.md#validation).
 - 2026-12-12 [devc-web-host-environments](archived/devc-web-host-environments.md) — devc web: environments — devcontainers and this machine
 - 2026-12-12 [devc-web-light-mode](archived/devc-web-light-mode.md) — devc web light mode — light palettes for every theme; follows the OS, View → Appearance in the app
 - 2026-12-12 [devc-web-push-arrow](archived/devc-web-push-arrow.md) — devc web: one Push — the ↑N mark and the menu item are the same action
-- 2026-12-12 [devc-web-screenshots](archived/devc-web-screenshots.md) — give an agent a screenshot from devc web
-- All 201 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 202 done plans: [archived/INDEX.md](archived/INDEX.md)
