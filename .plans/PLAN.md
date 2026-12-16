@@ -18,6 +18,7 @@ Designed, and every plan in `depends_on` is done.
 - [core-git-files-split](core-git-files-split.md) — git-as-data helpers out of devc-core's bridge module (6 open)
 - [devc-feature-lockfile](devc-feature-lockfile.md) — devc Feature lockfile — `devc lock` on demand; project-mode starts honor an existing lock (19 open)
 - [devc-port-forwarding](devc-port-forwarding.md) (14 open)
+- [devc-sbx-access-file](devc-sbx-access-file.md) — agents read their current access from `/etc/devc-sbx/policy.txt` (18 open)
 - [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
