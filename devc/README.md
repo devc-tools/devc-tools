@@ -689,7 +689,10 @@ environment, its repo, its title), so the Herdr app can group them.
   tile's menu (the same one as its tab), and **Shift+drag**, which selects locally and copies.
   Otherwise a drag selects and copies, and the wheel scrolls the terminal's scrollback (1000
   lines; attaching replays it). The emulator's own answers to the program's queries go back
-  marked as such, not as typing.
+  marked as such, not as typing. A program that turns on the kitty keyboard protocol (Claude
+  Code does) gets **Shift+Enter** and **Ctrl+Enter** as the protocol encodes them
+  (`CSI 13;2u`, `CSI 13;5u`), so Shift+Enter makes a new line in Claude Code rather than
+  submitting. The rest of the protocol is not implemented: other keys send their usual bytes.
 - **Copying a wrapped command:** a plain drag copies the text under it (a
   shell's shows as selected while you drag; an app that draws its own
   selection, Claude Code included, shows its own), with a

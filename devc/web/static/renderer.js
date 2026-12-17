@@ -12,6 +12,7 @@ import { Terminal } from './vendor/xterm/xterm.mjs';
 import { FitAddon } from './vendor/xterm/addon-fit.mjs';
 import { placedLinkAt, placeLinks } from './lib/links.js';
 import { osc52Text } from './lib/osc52.js';
+import { createKittyKeys, kittyKeySequence } from './lib/kitty_keys.js';
 import {
   DEFAULT_THEME,
   terminalTheme,
@@ -198,6 +199,56 @@ export function createRenderer(
   term.onData((data) => (userEvent ? onUser : onAuto)(data));
   term.onBinary((data) => onUser(data));
 
+  // The kitty keyboard protocol, which xterm.js ignores (`lib/kitty_keys.js`): its mode is kept
+  // here, its query answered as the emulator's own reply, and a modified Enter sent as the
+  // protocol encodes it, as typing. Only a terminal fed the program's raw bytes (herdr-core's) can
+  // see the program ask; a Herdr frame stream never carries the mode.
+  const kitty = createKittyKeys();
+  const screenType = () => /** @type {import('./lib/kitty_keys.js').Screen} */ (
+    term.buffer.active.type
+  );
+  /** @param {(number | number[])[]} params @param {number} i @param {number} dflt */
+  const param = (params, i, dflt) => {
+    const p = params[i];
+    const v = Array.isArray(p) ? p[0] : p;
+    return v ? v : dflt;
+  };
+  term.parser.registerCsiHandler({ prefix: '>', final: 'u' }, (params) => {
+    kitty.push(screenType(), param(params, 0, 0));
+    return true;
+  });
+  term.parser.registerCsiHandler({ prefix: '<', final: 'u' }, (params) => {
+    kitty.pop(screenType(), param(params, 0, 1));
+    return true;
+  });
+  term.parser.registerCsiHandler({ prefix: '=', final: 'u' }, (params) => {
+    kitty.set(screenType(), param(params, 0, 0), param(params, 1, 1));
+    return true;
+  });
+  term.parser.registerCsiHandler({ prefix: '?', final: 'u' }, () => {
+    // Emitted while parsing output, so it reaches `onAuto`, not `onUser`.
+    term.input(`\x1b[?${kitty.flags(screenType())}u`, false);
+    return true;
+  });
+  // RIS resets the terminal, the protocol's mode with it; xterm.js's own handler still runs.
+  term.parser.registerEscHandler({ final: 'c' }, () => {
+    kitty.reset();
+    return false;
+  });
+  term.buffer.onBufferChange((buf) => {
+    if (buf.type === 'normal') kitty.clear('alternate');
+  });
+  term.attachCustomKeyEventHandler((ev) => {
+    const seq = kittyKeySequence(ev, kitty.flags(screenType()));
+    if (seq === null) return true;
+    if (ev.type === 'keydown') {
+      ev.preventDefault();
+      term.input(seq, true);
+    }
+    // The keypress (and keyup) of a key sent here are not xterm.js's either.
+    return ev.type === 'keyup';
+  });
+
   /** @type {(text: string) => void} */
   let onClip = () => {};
   term.parser.registerOscHandler(52, (data) => {
@@ -300,6 +351,7 @@ export function createRenderer(
     },
     reset() {
       term.reset();
+      kitty.reset();
     },
     resize() {
       const dims = fit.proposeDimensions();
