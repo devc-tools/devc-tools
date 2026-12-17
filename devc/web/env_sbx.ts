@@ -732,6 +732,22 @@ export function envPathUnder(root: string, rel: string): string | null {
     : root;
 }
 
+/**
+ * Folder `rel` of the repo at host folder `root`, as a path in the sandbox: `root` through the
+ * sandbox's `mounts`, `rel` joined on by {@link envPathUnder}. null when `root` is not mounted,
+ * `'outside'` when `rel` is absolute or climbs out with `..`. The host is never read: in volume
+ * mode the repo exists only in the sandbox.
+ */
+export function sandboxFolderPath(
+  root: string,
+  rel: string,
+  mounts: ContainerMount[],
+): string | null | 'outside' {
+  const base = hostToContainerPath(root, mounts);
+  if (base === null) return null;
+  return envPathUnder(base, rel) ?? 'outside';
+}
+
 /** A file tile's file in a sandbox, as {@link FileWatchOps}' `real`: no host path starts with it. */
 const SANDBOX_FILE = 'sandbox:';
 

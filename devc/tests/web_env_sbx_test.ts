@@ -19,6 +19,7 @@ import {
   SANDBOX_PR_DIR,
   SandboxEnvironment,
   sandboxEnvironmentId,
+  sandboxFolderPath,
   sandboxMounts,
   sandboxPrBackend,
   SandboxSource,
@@ -204,6 +205,20 @@ Deno.test('envPathUnder: relative paths under the repo; never out of it', () => 
   );
   assertEquals(envPathUnder('/workspaces/api', '../x'), null);
   assertEquals(envPathUnder('/workspaces/api', '/etc/passwd'), null);
+});
+
+Deno.test('sandboxFolderPath: a repo folder through the mounts, never reading the host', () => {
+  // A volume-mode repo: its host folder exists nowhere on this machine.
+  const mounts = [bind('/nowhere/sbx/acme/mount', '/workspaces')];
+  const root = '/nowhere/sbx/acme/mount/api';
+  assertEquals(sandboxFolderPath(root, '', mounts), '/workspaces/api');
+  assertEquals(
+    sandboxFolderPath(root, 'src/./lib', mounts),
+    '/workspaces/api/src/lib',
+  );
+  assertEquals(sandboxFolderPath(root, '../x', mounts), 'outside');
+  assertEquals(sandboxFolderPath(root, '/etc', mounts), 'outside');
+  assertEquals(sandboxFolderPath('/elsewhere/api', '', mounts), null);
 });
 
 // ---------------------------------------------------------------------------------------------

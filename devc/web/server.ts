@@ -31,6 +31,7 @@ import {
   onlyInSandbox,
   probeSandboxes,
   sandboxFileOps,
+  sandboxFolderPath,
   SandboxSource,
   type SbxCli,
   sbxCli,
@@ -3679,25 +3680,39 @@ export async function startWeb(
       return;
     }
     const shown = msg.path || '.';
-    let hostPath: string | null;
-    try {
-      hostPath = await confine(msg.root, msg.path);
-    } catch {
-      fail(c, msg.id, 'not_found', `${shown} does not exist`);
-      return;
+    let cwd: string | null;
+    if (session.env.kind === 'sandbox') {
+      // A sandbox's repos are its own (in volume mode they exist nowhere on the host): the
+      // folder is found through its mounts, as `repoTarget` finds the repo, and `path` joined on
+      // lexically. A folder missing in the sandbox is herdr-core's refusal.
+      const at = sandboxFolderPath(
+        msg.root,
+        msg.path,
+        await mountsOf(session.record.id),
+      );
+      if (at === 'outside') {
+        fail(c, msg.id, 'forbidden', `${shown} is outside the project`);
+        return;
+      }
+      cwd = at;
+    } else {
+      let hostPath: string | null;
+      try {
+        hostPath = await confine(msg.root, msg.path);
+      } catch {
+        fail(c, msg.id, 'not_found', `${shown} does not exist`);
+        return;
+      }
+      if (hostPath === null) {
+        fail(c, msg.id, 'forbidden', `${shown} is outside the project`);
+        return;
+      }
+      if (!(await Deno.stat(hostPath).catch(() => null))?.isDirectory) {
+        fail(c, msg.id, 'bad_request', `${shown} is not a directory`);
+        return;
+      }
+      cwd = hostToContainerPath(hostPath, await mountsOf(session.record.id));
     }
-    if (hostPath === null) {
-      fail(c, msg.id, 'forbidden', `${shown} is outside the project`);
-      return;
-    }
-    if (!(await Deno.stat(hostPath).catch(() => null))?.isDirectory) {
-      fail(c, msg.id, 'bad_request', `${shown} is not a directory`);
-      return;
-    }
-    const cwd = hostToContainerPath(
-      hostPath,
-      await mountsOf(session.record.id),
-    );
     if (cwd === null) {
       fail(
         c,
