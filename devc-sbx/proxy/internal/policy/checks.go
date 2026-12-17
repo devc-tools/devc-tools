@@ -1,0 +1,182 @@
+package policy
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/devc-tools/devc-tools/devc-sbx/proxy/catalog"
+	"github.com/devc-tools/devc-tools/devc-sbx/proxy/internal/pathmatch"
+)
+
+// MaxCheckBody is the largest request body a check reads; a longer one is refused (413).
+const MaxCheckBody = 1 << 20
+
+// CheckRequest is what a check judges: the request's method, URL and headers, and its body
+// (read up to MaxCheckBody+1 bytes, so a longer body is seen as longer than MaxCheckBody).
+type CheckRequest struct {
+	Method string
+	URL    *url.URL
+	Header http.Header
+	Body   []byte
+}
+
+// checkFunc judges a request a checked rule matched: "" when it passes, else the reason and
+// the HTTP status to refuse with.
+type checkFunc func(r *CheckRequest) (int, string)
+
+// checks implement catalog.Checks by name.
+var checks = map[string]checkFunc{
+	catalog.CheckJiraIssueEdit: checkJiraIssueEdit,
+}
+
+// RunChecks judges a request Decide answered AccessCheck for: it passes when one of the checks of
+// the rules it matched passes. Else the status and reason of the first (the reason without
+// ReasonPrefix, naming the service, method and path).
+func (c *Credential) RunChecks(r *CheckRequest) (int, string) {
+	names := pathmatch.MatchedChecks(c.allowed, r.Method, r.URL.Path)
+	code, why := http.StatusForbidden, "no check matched"
+	for i, n := range names {
+		f := checks[n]
+		if f == nil {
+			if i == 0 {
+				why = "the proxy has no check " + n
+			}
+			continue
+		}
+		k, w := f(r)
+		if w == "" {
+			return 0, ""
+		}
+		if i == 0 {
+			code, why = k, w
+		}
+	}
+	return code, "services." + c.Service + ": " + r.Method + " " + r.URL.Path + ": " + why
+}
+
+// jiraIssueRe is an issue key (PROJECT-123) or an issue id.
+var jiraIssueRe = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9_]*-[1-9][0-9]*|[1-9][0-9]*)$`)
+
+// jiraOverrides are Edit issue's query flags that edit hidden or uneditable fields.
+var jiraOverrides = []string{"overrideScreenSecurity", "overrideEditableFlag"}
+
+// jiraOwnGroups are the field names an edit may not touch: each has its own group (and a
+// comment removed through an edit is not in the issue's history).
+var jiraOwnGroups = []string{"comment", "worklog", "issuelinks", "attachment"}
+
+// checkJiraIssueEdit is catalog.CheckJiraIssueEdit: the path ends in an issue key or id; no
+// screen-security override; an unencoded body of at most MaxCheckBody, one JSON object with no
+// key twice (case folded) at its top level or in fields or update, only "fields" and "update",
+// both objects, neither naming comment, worklog, issuelinks or attachment.
+func checkJiraIssueEdit(r *CheckRequest) (int, string) {
+	refuse := func(why string) (int, string) { return http.StatusForbidden, why }
+	if !jiraIssueRe.MatchString(path.Base(r.URL.Path)) {
+		return refuse("not an issue key or id")
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		// A pair Go skips might be read otherwise upstream.
+		return refuse("the query does not parse")
+	}
+	for name := range query {
+		for _, o := range jiraOverrides {
+			if strings.EqualFold(name, o) {
+				return refuse(o + " is refused")
+			}
+		}
+	}
+	for _, enc := range r.Header.Values("Content-Encoding") {
+		for _, e := range strings.Split(enc, ",") {
+			if e = strings.TrimSpace(e); e != "" && !strings.EqualFold(e, "identity") {
+				return refuse("an encoded body is refused")
+			}
+		}
+	}
+	if len(r.Body) > MaxCheckBody {
+		return http.StatusRequestEntityTooLarge, "the body is over 1 MiB"
+	}
+	top, err := jsonObject(r.Body)
+	if err != nil {
+		return refuse(err.Error())
+	}
+	for _, m := range top {
+		if m.key != "fields" && m.key != "update" {
+			return refuse(fmt.Sprintf(`only "fields" and "update" are allowed, not %q`, m.key))
+		}
+		inner, err := jsonObject(m.value)
+		if errors.Is(err, errNotObject) {
+			return refuse(fmt.Sprintf("%q must be an object", m.key))
+		}
+		if err != nil {
+			return refuse(err.Error())
+		}
+		for _, f := range inner {
+			for _, own := range jiraOwnGroups {
+				if strings.EqualFold(f.key, own) {
+					return refuse(fmt.Sprintf("%q is refused here: use its own group", f.key))
+				}
+			}
+		}
+	}
+	return 0, ""
+}
+
+// member is one key of a JSON object and its raw value.
+type member struct {
+	key   string
+	value json.RawMessage
+}
+
+var errNotObject = errors.New("the body is not a JSON object")
+
+// jsonObject reads b as exactly one JSON object (whitespace around it aside) and returns its
+// members in order. A key that appears twice, compared with case folded, is an error: decoders
+// differ on which duplicate wins.
+func jsonObject(b []byte) ([]member, error) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	t, err := dec.Token()
+	if d, ok := t.(json.Delim); err != nil || !ok || d != '{' {
+		return nil, errNotObject
+	}
+	var out []member
+	seen := map[string]bool{}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, errNotObject
+		}
+		k, ok := t.(string)
+		if !ok {
+			return nil, errNotObject
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, errNotObject
+		}
+		f := foldKey(k)
+		if seen[f] {
+			return nil, fmt.Errorf("%q appears twice", k)
+		}
+		seen[f] = true
+		out = append(out, member{key: k, value: v})
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+		return nil, errNotObject
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errNotObject
+	}
+	return out, nil
+}
+
+// foldKey is k case folded for comparing keys (upper then lower, so ſ and s are one key).
+func foldKey(k string) string { return strings.ToLower(strings.ToUpper(k)) }

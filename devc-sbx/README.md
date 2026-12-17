@@ -597,7 +597,7 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
 | ------------------- | --------------------------------------------------------------------------------------------------------- |
 | `issue.read`        | every read: `view`, `search`, the `list` commands, … (see below)                                          |
 | `issue.create`      | `create` (also a sub-task, `--parent`), `create-bulk`, `clone`                                            |
-| `issue.edit`        | `edit` (summary, description, labels added and removed), `assign` (also `--remove-assignee`)              |
+| `issue.edit`        | `edit` (summary, description, labels), `assign`; REST `PUT …/rest/api/3/issue/<key>` (checked, below)     |
 | `issue.transition`  | `transition`                                                                                              |
 | `issue.delete`      | `delete`                                                                                                  |
 | `issue.archive`     | `archive`, `unarchive`                                                                                    |
@@ -626,6 +626,22 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
 - **List `issue.read` alongside write groups** when a command looks issues up first: every
   `--jql` or `--filter` form (`edit`, `assign`, `transition`, `delete`, `archive`, `clone`,
   `comment create`) searches before it writes. A command on given keys makes no read first.
+- **`issue.edit`'s REST edit is checked** beyond its path, so it edits fields and nothing else.
+  `PUT …/rest/api/3/issue/<key>` (a key such as `DEV-12`, or an issue id) passes only with a
+  body that is one JSON object of `fields` and `update`, neither naming `comment`, `worklog`,
+  `issuelinks` or `attachment` (those have their own groups). Refused: `properties`,
+  `historyMetadata`, `transition`, a key given twice, an encoded body, a body over 1 MiB, the
+  `overrideScreenSecurity` and `overrideEditableFlag` flags, and `…/issue/archive` and
+  `…/issue/unarchive` (`issue.archive`'s). The values aren't checked: any field your token may
+  edit, set with any operation, and Jira's history records it. For example, with
+  `allow: ["issue.read", "issue.edit"]`:
+
+  ```sh
+  curl -u "you@example.com:$(cat /run/devc-sbx/services/jira)" -X PUT \
+    -H 'Content-Type: application/json' -d '{"fields": {"customfield_10042": "x"}}' \
+    "https://api.atlassian.com/ex/jira/<cloud id>/rest/api/3/issue/DEV-12"
+  ```
+
 - **A group allows many issues at once.** acli sends one request with every key (a `--jql`
   form included) to the same path as for one key, so a group cannot keep bulk changes out.
 - **Deletes are ordinary groups**, off until listed: `issue.delete`, `comment.delete`,
@@ -635,9 +651,9 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
 - **Jira still decides.** A group lets a request through the proxy; your project permissions
   may still refuse it. A group covers a kind of operation, not content (`issue.edit` can blank
   a field).
-- **Refused:** anything in no group, such as Jira's REST writes other than worklogs and
-  attachments (`POST …/rest/api/3/issue` and the like; use acli), and every request on another
-  site's cloud id.
+- **Refused:** anything in no group, such as Jira's REST writes other than worklogs,
+  attachments and the checked edit (`POST …/rest/api/3/issue` and the like; use acli), and
+  every request on another site's cloud id.
 
 ### Your own services
 

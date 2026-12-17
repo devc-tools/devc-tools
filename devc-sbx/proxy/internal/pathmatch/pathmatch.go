@@ -18,10 +18,12 @@ import (
 )
 
 // Rule is one rule: a request matches when its method is one of Methods and its path matches
-// one of Paths.
+// one of Paths. Check, only in a catalog's group rules, names a further check the proxy runs on
+// a request the rule matches (see Match and MatchedChecks); a custom service's rule has none.
 type Rule struct {
 	Methods []string `json:"methods"`
 	Paths   []string `json:"paths"`
+	Check   string   `json:"check,omitempty"`
 }
 
 var methodRe = regexp.MustCompile(`^[A-Z]+$`)
@@ -30,9 +32,14 @@ var methodRe = regexp.MustCompile(`^[A-Z]+$`)
 var paramRe = regexp.MustCompile(`^\{([A-Za-z][A-Za-z0-9]*)\}$`)
 
 // CheckRule reports what is wrong with a rule: an empty method or path list, a method that is
-// not upper-case letters or "*", a bad path pattern (see CheckPath). params, when non-nil, are
-// the {param} names a path may use (a catalog's); nil means braces are literal.
+// not upper-case letters or "*", a bad path pattern (see CheckPath), a check on a rule that is
+// not a catalog's. params, when non-nil, are the {param} names a path may use (a catalog's); nil
+// means braces are literal and the rule may have no check. A check's name is the catalog's to
+// judge.
 func CheckRule(r Rule, params map[string]bool) error {
+	if params == nil && r.Check != "" {
+		return errors.New("check is only for the built-in catalogs' rules")
+	}
 	if len(r.Methods) == 0 {
 		return errors.New("methods is empty")
 	}
@@ -133,16 +140,38 @@ func UnsafePath(u *url.URL) string {
 	return ""
 }
 
-// Match reports whether a request (method, decoded path) matches one of rules.
+// Match reports whether a request (method, decoded path) matches one of rules that has no
+// check. A rule with a check never matches here: see MatchedChecks.
 func Match(rules []Rule, method, path string) bool {
 	for _, r := range rules {
-		if !methodIn(r.Methods, method) {
-			continue
+		if r.Check == "" && matchRule(r, method, path) {
+			return true
 		}
-		for _, p := range r.Paths {
-			if MatchPath(p, path) {
-				return true
-			}
+	}
+	return false
+}
+
+// MatchedChecks are the checks of the rules with one that the request matches, in rule order,
+// each once.
+func MatchedChecks(rules []Rule, method, path string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range rules {
+		if r.Check != "" && !seen[r.Check] && matchRule(r, method, path) {
+			seen[r.Check] = true
+			out = append(out, r.Check)
+		}
+	}
+	return out
+}
+
+func matchRule(r Rule, method, path string) bool {
+	if !methodIn(r.Methods, method) {
+		return false
+	}
+	for _, p := range r.Paths {
+		if MatchPath(p, path) {
+			return true
 		}
 	}
 	return false

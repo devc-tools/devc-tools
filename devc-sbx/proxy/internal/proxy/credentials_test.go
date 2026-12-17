@@ -68,6 +68,7 @@ func credPolicy(entries ...string) string {
 type upstreamReq struct {
 	host, method, path, query, auth, key string
 	headers                              http.Header
+	body                                 string
 }
 
 // credHarness is the proxy in front of a fake upstream standing in for every entry's host and
@@ -113,9 +114,10 @@ func newCredHarness(t *testing.T, pol string, creds map[string]string) *credHarn
 		if err != nil {
 			host = r.Host
 		}
+		b, _ := io.ReadAll(r.Body)
 		h.mu.Lock()
 		h.seen = append(h.seen, upstreamReq{host, r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"),
-			r.Header.Get("X-Registry-Token"), r.Header.Clone()})
+			r.Header.Get("X-Registry-Token"), r.Header.Clone(), string(b)})
 		h.mu.Unlock()
 		io.WriteString(w, `{}`)
 	})}
@@ -520,4 +522,80 @@ func TestCredentialReload(t *testing.T) {
 	if code, _ := h.do("GET", myURL, jiraAuth); code != 200 || h.last().auth != basic(jiraEmail+":ATATT3xROTATED") {
 		t.Errorf("rotated: %d %q", code, h.last().auth)
 	}
+}
+
+// TestCredentialJiraIssueEdit: issue.edit's REST edit passes its check with the body forwarded
+// byte for byte and the placeholder swapped; a refused one never reaches the upstream and its
+// reason is logged; without issue.edit it is refused before any check.
+func TestCredentialJiraIssueEdit(t *testing.T) {
+	edit := credEntry("jira", testJiraPH, "api.atlassian.com", `{"basic":"`+jiraEmail+`"}`,
+		`"catalog":"jira","params":{"cloudId":"`+jiraCloud+`"},"groups":["issue.read","issue.edit"]`)
+	h := newCredHarness(t, credPolicy(edit), allCreds())
+	issue := exJ + "rest/api/3/issue/"
+	send := func(u, body string, hdr map[string]string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPut, u, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", basic(jiraEmail+":"+testJiraPH))
+		req.Header.Set("Content-Type", "application/json")
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		resp, err := h.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+
+	body := `{ "fields": {"customfield_10042": "x", "labels": ["a"]},
+  "update": {"labels": [{"add": "b"}]} }`
+	if code, resp := send(issue+"ABC-12?notifyUsers=false&returnIssue=true", body, nil); code != 200 {
+		t.Fatalf("allowed edit: %d %q", code, resp)
+	}
+	got := h.last()
+	if got.body != body || got.auth != basic(jiraEmail+":"+realJira) || got.path != "/ex/jira/"+jiraCloud+"/rest/api/3/issue/ABC-12" {
+		t.Errorf("allowed edit upstream: %+v", got)
+	}
+
+	for _, tc := range []struct {
+		name, u, body string
+		hdr           map[string]string
+		code          int
+		msg           string
+	}{
+		{"archive", issue + "archive", `{"issueIdsOrKeys":["ABC-1"]}`, nil, 403, "not an issue key or id"},
+		{"comment through update", issue + "ABC-12", `{"update":{"comment":[{"remove":{"id":"1"}}]}}`, nil, 403, `"comment" is refused here`},
+		{"properties", issue + "ABC-12", `{"properties":[]}`, nil, 403, `only "fields" and "update" are allowed, not "properties"`},
+		{"override", issue + "ABC-12?overrideEditableFlag=true", `{}`, nil, 403, "overrideEditableFlag is refused"},
+		{"gzip", issue + "ABC-12", `{}`, map[string]string{"Content-Encoding": "gzip"}, 403, "an encoded body is refused"},
+		{"too large", issue + "ABC-12", `{"fields":{"x":"` + strings.Repeat("a", 1<<20) + `"}}`, nil, 413, "the body is over 1 MiB"},
+	} {
+		n := h.count()
+		code, resp := send(tc.u, tc.body, tc.hdr)
+		u, _ := url.Parse(tc.u)
+		want := "devc-sbx: services.jira: PUT " + u.Path + ": " + tc.msg
+		if code != tc.code || !strings.HasPrefix(serviceError(resp), want) {
+			t.Errorf("%s: %d %q, want %d %q", tc.name, code, resp, tc.code, want)
+		}
+		if h.count() != n {
+			t.Errorf("%s: reached the upstream", tc.name)
+		}
+	}
+	if !strings.Contains(h.logs.String(), `\"comment\" is refused here: use its own group`) {
+		t.Errorf("no refusal reason in the log:\n%s", h.logs.String())
+	}
+
+	// Without issue.edit: refused by path, as any other write.
+	h.setPolicy(credPolicy(jiraEntry))
+	n := h.count()
+	if code, resp := send(issue+"ABC-12", `{"fields":{}}`, nil); code != 403 ||
+		!strings.HasPrefix(serviceError(resp), "devc-sbx: services.jira: PUT /ex/jira/"+jiraCloud+"/rest/api/3/issue/ABC-12 is not allowed") || h.count() != n {
+		t.Errorf("without issue.edit: %d %q", code, resp)
+	}
+	h.checkLogs()
 }

@@ -138,6 +138,11 @@ names the method and path). `up` applies a changed `allow` to a running sandbox.
       …/rest/api/3/issue/<key>/worklog` with `{"timeSpentSeconds": 60}`
 - [ ] `worklog.edit`: the same, `PUT …/rest/api/3/issue/<key>/worklog/<id>`
 - [ ] `worklog.delete`: the same, `DELETE …/rest/api/3/issue/<key>/worklog/<id>`
+- [ ] `issue.edit`'s REST edit ([devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md)): `curl`
+      with the stand-in, `PUT …/rest/api/3/issue/<key>` with
+      `{"fields": {"<customfield_id>": …}}` returns 204 and the change is in the issue's
+      history; `{"update": {"comment": [{"add": {"body": …}}]}}` and `…/issue/archive` are
+      refused (403, the reason in the proxy log); without `issue.edit` the first is refused
 - [ ] `attachment.add`: `curl -F file=@x.txt -H 'X-Atlassian-Token: no-check'` to
       `…/rest/api/3/issue/<key>/attachments`
 - [ ] `attachment.delete`: `workitem attachment delete`

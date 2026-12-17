@@ -266,14 +266,15 @@ func catalogGroups(cat *catalog.Catalog, applied map[string]bool, values map[str
 	return out
 }
 
-// restRules: one rule per path, {param} segments filled where values has them.
+// restRules: one rule per path, {param} segments filled where values has them; a rule with a
+// check carries the check's line as its condition.
 func restRules(r pathmatch.Rule, values map[string]string) []*Rule {
 	out := make([]*Rule, 0, len(r.Paths))
 	for _, p := range r.Paths {
 		p = fillSome(p, values)
 		out = append(out, &Rule{
 			Kind: KindREST, Methods: append([]string{}, r.Methods...), Path: p,
-			Wildcard: strings.Contains(p, "*"),
+			Wildcard: strings.Contains(p, "*"), Condition: catalog.Checks[r.Check],
 		})
 	}
 	return out

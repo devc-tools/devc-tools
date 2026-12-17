@@ -5653,6 +5653,16 @@ Deno.test('policy SERVICE: every group, the applied ones marked, each with its r
         '      POST  /cli/{cloudId}/api/v1/jira/issue',
       ].join('\n'),
     );
+    assertStringIncludes(
+      text,
+      [
+        '    issue.edit  edit issues (summary, description, labels, any field) and assign them',
+        '      PUT  /cli/{cloudId}/api/v1/jira/issue',
+        '      PUT  /cli/{cloudId}/api/v1/jira/issue/assign',
+        '      PUT  /ex/jira/{cloudId}/rest/api/3/issue/*  (fields and update only; no comment, worklog,',
+        '           issuelinks or attachment; issue key or id)',
+      ].join('\n'),
+    );
     assertEquals(
       deps.lines.at(-1),
       '✓ = in services.jira.allow · changes apply at "devc-sbx up"',

@@ -2,7 +2,7 @@
 
 # Deferred checks
 
-Every `[~]` item, newest plan first: 325 in 93 plans. Run them, then tick
+Every `[~]` item, newest plan first: 326 in 94 plans. Run them, then tick
 `[x]` in the plan, or waive with `[-] … — waived: reason`.
 
 ### [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md) — 2026-12-17
@@ -10,6 +10,12 @@ Every `[~]` item, newest plan first: 325 in 93 plans. Run them, then tick
 How to run them: [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md#validation).
 
 - the user's own sandbox configs: find every config with an `egress` key at implementation
+
+### [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md) — 2026-12-17
+
+How to run them: [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md#validation).
+
+- Host check (in devc-sbx-host-tests.md; the user runs it): with
 
 ### [devc-sbx-access-file](archived/devc-sbx-access-file.md) — 2026-12-16
 

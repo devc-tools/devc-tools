@@ -155,7 +155,7 @@ where acli has none). Paths below drop the prefixes: `/cli/…` is `/cli/{cloudI
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `issue.read`        | `GET`, `HEAD`, `OPTIONS` on `/ex/**` and `/cli/**`; `POST /ex/…/jql/parse`, `/ex/…/search/jql`, `/ex/…/search/approximate-count`, `/ex/…/issue/bulkfetch`, `/cli/…/issue/search/jql`, `/cli/…/issue/search/approximate-count` |
 | `issue.create`      | `POST /cli/…/issue` (`create`, sub-tasks), `/cli/…/issue/bulk-create` (`create-bulk`), `/cli/…/issue/clone` (`clone`)                                                                                                         |
-| `issue.edit`        | `PUT /cli/…/issue` (`edit`), `/cli/…/issue/assign` (`assign`)                                                                                                                                                                 |
+| `issue.edit`        | `PUT /cli/…/issue` (`edit`), `/cli/…/issue/assign` (`assign`); REST `PUT /ex/…/issue/*`, checked (below)                                                                                                                      |
 | `issue.transition`  | `POST /cli/…/issue/transition`                                                                                                                                                                                                |
 | `issue.delete`      | `DELETE /cli/…/issue`                                                                                                                                                                                                         |
 | `issue.archive`     | `PUT /cli/…/issue/archive`, `/cli/…/issue/unarchive`                                                                                                                                                                          |
@@ -179,7 +179,12 @@ are shared paths told apart by method. Bulk is not a separate endpoint: acli sen
 changes; only `create-bulk` has its own path, in `issue.create`. `--jql` forms search first
 (`issue.read`). Reads sent as POST (acli's three search POSTs) are exact-path rules in
 `issue.read`, never a prefix. A group allows a kind of operation, not its content: `issue.edit`
-can blank a description (Jira's history keeps it). Comment edits and deletes cannot be limited
+can blank a description (Jira's history keeps it). Its REST edit (`PUT /ex/…/issue/<key>`, for
+custom fields, which acli cannot set) is the one rule with a `check`
+([devc-sbx-jira-rest-edit](../archived/devc-sbx-jira-rest-edit.md)): the proxy reads the body and passes
+only an issue key or id and a JSON object of `fields` and `update` that names no `comment`,
+`worklog`, `issuelinks` or `attachment`, so the group gains field edits and nothing Jira's
+history leaves out (no `properties`, `historyMetadata`, archive, or comment removal). Comment edits and deletes cannot be limited
 to the user's own comments by path; Jira's permissions decide.
 
 The groups are in `catalog/jira.json`; the policy names them with the cloud id as a param.

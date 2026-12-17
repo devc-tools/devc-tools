@@ -12,6 +12,10 @@
 // and their REST paths start /repos/{owner}/{repo}. In any catalog's paths, {n} and {name} stand
 // for one segment and a final {path} for the rest (the matcher's * and /**).
 //
+// A rule in a rule-list group (not github's, not a public rule) may name a "check": one of
+// Checks, a further judgement the proxy makes on a request the rule matches (its query, headers
+// and body). Without its check passing, such a rule allows nothing.
+//
 // Not a JSON Schema file: Load checks every catalog, and a test loads them all.
 package catalog
 
@@ -126,6 +130,20 @@ var RefMutations = map[string]bool{
 // CheckedRefMutations are the ref-changing mutations the proxy checks against the push rules.
 var CheckedRefMutations = map[string]bool{"mergePullRequest": true, "enablePullRequestAutoMerge": true}
 
+// Check names.
+const (
+	// CheckJiraIssueEdit: Jira's REST edit (PUT /rest/api/3/issue/<key>) on an issue key or id,
+	// its body only "fields" and "update", neither naming comment, worklog, issuelinks or
+	// attachment; no screen-security override. The proxy's policy package runs it.
+	CheckJiraIssueEdit = "jira-issue-edit"
+)
+
+// Checks are the checks a catalog rule may name, each with its one line for people (devc-sbx
+// policy prints it after the rule's path).
+var Checks = map[string]string{
+	CheckJiraIssueEdit: "fields and update only; no comment, worklog, issuelinks or attachment; issue key or id",
+}
+
 // builtinSegments map a catalog path's readable segments to the matcher's patterns.
 var builtinSegments = map[string]string{"{n}": "*", "{name}": "*", "{path}": "**"}
 
@@ -232,6 +250,11 @@ func Parse(name string, b []byte) (*Catalog, error) {
 	if c.Public, err = mapRules(r.Public, names); err != nil {
 		return nil, fmt.Errorf("catalog %s: public: %w", name, err)
 	}
+	for i, rule := range c.Public {
+		if rule.Check != "" {
+			return nil, fmt.Errorf("catalog %s: public: [%d]: a public rule has no check", name, i)
+		}
+	}
 	if len(r.Groups) == 0 {
 		return nil, fmt.Errorf("catalog %s: no groups", name)
 	}
@@ -317,6 +340,15 @@ func (c *Catalog) parseGroup(g string, b json.RawMessage, names map[string]bool)
 		if err != nil {
 			return err
 		}
+		for i, rule := range mapped {
+			switch {
+			case rule.Check == "":
+			case c.Name == GitHubCatalog:
+				return fmt.Errorf("[%d]: the github catalog's rules have no check", i)
+			case Checks[rule.Check] == "":
+				return fmt.Errorf("[%d]: the proxy has no check %q", i, rule.Check)
+			}
+		}
 		if c.Name == GitHubCatalog {
 			if err := c.checkGitHubRules(mapped, false); err != nil {
 				return err
@@ -335,6 +367,11 @@ func (c *Catalog) parseGroup(g string, b json.RawMessage, names map[string]bool)
 	mapped, err := mapRules(o.REST, names)
 	if err != nil {
 		return err
+	}
+	for i, rule := range mapped {
+		if rule.Check != "" {
+			return fmt.Errorf("rest[%d]: the github catalog's rules have no check", i)
+		}
 	}
 	if len(mapped) == 0 && o.GraphQL == nil {
 		return errors.New("has neither rest nor graphql")
@@ -412,7 +449,7 @@ func mapRules(rules []pathmatch.Rule, names map[string]bool) ([]pathmatch.Rule, 
 			}
 			paths[j] = strings.Join(segs, "/")
 		}
-		mapped := pathmatch.Rule{Methods: rule.Methods, Paths: paths}
+		mapped := pathmatch.Rule{Methods: rule.Methods, Paths: paths, Check: rule.Check}
 		if err := pathmatch.CheckRule(mapped, names); err != nil {
 			return nil, fmt.Errorf("[%d]: %w", i, err)
 		}
@@ -519,7 +556,7 @@ func fill(rules []pathmatch.Rule, values map[string]string) ([]pathmatch.Rule, e
 			}
 			paths[i] = f
 		}
-		out = append(out, pathmatch.Rule{Methods: r.Methods, Paths: paths})
+		out = append(out, pathmatch.Rule{Methods: r.Methods, Paths: paths, Check: r.Check})
 	}
 	return out, nil
 }

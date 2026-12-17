@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (117 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (118 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -114,7 +114,7 @@ mount, and no string mount).
 
 ## Deferred checks
 
-Items marked `[~]` — done for now, still outstanding: 325 in 93 plans.
+Items marked `[~]` — done for now, still outstanding: 326 in 94 plans.
 Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newest
 5 plans are listed item by item; all are in [DEFERRED.md](DEFERRED.md).
 
@@ -123,6 +123,12 @@ Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newes
 How to run them: [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md#validation).
 
 - the user's own sandbox configs: find every config with an `egress` key at implementation
+
+### [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md) — 2026-12-17
+
+How to run them: [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md#validation).
+
+- Host check (in devc-sbx-host-tests.md; the user runs it): with
 
 ### [devc-sbx-access-file](archived/devc-sbx-access-file.md) — 2026-12-16
 
@@ -143,14 +149,9 @@ How to run them: [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-
 - Release dry run (CI, deferrable): with the proxy unchanged since the last published
 - Host check (deferrable): after the first release with this plan, a sandbox started on
 
-### [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md) — 2026-12-16
-
-How to run them: [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md#validation).
-
-- Host check (deferrable): on a running sandbox, change the proxy (a local checkout:
-
 ### Older
 
+- [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md): 1 deferred (2026-12-16)
 - [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md): 5 deferred (2026-12-15)
 - [bridge-task-add](archived/bridge-task-add.md): 1 deferred (2026-12-12)
 - [devc-desktop-containers-column](archived/devc-desktop-containers-column.md): 2 deferred (2026-12-12)
@@ -160,12 +161,12 @@ How to run them: [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md#validatio
 - [devc-web-light-mode](archived/devc-web-light-mode.md): 4 deferred (2026-12-12)
 - [devc-web-push-arrow](archived/devc-web-push-arrow.md): 7 deferred (2026-12-12)
 - [devc-web-screenshots](archived/devc-web-screenshots.md): 4 deferred (2026-12-12)
-- [devc-sbx-json-surface](archived/devc-sbx-json-surface.md): 2 deferred (2026-12-11)
-- 78 older plans with 276 deferred: [DEFERRED.md](DEFERRED.md)
+- 79 older plans with 278 deferred: [DEFERRED.md](DEFERRED.md)
 
 ## Recently done
 
 - 2026-12-17 [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md) — `egress.allow` becomes `egress.public` and `egress.private`, so wildcard and portless entries can open VPN and LAN hosts
+- 2026-12-17 [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md) — `issue.edit` allows Jira's REST edit (custom fields), checked by the proxy
 - 2026-12-16 [devc-sbx-access-file](archived/devc-sbx-access-file.md) — agents read their current access from `/etc/devc-sbx/policy.txt`
 - 2026-12-16 [devc-sbx-config-env-values](archived/devc-sbx-config-env-values.md) — `${localEnv:NAME}` in every string value under `services`
 - 2026-12-16 [devc-sbx-install-pull](archived/devc-sbx-install-pull.md) — `install.sh` pulls the proxy image while installing, through a new `devc-sbx pull`
@@ -179,5 +180,4 @@ How to run them: [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md#validatio
 - 2026-12-12 [devc-desktop-inpage-host-tiles](archived/devc-desktop-inpage-host-tiles.md) — devc-desktop: host tiles drawn in devc web's page
 - 2026-12-12 [devc-web-git-changes](archived/devc-web-git-changes.md) — devc web: changes to commit
 - 2026-12-12 [devc-web-git-fetch](archived/devc-web-git-fetch.md) — devc web: Fetch
-- 2026-12-12 [devc-web-git-pull](archived/devc-web-git-pull.md) — devc web: fast-forward Pull, and a faded mark for commits not yet fetched
-- All 207 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 208 done plans: [archived/INDEX.md](archived/INDEX.md)

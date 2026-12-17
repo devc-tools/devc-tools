@@ -178,6 +178,27 @@ func TestJiraGroups(t *testing.T) {
 	}
 }
 
+// TestJiraRESTEdit: Jira's REST edit is issue.edit's, only through the jira-issue-edit check:
+// no group lets it through by path alone, and no other group has it checked.
+func TestJiraRESTEdit(t *testing.T) {
+	c := Get("jira")
+	p := "/ex/jira/" + cloud + "/rest/api/3/issue/DEV-12"
+	for _, g := range c.GroupNames() {
+		rules, err := c.Expand([]string{g}, map[string]string{"cloudId": cloud})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pathmatch.Match(rules, "PUT", p) {
+			t.Errorf("%s: PUT %s passes without a check", g, p)
+		}
+		checks := pathmatch.MatchedChecks(rules, "PUT", p)
+		want := map[bool]int{true: 1, false: 0}[g == "issue.edit"]
+		if len(checks) != want || want == 1 && checks[0] != CheckJiraIssueEdit {
+			t.Errorf("%s: checks %v", g, checks)
+		}
+	}
+}
+
 func TestCheckParams(t *testing.T) {
 	c := Get("jira")
 	for name, p := range map[string]map[string]string{
@@ -204,6 +225,8 @@ func TestParseRefuses(t *testing.T) {
 		"unanchored":       `{"params":{"x":"a"},"groups":{"a.b":[{"methods":["GET"],"paths":["/{x}"]}]}}`,
 		"bad method":       `{"groups":{"a.b":[{"methods":["get"],"paths":["/"]}]}}`,
 		"bad public":       `{"public":[{"methods":["GET"],"paths":["a"]}],"groups":{"a.b":[{"methods":["GET"],"paths":["/"]}]}}`,
+		"unknown check":    `{"groups":{"a.b":[{"methods":["PUT"],"paths":["/"],"check":"nope"}]}}`,
+		"public check":     `{"public":[{"methods":["GET"],"paths":["/"],"check":"jira-issue-edit"}],"groups":{"a.b":[{"methods":["GET"],"paths":["/"]}]}}`,
 	} {
 		if _, err := Parse("test", []byte(described(doc))); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -211,6 +234,18 @@ func TestParseRefuses(t *testing.T) {
 	}
 	if _, err := Parse("test", []byte(described(`{"params":{"x":"^[a-z]+$"},"groups":{"a.b":[{"methods":["*"],"paths":["/{x}/**"]}]}}`))); err != nil {
 		t.Error(err)
+	}
+	c, err := Parse("test", []byte(described(`{"groups":{"a.b":[{"methods":["PUT"],"paths":["/x/{n}"],"check":"jira-issue-edit"}]}}`)))
+	if err != nil || c.Groups["a.b"][0].Check != CheckJiraIssueEdit {
+		t.Errorf("a checked rule: %v", err)
+	}
+	for name, doc := range map[string]string{
+		"github list group":   `{"params":{"owner":"^a$","repo":"^b$"},"groups":{"a.b":[{"methods":["PUT"],"paths":["/repos/{owner}/{repo}"],"check":"jira-issue-edit"}]}}`,
+		"github object group": `{"params":{"owner":"^a$","repo":"^b$"},"groups":{"a.b":{"rest":[{"methods":["PUT"],"paths":["/repos/{owner}/{repo}"],"check":"jira-issue-edit"}]}}}`,
+	} {
+		if _, err := Parse(GitHubCatalog, []byte(described(doc))); err == nil || !strings.Contains(err.Error(), "no check") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

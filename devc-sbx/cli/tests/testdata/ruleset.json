@@ -1225,7 +1225,7 @@
         {
           "name": "issue.edit",
           "applied": false,
-          "description": "edit issues (summary, description, labels) and assign them",
+          "description": "edit issues (summary, description, labels, any field) and assign them",
           "rules": [
             {
               "kind": "rest",
@@ -1240,6 +1240,15 @@
                 "PUT"
               ],
               "path": "/cli/3f2a0000-0000-0000-0000-000000000000/api/v1/jira/issue/assign"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/ex/jira/3f2a0000-0000-0000-0000-000000000000/rest/api/3/issue/*",
+              "wildcard": true,
+              "condition": "fields and update only; no comment, worklog, issuelinks or attachment; issue key or id"
             }
           ]
         },

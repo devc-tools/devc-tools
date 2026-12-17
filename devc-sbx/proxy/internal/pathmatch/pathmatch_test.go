@@ -129,3 +129,32 @@ func TestFill(t *testing.T) {
 		t.Error("missing value filled")
 	}
 }
+
+// TestCheckedRules: a rule with a check never matches through Match; MatchedChecks lists the
+// checks of the matching ones, each once, in order. Only a catalog's rule may have one.
+func TestCheckedRules(t *testing.T) {
+	rules := []Rule{
+		{Methods: []string{"PUT"}, Paths: []string{"/a/*"}, Check: "one"},
+		{Methods: []string{"PUT"}, Paths: []string{"/a/x"}, Check: "two"},
+		{Methods: []string{"PUT"}, Paths: []string{"/a/*"}, Check: "one"},
+		{Methods: []string{"GET"}, Paths: []string{"/a/*"}},
+	}
+	if Match(rules, "PUT", "/a/x") {
+		t.Error("PUT /a/x matched without a check")
+	}
+	if !Match(rules, "GET", "/a/x") {
+		t.Error("GET /a/x did not match")
+	}
+	if got := MatchedChecks(rules, "PUT", "/a/x"); len(got) != 2 || got[0] != "one" || got[1] != "two" {
+		t.Errorf("checks: %v", got)
+	}
+	if got := MatchedChecks(rules, "GET", "/a/x"); got != nil {
+		t.Errorf("GET checks: %v", got)
+	}
+	if err := CheckRule(rules[0], nil); err == nil {
+		t.Error("a check on a rule without params accepted")
+	}
+	if err := CheckRule(rules[0], map[string]bool{}); err != nil {
+		t.Error(err)
+	}
+}

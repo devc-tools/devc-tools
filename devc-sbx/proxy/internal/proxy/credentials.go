@@ -1,10 +1,12 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -84,6 +86,14 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	access, why := c.Decide(r.Method, r.URL)
 	why = redact(why, phs)
+	if access == policy.AccessCheck {
+		code, reason := checkRequest(r, c)
+		if reason != "" {
+			refuseWith(code, redact(reason, phs))
+			return
+		}
+		access = policy.AccessAllow
+	}
 	switch {
 	case access == policy.AccessRefuse:
 		refuseWith(http.StatusForbidden, why)
@@ -109,6 +119,29 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.logLine(e)
 	s.credProxy.ServeHTTP(w, r)
+}
+
+// checkRequest runs the checks of the rules a request matched (policy.AccessCheck): it reads the
+// body (up to policy.MaxCheckBody+1 bytes) and, when the checks pass, puts the same bytes back to
+// be forwarded. The status and reason of a refusal, or "".
+func checkRequest(r *http.Request, c *policy.Credential) (int, string) {
+	var body []byte
+	if r.Body != nil {
+		var err error
+		body, err = io.ReadAll(io.LimitReader(r.Body, policy.MaxCheckBody+1))
+		r.Body.Close()
+		if err != nil {
+			return http.StatusBadRequest, "services." + c.Service + ": " + r.Method + " " + r.URL.Path + ": the body could not be read"
+		}
+	}
+	code, why := c.RunChecks(&policy.CheckRequest{Method: r.Method, URL: r.URL, Header: r.Header, Body: body})
+	if why != "" {
+		return code, why
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
+	r.TransferEncoding = nil
+	return 0, ""
 }
 
 // redact replaces each placeholder in s (a path for the log) with "<placeholder>".

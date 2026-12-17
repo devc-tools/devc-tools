@@ -183,7 +183,9 @@ The policy's `credentials` list holds one entry per service besides GitHub:
 - what it may do: `rules` (`[{"methods": [...], "paths": [...]}]`), or `catalog` with `params`
   and `groups`, expanded by the proxy from the catalog built into it
   ([catalog/](catalog/), e.g. `jira.json`: `issue.read`, with `{cloudId}` filled from `params`;
-  a catalog also has `public` rules, allowed without the credential).
+  a catalog also has `public` rules, allowed without the credential). A catalog group's rule
+  may name a `check` the proxy runs on top of method and path (below); a custom service's
+  `rules` have none.
 
 The host decides first which credential may be injected (`CredentialFor`): GitHub's token only
 on GitHub's hosts, an entry's only on its own hosts, nothing anywhere else.
@@ -201,6 +203,7 @@ On an entry's hosts (CONNECT to port 443, intercepted), in this order:
 | a path with `..`, `.` or empty segments, `%2F`, `%5C` or `\`, credential or not                                                | 403                        |
 | the entry's placeholder anywhere but its auth form (another header, a second value, another Basic user, the path or the query) | 403                        |
 | method and path matched by no group or rule, credential or not (catalog `public` aside)                                        | 403                        |
+| matched only by a rule with a `check`, the check failing (the body read up to 1 MiB; over it: 413)                             | 403 (413)                  |
 | matched only by a catalog `public` rule, with the placeholder                                                                  | 403; without it, forwarded |
 | allowed, the placeholder in its auth form, no real value                                                                       | 503                        |
 | allowed, the placeholder in its auth form                                                                                      | the real value injected    |
@@ -208,7 +211,14 @@ On an entry's hosts (CONNECT to port 443, intercepted), in this order:
 
 Basic is parsed with the scheme case-insensitive, the credential base64 (padded, else unpadded),
 split at the first `:` (no `:`: the whole value is the user); a value that does not decode is
-not the placeholder. Bodies are not looked at. Refusals are
+not the placeholder. Bodies are not looked at, except by a rule's `check`; one that passes
+forwards the body unchanged. The one check, `jira-issue-edit` (Jira's `issue.edit`, on `PUT
+/ex/jira/<cloudId>/rest/api/3/issue/<seg>`), refuses, in order: a `<seg>` that is not an issue
+key or id (`archive`, `unarchive`); `overrideScreenSecurity` or `overrideEditableFlag` in the
+query, or a query that does not parse; a `Content-Encoding` other than `identity`; a body over
+1 MiB (413); a body that is not one JSON object; a key twice (case folded) at the top level or in
+`fields` or `update`; a top-level key other than `fields` and `update`, or either not an object;
+`comment`, `worklog`, `issuelinks` or `attachment` (any case) in `fields` or `update`. Refusals are
 `{"message":"devc-sbx: <reason>"}` (JSON), e.g. `devc-sbx: services.jira: POST
 /ex/jira/<cloudId>/rest/api/3/issue is not allowed`. The upstream is dialed through the egress
 address check: an entry's host that resolves to a private address is refused unless an

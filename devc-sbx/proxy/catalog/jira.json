@@ -40,6 +40,11 @@
           "/cli/{cloudId}/api/v1/jira/issue",
           "/cli/{cloudId}/api/v1/jira/issue/assign"
         ]
+      },
+      {
+        "methods": ["PUT"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/{name}"],
+        "check": "jira-issue-edit"
       }
     ],
     "issue.transition": [
@@ -133,7 +138,7 @@
   "descriptions": {
     "issue.read": "view and search issues, comments, boards, filters, dashboards",
     "issue.create": "create issues and sub-tasks (also create-bulk, clone)",
-    "issue.edit": "edit issues (summary, description, labels) and assign them",
+    "issue.edit": "edit issues (summary, description, labels, any field) and assign them",
     "issue.transition": "move issues through their workflow (transition)",
     "issue.delete": "delete issues",
     "issue.archive": "archive and unarchive issues",

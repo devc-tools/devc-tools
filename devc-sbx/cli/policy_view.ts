@@ -196,7 +196,10 @@ function unfill(path: string, params: RulesetService['params']): string {
   return out;
 }
 
-/** `[left, right]` rows for a group's rules: `GET,HEAD  /path`, `QUERY  a  b  (cond)`. */
+/**
+ * `[left, right]` rows for a group's rules: `GET,HEAD  /path`, `PUT  /path  (check)`,
+ * `QUERY  a  b  (cond)`.
+ */
 function ruleRows(
   rules: RulesetRule[],
   pathOf: (p: string) => string,
@@ -204,7 +207,11 @@ function ruleRows(
   return rules.map((r): [string, string] => {
     if (r.kind === 'any') return ['*', 'every request'];
     if (r.kind === 'rest') {
-      return [r.methods!.join(','), pathOf(r.path!)];
+      const path = pathOf(r.path!);
+      return [
+        r.methods!.join(','),
+        r.condition ? `${path}  (${r.condition})` : path,
+      ];
     }
     const fields = r.fields!.join('  ');
     if (r.operation === 'mutation') {

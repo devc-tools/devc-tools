@@ -109,11 +109,14 @@ const (
 	AccessAllow
 	// AccessPublic: only the catalog's public rules allow it; never with the credential.
 	AccessPublic
+	// AccessCheck: only rules with a check match it; it is allowed (as AccessAllow) when
+	// RunChecks passes it, which needs its body.
+	AccessCheck
 )
 
 // Decide judges a request on one of the entry's hosts: the unsafe-path refusal first, then the
-// groups and rules, then the catalog's public rules. The reason (without ReasonPrefix) is set
-// for AccessRefuse.
+// groups and rules (those without a check, then those with one), then the catalog's public
+// rules. The reason (without ReasonPrefix) is set for AccessRefuse.
 func (c *Credential) Decide(method string, u *url.URL) (Access, string) {
 	if bad := pathmatch.UnsafePath(u); bad != "" {
 		return AccessRefuse, "services." + c.Service + ": a path with " + bad + " is refused"
@@ -121,6 +124,8 @@ func (c *Credential) Decide(method string, u *url.URL) (Access, string) {
 	switch {
 	case pathmatch.Match(c.allowed, method, u.Path):
 		return AccessAllow, ""
+	case len(pathmatch.MatchedChecks(c.allowed, method, u.Path)) > 0:
+		return AccessCheck, ""
 	case pathmatch.Match(c.public, method, u.Path):
 		return AccessPublic, ""
 	}
