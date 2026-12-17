@@ -102,7 +102,8 @@ this order.
   // ---- Sandbox ----
   "agents": ["claude"], // any of "claude", "copilot", "pi", "opencode"
   "egress": {
-    "allow": ["*"], // "*": any public host; a list without "*" is an allowlist
+    "public": ["*"], // "*": any public host; a list without "*" is an allowlist
+    "private": [], // VPN and local-network hosts, e.g. "*.corp.example", "host.docker.internal:5432"
     "deny": [] // always refused, e.g. "*.example.net", "metrics.example.org:443"
   },
   "git": { "name": "Your Name", "email": "you@example.com" }, // optional
@@ -205,7 +206,7 @@ this order.
     limit what the sandbox does there, so pair `*` with a narrow profile such as `readonly`
     and list the repos the agent should push to by name. A search across a whole organization
     (`org:acme`) still needs `search.read`; `acme/*` does not allow it.
-- **Repos not listed follow `egress`.** With `"*"` in `egress.allow`, public ones can be cloned
+- **Repos not listed follow `egress`.** With `"*"` in `egress.public`, public ones can be cloned
   and fetched without your token, like any public site (their archives on
   `codeload.github.com` already can be downloaded); with an allowlist they are refused. Private
   ones fail either way, and pushes to a repo not listed are always refused. `up` and `status`
@@ -228,25 +229,30 @@ this order.
   `"workflows": true` on a repo to allow such pushes.
 - **Refusals** reach the agent as git errors starting `devc-sbx:`, e.g.
   `! [remote rejected] main -> main (devc-sbx: main is the default branch of …)`.
-- **`egress`** is about every other website. `"allow": ["*"]` (the default) lets the sandbox
-  reach any public host (never with your GitHub token); a list without `"*"` is an allowlist:
-  only GitHub and the hosts listed. Entries in `"allow"` and `"deny"` are a host —
-  `"example.com"`, `"*.example.com"`, `"10.0.0.5"`, `"[fd00::5]"` — optionally with a port:
-  `"example.com:8443"`. No port means every port. `"*"` takes no port.
-  - **Your machine and local network are refused**, whatever `"allow"` says (`"*"` and `*.`
-    wildcards never match them): your Mac
+- **`egress`** is about every other website. An entry names hosts, not addresses, and whether a
+  name is public or private is known only when it resolves, so there are two lists: `"public"`
+  for hosts reached at public addresses and `"private"` for hosts on your VPN or local network.
+  Entries in `"public"`, `"private"` and `"deny"` are a host — `"example.com"`,
+  `"*.example.com"`, `"10.0.0.5"`, `"[fd00::5]"` — optionally with a port: `"example.com:8443"`.
+  No port means every port. A `*.` entry covers names under the domain, not the domain itself.
+  - **`"public"`:** `["*"]` (the default) lets the sandbox reach any public host (never with your
+    GitHub token); a list without `"*"` is an allowlist: only GitHub and the hosts listed. `"*"`
+    takes no port.
+  - **Your machine and local network are refused** unless `"private"` lists the host: your Mac
     or PC through Docker (`host.docker.internal`), the Docker networks and other containers, your
-    LAN (`10.x`, `172.16–31.x`, `192.168.x`, IPv6 local addresses), carrier-grade NAT and cloud
-    metadata (`169.254.169.254`). The check is on the address actually connected to, so a name
-    that resolves there (now or later) is refused too. The refusal says what to add, e.g.
-    `devc-sbx: host.docker.internal is the Docker host or this machine; add
-    "host.docker.internal:8000" to egress.allow to open it`.
-  - **Exceptions:** an `"allow"` entry with an exact host **and** a port, such as
-    `"host.docker.internal:5432"`, opens that one host and port (with or without `"*"`). Entries
-    with `*.` or without a port never open a private address.
+    LAN and VPN (`10.x`, `172.16–31.x`, `192.168.x`, IPv6 local addresses), carrier-grade NAT and
+    cloud metadata (`169.254.169.254`). The check is on the address actually connected to, so a
+    name that resolves there (now or later) is refused too, whatever `"public"` says. The refusal
+    says what to add, e.g. `devc-sbx: host.docker.internal is the Docker host or this machine; add
+    "host.docker.internal:8000" to egress.private to open it`.
+  - **`"private"`** opens what it lists, wildcards and port-less entries included:
+    `"*.corp.example"` opens every host under `corp.example` on every port,
+    `"host.docker.internal:5432"` one port of your computer. It never holds `"*"`. A host in
+    `"private"` passes an allowlist, but reaches only private addresses: if it resolves to a public
+    one, list it in `"public"` too (with `"*"` in `"public"` it is reached anyway).
   - **Never reachable**, whatever the settings: loopback (`localhost`, `127.x`, `::1`: inside the
     proxy's container that is the proxy itself), `0.0.0.0`, multicast and broadcast.
-  - **`"deny"`** refuses its entries whatever `"allow"` says, before anything else. It cannot
+  - **`"deny"`** refuses its entries whatever the other lists say, before anything else. It cannot
     name `github.com`, `api.github.com` or `uploads.github.com` (the repo rules govern those), or
     be `"*"`. Nor can it cover a configured service's hosts (`api.anthropic.com` with
     `services.claude`, `api.atlassian.com` and the site with `services.jira`, a custom service's
@@ -887,7 +893,7 @@ the files above, such as `claude/`, may be mounted.
 For nested containers, use
 [podman-as-docker](#example-docker-inside-the-sandbox-podman-as-docker) rather than the host's
 Docker socket; to reach a service on your computer, add `host.docker.internal:<port>` to
-`egress.allow`.
+`egress.private`.
 
 ### Risky settings: warned, not refused
 

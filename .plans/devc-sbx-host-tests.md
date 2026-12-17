@@ -315,3 +315,13 @@ server (`--live-yolo`, or an updated `devc`):
       and a new proxy container; a program running in a Herdr terminal is still running; in the
       sandbox, `git fetch` and `gh api user` work through the new proxy
 - [ ] `docker ps -a` after the swap: no `devc-sbx-<name>-proxy-next` left over
+
+## `egress.public` and `egress.private` ([devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md))
+
+- [ ] On the VPN, a sandbox with `"egress": { "public": ["*"], "private": ["*.<vpn domain>"] }`:
+      `curl` reaches one VPN host on two different ports; `devc-sbx status` shows
+      `this machine and local network: only *.<vpn domain>`
+- [ ] The same host without the `private` entry: refused with `add "<host>:<port>" to
+      egress.private to open it`
+- [ ] A config still holding `egress.allow`: `devc-sbx up` exits 2 with `egress.allow: renamed;
+      use "public", and "private" for hosts on your VPN or local network`

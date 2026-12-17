@@ -64,8 +64,8 @@
       ],
       "default": {
         "mode": "open",
-        "private": "deny",
-        "allow": [],
+        "public": [],
+        "private": [],
         "deny": []
       },
       "properties": {
@@ -75,16 +75,16 @@
             "allowlist"
           ]
         },
-        "private": {
-          "description": "\"deny\": tunnels and plain HTTP never reach this machine, the Docker host or the local network (private, link-local, CGNAT and the proxy's own subnets, decided on the address dialed), except for an exact host:port entry in allow. Loopback, unspecified, multicast and broadcast are refused either way.",
-          "enum": [
-            "deny",
-            "allow"
-          ],
-          "default": "deny"
+        "public": {
+          "description": "Hosts the sandbox may reach at public addresses. Under allowlist, only these (the GitHub hosts and the credentials entries' hosts always are); under open, any public host, so the list changes nothing. A public entry never opens a private address.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/egressEntry"
+          }
         },
-        "allow": {
-          "description": "Under allowlist, the hosts the sandbox may reach (the GitHub hosts and the credentials entries' hosts always are). An entry with an exact host and a port is also a private-address exception under private: deny.",
+        "private": {
+          "description": "Hosts the sandbox may reach at private addresses: this machine through Docker, the local network and VPNs (private, link-local, CGNAT and the proxy's own subnets, decided on the address dialed). Wildcards and port-less entries open every host and port they cover. Nothing else opens a private address; a private entry opens no public one under allowlist. Loopback, unspecified, multicast and broadcast are refused whatever the lists say.",
           "type": "array",
           "default": [],
           "items": {

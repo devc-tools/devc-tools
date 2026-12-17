@@ -59,7 +59,7 @@ function healthyRunner(): FakeRunner {
 
 const GLOBAL = JSON.stringify({
   git: { email: 'cfg@example.com' },
-  egress: { allow: ['*'] },
+  egress: { public: ['*'] },
   services: { github: { repos: { 'o/global': { push: [{ branch: '*' }] } } } },
 });
 
@@ -165,7 +165,7 @@ Deno.test('mergeConfigRaw: objects merge, arrays and scalars replace, a repo ent
   const base = {
     agents: ['claude'],
     git: { name: 'G', email: 'g@x' },
-    egress: { allow: ['a.com'], deny: ['b.com'] },
+    egress: { public: ['a.com'], deny: ['b.com'] },
     services: {
       github: {
         credential: { source: { command: ['gh', 'auth', 'token'] } },
@@ -180,7 +180,7 @@ Deno.test('mergeConfigRaw: objects merge, arrays and scalars replace, a repo ent
   const over = {
     agents: ['pi'],
     git: { email: 'h@x' },
-    egress: { allow: ['c.com'] },
+    egress: { public: ['c.com'] },
     services: {
       github: {
         credential: { source: { env: 'T' } },
@@ -192,7 +192,7 @@ Deno.test('mergeConfigRaw: objects merge, arrays and scalars replace, a repo ent
   assertEquals(mergeConfigRaw(base, over), {
     agents: ['pi'],
     git: { name: 'G', email: 'h@x' },
-    egress: { allow: ['c.com'], deny: ['b.com'] },
+    egress: { public: ['c.com'], deny: ['b.com'] },
     services: {
       github: {
         credential: { source: { env: 'T' } },

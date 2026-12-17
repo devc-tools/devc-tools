@@ -179,8 +179,8 @@ func credAuthState(r *http.Request, c *policy.Credential) authKind {
 
 // credentialDial dials a credentials entry's host for the upstream request: the host's egress
 // verdict (an entry's host passes an allowlist), then every address it resolves to classed as for
-// a tunnel (a name resolving to a private address is refused, unless an exact host:port entry
-// in egress.allow opens it), then the addresses dialed by IP.
+// a tunnel (a name resolving to a private address is refused, unless an egress.private entry
+// opens it), then the addresses dialed by IP.
 func (s *Server) credentialDial(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil {

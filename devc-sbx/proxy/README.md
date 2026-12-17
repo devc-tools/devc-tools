@@ -13,9 +13,8 @@ enters the sandbox.
 configures it.
 
 The policy keeps keys the user's config no longer has: the CLI writes `egress.mode` `"open"`
-when the config's `egress.allow` holds `"*"` (else `"allowlist"`, with `"*"` left out),
-`egress.private` always `"deny"`, and `read: true` for every listed repo. The proxy still reads
-`private: "allow"` and `read: false`; nothing writes them.
+when the config's `egress.public` holds `"*"` (else `"allowlist"`, with `"*"` left out), and
+`read: true` for every listed repo. The proxy still reads `read: false`; nothing writes it.
 
 ## Command line
 
@@ -57,43 +56,48 @@ devc-sbx-proxy version
 
 ## What it does
 
-| Host                                      | Handling                                                   |
-| ----------------------------------------- | ---------------------------------------------------------- |
-| `github.com`                              | intercepted (TLS from the proxy's CA); git rules below     |
-| `api.github.com`, `uploads.github.com`    | intercepted; the GitHub API groups below (403 JSON)        |
-| a `credentials` entry's `hosts`           | intercepted, admitted by an allowlist; credentials below   |
-| anything else, `egress.mode: "open"`      | CONNECT tunnel, not intercepted, no credential             |
-| anything else, `egress.mode: "allowlist"` | tunnel only for `egress.allow` and GitHub's download hosts |
-| anything in `egress.deny`                 | refused (403), in any mode                                 |
-| this machine and the local network        | refused (403) under `egress.private: "deny"` (default)     |
+| Host                                      | Handling                                                                      |
+| ----------------------------------------- | ----------------------------------------------------------------------------- |
+| `github.com`                              | intercepted (TLS from the proxy's CA); git rules below                        |
+| `api.github.com`, `uploads.github.com`    | intercepted; the GitHub API groups below (403 JSON)                           |
+| a `credentials` entry's `hosts`           | intercepted, admitted by an allowlist; credentials below                      |
+| anything else, `egress.mode: "open"`      | CONNECT tunnel, not intercepted, no credential                                |
+| anything else, `egress.mode: "allowlist"` | tunnel only for `egress.public`, `egress.private` and GitHub's download hosts |
+| anything in `egress.deny`                 | refused (403), in any mode                                                    |
+| this machine and the local network        | refused (403) unless an `egress.private` entry matches                        |
 
 Egress (tunnels and plain-HTTP forwarding; never the intercepted GitHub hosts) is decided in this
 order, for the request's host and port (the CONNECT port, or the URL's, default 80):
 
 1. An `egress.deny` entry matches → refused.
-2. `allowlist` mode and no `egress.allow` entry matches (GitHub's own and download hosts
-   excepted) → refused.
-3. `localhost` and `*.localhost` → refused, always. Under `private: "deny"` without an
-   **exception** (an `egress.allow` entry with an exact host and a port matching the request):
+2. `allowlist` mode and no `egress.public` or `egress.private` entry matches (GitHub's own,
+   download and credentials hosts excepted) → refused.
+3. `localhost` and `*.localhost` → refused, always. Without an `egress.private` entry matching:
    `docker.internal` and `*.docker.internal` (`host.docker.internal`, `gateway.docker.internal`)
    → refused, without resolving.
 4. The host is resolved and **every** address is classed before anything is dialed; one refused
    address refuses the request. Then the addresses are dialed by IP, so nothing re-resolves (a
    name that resolves, or re-resolves, to a refused address is refused: DNS rebinding cannot get
    round it). The dialer's control hook checks the socket's address once more.
-   - Always refused: loopback (`127/8`, `::1`), unspecified (`0/8`, `::`), multicast, broadcast.
-   - Private, refused under `private: "deny"` without an exception: `10/8`, `172.16/12`,
-     `192.168/16` (private network), `169.254/16` and `fe80::/10` (link-local, cloud metadata
-     included), `100.64/10` (carrier-grade NAT), `fc00::/7` (IPv6 unique local),
-     `64:ff9b:1::/48` (local NAT64), and every subnet of the proxy's own interfaces (Docker
-     network; re-read at most every 2 s, so the bridge joined after start counts).
+   - Always refused, whatever the lists say: loopback (`127/8`, `::1`), unspecified (`0/8`,
+     `::`), multicast, broadcast.
+   - Private, allowed only when an `egress.private` entry matches (exact or `*.suffix`, with or
+     without a port): `10/8`, `172.16/12`, `192.168/16` (private network), `169.254/16` and
+     `fe80::/10` (link-local, cloud metadata included), `100.64/10` (carrier-grade NAT),
+     `fc00::/7` (IPv6 unique local), `64:ff9b:1::/48` (local NAT64), and every subnet of the
+     proxy's own interfaces (Docker network; re-read at most every 2 s, so the bridge joined
+     after start counts).
+   - Public, allowed in `open` mode, when an `egress.public` entry matches, or for GitHub's,
+     download and credentials hosts. Under `allowlist`, a host matched only by an
+     `egress.private` entry is refused at a public address.
    - IPv4-mapped, IPv4-compatible and NAT64 (`64:ff9b::/96`) addresses are classed by their IPv4
      address.
 
-Refusals are 403 with `devc-sbx: <reason>`; a refusal at step 4 names the address
-(`db.test resolves to 10.1.2.3, a private network address; add "db.test:5432" to egress.allow
-to open it`), and its log line has an `ip` field. A dial that
-fails for any other reason is 502.
+Refusals are 403 with `devc-sbx: <reason>`; a refusal at step 4 names the address and the entry
+that would open it (`db.test resolves to 10.1.2.3, a private network address; add
+"db.test:5432" to egress.private to open it`; `x.test resolves to 93.184.216.34, a public
+address; add "x.test" to egress.public to open it`), and its log line has an `ip` field. A dial
+that fails for any other reason is 502.
 
 On github.com, the placeholder is recognized in `Authorization: Basic` (as user or password),
 `token …` and `Bearer …`:
@@ -207,8 +211,8 @@ split at the first `:` (no `:`: the whole value is the user); a value that does 
 not the placeholder. Bodies are not looked at. Refusals are
 `{"message":"devc-sbx: <reason>"}` (JSON), e.g. `devc-sbx: services.jira: POST
 /ex/jira/<cloudId>/rest/api/3/issue is not allowed`. The upstream is dialed through the egress
-address check: an entry's host that resolves to a private address is refused unless an exact
-`host:port` `egress.allow` entry opens it. On GitHub's hosts and plain HTTP every entry's
+address check: an entry's host that resolves to a private address is refused unless an
+`egress.private` entry opens it. On GitHub's hosts and plain HTTP every entry's
 placeholder is stripped from all headers; on tunnelled hosts nothing is seen.
 
 ### Push rules

@@ -41,7 +41,7 @@ function refuses(raw: unknown, key: string) {
 Deno.test('an empty config takes every default', () => {
   assertEquals(validateConfig({}), {
     agents: ['claude'],
-    egress: { allow: ['*'], deny: [] },
+    egress: { public: ['*'], private: [], deny: [] },
     git: {},
     herdr: 'prompt',
     image: DEFAULT_IMAGE,
@@ -102,7 +102,11 @@ Deno.test('keys of earlier layouts are plain unknown keys', () => {
   );
   assertEquals(
     msg({ egress: { private: 'deny' } }),
-    'config.jsonc: egress.private: unknown key',
+    'config.jsonc: egress.private: must be a list',
+  );
+  assertEquals(
+    msg({ egress: { allow: ['*'] } }),
+    'config.jsonc: egress.allow: renamed; use "public", and "private" for hosts on your VPN or local network',
   );
   assertEquals(
     msg({ services: { github: { repos: { 'o/r': { read: true } } } } }),
@@ -121,7 +125,7 @@ Deno.test('a full config is kept as written', () => {
     `{
       // comments and trailing commas are fine
       "agents": ["claude", "pi"],
-      "egress": { "allow": ["Registry.npmjs.org", "*.pypi.org"] },
+      "egress": { "public": ["Registry.npmjs.org", "*.pypi.org"], "private": ["*.Corp.example"] },
       "git": { "name": "A B", "email": "a@b.c" },
       "image": "ubuntu:24.04",
       "workspace": { "target": "host", "maxRepos": 20 },
@@ -152,7 +156,8 @@ Deno.test('a full config is kept as written', () => {
     source: { env: 'GH_SBX_TOKEN' },
   });
   assertEquals(c.egress, {
-    allow: ['registry.npmjs.org', '*.pypi.org'],
+    public: ['registry.npmjs.org', '*.pypi.org'],
+    private: ['*.corp.example'],
     deny: [],
   });
   assertEquals(c.agents, ['claude', 'pi']);
@@ -208,7 +213,8 @@ Deno.test('each config error names its key', () => {
     { services: { github: { repos: { 'o/r': { workflows: 'yes' } } } } },
     'services.github.repos."o/r".workflows',
   );
-  refuses({ egress: { allow: ['a b'] } }, 'egress.allow[0]');
+  refuses({ egress: { public: ['a b'] } }, 'egress.public[0]');
+  refuses({ egress: { private: ['a b'] } }, 'egress.private[0]');
   refuses({ agents: ['claude', 'claude'] }, 'agents');
   refuses({ agents: ['gpt'] }, 'agents[0]');
   refuses({ git: { name: 'a\nb' } }, 'git.name');
@@ -267,14 +273,14 @@ Deno.test('only the default profile resolves to a config path', () => {
 Deno.test('egress: "*", deny and host:port entries', () => {
   const c = validateConfig({
     egress: {
-      allow: [
-        '*',
+      public: ['*', '*.example.com:8443', 'a.b'],
+      private: [
         'Host.Docker.Internal:5432',
-        '*.example.com:8443',
+        '*.Corp.example',
         '10.0.0.5:8080',
         '[FD00:0::5]:8080',
         '[::ffff:10.0.0.1]',
-        'a.b',
+        'nas.example.org',
       ],
       deny: [
         '*.example.net',
@@ -285,14 +291,14 @@ Deno.test('egress: "*", deny and host:port entries', () => {
     },
   });
   assertEquals(c.egress, {
-    allow: [
-      '*',
+    public: ['*', '*.example.com:8443', 'a.b'],
+    private: [
       'host.docker.internal:5432',
-      '*.example.com:8443',
+      '*.corp.example',
       '10.0.0.5:8080',
       '[fd00::5]:8080',
       '[::ffff:a00:1]',
-      'a.b',
+      'nas.example.org',
     ],
     deny: [
       '*.example.net',
@@ -301,23 +307,34 @@ Deno.test('egress: "*", deny and host:port entries', () => {
       'gist.github.com',
     ],
   });
-  assertEquals(validateConfig({ egress: { allow: [] } }).egress.allow, []);
-  refuses({ egress: { allow: ['*', '*'] } }, 'egress.allow');
-  refuses({ egress: { deny: ['*'] } }, 'egress.deny[0]');
-  refuses({ egress: { allow: ['a.com', 'a.com:0'] } }, 'egress.allow[1]');
-  refuses({ egress: { allow: ['a.com:65536'] } }, 'egress.allow[0]');
-  refuses({ egress: { allow: ['a.com:080'] } }, 'egress.allow[0]');
-  refuses({ egress: { allow: ['*:443'] } }, 'egress.allow[0]');
+  assertEquals(validateConfig({ egress: { public: [] } }).egress.public, []);
+  assertEquals(validateConfig({}).egress.private, []);
+  refuses({ egress: { public: ['*', '*'] } }, 'egress.public');
+  refuses({ egress: { private: ['a.com', '*'] } }, 'egress.private[1]');
   assertStringIncludes(
     (assertThrows(() =>
-      validateConfig({ egress: { allow: ['*:443'] } })
+      validateConfig({ egress: { private: ['*'] } })
+    ) as Error)
+      .message,
+    '"*" is not allowed; list the hosts on your VPN or local network',
+  );
+  refuses({ egress: { private: 'a.com' } }, 'egress.private');
+  refuses({ egress: { allow: [] } }, 'egress.allow');
+  refuses({ egress: { deny: ['*'] } }, 'egress.deny[0]');
+  refuses({ egress: { public: ['a.com', 'a.com:0'] } }, 'egress.public[1]');
+  refuses({ egress: { public: ['a.com:65536'] } }, 'egress.public[0]');
+  refuses({ egress: { public: ['a.com:080'] } }, 'egress.public[0]');
+  refuses({ egress: { public: ['*:443'] } }, 'egress.public[0]');
+  assertStringIncludes(
+    (assertThrows(() =>
+      validateConfig({ egress: { public: ['*:443'] } })
     ) as Error)
       .message,
     'takes no port',
   );
-  refuses({ egress: { allow: ['10.0.0.0/8'] } }, 'egress.allow[0]');
-  refuses({ egress: { allow: ['[fd00::zz]'] } }, 'egress.allow[0]');
-  refuses({ egress: { allow: ['[1.2.3.4]'] } }, 'egress.allow[0]');
+  refuses({ egress: { public: ['10.0.0.0/8'] } }, 'egress.public[0]');
+  refuses({ egress: { public: ['[fd00::zz]'] } }, 'egress.public[0]');
+  refuses({ egress: { public: ['[1.2.3.4]'] } }, 'egress.public[0]');
   refuses({ egress: { deny: ['a.com', 'fd00::5'] } }, 'egress.deny[1]');
   refuses({ egress: { deny: ['GitHub.com'] } }, 'egress.deny[0]');
   refuses({ egress: { deny: ['api.github.com:443'] } }, 'egress.deny[0]');
@@ -325,7 +342,7 @@ Deno.test('egress: "*", deny and host:port entries', () => {
   refuses({ egress: { deny: 'a.com' } }, 'egress.deny');
   refuses({ egress: { block: [] } }, 'egress.block');
   const err = assertThrows(() =>
-    validateConfig({ egress: { allow: ['fd00::5:80'] } })
+    validateConfig({ egress: { public: ['fd00::5:80'] } })
   ) as Error;
   assertStringIncludes(err.message, 'in brackets');
 });
@@ -1241,7 +1258,7 @@ Deno.test('${localEnv:NAME}: every error row, exact', async () => {
     const outside: [unknown, string][] = [
       [{ image: '${localEnv:U}' }, 'image'],
       [{ workspace: { mode: '${localEnv:U}' } }, 'workspace.mode'],
-      [{ egress: { allow: ['a', '${localEnv:U}.com'] } }, 'egress.allow[1]'],
+      [{ egress: { public: ['a', '${localEnv:U}.com'] } }, 'egress.public[1]'],
       [
         githubRepos({}, { '${localEnv:U}': {} }),
         'services.github.profiles."${localEnv:U}"',

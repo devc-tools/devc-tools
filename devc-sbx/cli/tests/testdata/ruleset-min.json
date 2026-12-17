@@ -1471,16 +1471,14 @@
   ],
   "egress": {
     "any": false,
-    "hosts": [
-      "pypi.org",
+    "public": [
+      "pypi.org"
+    ],
+    "private": [
       "db.local:5432"
     ],
     "deny": [
       "evil.example"
-    ],
-    "private_exceptions": [
-      "db.local:5432"
     ]
-  },
-  "private": "refused"
+  }
 }

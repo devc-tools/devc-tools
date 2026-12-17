@@ -357,56 +357,62 @@ func TestNewGuardedPaths(t *testing.T) {
 
 func TestDecideEgress(t *testing.T) {
 	p, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{}},
-		"egress":{"mode":"allowlist","allow":["registry.npmjs.org","*.example.com","api.test:8443","10.0.0.5:5432","[fd00::5]:80"]}}`))
+		"egress":{"mode":"allowlist","public":["registry.npmjs.org","*.example.com"],"private":["api.test:8443","10.0.0.5:5432","[fd00::5]:80","*.corp.test"]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Egress.Private != PrivateDeny || len(p.Egress.Deny) != 0 {
-		t.Errorf("defaults: private %q, deny %v", p.Egress.Private, p.Egress.Deny)
+	if len(p.Egress.Deny) != 0 {
+		t.Errorf("defaults: deny %v", p.Egress.Deny)
 	}
 	for _, c := range []struct {
 		host      string
 		port      int
 		allowed   bool
+		publicOK  bool
 		privateOK bool
 	}{
-		{"registry.npmjs.org", 443, true, false},
-		{"npmjs.org", 443, false, false},
-		{"a.example.com", 443, true, false},
-		{"a.b.example.com", 8080, true, false},
-		{"example.com", 443, false, false},
-		{"badexample.com", 443, false, false},
-		{"objects.githubusercontent.com", 443, true, false},
-		{"codeload.github.com", 443, true, false},
-		{"raw.githubusercontent.com", 443, true, false},
-		{"evil.com", 443, false, false},
-		{"api.test", 8443, true, true},
-		{"api.test", 443, false, false},
-		{"10.0.0.5", 5432, true, true},
-		{"fd00::5", 80, true, true},
-		{"fd00:0::5", 80, true, true},
-		{"fd00::5", 81, false, false},
+		{"registry.npmjs.org", 443, true, true, false},
+		{"npmjs.org", 443, false, false, false},
+		{"a.example.com", 443, true, true, false},
+		{"a.b.example.com", 8080, true, true, false},
+		{"example.com", 443, false, false, false},
+		{"badexample.com", 443, false, false, false},
+		{"objects.githubusercontent.com", 443, true, true, false},
+		{"codeload.github.com", 443, true, true, false},
+		{"raw.githubusercontent.com", 443, true, true, false},
+		{"evil.com", 443, false, false, false},
+		{"api.test", 8443, true, false, true},
+		{"api.test", 443, false, false, false},
+		{"10.0.0.5", 5432, true, false, true},
+		{"fd00::5", 80, true, false, true},
+		{"fd00:0::5", 80, true, false, true},
+		{"fd00::5", 81, false, false, false},
+		{"db.corp.test", 5432, true, false, true},
+		{"a.b.corp.test", 22, true, false, true},
+		{"corp.test", 22, false, false, false},
 	} {
 		v := p.DecideEgress(c.host, c.port)
-		if v.Allowed != c.allowed || v.PrivateOK != c.privateOK {
-			t.Errorf("DecideEgress(%q, %d) = %+v, want allowed %v privateOK %v", c.host, c.port, v, c.allowed, c.privateOK)
+		if v.Allowed != c.allowed || v.Allowed && (v.PublicOK != c.publicOK || v.PrivateOK != c.privateOK) {
+			t.Errorf("DecideEgress(%q, %d) = %+v, want allowed %v publicOK %v privateOK %v", c.host, c.port, v, c.allowed, c.publicOK, c.privateOK)
 		}
 	}
 	for _, bad := range []string{
-		`{"mode":"open","private":"maybe"}`,
-		`{"mode":"open","allow":["a.com:0"]}`,
-		`{"mode":"open","allow":["a.com:65536"]}`,
-		`{"mode":"open","allow":["a.com:080"]}`,
-		`{"mode":"open","allow":["*:443"]}`,
-		`{"mode":"open","allow":["A.com"]}`,
-		`{"mode":"open","allow":["fd00::5"]}`,
-		`{"mode":"open","allow":["[fd00::zz]"]}`,
-		`{"mode":"open","allow":["[10.0.0.1]"]}`,
-		`{"mode":"open","allow":["10.0.0.0/8"]}`,
+		`{"mode":"open","private":"deny"}`,
+		`{"mode":"open","private":["*"]}`,
+		`{"mode":"open","allow":["a.com"]}`,
+		`{"mode":"open","public":["a.com:0"]}`,
+		`{"mode":"open","public":["a.com:65536"]}`,
+		`{"mode":"open","public":["a.com:080"]}`,
+		`{"mode":"open","public":["*:443"]}`,
+		`{"mode":"open","public":["A.com"]}`,
+		`{"mode":"open","public":["fd00::5"]}`,
+		`{"mode":"open","public":["[fd00::zz]"]}`,
+		`{"mode":"open","public":["[10.0.0.1]"]}`,
+		`{"mode":"open","public":["10.0.0.0/8"]}`,
 		`{"mode":"open","deny":["github.com"]}`,
 		`{"mode":"open","deny":["api.github.com:443"]}`,
 		`{"mode":"open","deny":["uploads.github.com"]}`,
-		`{"private":"deny"}`,
+		`{"public":[]}`,
 	} {
 		if _, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{}},"egress":` + bad + `}`)); err == nil {
 			t.Errorf("egress %s accepted", bad)

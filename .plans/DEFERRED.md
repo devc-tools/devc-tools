@@ -2,8 +2,14 @@
 
 # Deferred checks
 
-Every `[~]` item, newest plan first: 324 in 92 plans. Run them, then tick
+Every `[~]` item, newest plan first: 325 in 93 plans. Run them, then tick
 `[x]` in the plan, or waive with `[-] … — waived: reason`.
+
+### [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md) — 2026-12-17
+
+How to run them: [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md#validation).
+
+- the user's own sandbox configs: find every config with an `egress` key at implementation
 
 ### [devc-sbx-access-file](archived/devc-sbx-access-file.md) — 2026-12-16
 

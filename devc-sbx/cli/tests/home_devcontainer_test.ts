@@ -75,7 +75,7 @@ async function setup(
   await Deno.mkdir(`${home}/.config/devc-sbx`, { recursive: true });
   await Deno.writeTextFile(
     `${home}/.config/devc-sbx/config.jsonc`,
-    JSON.stringify({ egress: { allow: ['*'] } }),
+    JSON.stringify({ egress: { public: ['*'] } }),
   );
   const proj = `${t}/proj`;
   await Deno.mkdir(`${proj}/.devc-sbx`, { recursive: true });

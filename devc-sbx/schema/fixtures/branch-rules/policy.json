@@ -40,6 +40,6 @@
   },
   "egress": {
     "mode": "open",
-    "allow": []
+    "public": []
   }
 }

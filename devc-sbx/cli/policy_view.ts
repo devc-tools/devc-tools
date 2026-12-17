@@ -87,11 +87,10 @@ export interface Ruleset {
   services: RulesetService[];
   egress: {
     any: boolean;
-    hosts: string[];
+    public: string[];
+    private: string[];
     deny: string[];
-    private_exceptions: string[];
   };
-  private: 'refused' | 'allowed';
 }
 
 /** The pseudo-groups: rules that come with a service, not from its allow. */
@@ -492,20 +491,18 @@ function egressLines(rs: Ruleset): string[] {
     'egress',
     e.any
       ? 'any host, without a token'
-      : e.hosts.length === 0
+      : e.public.length === 0
       ? 'no other host'
-      : `${e.hosts.join(', ')} (without a token)`,
+      : `${e.public.join(', ')} (without a token)`,
   ]];
   if (e.deny.length > 0) rows.push(['denied', e.deny.join(', ')]);
   rows.push([
     'private',
-    rs.private === 'allowed'
-      ? 'allowed'
-      : e.private_exceptions.length === 0
+    e.private.length === 0
       ? 'refused (this machine and the local network)'
-      : `refused (this machine and the local network), except ${
-        e.private_exceptions.join(', ')
-      }`,
+      : `${
+        e.private.join(', ')
+      } (without a token); the rest of this machine and the local network refused`,
   ]);
   return columns(rows, '');
 }

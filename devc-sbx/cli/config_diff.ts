@@ -196,7 +196,7 @@ export function serviceBuildItems(
 export function liveChanges(applied: Applied, config: SandboxConfig): string[] {
   const was = applied.config;
   const out: string[] = [];
-  for (const k of ['allow', 'deny'] as const) {
+  for (const k of ['public', 'private', 'deny'] as const) {
     if (!same(was.egress[k], config.egress[k])) out.push(`egress.${k}`);
   }
   const gw = was.services.github;

@@ -73,28 +73,28 @@ Deno.test('the jira site joins an egress allowlist (acli reads the cloud id ther
   const gh = generatePlaceholder();
   const allowlist = resolvePolicy(
     validateConfig({
-      egress: { allow: ['registry.npmjs.org'] },
+      egress: { public: ['registry.npmjs.org'] },
       services: { jira: SERVICE },
     }),
     gh,
   );
-  assertEquals(allowlist.egress.allow, [
+  assertEquals(allowlist.egress.public, [
     'registry.npmjs.org',
     'yourcompany.atlassian.net',
   ]);
   const listed = resolvePolicy(
     validateConfig({
-      egress: { allow: ['yourcompany.atlassian.net'] },
+      egress: { public: ['yourcompany.atlassian.net'] },
       services: { jira: SERVICE },
     }),
     gh,
   );
-  assertEquals(listed.egress.allow, ['yourcompany.atlassian.net']);
+  assertEquals(listed.egress.public, ['yourcompany.atlassian.net']);
   const open = resolvePolicy(
     validateConfig({ services: { jira: SERVICE } }),
     gh,
   );
-  assertEquals(open.egress.allow, []);
+  assertEquals(open.egress.public, []);
 });
 
 Deno.test('the jira entry: the rules the schema cannot state are checked by hand', () => {

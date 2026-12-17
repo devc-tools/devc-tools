@@ -36,8 +36,6 @@ const (
 type Ruleset struct {
 	Services []*Service `json:"services"`
 	Egress   Egress     `json:"egress"`
-	// Private is what happens to this machine and the local network: "refused" or "allowed".
-	Private string `json:"private"`
 }
 
 // Service is one service's rules. GitHub fills Unlisted, Account, Repos and Checks; the others
@@ -117,10 +115,10 @@ type Check struct {
 // Egress is what the sandbox may reach besides the services, without a credential.
 type Egress struct {
 	// Any: every host (egress "*").
-	Any               bool     `json:"any"`
-	Hosts             []string `json:"hosts"`
-	Deny              []string `json:"deny"`
-	PrivateExceptions []string `json:"private_exceptions"`
+	Any     bool     `json:"any"`
+	Public  []string `json:"public"`
+	Private []string `json:"private"`
+	Deny    []string `json:"deny"`
 }
 
 // Build expands p. A catalog-backed entry without params (policy.Options.AllowMissingParams)
@@ -160,12 +158,8 @@ func Build(p *policy.Policy) *Ruleset {
 
 	eg := p.Egress
 	rs.Egress = Egress{
-		Any: eg.Mode == policy.EgressOpen, Hosts: nonNil(eg.Allow), Deny: nonNil(eg.Deny),
-		PrivateExceptions: eg.Exceptions(),
-	}
-	rs.Private = "refused"
-	if eg.Private == policy.PrivateAllow {
-		rs.Private = "allowed"
+		Any: eg.Mode == policy.EgressOpen, Public: nonNil(eg.Public), Private: nonNil(eg.Private),
+		Deny: nonNil(eg.Deny),
 	}
 	return rs
 }

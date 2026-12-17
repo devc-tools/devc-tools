@@ -8,8 +8,7 @@
   },
   "egress": {
     "mode": "allowlist",
-    "private": "deny",
-    "allow": [
+    "public": [
       "registry.npmjs.org"
     ],
     "deny": [

@@ -32,7 +32,7 @@ func TestCheckedDialerRefusesLoopback(t *testing.T) {
 	s.resolve = defaultResolve
 	s.netDial = s.checkedDialer().DialContext
 	_, port, _ := net.SplitHostPort(l.Addr().String())
-	v := testPolicy(t, `{"mode":"open","private":"allow"}`).DecideEgress("127.0.0.1", mustPort(t, port))
+	v := testPolicy(t, `{"mode":"open","private":["127.0.0.1"]}`).DecideEgress("127.0.0.1", mustPort(t, port))
 
 	// Below the first check: the Control hook alone refuses.
 	_, err = s.netDial(withVerdict(context.Background(), v), "tcp", l.Addr().String())

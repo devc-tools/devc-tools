@@ -31,7 +31,7 @@ Principles:
 ```jsonc
 {
   "agents": ["claude"],
-  "egress": { "allow": ["*"], "deny": [] },
+  "egress": { "public": ["*"], "private": [], "deny": [] },
   "git": { "name": "Your Name", "email": "you@example.com" },
   "herdr": "prompt",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
@@ -248,7 +248,7 @@ credential, where a service has more than one, is detected from the value (see `
   wins; any other line is exit 2 `<file>:<line>: not NAME=value`. A mount of the global `.env`
   or `.env.local` is refused, as `config.jsonc` is; the home's are under the hidden `.devc-sbx/`.
 - **Repos not listed** (no setting; cut 2026-12-07): follow `egress`. With `"*"` in
-  `egress.allow`, public ones can be cloned and fetched without your credential, as any public
+  `egress.public`, public ones can be cloned and fetched without your credential, as any public
   site can be reached (their archives on `codeload.github.com` already can); with an allowlist,
   they are refused. Private ones fail either way, and pushes to them are always refused.
 
@@ -298,7 +298,7 @@ Any name other than a built-in's, e.g. `services.sentry`:
 - `credential`: `source` and `target`, both as above.
 - `hosts`: required. Exact lower-case names, port 443, no wildcards; never a host a built-in or
   another service intercepts, never covered by `egress.deny`; refused when it resolves to a
-  private address, unless an exact `host:443` entry in `egress.allow` opens it (as for any host).
+  private address, unless an `egress.private` entry opens it (as for any host).
 - `allow`: rules `{ "methods": [...], "paths": [...] }`; a request passes when one rule matches
   its method and one of its paths. Default none: no access. `methods` are upper-case names or
   `["*"]`. In `paths`, `*` is one non-empty segment and a trailing `/**` is that path and

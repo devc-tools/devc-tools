@@ -203,8 +203,7 @@ function ruleset(): Ruleset {
       ],
       checks: [],
     }],
-    egress: { any: true, hosts: [], deny: [], private_exceptions: [] },
-    private: 'refused',
+    egress: { any: true, public: [], private: [], deny: [] },
   };
 }
 

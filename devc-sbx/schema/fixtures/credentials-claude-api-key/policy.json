@@ -6,8 +6,7 @@
   },
   "egress": {
     "mode": "open",
-    "private": "deny",
-    "allow": [],
+    "public": [],
     "deny": []
   },
   "credentials": [

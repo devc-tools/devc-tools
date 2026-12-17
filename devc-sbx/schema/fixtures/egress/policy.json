@@ -6,15 +6,19 @@
   },
   "egress": {
     "mode": "open",
-    "private": "deny",
-    "allow": [
+    "public": [
+      "app.example.org"
+    ],
+    "private": [
       "host.docker.internal:5432",
       "loop.example.org:80",
       "[::1]:80",
       "10.0.0.5:8080",
       "db.corp.example:5432",
-      "*.example.com:8443",
-      "nas.example.org"
+      "*.example.com",
+      "nas.example.org",
+      "localhost:80",
+      "127.0.0.1"
     ],
     "deny": [
       "db.corp.example",

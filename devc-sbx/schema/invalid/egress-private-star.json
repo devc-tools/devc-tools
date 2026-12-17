@@ -6,10 +6,6 @@
   },
   "egress": {
     "mode": "open",
-    "private": "allow",
-    "allow": [
-      "loop.example.org:80"
-    ],
-    "deny": []
+    "private": ["*"]
   }
 }

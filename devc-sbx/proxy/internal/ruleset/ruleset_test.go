@@ -80,8 +80,8 @@ func TestServicesAndOrder(t *testing.T) {
 	if sentry.Groups[0].Name != OwnRules || sentry.Groups[0].Rules[0].Path != "/api/0/projects/acme/**" || !sentry.Groups[0].Rules[0].Wildcard {
 		t.Errorf("sentry: %+v", sentry.Groups[0].Rules[0])
 	}
-	if !reflect.DeepEqual(rs.Egress, Egress{Hosts: []string{"pypi.org", "db.local:5432"}, Deny: []string{"evil.example"}, PrivateExceptions: []string{"db.local:5432"}}) || rs.Private != "refused" {
-		t.Errorf("egress %+v, private %s", rs.Egress, rs.Private)
+	if !reflect.DeepEqual(rs.Egress, Egress{Public: []string{"pypi.org"}, Private: []string{"db.local:5432"}, Deny: []string{"evil.example"}}) {
+		t.Errorf("egress %+v", rs.Egress)
 	}
 }
 

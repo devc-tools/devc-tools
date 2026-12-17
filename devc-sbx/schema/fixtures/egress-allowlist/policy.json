@@ -6,11 +6,14 @@
   },
   "egress": {
     "mode": "allowlist",
-    "private": "deny",
-    "allow": [
+    "public": [
       "registry.npmjs.org",
-      "host.docker.internal:5432",
       "*.pkg.example:8443"
+    ],
+    "private": [
+      "host.docker.internal",
+      "x.example.com",
+      "*.vpn.example:8123"
     ],
     "deny": []
   }

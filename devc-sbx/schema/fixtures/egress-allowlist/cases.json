@@ -21,36 +21,58 @@
     "want": "allow"
   },
   {
-    "name": "a port-less entry opens no private address",
+    "name": "a public entry opens no private address",
     "host": "registry.npmjs.org",
     "port": 443,
     "ip": "10.0.0.1",
     "want": "refuse",
-    "reason_prefix": "devc-sbx: registry.npmjs.org resolves to 10.0.0.1, a private network address; add \"registry.npmjs.org:443\" to egress.allow to open it (only an exact \"host:port\" entry opens a private address)"
+    "reason_prefix": "devc-sbx: registry.npmjs.org resolves to 10.0.0.1, a private network address; add \"registry.npmjs.org:443\" to egress.private to open it"
   },
   {
-    "name": "the private exception",
+    "name": "a port-less private entry opens host.docker.internal on any port",
     "host": "host.docker.internal",
-    "port": 5432,
+    "port": 5433,
     "ip": "192.168.65.254",
     "want": "allow"
   },
   {
-    "name": "the exception's host on another port is not listed",
-    "host": "host.docker.internal",
-    "port": 5433,
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: host.docker.internal is not in the sandbox's egress allowlist"
+    "name": "a private entry, private address",
+    "host": "x.example.com",
+    "port": 8443,
+    "ip": "10.9.9.9",
+    "want": "allow"
   },
   {
-    "name": "wildcard with port, other port",
+    "name": "a private entry reaches no public address under an allowlist",
+    "host": "x.example.com",
+    "port": 443,
+    "ip": "93.184.216.34",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: x.example.com resolves to 93.184.216.34, a public address; add \"x.example.com\" to egress.public to open it"
+  },
+  {
+    "name": "private wildcard with port, its port",
+    "host": "a.vpn.example",
+    "port": 8123,
+    "ip": "10.1.1.1",
+    "want": "allow"
+  },
+  {
+    "name": "private wildcard with port, other port",
+    "host": "a.vpn.example",
+    "port": 8124,
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: a.vpn.example is not in the sandbox's egress allowlist"
+  },
+  {
+    "name": "public wildcard with port, other port",
     "host": "a.pkg.example",
     "port": 443,
     "want": "refuse",
     "reason_prefix": "devc-sbx: a.pkg.example is not in the sandbox's egress allowlist"
   },
   {
-    "name": "wildcard with port, its port",
+    "name": "public wildcard with port, its port",
     "host": "a.pkg.example",
     "port": 8443,
     "ip": "93.184.216.34",

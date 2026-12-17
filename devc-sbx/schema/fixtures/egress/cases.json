@@ -11,7 +11,7 @@
     "host": "host.docker.internal",
     "port": 5433,
     "want": "refuse",
-    "reason_prefix": "devc-sbx: host.docker.internal is the Docker host or this machine; add \"host.docker.internal:5433\" to egress.allow to open it"
+    "reason_prefix": "devc-sbx: host.docker.internal is the Docker host or this machine; add \"host.docker.internal:5433\" to egress.private to open it"
   },
   {
     "name": "gateway.docker.internal refused by name",
@@ -28,104 +28,127 @@
     "reason_prefix": "devc-sbx: localhost is this machine (a loopback name), which is never allowed"
   },
   {
-    "name": "exception opens host.docker.internal:5432",
+    "name": "a private entry for localhost opens nothing",
+    "host": "localhost",
+    "port": 80,
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: localhost is this machine (a loopback name), which is never allowed"
+  },
+  {
+    "name": "a private entry for 127.0.0.1 opens nothing",
+    "host": "127.0.0.1",
+    "port": 80,
+    "ip": "127.0.0.1",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: 127.0.0.1 is a loopback address, which is never allowed"
+  },
+  {
+    "name": "private entry opens host.docker.internal:5432",
     "host": "host.docker.internal",
     "port": 5432,
     "ip": "192.168.65.254",
     "want": "allow"
   },
   {
-    "name": "exception is per port",
+    "name": "a private entry with a port is per port",
     "host": "host.docker.internal",
-    "port": 5433,
+    "port": 9000,
     "want": "refuse",
-    "reason_prefix": "devc-sbx: host.docker.internal is the Docker host"
+    "reason_prefix": "devc-sbx: host.docker.internal is the Docker host or this machine; add \"host.docker.internal:9000\" to egress.private to open it"
   },
   {
     "name": "name resolving to 10.1.2.3 refused",
+    "host": "other.example.org",
+    "port": 443,
+    "ip": "10.1.2.3",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: other.example.org resolves to 10.1.2.3, a private network address; add \"other.example.org:443\" to egress.private to open it"
+  },
+  {
+    "name": "name resolving to 172.17.0.1 refused",
+    "host": "other.example.org",
+    "port": 443,
+    "ip": "172.17.0.1",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: other.example.org resolves to 172.17.0.1, a private network address; add \"other.example.org:443\" to egress.private to open it"
+  },
+  {
+    "name": "name resolving to 192.168.65.254 refused",
+    "host": "other.example.org",
+    "port": 443,
+    "ip": "192.168.65.254",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: other.example.org resolves to 192.168.65.254, a private network address; add \"other.example.org:443\" to egress.private to open it"
+  },
+  {
+    "name": "name resolving to 169.254.169.254 refused",
+    "host": "other.example.org",
+    "port": 443,
+    "ip": "169.254.169.254",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: other.example.org resolves to 169.254.169.254, a link-local address; add \"other.example.org:443\" to egress.private to open it"
+  },
+  {
+    "name": "name resolving to 100.64.0.1 refused",
+    "host": "other.example.org",
+    "port": 443,
+    "ip": "100.64.0.1",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: other.example.org resolves to 100.64.0.1, a carrier-grade NAT address; add \"other.example.org:443\" to egress.private to open it"
+  },
+  {
+    "name": "name resolving to fd00::1 refused",
+    "host": "other.example.org",
+    "port": 443,
+    "ip": "fd00::1",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: other.example.org resolves to fd00::1, an IPv6 unique local address; add \"other.example.org:443\" to egress.private to open it"
+  },
+  {
+    "name": "name resolving to fe80::1 refused",
+    "host": "other.example.org",
+    "port": 443,
+    "ip": "fe80::1",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: other.example.org resolves to fe80::1, a link-local address; add \"other.example.org:443\" to egress.private to open it"
+  },
+  {
+    "name": "name resolving to ::ffff:10.0.0.1 refused",
+    "host": "other.example.org",
+    "port": 443,
+    "ip": "::ffff:10.0.0.1",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: other.example.org resolves to ::ffff:10.0.0.1, a private network address; add \"other.example.org:443\" to egress.private to open it"
+  },
+  {
+    "name": "name resolving to 64:ff9b::a00:1 refused",
+    "host": "other.example.org",
+    "port": 443,
+    "ip": "64:ff9b::a00:1",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: other.example.org resolves to 64:ff9b::a00:1, a private network address; add \"other.example.org:443\" to egress.private to open it"
+  },
+  {
+    "name": "a public entry opens no private address",
     "host": "app.example.org",
     "port": 443,
     "ip": "10.1.2.3",
     "want": "refuse",
-    "reason_prefix": "devc-sbx: app.example.org resolves to 10.1.2.3, a private network address; add \"app.example.org:443\" to egress.allow to open it"
-  },
-  {
-    "name": "name resolving to 172.17.0.1 refused",
-    "host": "app.example.org",
-    "port": 443,
-    "ip": "172.17.0.1",
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: app.example.org resolves to 172.17.0.1, a private network address; add \"app.example.org:443\" to egress.allow to open it"
-  },
-  {
-    "name": "name resolving to 192.168.65.254 refused",
-    "host": "app.example.org",
-    "port": 443,
-    "ip": "192.168.65.254",
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: app.example.org resolves to 192.168.65.254, a private network address; add \"app.example.org:443\" to egress.allow to open it"
-  },
-  {
-    "name": "name resolving to 169.254.169.254 refused",
-    "host": "app.example.org",
-    "port": 443,
-    "ip": "169.254.169.254",
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: app.example.org resolves to 169.254.169.254, a link-local address; add \"app.example.org:443\" to egress.allow to open it"
-  },
-  {
-    "name": "name resolving to 100.64.0.1 refused",
-    "host": "app.example.org",
-    "port": 443,
-    "ip": "100.64.0.1",
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: app.example.org resolves to 100.64.0.1, a carrier-grade NAT address; add \"app.example.org:443\" to egress.allow to open it"
-  },
-  {
-    "name": "name resolving to fd00::1 refused",
-    "host": "app.example.org",
-    "port": 443,
-    "ip": "fd00::1",
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: app.example.org resolves to fd00::1, an IPv6 unique local address; add \"app.example.org:443\" to egress.allow to open it"
-  },
-  {
-    "name": "name resolving to fe80::1 refused",
-    "host": "app.example.org",
-    "port": 443,
-    "ip": "fe80::1",
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: app.example.org resolves to fe80::1, a link-local address; add \"app.example.org:443\" to egress.allow to open it"
-  },
-  {
-    "name": "name resolving to ::ffff:10.0.0.1 refused",
-    "host": "app.example.org",
-    "port": 443,
-    "ip": "::ffff:10.0.0.1",
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: app.example.org resolves to ::ffff:10.0.0.1, a private network address; add \"app.example.org:443\" to egress.allow to open it"
-  },
-  {
-    "name": "name resolving to 64:ff9b::a00:1 refused",
-    "host": "app.example.org",
-    "port": 443,
-    "ip": "64:ff9b::a00:1",
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: app.example.org resolves to 64:ff9b::a00:1, a private network address; add \"app.example.org:443\" to egress.allow to open it"
+    "reason_prefix": "devc-sbx: app.example.org resolves to 10.1.2.3, a private network address; add \"app.example.org:443\" to egress.private to open it"
   },
   {
     "name": "attached subnet is a Docker network",
-    "host": "app.example.org",
+    "host": "other.example.org",
     "port": 443,
     "ip": "172.30.0.9",
     "attached": [
       "172.30.0.0/16"
     ],
     "want": "refuse",
-    "reason_prefix": "devc-sbx: app.example.org resolves to 172.30.0.9, a Docker network address"
+    "reason_prefix": "devc-sbx: other.example.org resolves to 172.30.0.9, a Docker network address"
   },
   {
-    "name": "loopback refused even with an exception",
+    "name": "loopback refused even with a private entry",
     "host": "loop.example.org",
     "port": 80,
     "ip": "127.0.0.1",
@@ -133,7 +156,7 @@
     "reason_prefix": "devc-sbx: loop.example.org resolves to 127.0.0.1, a loopback address, which is never allowed"
   },
   {
-    "name": "IPv6 loopback exception opens nothing",
+    "name": "IPv6 loopback private entry opens nothing",
     "host": "::1",
     "port": 80,
     "ip": "::1",
@@ -141,22 +164,22 @@
     "reason_prefix": "devc-sbx: ::1 is a loopback address, which is never allowed"
   },
   {
-    "name": "an IP literal exception",
+    "name": "an IP literal private entry",
     "host": "10.0.0.5",
     "port": 8080,
     "ip": "10.0.0.5",
     "want": "allow"
   },
   {
-    "name": "an IP literal without exception",
+    "name": "an IP literal on another port",
     "host": "10.0.0.5",
     "port": 8081,
     "ip": "10.0.0.5",
     "want": "refuse",
-    "reason_prefix": "devc-sbx: 10.0.0.5 is a private network address; add \"10.0.0.5:8081\" to egress.allow to open it"
+    "reason_prefix": "devc-sbx: 10.0.0.5 is a private network address; add \"10.0.0.5:8081\" to egress.private to open it"
   },
   {
-    "name": "deny beats allow",
+    "name": "deny beats private",
     "host": "db.corp.example",
     "port": 5432,
     "want": "refuse",
@@ -184,33 +207,39 @@
     "reason_prefix": "devc-sbx: a.example.net is in egress.deny"
   },
   {
-    "name": "*.suffix:port matches its port, public",
+    "name": "private wildcard opens a private address on any port",
     "host": "x.example.com",
     "port": 8443,
+    "ip": "10.9.9.9",
+    "want": "allow"
+  },
+  {
+    "name": "private wildcard, deeper name",
+    "host": "a.b.example.com",
+    "port": 22,
+    "ip": "192.168.1.20",
+    "want": "allow"
+  },
+  {
+    "name": "private wildcard does not cover the bare domain",
+    "host": "example.com",
+    "port": 443,
+    "ip": "10.9.9.9",
+    "want": "refuse",
+    "reason_prefix": "devc-sbx: example.com resolves to 10.9.9.9, a private network address; add \"example.com:443\" to egress.private to open it"
+  },
+  {
+    "name": "a name in a private entry still reaches public addresses in open mode",
+    "host": "x.example.com",
+    "port": 443,
     "ip": "93.184.216.36",
     "want": "allow"
   },
   {
-    "name": "*.suffix:port is not an exception",
-    "host": "x.example.com",
-    "port": 8443,
-    "ip": "10.9.9.9",
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: x.example.com resolves to 10.9.9.9, a private network address; add \"x.example.com:8443\" to egress.allow to open it (only an exact \"host:port\" entry opens a private address)"
-  },
-  {
-    "name": "the exception does not cover another port",
-    "host": "host.docker.internal",
-    "port": 9000,
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: host.docker.internal is the Docker host or this machine; add \"host.docker.internal:9000\" to egress.allow to open it"
-  },
-  {
-    "name": "a port-less entry is not an exception (at dial)",
+    "name": "a port-less private entry opens every port",
     "host": "nas.example.org",
     "port": 445,
     "ip": "192.168.1.10",
-    "want": "refuse",
-    "reason_prefix": "devc-sbx: nas.example.org resolves to 192.168.1.10, a private network address; add \"nas.example.org:445\" to egress.allow to open it (only an exact \"host:port\" entry opens a private address)"
+    "want": "allow"
   }
 ]

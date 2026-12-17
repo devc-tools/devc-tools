@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (114 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (117 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -114,9 +114,15 @@ mount, and no string mount).
 
 ## Deferred checks
 
-Items marked `[~]` — done for now, still outstanding: 324 in 92 plans.
+Items marked `[~]` — done for now, still outstanding: 325 in 93 plans.
 Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newest
 5 plans are listed item by item; all are in [DEFERRED.md](DEFERRED.md).
+
+### [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md) — 2026-12-17
+
+How to run them: [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md#validation).
+
+- the user's own sandbox configs: find every config with an `egress` key at implementation
 
 ### [devc-sbx-access-file](archived/devc-sbx-access-file.md) — 2026-12-16
 
@@ -143,18 +149,9 @@ How to run them: [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md#validatio
 
 - Host check (deferrable): on a running sandbox, change the proxy (a local checkout:
 
-### [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — 2026-12-15
-
-How to run them: [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md#validation).
-
-- A home with `.devcontainer/devc.jsonc` setting `initializeCommand: ".devcontainer/init.sh"`,
-- In the sandbox: `/sbx-home` is read-only (`touch` fails), shows an edit made on the host
-- Opening the home folder in VS Code: no "Reopen in Container" offer
-- An old home: the move message, then `up` works; a sandbox built before this plan shows
-- devc web: a sandbox from a home still shows as a sandbox (not as a devcontainer of the
-
 ### Older
 
+- [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md): 5 deferred (2026-12-15)
 - [bridge-task-add](archived/bridge-task-add.md): 1 deferred (2026-12-12)
 - [devc-desktop-containers-column](archived/devc-desktop-containers-column.md): 2 deferred (2026-12-12)
 - [devc-desktop-host-actions](archived/devc-desktop-host-actions.md): 4 deferred (2026-12-12)
@@ -164,11 +161,11 @@ How to run them: [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontaine
 - [devc-web-push-arrow](archived/devc-web-push-arrow.md): 7 deferred (2026-12-12)
 - [devc-web-screenshots](archived/devc-web-screenshots.md): 4 deferred (2026-12-12)
 - [devc-sbx-json-surface](archived/devc-sbx-json-surface.md): 2 deferred (2026-12-11)
-- [devc-sbx-install](archived/devc-sbx-install.md): 4 deferred (2026-12-10)
-- 77 older plans with 272 deferred: [DEFERRED.md](DEFERRED.md)
+- 78 older plans with 276 deferred: [DEFERRED.md](DEFERRED.md)
 
 ## Recently done
 
+- 2026-12-17 [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md) — `egress.allow` becomes `egress.public` and `egress.private`, so wildcard and portless entries can open VPN and LAN hosts
 - 2026-12-16 [devc-sbx-access-file](archived/devc-sbx-access-file.md) — agents read their current access from `/etc/devc-sbx/policy.txt`
 - 2026-12-16 [devc-sbx-config-env-values](archived/devc-sbx-config-env-values.md) — `${localEnv:NAME}` in every string value under `services`
 - 2026-12-16 [devc-sbx-install-pull](archived/devc-sbx-install-pull.md) — `install.sh` pulls the proxy image while installing, through a new `devc-sbx pull`
@@ -183,5 +180,4 @@ How to run them: [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontaine
 - 2026-12-12 [devc-web-git-changes](archived/devc-web-git-changes.md) — devc web: changes to commit
 - 2026-12-12 [devc-web-git-fetch](archived/devc-web-git-fetch.md) — devc web: Fetch
 - 2026-12-12 [devc-web-git-pull](archived/devc-web-git-pull.md) — devc web: fast-forward Pull, and a faded mark for commits not yet fetched
-- 2026-12-12 [devc-web-granted-push](archived/devc-web-granted-push.md) — devc web: Push with no confirmation, under the container's own `gh-push` grant
-- All 206 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 207 done plans: [archived/INDEX.md](archived/INDEX.md)

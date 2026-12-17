@@ -2,9 +2,10 @@
 
 # Done plans
 
-Every done plan, newest first (206). Archived plans are history, not current
+Every done plan, newest first (207). Archived plans are history, not current
 behavior. Open work: [../PLAN.md](../PLAN.md).
 
+- 2026-12-17 [devc-sbx-egress-public-private](devc-sbx-egress-public-private.md) — `egress.allow` becomes `egress.public` and `egress.private`, so wildcard and portless entries can open VPN and LAN hosts (1 deferred)
 - 2026-12-16 [devc-sbx-access-file](devc-sbx-access-file.md) — agents read their current access from `/etc/devc-sbx/policy.txt` (1 deferred)
 - 2026-12-16 [devc-sbx-config-env-values](devc-sbx-config-env-values.md) — `${localEnv:NAME}` in every string value under `services`
 - 2026-12-16 [devc-sbx-install-pull](devc-sbx-install-pull.md) — `install.sh` pulls the proxy image while installing, through a new `devc-sbx pull` (1 deferred)

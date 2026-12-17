@@ -80,7 +80,7 @@ Deno.test({
         JSON.stringify({
           agents: [],
           // The contract's egress and credential keys, written out at their defaults.
-          egress: { allow: ['*'], deny: [] },
+          egress: { public: ['*'], private: [], deny: [] },
           // Host layout: this test's worktree has git's default absolute links.
           workspace: { target: 'host' },
           services: {

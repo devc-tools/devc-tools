@@ -131,11 +131,11 @@ func (p *Policy) isCredentialHost(h string) bool { return p.byHost[h] != nil }
 // Egress is the "egress" object.
 type Egress struct {
 	Mode    string   `json:"mode"`
-	Private string   `json:"private"`
-	Allow   []string `json:"allow"`
+	Public  []string `json:"public"`
+	Private []string `json:"private"`
 	Deny    []string `json:"deny"`
 
-	allow, deny []hostEntry
+	public, private, deny []hostEntry
 }
 
 var (

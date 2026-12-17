@@ -3630,7 +3630,7 @@ Deno.test('up with services.jira: the token only in secrets/, acli installed and
       groups: ['issue.read'],
     }]);
     // The site is not a credential host: open egress reaches it already.
-    assertEquals(policy.egress.allow, []);
+    assertEquals(policy.egress.public, []);
 
     const proxyRun = argsOf(runner.find('docker', 'run', '-d'));
     const i = proxyRun.indexOf('--service-credentials-dir');
@@ -3743,7 +3743,7 @@ Deno.test('up with services.jira under an egress allowlist: the site joins it', 
       JSON.stringify({
         agents: [],
         workspace: { target: 'host' },
-        egress: { allow: ['registry.npmjs.org'] },
+        egress: { public: ['registry.npmjs.org'] },
         services: { github: { repos: { 'o/r': {} } }, jira: JIRA },
       }),
     );
@@ -3751,7 +3751,7 @@ Deno.test('up with services.jira under an egress allowlist: the site joins it', 
     const policy = JSON.parse(
       await Deno.readTextFile(statePaths(home, 'work').policy),
     );
-    assertEquals(policy.egress.allow, [
+    assertEquals(policy.egress.public, [
       'registry.npmjs.org',
       'yourcompany.atlassian.net',
     ]);
@@ -5060,7 +5060,7 @@ Deno.test('up on a running sandbox: a push rule changed, a new repo in the folde
       `${home}/.config/devc-sbx/config.jsonc`,
       JSON.stringify({
         ...ACME_CONFIG,
-        egress: { allow: ['registry.npmjs.org'] },
+        egress: { public: ['registry.npmjs.org'] },
         workspace: { maxRepos: 2 },
       }),
     );
@@ -5081,7 +5081,7 @@ Deno.test('up on a running sandbox: a push rule changed, a new repo in the folde
   });
 });
 
-Deno.test('policyChanges: added, removed, tags, exceptions and the deny list', async () => {
+Deno.test('policyChanges: added, removed, tags, private hosts and the deny list', async () => {
   const { policyChanges } = await import('../commands.ts');
   const { resolvePolicy } = await import('../policy.ts');
   const { validateConfig } = await import('../config.ts');
@@ -5094,7 +5094,11 @@ Deno.test('policyChanges: added, removed, tags, exceptions and the deny list', a
         },
       }),
       p({
-        egress: { allow: ['*', 'db.test:5432'], deny: ['bad.example'] },
+        egress: {
+          public: ['*'],
+          private: ['db.test:5432'],
+          deny: ['bad.example'],
+        },
         services: {
           github: {
             repos: {
@@ -5108,7 +5112,7 @@ Deno.test('policyChanges: added, removed, tags, exceptions and the deny list', a
     [
       'a/x: fetch; tags v*',
       'a/y added (fetch; push f/*)',
-      'exceptions: db.test:5432',
+      'this machine and local network: only db.test:5432',
       'always refused: bad.example',
     ],
   );
@@ -5617,9 +5621,9 @@ Deno.test('policy: a running proxy prints its own rules (docker exec); every con
     assertStringIncludes(
       text,
       [
-        'egress   pypi.org, db.local:5432 (without a token)',
+        'egress   pypi.org (without a token)',
         'denied   evil.example',
-        'private  refused (this machine and the local network), except db.local:5432',
+        'private  db.local:5432 (without a token); the rest of this machine and the local network refused',
       ].join('\n'),
     );
     // Unapplied groups are not in the summary.
@@ -5678,9 +5682,9 @@ Deno.test('policy SERVICE: every group, the applied ones marked, each with its r
     assertEquals(await policyCmd(eg, 'egress', { name: 'work' }), 0);
     assertEquals(eg.lines.slice(1), [
       '',
-      'egress   pypi.org, db.local:5432 (without a token)',
+      'egress   pypi.org (without a token)',
       'denied   evil.example',
-      'private  refused (this machine and the local network), except db.local:5432',
+      'private  db.local:5432 (without a token); the rest of this machine and the local network refused',
     ]);
   });
 });

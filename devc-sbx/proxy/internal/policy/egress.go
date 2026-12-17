@@ -9,14 +9,8 @@ import (
 	"strings"
 )
 
-// Egress private values.
-const (
-	PrivateDeny  = "deny"
-	PrivateAllow = "allow"
-)
-
 var (
-	// entryRe is one egress.allow or egress.deny entry: a host (lower-case name, exact or
+	// entryRe is one egress.public, egress.private or egress.deny entry: a host (lower-case name, exact or
 	// *.suffix, an IPv4 literal, or a bracketed IPv6 literal) and an optional port.
 	entryRe = regexp.MustCompile(`^(` + hostPattern + `|\[[0-9a-f:.]+\])(?::(` + portPattern + `))?$`)
 
@@ -33,7 +27,7 @@ var (
 	interceptedHosts = map[string]bool{"github.com": true, "api.github.com": true, "uploads.github.com": true}
 )
 
-// hostEntry is a parsed egress.allow or egress.deny entry.
+// hostEntry is a parsed egress.public, egress.private or egress.deny entry.
 type hostEntry struct {
 	raw      string
 	host     string     // the name, or the IP literal without brackets
@@ -83,9 +77,6 @@ func (e hostEntry) matches(host string, port int) bool {
 	return host == e.host
 }
 
-// exception reports whether the entry is a private-address exception: an exact host with a port.
-func (e hostEntry) exception() bool { return !e.wildcard && e.port != 0 }
-
 func parseEntries(list []string, key string) ([]hostEntry, error) {
 	out := make([]hostEntry, 0, len(list))
 	for i, s := range list {
@@ -108,21 +99,20 @@ func (p *Policy) validateEgress() error {
 	default:
 		return fmt.Errorf("egress.mode %q: want %q or %q", eg.Mode, EgressOpen, EgressAllowlist)
 	}
-	switch eg.Private {
-	case "":
-		eg.Private = PrivateDeny
-	case PrivateDeny, PrivateAllow:
-	default:
-		return fmt.Errorf("egress.private %q: want %q or %q", eg.Private, PrivateDeny, PrivateAllow)
+	if eg.Public == nil {
+		eg.Public = []string{}
 	}
-	if eg.Allow == nil {
-		eg.Allow = []string{}
+	if eg.Private == nil {
+		eg.Private = []string{}
 	}
 	if eg.Deny == nil {
 		eg.Deny = []string{}
 	}
 	var err error
-	if eg.allow, err = parseEntries(eg.Allow, "egress.allow"); err != nil {
+	if eg.public, err = parseEntries(eg.Public, "egress.public"); err != nil {
+		return err
+	}
+	if eg.private, err = parseEntries(eg.Private, "egress.private"); err != nil {
 		return err
 	}
 	if eg.deny, err = parseEntries(eg.Deny, "egress.deny"); err != nil {
@@ -140,16 +130,17 @@ func (p *Policy) validateEgress() error {
 // the egress order). When Allowed, the dial-time check (CheckAddr) still applies.
 type EgressVerdict struct {
 	Allowed bool
-	// PrivateOK: private addresses may be dialed (egress.private is "allow", or an exception
-	// matched). The always-refused classes stay refused.
+	// PublicOK: public addresses may be dialed (open mode, an egress.public entry matched, or a
+	// GitHub, download or credentials host).
+	PublicOK bool
+	// PrivateOK: private addresses may be dialed (an egress.private entry matched). The
+	// always-refused classes stay refused.
 	PrivateOK bool
 	// Reason is the refusal reason (without ReasonPrefix) when not Allowed.
 	Reason string
 
 	host string
 	port int
-	// near: an allow entry covers the request but is not an exception (wildcard or no port).
-	near bool
 }
 
 // DecideEgress decides a request to host (lower-case, no trailing dot, IPv6 without brackets) on port.
@@ -165,23 +156,10 @@ func (p *Policy) DecideEgress(host string, port int) EgressVerdict {
 			return v
 		}
 	}
-	listed := false
-	exception := false
-	for _, e := range eg.allow {
-		if !e.matches(host, port) {
-			continue
-		}
-		listed = true
-		if e.exception() {
-			exception = true
-		} else {
-			v.near = true
-		}
-	}
-	if exception {
-		v.near = false
-	}
-	if eg.Mode == EgressAllowlist && !listed && !gitHubDownloadHosts[host] && !interceptedHosts[host] && !p.isCredentialHost(host) {
+	builtin := gitHubDownloadHosts[host] || interceptedHosts[host] || p.isCredentialHost(host)
+	v.PublicOK = eg.Mode == EgressOpen || builtin || anyMatches(eg.public, host, port)
+	v.PrivateOK = anyMatches(eg.private, host, port)
+	if eg.Mode == EgressAllowlist && !v.PublicOK && !v.PrivateOK {
 		v.Reason = host + " is not in the sandbox's egress allowlist"
 		return v
 	}
@@ -189,13 +167,21 @@ func (p *Policy) DecideEgress(host string, port int) EgressVerdict {
 		v.Reason = host + " is this machine (a loopback name), which is never allowed"
 		return v
 	}
-	v.PrivateOK = eg.Private == PrivateAllow || exception
 	if !v.PrivateOK && isDockerHostName(host) {
-		v.Reason = host + " is the Docker host or this machine; add " + v.hint() + " to egress.allow to open it" + v.nearNote()
+		v.Reason = host + " is the Docker host or this machine; add " + v.privateHint() + " to egress.private to open it"
 		return v
 	}
 	v.Allowed = true
 	return v
+}
+
+func anyMatches(list []hostEntry, host string, port int) bool {
+	for _, e := range list {
+		if e.matches(host, port) {
+			return true
+		}
+	}
+	return false
 }
 
 func isLoopbackName(h string) bool { return h == "localhost" || strings.HasSuffix(h, ".localhost") }
@@ -204,16 +190,19 @@ func isDockerHostName(h string) bool {
 	return h == "docker.internal" || strings.HasSuffix(h, ".docker.internal")
 }
 
-// hint is the exception entry that would open the request: "host:port", quoted.
-func (v EgressVerdict) hint() string {
+// privateHint is the egress.private entry that would open the request: "host:port", quoted.
+func (v EgressVerdict) privateHint() string {
 	return strconv.Quote(net.JoinHostPort(v.host, strconv.Itoa(v.port)))
 }
 
-func (v EgressVerdict) nearNote() string {
-	if v.near {
-		return ` (only an exact "host:port" entry opens a private address)`
+// publicHint is the egress.public entry that would open the request: "host", quoted (an IPv6
+// literal bracketed).
+func (v EgressVerdict) publicHint() string {
+	h := v.host
+	if strings.Contains(h, ":") {
+		h = "[" + h + "]"
 	}
-	return ""
+	return strconv.Quote(h)
 }
 
 // CheckAddr is the dial-time step: whether ip, an address the request's host resolved to (or the
@@ -221,7 +210,7 @@ func (v EgressVerdict) nearNote() string {
 // ReasonPrefix). attached are the subnets of the proxy's own interfaces.
 func (v EgressVerdict) CheckAddr(ip netip.Addr, attached []netip.Prefix) string {
 	c := AddrClass(ip, attached)
-	if c == Public {
+	if c == Public && v.PublicOK || c.Private() && v.PrivateOK {
 		return ""
 	}
 	what := v.host + " resolves to " + ip.String() + ", "
@@ -232,10 +221,10 @@ func (v EgressVerdict) CheckAddr(ip netip.Addr, attached []netip.Prefix) string 
 	if c.Always() {
 		return what + ", which is never allowed"
 	}
-	if v.PrivateOK {
-		return ""
+	if c == Public {
+		return what + "; add " + v.publicHint() + " to egress.public to open it"
 	}
-	return what + "; add " + v.hint() + ` to egress.allow to open it` + v.nearNote()
+	return what + "; add " + v.privateHint() + " to egress.private to open it"
 }
 
 func article(word string) string {
@@ -248,8 +237,8 @@ func article(word string) string {
 // Class is an address class for the egress check.
 type Class int
 
-// Address classes. Public is dialed; the always-refused classes never are; the private ones
-// only under egress.private "allow" or an exception.
+// Address classes. Public is dialed under open mode or an egress.public entry; the
+// always-refused classes never are; the private ones only for an egress.private entry.
 const (
 	Public Class = iota
 	// Always refused.
@@ -294,7 +283,7 @@ func (c Class) String() string {
 // Always reports whether the class is refused whatever the policy says.
 func (c Class) Always() bool { return c >= Loopback && c <= Broadcast }
 
-// Private reports whether the class is refused under egress.private "deny" without an exception.
+// Private reports whether the class is opened only by an egress.private entry.
 func (c Class) Private() bool { return c >= PrivateNetwork }
 
 var (
@@ -385,15 +374,3 @@ func (v EgressVerdict) Host() string { return v.host }
 
 // Port is the request's port the verdict was made for.
 func (v EgressVerdict) Port() int { return v.port }
-
-// Exceptions are the egress.allow entries that are also private-address exceptions (an exact
-// host with a port), as written.
-func (e *Egress) Exceptions() []string {
-	out := []string{}
-	for _, h := range e.allow {
-		if h.exception() {
-			out = append(out, h.raw)
-		}
-	}
-	return out
-}

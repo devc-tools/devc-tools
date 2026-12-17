@@ -75,7 +75,7 @@ export interface RepoEntry {
   allowFrom?: 'repo' | 'profile';
 }
 
-/** In `egress.allow`, any public host (an open sandbox); a list without it is an allowlist. */
+/** In `egress.public`, any public host (an open sandbox); a list without it is an allowlist. */
 export const EGRESS_ANY = '*';
 /**
  * Container paths `workspace.target` must not equal or sit under: the image's system trees (a bind
@@ -202,12 +202,14 @@ export interface GitHubService {
 export interface SandboxConfig {
   agents: string[];
   /**
-   * What the sandbox may reach besides the services. `allow` holds {@link EGRESS_ANY} for any
-   * public host (the default); without it, it is an allowlist. Private addresses are reached only
-   * through an exact `host:port` in `allow`; `deny` wins.
+   * What the sandbox may reach besides the services. `public` holds {@link EGRESS_ANY} for any
+   * public host (the default); without it, it is an allowlist. Private addresses (VPN, local
+   * network, this machine through Docker) are reached only through a `private` entry, which never
+   * holds {@link EGRESS_ANY}; `deny` wins.
    */
   egress: {
-    allow: string[];
+    public: string[];
+    private: string[];
     deny: string[];
   };
   git: { name?: string; email?: string };
@@ -282,7 +284,7 @@ export const REF_PATTERN_RE = /^[^\x00-\x20\x7f~^:?[\\]+$/;
 export const HOST_RE =
   /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 /**
- * An `egress.allow` / `egress.deny` entry, as the policy schema's `egressEntry` has it: a host
+ * An `egress.public` / `egress.private` / `egress.deny` entry, as the policy schema's `egressEntry` has it: a host
  * name (exact or `*.suffix`), an IPv4 address or a bracketed IPv6 address, and an optional port
  * (1-65535, no leading zero).
  */
@@ -804,21 +806,36 @@ export function validateConfig(
   }
 
   const egressRaw = obj(raw.egress, 'egress');
-  onlyKeys(egressRaw, ['allow', 'deny'], 'egress');
-  const allow = egressRaw.allow === undefined
-    ? [EGRESS_ANY]
-    : arr(egressRaw.allow, 'egress.allow').map((h, i) =>
-      h === EGRESS_ANY ? h : egressEntry(h, `egress.allow[${i}]`)
+  if (egressRaw.allow !== undefined) {
+    fail(
+      'egress.allow',
+      'renamed; use "public", and "private" for hosts on your VPN or local network',
     );
-  if (allow.filter((h) => h === EGRESS_ANY).length > 1) {
-    fail('egress.allow', `lists "${EGRESS_ANY}" twice`);
   }
+  onlyKeys(egressRaw, ['public', 'private', 'deny'], 'egress');
+  const publicHosts = egressRaw.public === undefined
+    ? [EGRESS_ANY]
+    : arr(egressRaw.public, 'egress.public').map((h, i) =>
+      h === EGRESS_ANY ? h : egressEntry(h, `egress.public[${i}]`)
+    );
+  if (publicHosts.filter((h) => h === EGRESS_ANY).length > 1) {
+    fail('egress.public', `lists "${EGRESS_ANY}" twice`);
+  }
+  const privateHosts = arr(egressRaw.private, 'egress.private').map((h, i) => {
+    if (h === EGRESS_ANY) {
+      fail(
+        `egress.private[${i}]`,
+        `"${EGRESS_ANY}" is not allowed; list the hosts on your VPN or local network`,
+      );
+    }
+    return egressEntry(h, `egress.private[${i}]`);
+  });
   const deny = arr(egressRaw.deny, 'egress.deny').map((h, i) => {
     const k = `egress.deny[${i}]`;
     if (h === EGRESS_ANY) {
       fail(
         k,
-        `"${EGRESS_ANY}" cannot be denied; to refuse every other host, list only the hosts to reach in "allow" (without "${EGRESS_ANY}")`,
+        `"${EGRESS_ANY}" cannot be denied; to refuse every other host, list only the hosts to reach in "public" (without "${EGRESS_ANY}")`,
       );
     }
     const entry = egressEntry(h, k);
@@ -966,7 +983,7 @@ export function validateConfig(
 
   return {
     agents,
-    egress: { allow, deny },
+    egress: { public: publicHosts, private: privateHosts, deny },
     git,
     herdr: herdr as HerdrMode,
     image,
@@ -1425,13 +1442,16 @@ export const STARTER_CONFIG =
   // repo rules below).
   "egress": {
     // Entries are host or host:port: "registry.npmjs.org", "*.pypi.org", "[fd00::5]:8080".
-    // "*" is any public host; a list without "*" is an allowlist.
-    // This machine and your local network (host.docker.internal, 10.x, 172.16-31.x,
-    // 192.168.x, link-local, cloud metadata, the Docker networks) are never matched by "*" or
-    // a *. wildcard: only an exact host and port opens one, e.g. "host.docker.internal:5432".
-    // Loopback is never reachable.
-    "allow": ["*"],
-    // Hosts always refused, whatever "allow" says, e.g. ["*.example.net", "m.example.org:443"].
+    // No port means every port.
+    // public: hosts reached at public addresses. "*" is any public host; a list without "*"
+    // is an allowlist.
+    "public": ["*"],
+    // private: hosts on your VPN or local network, or this machine through Docker
+    // (host.docker.internal, 10.x, 172.16-31.x, 192.168.x, link-local, the Docker networks),
+    // e.g. ["*.corp.example", "host.docker.internal:5432"]. Never "*". Loopback is never
+    // reachable.
+    "private": [],
+    // Hosts always refused, whatever the lists above say, e.g. ["*.example.net"].
     "deny": []
   },
   // Commit name and email in the sandbox. Default: your own git config's user.name/email.

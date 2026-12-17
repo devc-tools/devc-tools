@@ -144,7 +144,7 @@ host
   refused. The proxy intercepts only github.com, so `codeload.github.com` and
   `raw.githubusercontent.com` are tunnelled like any site: under open egress a public repo's
   archive was already downloadable and refusing only blocked `git clone`. The CLI derives the
-  policy's `github.unlisted` (`"anonymous"` / `"refuse"`) from `egress.allow`.
+  policy's `github.unlisted` (`"anonymous"` / `"refuse"`) from `egress.public`.
 - **Push rules per repo.** No rules → no pushes. `*` matches every branch but the default; the
   default branch has its own key, `pushDefaultBranch` (`false`, or `{ "branch", "force"? }`
   naming it exactly, so a rename takes access away). Force and delete are per rule.
@@ -157,13 +157,13 @@ host
   the sandbox's workspace.
 - **Host and local network refused** (devc-sbx-egress-private; always since
   devc-sbx-config-contract, which removed `egress.private` and its `"allow"`). Open-internet
-  egress is a risk the user accepts (`egress.allow: ["*"]`, the default; a list without `"*"` is
+  egress is a risk the user accepts (`egress.public: ["*"]`, the default; a list without `"*"` is
   an allowlist); reaching the user's machine (`host.docker.internal`), the Docker networks, the
   LAN or cloud metadata through the proxy is not. The proxy classes the address actually dialed,
-  so DNS rebinding cannot bypass it; no wildcard, `"*"` included, matches a private address; an
-  `egress.allow` entry with an exact host **and** a port (`host.docker.internal:5432`) is the
-  only exception; loopback is never reachable. `egress.deny` refuses hosts whatever `allow`
-  says. The CLI maps this onto the unchanged policy file (`"*"` → mode `open`, else `allowlist`;
+  so DNS rebinding cannot bypass it; only an `egress.private` entry (exact or `*.suffix`, with or
+  without a port; never `"*"`) opens a private address, and an `egress.public` entry never does
+  (devc-sbx-egress-public-private, which replaced `egress.allow` and its exact-`host:port`
+  exception); loopback is never reachable. `egress.deny` refuses hosts whatever the lists say. The CLI maps this onto the unchanged policy file (`"*"` → mode `open`, else `allowlist`;
   `private` always `deny`).
 - **Two mount layouts** (devc-sbx-workspace-paths; key and default changed by
   devc-sbx-config-layout): `workspace.target` is a path (default `"/workspaces"`): the folder is
@@ -235,7 +235,7 @@ host
   README says plainly. Volume mode is the answer for users who want nothing landing on the host.
   `unsafe` (which lifted the network, privileged, SYS_ADMIN and Docker-socket refusals) is
   removed: no concrete use case, each value defeated the sandbox's purpose; podman-as-docker
-  covers nested containers and `egress.allow` with `host.docker.internal:<port>` covers host
+  covers nested containers and `egress.private` with `host.docker.internal:<port>` covers host
   services. Those refusals are permanent; an `unsafe` key is an unknown key (exit 2).
 - **The service model** (decided with the user 2026-12-08;
   [devc-sbx-services.md](devc-sbx-services.md); built by
@@ -279,10 +279,11 @@ where this section differs. Built in full (`services.claude` by devc-sbx-claude-
   // ---- Sandbox ----
   "agents": ["claude"],
   "egress": {
-    // "*": any public host (default ["*"]); without "*" an allowlist; host[:port];
-    // exact host + port = the only way to a private address
-    "allow": ["*", "host.docker.internal:5432"],
-    "deny": ["*.example.net"] // always refused, whatever allow says
+    // "*": any public host (default ["*"]); without "*" an allowlist; host[:port]
+    "public": ["*"],
+    // the only way to a private address (VPN, LAN, this machine); never "*"
+    "private": ["*.corp.example", "host.docker.internal:5432"],
+    "deny": ["*.example.net"] // always refused, whatever the lists say
   },
   "herdr": "prompt", // default; "auto": add the Herdr machine without asking; "off": never
   "workspace": { "target": "/workspaces", "maxRepos": 500 }, // defaults; "host": bind only

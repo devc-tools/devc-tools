@@ -120,8 +120,8 @@ body checks, which don't reduce to method and path, the same reason GitHub has i
 
 - The real token is a file in the services credentials dir named `cloudflare`, re-read like the
   others.
-- `api.cloudflare.com` belongs to this block, and the loader refuses it in `credentials` or
-  `egress.allow`.
+- `api.cloudflare.com` belongs to this block, and the loader refuses it in `credentials`,
+  `egress.public` or `egress.private`.
 
 ### Proxy behaviour on `api.cloudflare.com`
 
@@ -269,7 +269,7 @@ project's"). Which requests these are and their exact shapes come from the captu
   (`services.github.allow`), though `services.cloudflare.allow` plays the same role: groups for
   requests naming no listed resource.
 - **`zones`** are Cloudflare resources the agent may act on through the API. They're unrelated to
-  `egress.allow` hosts (where the sandbox may connect) and to a custom service's `hosts`.
+  `egress.public` / `egress.private` hosts (where the sandbox may connect) and to a custom service's `hosts`.
 - **Resource keys** (`home-dash-*`) are Cloudflare resource names, not repo names. They share
   GitHub's longest-prefix rule but not its `owner/` form or `profiles` (no profiles here until
   needed).

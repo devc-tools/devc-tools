@@ -426,7 +426,7 @@ func policyJSON(repos, unlisted, egress string) string {
 		testPH, repos, unlisted, egress)
 }
 
-const openEgress = `{"mode":"open","allow":[]}`
+const openEgress = `{"mode":"open","public":[]}`
 
 func TestGitThroughProxy(t *testing.T) {
 	repos := func(featForce bool) string {
@@ -718,7 +718,7 @@ func connect(t *testing.T, proxyAddr, target string) (string, net.Conn) {
 }
 
 func TestEgress(t *testing.T) {
-	h := newHarness(t, policyJSON(`{}`, "refuse", `{"mode":"allowlist","allow":["*.example.com"]}`))
+	h := newHarness(t, policyJSON(`{}`, "refuse", `{"mode":"allowlist","public":["*.example.com"]}`))
 
 	// A TCP echo server stands in for every reachable host; fakeNet routes checked addresses to it.
 	el, _ := net.Listen("tcp", "127.0.0.1:0")
@@ -788,20 +788,20 @@ func TestEgress(t *testing.T) {
 	refused("localhost:"+port, "localhost is not in the sandbox's egress allowlist")
 	opened("x.example.com:" + port)
 
-	// Open, egress.private "deny" (the default).
+	// Open, no egress.private entry.
 	h.setPolicy(policyJSON(`{}`, "refuse", openEgress))
 	opened("public.test:" + port)
 	refused("rebind-loop.test:"+port, "rebind-loop.test resolves to 127.0.0.1, a loopback address, which is never allowed")
 	hint := func(host string) string {
-		return `add "` + host + ":" + port + `" to egress.allow to open it`
+		return `add "` + host + ":" + port + `" to egress.private to open it`
 	}
 	refused("db.test:"+port, "db.test resolves to 10.1.2.3, a private network address; "+hint("db.test"))
 	refused("docker-net.test:"+port, "docker-net.test resolves to 172.30.0.9, a Docker network address; "+hint("docker-net.test"))
 	refused("mixed.test:"+port, "mixed.test resolves to 10.1.2.3, a private network address; "+hint("mixed.test"))
 	refused("10.1.2.3:"+port, "10.1.2.3 is a private network address; "+hint("10.1.2.3"))
 	refused("127.0.0.1:"+port, "127.0.0.1 is a loopback address, which is never allowed")
-	refused("[::ffff:10.1.2.3]:"+port, "::ffff:10.1.2.3 is a private network address; add \"[::ffff:10.1.2.3]:"+port+`" to egress.allow to open it`)
-	refused("host.docker.internal:"+port, `host.docker.internal is the Docker host or this machine; add "host.docker.internal:`+port+`" to egress.allow to open it`)
+	refused("[::ffff:10.1.2.3]:"+port, "::ffff:10.1.2.3 is a private network address; add \"[::ffff:10.1.2.3]:"+port+`" to egress.private to open it`)
+	refused("host.docker.internal:"+port, `host.docker.internal is the Docker host or this machine; add "host.docker.internal:`+port+`" to egress.private to open it`)
 	refused("localhost:"+port, "localhost is this machine (a loopback name), which is never allowed")
 	// The rebinding-style refusal holds for plain HTTP too, with a 403 and the reason.
 	if code, body := plain("http://rebind-loop.test:" + port + "/"); code != 403 ||
@@ -819,36 +819,35 @@ func TestEgress(t *testing.T) {
 		c.Close()
 	}
 
-	// Exceptions: only an exact host:port entry opens a private address.
-	h.setPolicy(policyJSON(`{}`, "refuse", `{"mode":"open","allow":["db.test:`+port+`","rebind-loop.test:`+port+`","near.test","*.wild.test:`+port+`","host.docker.internal"],"deny":["public.test"]}`))
+	// egress.private: exact, port-less and wildcard entries open private addresses; public ones never do.
+	h.setPolicy(policyJSON(`{}`, "refuse", `{"mode":"open","public":["pub-only.test"],"private":["db.test:`+port+`","rebind-loop.test:`+port+`","near.test","*.wild.test","host.docker.internal"],"deny":["public.test"]}`))
+	h.net.name("pub-only.test", "10.1.2.3")
 	opened("db.test:" + port)
 	if code, _ := plain("http://db.test:" + port + "/"); code == 403 {
-		t.Error("plain HTTP to an exception refused")
+		t.Error("plain HTTP to a private entry refused")
 	}
 	other := "1"
 	if port == "1" {
 		other = "2"
 	}
-	refused("db.test:"+other, `db.test resolves to 10.1.2.3, a private network address; add "db.test:`+other+`" to egress.allow to open it`)
+	refused("db.test:"+other, `db.test resolves to 10.1.2.3, a private network address; add "db.test:`+other+`" to egress.private to open it`)
 	refused("rebind-loop.test:"+port, "rebind-loop.test resolves to 127.0.0.1, a loopback address, which is never allowed")
-	near := ` (only an exact "host:port" entry opens a private address)`
-	refused("near.test:"+port, "near.test resolves to 10.1.2.3, a private network address; "+hint("near.test")+near)
-	refused("a.wild.test:"+port, "a.wild.test resolves to 10.1.2.3, a private network address; "+hint("a.wild.test")+near)
-	refused("host.docker.internal:"+port, `host.docker.internal is the Docker host or this machine; add "host.docker.internal:`+port+`" to egress.allow to open it`+near)
-	refused("public.test:"+port, "public.test is in egress.deny")
-
-	// Allowlist mode with a private exception.
-	h.setPolicy(policyJSON(`{}`, "refuse", `{"mode":"allowlist","private":"deny","allow":["db.test:`+port+`","near.test"]}`))
-	opened("db.test:" + port)
-	refused("public.test:"+port, "public.test is not in the sandbox's egress allowlist")
-	refused("near.test:"+port, "near.test resolves to 10.1.2.3, a private network address; "+hint("near.test")+near)
-
-	// egress.private "allow": the local network opens, loopback stays refused.
-	h.setPolicy(policyJSON(`{}`, "refuse", `{"mode":"open","private":"allow","allow":["rebind-loop.test:`+port+`"]}`))
-	opened("db.test:" + port)
+	opened("near.test:" + port)
+	opened("a.wild.test:" + port)
 	opened("host.docker.internal:" + port)
-	refused("rebind-loop.test:"+port, "rebind-loop.test resolves to 127.0.0.1, a loopback address, which is never allowed")
+	opened("x.example.com:" + port) // public, open mode
+	refused("pub-only.test:"+port, "pub-only.test resolves to 10.1.2.3, a private network address; "+hint("pub-only.test"))
+	refused("public.test:"+port, "public.test is in egress.deny")
 	refused("localhost:"+port, "localhost is this machine (a loopback name), which is never allowed")
+
+	// Allowlist mode: a private entry opens only private addresses, a public entry only public ones.
+	h.setPolicy(policyJSON(`{}`, "refuse", `{"mode":"allowlist","public":["x.example.com"],"private":["db.test:`+port+`","x.example.com","mixed.test"]}`))
+	opened("db.test:" + port)
+	opened("x.example.com:" + port) // public address, public entry
+	refused("public.test:"+port, "public.test is not in the sandbox's egress allowlist")
+	h.setPolicy(policyJSON(`{}`, "refuse", `{"mode":"allowlist","private":["public.test","mixed.test"]}`))
+	refused("public.test:"+port, `public.test resolves to 93.184.216.34, a public address; add "public.test" to egress.public to open it`)
+	refused("mixed.test:"+port, `mixed.test resolves to 93.184.216.34, a public address; add "mixed.test" to egress.public to open it`)
 
 	// Refusal lines carry the address refused.
 	var sawTunnel, sawHTTP bool
@@ -984,7 +983,7 @@ func TestWorkflowsThroughProxy(t *testing.T) {
 // entry's hosts are reachable anyway.
 func anthropicPolicy(ph, auth string) string {
 	return fmt.Sprintf(`{"version":1,"placeholder":%q,"github":{"repos":{"o/r":{}}},`+
-		`"egress":{"mode":"allowlist","allow":[]},`+
+		`"egress":{"mode":"allowlist","public":[]},`+
 		`"credentials":[{"service":"claude","placeholder":%q,"hosts":["api.anthropic.com"],"auth":%s,`+
 		`"rules":[{"methods":["*"],"paths":["/**"]}]}]}`, testPH, ph, auth)
 }
@@ -995,7 +994,7 @@ const (
 )
 
 func TestAnthropicThroughProxy(t *testing.T) {
-	h := newHarness(t, policyJSON(`{"o/r":{}}`, "refuse", `{"mode":"allowlist","allow":[]}`))
+	h := newHarness(t, policyJSON(`{"o/r":{}}`, "refuse", `{"mode":"allowlist","public":[]}`))
 	h.upstreamRepo("o/r")
 	c := h.client()
 	do := func(u string, hdr map[string]string) (int, string) {
@@ -1101,7 +1100,7 @@ func TestAnthropicThroughProxy(t *testing.T) {
 	go echo.Serve(el)
 	defer echo.Close()
 	_, eport, _ := net.SplitHostPort(el.Addr().String())
-	h.setPolicy(strings.Replace(anthropicPolicy(testClaudePH, authBearer), `"allow":[]`, `"allow":["echo.test"]`, 1))
+	h.setPolicy(strings.Replace(anthropicPolicy(testClaudePH, authBearer), `"public":[]`, `"public":["echo.test"]`, 1))
 	h.net.name("echo.test", "93.184.216.34")
 	h.net.route("93.184.216.34:"+eport, el.Addr().String())
 	req, _ := http.NewRequest(http.MethodGet, "http://echo.test:"+eport+"/", nil)

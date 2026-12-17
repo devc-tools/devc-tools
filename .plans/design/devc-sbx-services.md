@@ -241,7 +241,7 @@ fold back into it). `anthropic` and `jira` go, into `credentials`. Every entry e
     },
     "unlisted": "anonymous"
   },
-  "egress": { "mode": "open", "private": "deny", "allow": [], "deny": [] },
+  "egress": { "mode": "open", "public": [], "private": [], "deny": [] },
   "credentials": [
     {
       "service": "claude",
@@ -318,7 +318,7 @@ walker's own sets), egress. It is what `devc-sbx policy` shows.
   and `Host` checks Jira has today apply to every entry; other placeholders are stripped. A
   custom service cannot claim a built-in's or another service's host.
 - **New exposure from custom services**: the user chooses the hosts and rules, and so the scope;
-  a too-broad `allow` is the user's choice as `egress.allow: ["*"]` is. Opt-in by default keeps a
+  a too-broad `allow` is the user's choice as `egress.public: ["*"]` is. Opt-in by default keeps a
   block that only names a credential from doing anything.
 
 ## Live and build
@@ -361,7 +361,7 @@ model; the plan's Implementation notes have the detail):
 
 - **Credential upstreams get the private-address check.** An entry's host is dialed through the
   same address classing as tunnels: one that resolves to a private address is refused, unless an
-  exact `host:443` entry in `egress.allow` opens it, as for any host. (Before, the Anthropic and
+  `egress.private` entry opens it, as for any host. (Before, the Anthropic and
   Jira upstreams were dialed without it.)
 - **The unsafe-path refusal covers every request on an entry's hosts**, with or without the
   placeholder, and the "placeholder in another form" check covers every header, the path and

@@ -60,7 +60,7 @@ var (
 // credPolicy is a policy with the given entries under an allowlist that lists nothing: the
 // entries' hosts are reachable anyway.
 func credPolicy(entries ...string) string {
-	return fmt.Sprintf(`{"version":1,"placeholder":%q,"github":{"repos":{}},"egress":{"mode":"allowlist","allow":[]},"credentials":[%s]}`,
+	return fmt.Sprintf(`{"version":1,"placeholder":%q,"github":{"repos":{}},"egress":{"mode":"allowlist","public":[]},"credentials":[%s]}`,
 		testPH, strings.Join(entries, ","))
 }
 

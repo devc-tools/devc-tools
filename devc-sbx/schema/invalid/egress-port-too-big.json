@@ -6,7 +6,7 @@
   },
   "egress": {
     "mode": "open",
-    "allow": [
+    "public": [
       "db.example.org:65536"
     ]
   }

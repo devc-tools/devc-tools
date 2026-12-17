@@ -36,8 +36,8 @@
   },
   "egress": {
     "mode": "allowlist",
-    "private": "deny",
-    "allow": ["pypi.org", "db.local:5432"],
+    "public": ["pypi.org"],
+    "private": ["db.local:5432"],
     "deny": ["evil.example"]
   },
   "credentials": [

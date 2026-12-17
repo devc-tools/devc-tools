@@ -249,7 +249,7 @@ secrets:
 volumes: { proxy-state: {}, ca-pub: {}, work: {} }
 ```
 
-`sbx.jsonc`: `egress` with `"allow": ["*"]`, `services.github` with one profile and one example
+`sbx.jsonc`: `egress` with `"public": ["*"]`, `services.github` with one profile and one example
 repo entry, and `placeholders.github` (the same value as `GH_TOKEN` above), commented.
 
 Gotchas the example encodes (each commented where it appears):

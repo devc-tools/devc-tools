@@ -8,7 +8,6 @@ import { SandboxError } from '../errors.ts';
 import { validateConfig } from '../config.ts';
 import {
   generatePlaceholder,
-  isException,
   PLACEHOLDER_RE,
   policyProblems,
   policySummary,
@@ -79,7 +78,7 @@ Deno.test('resolution fills every default and validates', () => {
         },
       },
     },
-    egress: { allow: ['example.com'] },
+    egress: { public: ['example.com'] },
   });
   const placeholder = generatePlaceholder();
   const policy = resolvePolicy(config, placeholder);
@@ -111,8 +110,8 @@ Deno.test('resolution fills every default and validates', () => {
     },
     egress: {
       mode: 'allowlist',
-      private: 'deny',
-      allow: ['example.com'],
+      public: ['example.com'],
+      private: [],
       deny: [],
     },
     credentials: [],
@@ -171,47 +170,54 @@ Deno.test('the schema check catches what a hand-built policy gets wrong', () => 
 Deno.test('egress keys resolve, with defaults, and validate', () => {
   const placeholder = generatePlaceholder();
   const def = resolvePolicy(validateConfig({}), placeholder);
-  // allow: ["*"] (the default) is the proxy's open mode; private is always deny.
+  // public: ["*"] (the default) is the proxy's open mode.
   assertEquals(def.egress, {
     mode: 'open',
-    private: 'deny',
-    allow: [],
+    public: [],
+    private: [],
     deny: [],
   });
   assertEquals(policyProblems(def), []);
   const open = resolvePolicy(
     validateConfig({
-      egress: { allow: ['host.docker.internal:5432', '*', 'a.b'] },
+      egress: {
+        public: ['*', 'a.b'],
+        private: ['host.docker.internal:5432', '*.corp.example'],
+      },
     }),
     placeholder,
   );
   assertEquals(open.egress, {
     mode: 'open',
-    private: 'deny',
-    allow: ['host.docker.internal:5432', 'a.b'],
+    public: ['a.b'],
+    private: ['host.docker.internal:5432', '*.corp.example'],
     deny: [],
   });
   const full = resolvePolicy(
     validateConfig({
       egress: {
-        allow: ['host.docker.internal:5432', '[fd00::5]:80', '*.x.org:1'],
+        public: ['*.x.org:1'],
+        private: ['host.docker.internal:5432', '[fd00::5]:80'],
         deny: ['*.example.net', 'm.example.org:443'],
       },
     }),
     placeholder,
   );
   assertEquals(full.egress.mode, 'allowlist');
-  assertEquals(full.egress.private, 'deny');
+  assertEquals(full.egress.private, [
+    'host.docker.internal:5432',
+    '[fd00::5]:80',
+  ]);
   assertEquals(full.egress.deny, ['*.example.net', 'm.example.org:443']);
   assertEquals(policyProblems(full), []);
   const none = resolvePolicy(
-    validateConfig({ egress: { allow: [] } }),
+    validateConfig({ egress: { public: [] } }),
     placeholder,
   );
   assertEquals(none.egress.mode, 'allowlist');
-  assertEquals(none.egress.allow, []);
+  assertEquals(none.egress.public, []);
   assertNotEquals(
-    policyProblems({ ...def, egress: { ...def.egress, private: 'x' } }),
+    policyProblems({ ...def, egress: { ...def.egress, private: ['A.b'] } }),
     [],
   );
   assertNotEquals(
@@ -219,7 +225,7 @@ Deno.test('egress keys resolve, with defaults, and validate', () => {
     [],
   );
   assertNotEquals(
-    policyProblems({ ...def, egress: { ...def.egress, allow: ['a.b:0'] } }),
+    policyProblems({ ...def, egress: { ...def.egress, public: ['a.b:0'] } }),
     [],
   );
 });
@@ -229,8 +235,9 @@ Deno.test('repos not listed follow egress: open lets public ones through, an all
   const resolve = (egress: unknown) =>
     resolvePolicy(validateConfig({ egress }), placeholder);
   for (
-    const egress of [undefined, { allow: ['*'] }, {
-      allow: ['*', 'h.test:5432'],
+    const egress of [undefined, { public: ['*'] }, {
+      public: ['*'],
+      private: ['h.test:5432'],
     }]
   ) {
     const p = resolve(egress);
@@ -243,7 +250,7 @@ Deno.test('repos not listed follow egress: open lets public ones through, an all
       true,
     );
   }
-  for (const egress of [{ allow: [] }, { allow: ['registry.npmjs.org'] }]) {
+  for (const egress of [{ public: [] }, { public: ['registry.npmjs.org'] }]) {
     const p = resolve(egress);
     assertEquals(p.github.unlisted, 'refuse');
     assertEquals(policyProblems(p), []);
@@ -256,7 +263,7 @@ Deno.test('repos not listed follow egress: open lets public ones through, an all
   }
 });
 
-Deno.test('policySummary: local network, exceptions and the deny list', () => {
+Deno.test('policySummary: local network, private hosts and the deny list', () => {
   const summary = (egress: unknown) =>
     policySummary(
       resolvePolicy(
@@ -271,35 +278,27 @@ Deno.test('policySummary: local network, exceptions and the deny list', () => {
   ]);
   assertEquals(
     summary({
-      allow: [
-        'host.docker.internal:5432',
-        'registry.npmjs.org',
-        '*.x.org:8443',
-        '[fd00::5]:80',
-      ],
+      public: ['registry.npmjs.org', '*.x.org:8443'],
+      private: ['host.docker.internal:5432', '[fd00::5]:80'],
       deny: ['*.example.net', 'm.example.org:443'],
     }).slice(-3),
     [
-      'this machine and local network: refused',
-      'exceptions: host.docker.internal:5432, [fd00::5]:80',
+      'other sites: only registry.npmjs.org, *.x.org:8443',
+      'this machine and local network: only host.docker.internal:5432, [fd00::5]:80',
       'always refused: *.example.net, m.example.org:443',
     ],
   );
-  assertEquals(summary({ allow: ['registry.npmjs.org'] }).slice(-2), [
+  assertEquals(summary({ public: ['registry.npmjs.org'] }).slice(-2), [
     'other sites: only registry.npmjs.org',
     'this machine and local network: refused',
   ]);
-  assertEquals(summary({ allow: ['*', 'h.test:5432'] }).slice(-3), [
-    'other sites: open',
-    'this machine and local network: refused',
-    'exceptions: h.test:5432',
-  ]);
-  for (const e of ['a.b:1', '10.0.0.5:80', '[::1]:80']) {
-    assertEquals(isException(e), true, e);
-  }
-  for (const e of ['a.b', '*.a.b:1', '[fd00::5]', '10.0.0.5']) {
-    assertEquals(isException(e), false, e);
-  }
+  assertEquals(
+    summary({ public: ['*'], private: ['*.corp.example'] }).slice(-2),
+    [
+      'other sites: open',
+      'this machine and local network: only *.corp.example',
+    ],
+  );
 });
 
 Deno.test('policySummary: repos fetch only or with their rules; none listed', () => {
@@ -371,7 +370,7 @@ Deno.test('pushDefaultBranch becomes the proxy\'s "default": true rule; false an
 
 function accessConfig(jira: boolean) {
   return validateConfig({
-    egress: { allow: ['registry.npmjs.org'] },
+    egress: { public: ['registry.npmjs.org'] },
     services: {
       github: {
         allow: ['user.read'],

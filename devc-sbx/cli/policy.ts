@@ -1,8 +1,8 @@
 // The resolved policy (`policy.json`) the proxy reads: the config's `github` and `egress` with
 // every default filled, this sandbox's placeholder, and the service credentials entries (Claude,
-// Jira, custom services). The config's `egress` maps onto the policy's: `"*"` in `allow` is mode
-// `open` (else `allowlist`, with the Jira site added when Jira is set), and `private` is always
-// `deny` (an exact host:port in `allow` is the only private exception). Shape and rules:
+// Jira, custom services). The config's `egress` maps onto the policy's: `"*"` in `public` is mode
+// `open` (else `allowlist`, with the Jira site added to `public` when Jira is set); `private` and
+// `deny` are copied. Shape and rules:
 // `devc-sbx/schema/policy.schema.json`, shared with the proxy.
 
 import policySchema from '../schema/policy.schema.json' with { type: 'json' };
@@ -55,9 +55,10 @@ export interface Policy {
   };
   egress: {
     mode: 'open' | 'allowlist';
-    /** Always `deny`: the CLI never writes the proxy's `allow`. */
-    private: 'deny';
-    allow: string[];
+    /** Hosts reached at public addresses (never `"*"`: that is mode `open`). */
+    public: string[];
+    /** Hosts reached at private addresses (VPN, local network, this machine through Docker). */
+    private: string[];
     deny: string[];
   };
   /** The service credentials besides GitHub's, one entry per configured service. */
@@ -86,7 +87,7 @@ export const PLACEHOLDER_RE = /^(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$/;
 
 /**
  * The policy for `config`, with `placeholder` and the service `credentials` entries. Under an
- * allowlist, the Jira site is added to `egress.allow` (acli reads its cloud id there; it is
+ * allowlist, the Jira site is added to `egress.public` (acli reads its cloud id there; it is
  * never intercepted). Pure.
  */
 export function resolvePolicy(
@@ -124,10 +125,10 @@ export function resolvePolicy(
       allow: [...(entry.allow ?? [])],
     };
   }
-  const open = config.egress.allow.includes(EGRESS_ANY);
-  const allow = config.egress.allow.filter((h) => h !== EGRESS_ANY);
+  const open = config.egress.public.includes(EGRESS_ANY);
+  const pub = config.egress.public.filter((h) => h !== EGRESS_ANY);
   const site = config.services.jira?.site;
-  if (!open && site !== undefined && !allow.includes(site)) allow.push(site);
+  if (!open && site !== undefined && !pub.includes(site)) pub.push(site);
   return {
     version: 1,
     placeholder,
@@ -140,8 +141,8 @@ export function resolvePolicy(
     },
     egress: {
       mode: open ? 'open' : 'allowlist',
-      private: 'deny',
-      allow,
+      public: pub,
+      private: [...config.egress.private],
       deny: [...config.egress.deny],
     },
     credentials,
@@ -350,7 +351,7 @@ export function repoText(r: PolicyRepo): string {
 
 /**
  * `status`'s policy lines, unindented, as `[label, text]`: one per listed repo (sorted), then
- * repos not listed, other sites, this machine, exceptions and always refused.
+ * repos not listed, other sites, this machine and the local network, and always refused.
  */
 export function policyEntries(policy: Policy): Array<[string, string]> {
   const entries: Array<[string, string]> = [];
@@ -372,13 +373,14 @@ export function policyEntries(policy: Policy): Array<[string, string]> {
     'other sites',
     policy.egress.mode === 'open'
       ? 'open'
-      : `only ${policy.egress.allow.join(', ') || '(none)'}`,
+      : `only ${policy.egress.public.join(', ') || '(none)'}`,
   ]);
-  entries.push(['this machine and local network', 'refused']);
-  const exceptions = policy.egress.allow.filter(isException);
-  if (exceptions.length > 0) {
-    entries.push(['exceptions', exceptions.join(', ')]);
-  }
+  entries.push([
+    'this machine and local network',
+    policy.egress.private.length === 0
+      ? 'refused'
+      : `only ${policy.egress.private.join(', ')}`,
+  ]);
   if (policy.egress.deny.length > 0) {
     entries.push(['always refused', policy.egress.deny.join(', ')]);
   }
@@ -420,13 +422,4 @@ export function credentialEntries(
     rules.forEach((r, i) => out.push([i === 0 ? 'allow' : '', ruleText(r)]));
   }
   return out;
-}
-
-/**
- * An `egress.allow` entry that is also a private-address exception: an exact host (no `*.`)
- * with a port.
- */
-export function isException(entry: string): boolean {
-  return !entry.startsWith('*.') && /:[0-9]+$/.test(entry) &&
-    (!entry.startsWith('[') || /\]:[0-9]+$/.test(entry));
 }
