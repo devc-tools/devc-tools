@@ -23,3 +23,5 @@ devc-sbx/proxy/dist/
 gh-capture-*/
 # devc-sbx-jira capture pass output (devc-sbx/capture/jira/capture.sh): Jira data, your email
 jira-capture-*/
+# devc-sbx-gcloud capture pass output (devc-sbx/capture/gcloud/capture.sh): your log entries
+gcloud-capture-*/
