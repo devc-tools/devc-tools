@@ -64,7 +64,7 @@ func groupNames(gs []*Group, applied bool) []string {
 
 func TestServicesAndOrder(t *testing.T) {
 	rs := load(t, nil, policy.Options{})
-	if got := names(rs.Services); got != "github claude jira sentry" {
+	if got := names(rs.Services); got != "github claude gcloud jira sentry" {
 		t.Errorf("services %q", got)
 	}
 	for _, s := range rs.Services {
@@ -134,7 +134,7 @@ func TestNotConfigured(t *testing.T) {
 	rs := load(t, func(m map[string]any) {
 		m["credentials"] = m["credentials"].([]any)[2:]
 	}, policy.Options{})
-	if got := names(rs.Services); got != "github claude jira sentry" {
+	if got := names(rs.Services); got != "github claude gcloud jira sentry" {
 		t.Errorf("services %q", got)
 	}
 	jira := service(rs, "jira")
@@ -243,5 +243,30 @@ func TestPatternRows(t *testing.T) {
 	}
 	if r := gh.Repos[2].Groups[0].Rules[0]; r.Path != "/repos/acme/svc-*/**" {
 		t.Errorf("acme/svc-*'s first rule %+v", r)
+	}
+}
+
+// gcloud's project param is a list: listed as one, and each rule naming it is one rule per
+// project; the checked rule carries the check's line.
+func TestGcloudListParam(t *testing.T) {
+	rs := load(t, nil, policy.Options{})
+	g := service(rs, "gcloud")
+	if !reflect.DeepEqual(g.Params["project"], []string{"acme-web", "acme-web-prod"}) {
+		t.Errorf("project %v", g.Params["project"])
+	}
+	if got := groupNames(g.Groups, true); !reflect.DeepEqual(got, []string{"logging.read"}) {
+		t.Fatalf("gcloud applied %v", got)
+	}
+	var got []string
+	for _, r := range g.Groups[0].Rules {
+		got = append(got, strings.Join(r.Methods, ",")+" "+r.Path+" "+r.Condition)
+	}
+	want := []string{
+		"GET /v2/projects/acme-web/logs ",
+		"GET /v2/projects/acme-web-prod/logs ",
+		"POST /v2/entries:list " + catalog.Checks[catalog.CheckGcloudLoggingEntriesList],
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("logging.read rules %q, want %q", got, want)
 	}
 }

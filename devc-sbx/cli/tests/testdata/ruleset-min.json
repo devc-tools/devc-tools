@@ -1082,6 +1082,39 @@
       "configured": false
     },
     {
+      "name": "gcloud",
+      "configured": false,
+      "params": {
+        "project": {
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        }
+      },
+      "groups": [
+        {
+          "name": "logging.read",
+          "applied": false,
+          "description": "read the listed projects' log entries and log names (logging read)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/v2/projects/{project}/logs"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/v2/entries:list",
+              "condition": "only the listed projects; no organizations, folders or billing accounts"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "jira",
       "configured": false,
       "params": {

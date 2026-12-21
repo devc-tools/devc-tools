@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (118 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (126 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -20,7 +20,6 @@ Designed, and every plan in `depends_on` is done.
 - [devc-port-forwarding](devc-port-forwarding.md) (14 open)
 - [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
-- [devc-sbx-gcloud](devc-sbx-gcloud.md) — a Google Cloud built-in: read-only logs of the listed projects (19 open)
 - [devc-sbx-git-dir-freezes](devc-sbx-git-dir-freezes.md) — freeze `commondir`, `config.worktree` and worktree admin folders, so a frozen repo cannot be pointed at a config the agent wrote (23 open)
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
 - [devc-show](devc-show.md) — agents show you a file or a PR diff in devc web (25 open)
@@ -167,6 +166,7 @@ How to run them: [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-
 
 ## Recently done
 
+- 2026-12-21 [devc-sbx-gcloud](archived/devc-sbx-gcloud.md) — a Google Cloud built-in: read-only logs of the listed projects
 - 2026-12-21 [devc-sbx-gcloud-capture](archived/devc-sbx-gcloud-capture.md) — what gcloud sends for read-only logs, before building the Google Cloud built-in
 - 2026-12-17 [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md) — `egress.allow` becomes `egress.public` and `egress.private`, so wildcard and portless entries can open VPN and LAN hosts
 - 2026-12-17 [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md) — `issue.edit` allows Jira's REST edit (custom fields), checked by the proxy
@@ -181,5 +181,4 @@ How to run them: [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-
 - 2026-12-12 [devc-desktop-containers-column](archived/devc-desktop-containers-column.md) — devc-desktop: Containers in a trusted pane below devc web's sidebar
 - 2026-12-12 [devc-desktop-host-actions](archived/devc-desktop-host-actions.md) — devc-desktop: host actions — push and container starts confirmed in the HOST drawer
 - 2026-12-12 [devc-desktop-inpage-host-tiles](archived/devc-desktop-inpage-host-tiles.md) — devc-desktop: host tiles drawn in devc web's page
-- 2026-12-12 [devc-web-git-changes](archived/devc-web-git-changes.md) — devc web: changes to commit
-- All 209 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 210 done plans: [archived/INDEX.md](archived/INDEX.md)

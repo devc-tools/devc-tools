@@ -405,3 +405,60 @@ func TestNotes(t *testing.T) {
 		}
 	}
 }
+
+// The gcloud catalog: a list param expands into one path per value, in order; a value failing
+// the pattern, a value twice or an empty list is refused.
+func TestGcloudListParam(t *testing.T) {
+	c := Get("gcloud")
+	if c == nil {
+		t.Fatal("no gcloud catalog")
+	}
+	vals := map[string][]string{"project": {"acme-web", "acme-web-prod"}}
+	if err := c.CheckParamLists(vals); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := c.ExpandLists([]string{"logging.read"}, vals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range rules {
+		for _, p := range r.Paths {
+			got = append(got, strings.Join(r.Methods, ",")+" "+p+" "+r.Check)
+		}
+	}
+	want := []string{
+		"GET /v2/projects/acme-web/logs ",
+		"GET /v2/projects/acme-web-prod/logs ",
+		"POST /v2/entries:list " + CheckGcloudLoggingEntriesList,
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("logging.read %q, want %q", got, want)
+	}
+	for name, bad := range map[string][]string{
+		"number": {"123456789"}, "upper case": {"Acme-web"}, "too short": {"acme"},
+		"twice": {"acme-web", "acme-web"}, "empty list": {}, "slash": {"acme-web/x"},
+	} {
+		if err := c.CheckParamLists(map[string][]string{"project": bad}); err == nil {
+			t.Errorf("%s: %q accepted", name, bad)
+		}
+	}
+	if err := c.CheckParamLists(map[string][]string{}); err == nil {
+		t.Error("missing project accepted")
+	}
+}
+
+// FillAll: one path per combination of the params' values; a built-in segment is kept.
+func TestFillAll(t *testing.T) {
+	got, err := FillAll("/a/{x}/b/{y}/{name}", map[string][]string{"x": {"1", "2"}, "y": {"p", "q"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "/a/1/b/p/{name}|/a/1/b/q/{name}|/a/2/b/p/{name}|/a/2/b/q/{name}"
+	if strings.Join(got, "|") != want {
+		t.Errorf("%q", got)
+	}
+	if _, err := FillAll("/a/{x}", map[string][]string{}); err == nil {
+		t.Error("no value for x: no error")
+	}
+}

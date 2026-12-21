@@ -291,6 +291,30 @@ installed in the sandbox image when this block is set and logged in at `up` with
   listed; adding or removing the
   block takes `devc-sbx build` (acli is in the image), and `up` lists it under `needs build:`.
 
+### `services.gcloud`
+
+Built ([devc-sbx-gcloud](../archived/devc-sbx-gcloud.md)). Google Cloud through its own CLI,
+installed in the sandbox image when this block is set, with a stand-in token; the proxy mints
+access tokens from the user's login.
+
+- `credential.source`: optional; default
+  `{ "file": "~/.config/gcloud/application_default_credentials.json" }` (what `gcloud auth
+  application-default login` writes, mode 600). The value is that login's JSON, not one word:
+  `"type": "authorized_user"` with non-empty `client_id`, `client_secret` and `refresh_token`;
+  any other kind is exit 3, never echoed. Only those four keys reach the proxy. `up` checks the
+  login once at Google's token endpoint (`invalid_grant`: exit 1, log in again).
+- `projects`: required, non-empty, distinct project IDs (`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`; a
+  project number or a domain-scoped ID is exit 2). The first is `CLOUDSDK_CORE_PROJECT`.
+- `allow`: groups from `proxy/catalog/gcloud.json`; default none. Today only `logging.read`
+  (`gcloud logging read`, `gcloud logging logs list`, for the listed projects). An unknown group
+  is exit 2.
+- Its host, `logging.googleapis.com`, cannot be covered by `egress.deny` or claimed by a custom
+  service.
+- In a home's config, its keys replace the global ones key by key; `projects` and `allow` replace
+  whole.
+- `up` on a running sandbox re-reads and re-checks the login and applies `allow` and `projects`
+  live; adding or removing the block, or a new first project, takes `devc-sbx build`.
+
 ### Custom services
 
 Any name other than a built-in's, e.g. `services.sentry`:

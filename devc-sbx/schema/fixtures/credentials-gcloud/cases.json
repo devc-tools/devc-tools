@@ -1,0 +1,64 @@
+[
+  {
+    "name": "the gcloud credential's host: logging.read, two projects",
+    "host": "logging.googleapis.com",
+    "credential": "service",
+    "service": "gcloud",
+    "egress": "allow",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/v2/projects/acme-web/logs",
+        "want": "allow"
+      },
+      {
+        "method": "GET",
+        "path": "/v2/projects/acme-web-prod/logs?pageToken=x",
+        "want": "allow"
+      },
+      {
+        "method": "POST",
+        "path": "/v2/entries:list?alt=json",
+        "want": "check"
+      },
+      {
+        "method": "GET",
+        "path": "/v2/projects/other-proj/logs",
+        "want": "refuse",
+        "reason_prefix": "services.gcloud: GET /v2/projects/other-proj/logs is not allowed"
+      },
+      {
+        "method": "GET",
+        "path": "/v2/projects/acme-web/sinks",
+        "want": "refuse"
+      },
+      {
+        "method": "GET",
+        "path": "/v2/projects/acme-web/locations/global/recentQueries",
+        "want": "refuse"
+      },
+      {
+        "method": "GET",
+        "path": "/v2/monitoredResourceDescriptors",
+        "want": "refuse"
+      },
+      {
+        "method": "POST",
+        "path": "/v2/entries:write",
+        "want": "refuse"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v2/projects/acme-web/logs/x",
+        "want": "refuse"
+      }
+    ]
+  },
+  {
+    "name": "other Google hosts are not intercepted: egress decides (refused under this allowlist)",
+    "host": "cloudresourcemanager.googleapis.com",
+    "credential": "none",
+    "service": "",
+    "egress": "refuse"
+  }
+]

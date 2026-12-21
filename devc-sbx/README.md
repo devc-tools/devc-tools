@@ -152,6 +152,10 @@ this order.
       "email": "you@example.com",
       "allow": ["issue.read"] // groups; none listed: no access; see "Jira groups"
     },
+    "gcloud": { // optional; see "Google Cloud"
+      "projects": ["my-project"], // project IDs the agent may read; the first is the default
+      "allow": ["logging.read"] // groups; none listed: no access; see "Google Cloud groups"
+    },
     "sentry": { // any other name: your own service; see "Your own services"
       "credential": {
         "source": { "env": "SENTRY_AUTH_TOKEN" },
@@ -255,8 +259,8 @@ this order.
   - **`"deny"`** refuses its entries whatever the other lists say, before anything else. It cannot
     name `github.com`, `api.github.com` or `uploads.github.com` (the repo rules govern those), or
     be `"*"`. Nor can it cover a configured service's hosts (`api.anthropic.com` with
-    `services.claude`, `api.atlassian.com` and the site with `services.jira`, a custom service's
-    `hosts`): the service's own rules govern those, and an allowlist need not list them.
+    `services.claude`, `api.atlassian.com` and the site with `services.jira`,
+    `logging.googleapis.com` with `services.gcloud`, a custom service's `hosts`): the service's own rules govern those, and an allowlist need not list them.
 - **`workspace`**: where the workspace is in the sandbox (`target`), the most repos and
   worktrees `up` freezes in a home's `mount/` (`maxRepos`, default 500), and, in a
   [sandbox home](#sandbox-homes)'s config only, its `mode` (`"host"` or `"volume"`, required
@@ -275,7 +279,7 @@ those hosts is refused by the proxy (`{"message":"devc-sbx: services.<name>: GET
 allowed"}`), with or without the stand-in. The proxy judges requests only: what an allowed request
 gets back reaches the sandbox as the service sent it, never filtered.
 
-- **Built-ins** are named: `github` (always present), `claude` and `jira`. devc-sbx knows their
+- **Built-ins** are named: `github` (always present), `claude`, `jira` and `gcloud`. devc-sbx knows their
   hosts and how their credential is sent; their `credential` has only a `source`.
 - **Any other name** (lower-case letters, digits and `-`) is **your own service**: you give its
   `hosts`, how its credential is sent (`credential.target`) and what it may do (`allow` rules).
@@ -284,7 +288,8 @@ gets back reaches the sandbox as the service sent it, never filtered.
   [the GitHub credential](#the-github-credential): exactly one of `command`, `env` or `file`. The
   file never holds the value itself.
 - **`allow` is opt-in.** Nothing is allowed until named: GitHub repos are listed and take API
-  groups ([GitHub API groups](#github-api-groups)), Jira takes groups ([Jira groups](#jira-groups)), your own services take method and path rules. Claude is the exception:
+  groups ([GitHub API groups](#github-api-groups)), Jira and Google Cloud take groups ([Jira groups](#jira-groups),
+  [Google Cloud groups](#google-cloud-groups)), your own services take method and path rules. Claude is the exception:
   every request to `api.anthropic.com` is allowed.
 - **`up` on a running sandbox** applies `source` values, `hosts` and `allow` live. Adding or
   removing a service, or changing a `target`, takes `devc-sbx build` (the sandbox's environment is
@@ -339,7 +344,7 @@ egress   pypi.org (without a token)
 private  refused (this machine and the local network)
 ```
 
-- **`policy SERVICE`** (`github`, `claude`, `jira`, `egress` or one of your own) lists every group
+- **`policy SERVICE`** (`github`, `claude`, `jira`, `gcloud`, `egress` or one of your own) lists every group
   the service has, applied or not, each with its description and rules, the applied ones marked
   `✓`: what each group you could add would let through. `policy github` adds each repo's git
   rules and the checks that are not a method and path (GraphQL nested reads, node ids, search
@@ -655,9 +660,111 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
   attachments and the checked edit (`POST …/rest/api/3/issue` and the like; use acli), and
   every request on another site's cloud id.
 
+### Google Cloud
+
+With `services.gcloud` set, the sandbox gets the Google Cloud CLI, `gcloud`, and the proxy holds
+your Google login: gcloud gets a stand-in token, and on `logging.googleapis.com` the proxy swaps
+it for a real access token, only on the requests the groups in `allow` name, for the projects in
+`projects`. With no group, nothing gets through.
+
+1. Log in once on your computer (no service account, no key):
+
+   ```sh
+   gcloud auth application-default login
+   ```
+
+   This writes `~/.config/gcloud/application_default_credentials.json` (only you can read it),
+   where devc-sbx looks by default.
+
+2. Add the block, in `~/.config/devc-sbx/config.jsonc`:
+
+   ```jsonc
+   "services": {
+     "github": { … },
+     "gcloud": {
+       // optional; this is the default:
+       // "credential": { "source": { "file": "~/.config/gcloud/application_default_credentials.json" } },
+       "projects": ["acme-web", "acme-web-prod"], // project IDs, not numbers; the first is the default
+       "allow": ["logging.read"] // the groups (see "Google Cloud groups"); none: no access
+     }
+   }
+   ```
+
+   The credential forms and their checks are those of
+   [the GitHub credential](#the-github-credential), except that the value is the login's JSON
+   (`"type": "authorized_user"`), not one word; a service-account key or any other kind is
+   refused. `egress.deny` may not cover `logging.googleapis.com`.
+
+3. `devc-sbx build` (or `up`, if it is not running). `up` checks the login once at Google's token
+   endpoint (an expired one says to run the login again), installs the Google Cloud CLI in the
+   image (from Google's apt repository: the image needs `apt-get`), and sets
+   `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE` (the stand-in's file), `CLOUDSDK_CORE_PROJECT` (the first
+   project), `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE` and `CLOUDSDK_CORE_DISABLE_USAGE_REPORTING`. The
+   summary's `services:` line lists `gcloud (2 projects, logging.read)`, and `devc-sbx status`
+   lists it under `services:` with the host, `Authorization: Bearer (minted from your Google
+   login)`, the env names, the projects and its groups.
+
+Then, in the sandbox: `gcloud logging read 'severity>=ERROR' --limit 20`,
+`gcloud logging read 'resource.type="cloud_run_revision"' --project acme-web-prod --freshness 1h`,
+`gcloud logging logs list`.
+
+- **What may pass** is the groups in `allow`: see [Google Cloud groups](#google-cloud-groups).
+- **The proxy mints the tokens.** Access tokens last an hour; the proxy gets a new one from your
+  login when the one it holds is 5 minutes from expiring, so a sandbox keeps working for as
+  long as the login does. The login never enters the sandbox: only the stand-in does
+  (`cat /run/devc-sbx/services/gcloud` shows it).
+- **An expired or revoked login** (or your organization's forced re-login) makes every request
+  fail with `services.gcloud: the Google login has expired or was revoked; run "gcloud auth
+  application-default login" on your computer, then devc-sbx up`.
+- **No login in the sandbox.** `gcloud auth login`, `gcloud auth application-default login` and
+  `gcloud auth activate-service-account` are not supported there: they would put a real
+  credential in the sandbox. `gcloud auth list` says `No credentialed accounts.` and
+  `gcloud auth print-access-token` prints the stand-in; both are fine.
+- **A slow `logging read` is usually Google's rate limit**, not the proxy: Google answers
+  `entries:list` with 429 after a few reads a minute, and gcloud waits and retries on its own.
+  The proxy passes the 429 through unchanged.
+- **A refusal** is a 403 whose body is the proxy's message (`devc-sbx: services.gcloud: …`);
+  how much of it gcloud prints varies. The proxy's log always has it
+  (`docker logs devc-sbx-<name>-proxy`, a line with `"op":"gcloud"`, the method, path and reason).
+- **Other Google hosts are ordinary hosts.** `gcloud config list` also asks
+  `cloudresourcemanager.googleapis.com` about the project; it gets no token (a 401, or the proxy's
+  refusal under an allowlist) and `config list` still works.
+- **`up` on a running sandbox** reads the login again and applies `allow` and `projects` live. A
+  new first project (`CLOUDSDK_CORE_PROJECT`) and adding or removing `services.gcloud` take
+  `devc-sbx build` (the CLI is part of the image); `up` lists them under `needs build:`.
+
+### Google Cloud groups
+
+gcloud (and `curl` with the stand-in) gets only what a listed group allows on
+`logging.googleapis.com`, for the projects in `projects`. The groups are defined in
+[proxy/catalog/gcloud.json](proxy/catalog/gcloud.json), built into the proxy; the requests are
+those gcloud 596 was seen to send.
+
+| Group          | gcloud commands                                                          |
+| -------------- | ------------------------------------------------------------------------ |
+| `logging.read` | `logging read` (any filter, order, freshness, view), `logging logs list` |
+
+`devc-sbx policy gcloud` lists the groups with their rules, the ones your config allows marked
+(see [Seeing the policy](#seeing-the-policy)).
+
+- **`logging.read`** passes two requests: `GET /v2/projects/<listed>/logs` (the log names, for a
+  `logName=` filter) and `POST /v2/entries:list` (the entries), whose body is checked:
+  `resourceNames` must name only listed projects (`projects/<id>`, or a log view of one,
+  `projects/<id>/locations/<loc>/buckets/<bucket>/views/<view>`), and the body may hold only
+  `resourceNames`, `filter`, `orderBy`, `pageSize` and `pageToken`. An organization, a folder, a
+  billing account, a project number or another project is refused, as are `projectIds`, a
+  snake_case key (`resource_names`), a query parameter other than `alt`, `prettyPrint`,
+  `fields` and `$.xgafv`, a method override, an encoded body and a body over 1 MiB. The filter is
+  not checked: `resourceNames` bounds what it can read.
+- **Not included:** the logging setup (`logging sinks`, `buckets`, `views`, `metrics`,
+  `settings`, `resource-descriptors`), saved and recent queries, every write and delete, and
+  `gcloud beta logging tail` (it streams over gRPC, which the proxy cannot carry).
+- **Google still decides.** A group lets a request through the proxy; your own permissions in
+  the project may still refuse it.
+
 ### Your own services
 
-Any name under `services` other than `github`, `claude` and `jira` is a service of your own: an
+Any name under `services` other than `github`, `claude`, `jira` and `gcloud` is a service of your own: an
 HTTPS API on hosts you name, whose token the proxy holds.
 
 ```jsonc
@@ -1084,7 +1191,8 @@ keeps the version, removing or changing one bumps it.
 it changed:
 
 - **Applied to the running proxy:** `egress`, `services.github` (repos and their rules, the
-  credential, both `allow`s), every service's `credential.source`, Jira's `site`, `email` and `allow`, your own
+  credential, both `allow`s), every service's `credential.source`, Jira's `site`, `email` and `allow`, Google Cloud's `allow`
+  and `projects` (but the first), your own
   services' `hosts` and `allow`, and any credential whose value changed. `policy.json` and the
   credential files are rewritten in place and the proxy reloads them (`policy updated: acme/api
   now pushes feature/*`, `policy updated: services.sentry now allows 2 rules`,

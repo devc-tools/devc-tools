@@ -181,7 +181,7 @@ func TestRulesCommand(t *testing.T) {
 	var rs struct {
 		Services []struct{ Name string } `json:"services"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &rs); err != nil || len(rs.Services) != 4 {
+	if err := json.Unmarshal(out.Bytes(), &rs); err != nil || len(rs.Services) != 5 {
 		t.Errorf("output %v %s", err, out.String())
 	}
 	bad := filepath.Join(t.TempDir(), "p.json")

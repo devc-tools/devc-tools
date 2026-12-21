@@ -89,9 +89,16 @@ type credHarness struct {
 var testNames = map[string]string{
 	"api.atlassian.com": "203.0.113.1", "sentry.io": "203.0.113.2", "registry.example.com": "203.0.113.3",
 	"private.example.com": "10.0.0.5", "wiki.example.org": "203.0.113.4", "api.anthropic.com": "203.0.113.5",
+	"logging.googleapis.com": "203.0.113.6",
 }
 
 func newCredHarness(t *testing.T, pol string, creds map[string]string) *credHarness {
+	t.Helper()
+	return newCredHarnessWith(t, pol, creds, nil)
+}
+
+// newCredHarnessWith is newCredHarness with more options set by opts (the minter's, say).
+func newCredHarnessWith(t *testing.T, pol string, creds map[string]string, opts func(*Options)) *credHarness {
 	t.Helper()
 	dir := t.TempDir()
 	h := &credHarness{t: t, logs: &syncBuffer{}, creds: creds}
@@ -101,7 +108,7 @@ func newCredHarness(t *testing.T, pol string, creds map[string]string) *credHarn
 		t.Fatal(err)
 	}
 	cert, err := upCA.Mint("api.atlassian.com", "github.com", "api.anthropic.com", "sentry.io", "registry.example.com",
-		"private.example.com", "wiki.example.org")
+		"private.example.com", "wiki.example.org", "logging.googleapis.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +144,7 @@ func newCredHarness(t *testing.T, pol string, creds map[string]string) *credHarn
 		t.Fatal(err)
 	}
 	var d net.Dialer
-	h.srv, err = New(Options{
+	o := Options{
 		Policy: p, Token: realToken, Credentials: creds, CA: pca, StateDir: state, Log: h.logs,
 		UpstreamDial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return d.DialContext(ctx, network, upAddr)
@@ -150,7 +157,11 @@ func newCredHarness(t *testing.T, pol string, creds map[string]string) *credHarn
 			return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 		},
 		InterfaceAddrs: func() ([]net.Addr, error) { return testAttached, nil },
-	})
+	}
+	if opts != nil {
+		opts(&o)
+	}
+	h.srv, err = New(o)
 	if err != nil {
 		t.Fatal(err)
 	}

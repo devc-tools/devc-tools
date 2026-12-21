@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "placeholder": "DEVCSBX_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {
+      "o/r": {}
+    }
+  },
+  "egress": {
+    "mode": "allowlist",
+    "public": [
+      "registry.npmjs.org"
+    ]
+  },
+  "credentials": [
+    {
+      "service": "gcloud",
+      "placeholder": "DEVCSBX_Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7x",
+      "hosts": [
+        "logging.googleapis.com"
+      ],
+      "auth": "bearer",
+      "mint": "google-authorized-user",
+      "catalog": "gcloud",
+      "params": {
+        "project": [
+          "acme-web",
+          "acme-web-prod"
+        ]
+      },
+      "groups": [
+        "logging.read"
+      ]
+    }
+  ]
+}

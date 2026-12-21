@@ -42,7 +42,7 @@ import { readApplied, writeApplied } from '../config_diff.ts';
 import { type SandboxRecord, writeSandboxRecord } from '../names.ts';
 import { parseConfig } from '../config.ts';
 import { parseUserDevcontainer } from '../user_devcontainer.ts';
-import { ACLI_STEP } from '../sandbox_config.ts';
+import { ACLI_STEP, GCLOUD_STEP } from '../sandbox_config.ts';
 import {
   type Call,
   FAKE_CLOUD_ID,
@@ -4025,6 +4025,221 @@ Deno.test('status prints the services block from the policy: hosts, auth form, g
   });
 });
 
+// services.gcloud
+
+const GCLOUD_REFRESH = '1//REALgcloudREFRESH';
+const GCLOUD_SECRET = 'GOCSPX-REALgcloudSECRET';
+const GCLOUD_LOGIN = JSON.stringify(
+  {
+    account: '',
+    client_id: '123-abc.apps.googleusercontent.com',
+    client_secret: GCLOUD_SECRET,
+    quota_project_id: 'acme-web',
+    refresh_token: GCLOUD_REFRESH,
+    type: 'authorized_user',
+    universe_domain: 'googleapis.com',
+  },
+  null,
+  2,
+);
+const GCLOUD = {
+  credential: { source: { env: 'GCLOUD_LOGIN' } },
+  projects: ['acme-web', 'acme-web-prod'],
+  allow: ['logging.read'],
+};
+
+function gcloudConfig(gcloud: Record<string, unknown> | null = {}): string {
+  return JSON.stringify({
+    agents: [],
+    workspace: { target: 'host' },
+    services: {
+      github: { repos: { 'o/r': {} } },
+      ...(gcloud === null ? {} : { gcloud: { ...GCLOUD, ...gcloud } }),
+    },
+  });
+}
+
+function gcloudDeps(home: string, runner: FakeRunner, login = GCLOUD_LOGIN) {
+  const deps = fakeDeps(home, runner);
+  deps.envVars.GCLOUD_LOGIN = login;
+  return deps;
+}
+
+Deno.test('up with services.gcloud: the login checked once and only in secrets/, the CLI installed, a minting entry', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, gcloudConfig());
+    const runner = healthyRunner();
+    const deps = gcloudDeps(home, runner);
+    assertEquals(await up(deps, folder), 0);
+    const paths = statePaths(home, 'work');
+
+    // One line of JSON, the four keys minting needs; 0600.
+    assertEquals(
+      await Deno.readTextFile(`${paths.serviceSecretsDir}/gcloud`),
+      `{"type":"authorized_user","client_id":"123-abc.apps.googleusercontent.com","client_secret":"${GCLOUD_SECRET}","refresh_token":"${GCLOUD_REFRESH}"}\n`,
+    );
+    assertEquals(
+      (await Deno.stat(`${paths.serviceSecretsDir}/gcloud`)).mode! & 0o777,
+      0o600,
+    );
+    assertEquals(deps.fetches.urls, ['https://oauth2.googleapis.com/token']);
+    const policy = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(policyProblems(policy), []);
+    const ph = policy.credentials[0].placeholder as string;
+    assertMatch(ph, /^DEVCSBX_[0-9A-Za-z]{40}$/);
+    assertEquals(policy.credentials, [{
+      service: 'gcloud',
+      placeholder: ph,
+      hosts: ['logging.googleapis.com'],
+      auth: 'bearer',
+      mint: 'google-authorized-user',
+      catalog: 'gcloud',
+      params: { project: ['acme-web', 'acme-web-prod'] },
+      groups: ['logging.read'],
+    }]);
+    assertEquals(
+      await Deno.readTextFile(`${paths.servicePlaceholdersDir}/gcloud`),
+      ph + '\n',
+    );
+    const dockerfile = await Deno.readTextFile(
+      `${paths.devcontainerDir}/Dockerfile`,
+    );
+    assert(dockerfile.endsWith(GCLOUD_STEP), dockerfile);
+
+    // The login nowhere else: files, command lines, output.
+    for (const file of await filesUnder(paths.dir)) {
+      if (file === `${paths.serviceSecretsDir}/gcloud`) continue;
+      const text = await Deno.readTextFile(file);
+      for (const secret of [GCLOUD_REFRESH, GCLOUD_SECRET]) {
+        assertEquals(text.includes(secret), false, file);
+      }
+    }
+    for (const c of runner.calls) {
+      assertEquals(c.args.join(' ').includes(GCLOUD_REFRESH), false);
+    }
+    for (const l of [...deps.lines, ...deps.errs]) {
+      assertEquals(l.includes(GCLOUD_REFRESH), false, l);
+    }
+    assertEquals(
+      deps.lines[4],
+      '  services: github (1 repo), gcloud (2 projects, logging.read)',
+    );
+  });
+});
+
+Deno.test('up with services.gcloud: an expired login or a service account is refused before anything starts', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, gcloudConfig({ allow: [] }));
+    const runner = healthyRunner();
+    const deps = gcloudDeps(home, runner);
+    deps.fetches.answer = () =>
+      Response.json({ error: 'invalid_grant' }, { status: 400 });
+    const err = await assertRejects(() => up(deps, folder), SandboxError);
+    assertEquals(err.code, 1);
+    assertEquals(
+      err.message,
+      'services.gcloud: your Google login has expired; run "gcloud auth application-default login", then devc-sbx up',
+    );
+    assertEquals(runner.find('docker', 'run').length, 0);
+    assertEquals((deps.devcontainer as FakeDevcontainer).ups.length, 0);
+
+    const sa = gcloudDeps(
+      home,
+      healthyRunner(),
+      JSON.stringify({ type: 'service_account', private_key: 'REALkey' }),
+    );
+    const serr = await assertRejects(() => up(sa, folder), SandboxError);
+    assertEquals(serr.code, 3);
+    assertEquals(serr.message.includes('REALkey'), false);
+    assertStringIncludes(serr.message, 'not a user login');
+    assertEquals(sa.fetches.urls, []);
+
+    // No group: the summary says so.
+    const ok = gcloudDeps(home, healthyRunner());
+    assertEquals(await up(ok, folder), 0);
+    assertEquals(
+      ok.lines[4],
+      '  services: github (1 repo), gcloud (no access)',
+    );
+  });
+});
+
+Deno.test('up on a running sandbox with services.gcloud: allow and later projects are live; the first project needs build', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, gcloudConfig({ allow: [] }));
+    await up(gcloudDeps(home, healthyRunner()), folder);
+    const paths = statePaths(home, 'work');
+    const first = JSON.parse(await Deno.readTextFile(paths.policy));
+    const writeConfig = (gcloud: Record<string, unknown>) =>
+      Deno.writeTextFile(
+        `${home}/.config/devc-sbx/config.jsonc`,
+        gcloudConfig(gcloud),
+      );
+
+    await writeConfig({ projects: ['acme-web', 'acme-other'] });
+    const r = gcloudDeps(home, runningRunner());
+    assertEquals(await up(r, folder), 0);
+    assertEquals(r.lines, [
+      'Already up: work',
+      workHome(t),
+      '  policy updated: services.gcloud now allows logging.read',
+      '  policy updated: services.gcloud project: acme-web, acme-other',
+    ]);
+    const second = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(
+      second.credentials[0].placeholder,
+      first.credentials[0].placeholder,
+    );
+    assertEquals(r.fetches.urls, ['https://oauth2.googleapis.com/token']);
+
+    // A new first project: CLOUDSDK_CORE_PROJECT changes, so build; the entry is kept.
+    await writeConfig({ projects: ['acme-other'] });
+    const b = gcloudDeps(home, runningRunner());
+    assertEquals(await up(b, folder), 0);
+    assertEquals(b.lines, [
+      'Already up: work',
+      workHome(t),
+      '  needs build:',
+      '    services.gcloud.projects[0] is acme-other in config.jsonc; the sandbox has acme-web',
+      '',
+      '  devc-sbx build --name work',
+      '                        rebuild with these changes',
+    ]);
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(paths.policy)).credentials,
+      second.credentials,
+    );
+    const applied = JSON.parse(await Deno.readTextFile(paths.applied));
+    assertEquals(applied.config.services.gcloud.projects, [
+      'acme-web',
+      'acme-other',
+    ]);
+  });
+});
+
+Deno.test('status prints gcloud: minted bearer, the env names, the projects and groups', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, gcloudConfig());
+    await up(gcloudDeps(home, healthyRunner()), folder);
+    const deps = fakeDeps(home, runningRunner());
+    assertEquals(await status(deps, 'work'), 0);
+    assertStringIncludes(
+      deps.lines.join('\n'),
+      [
+        '  services:',
+        '    gcloud:',
+        '      hosts:    logging.googleapis.com',
+        '      auth:     Authorization: Bearer (minted from your Google login)',
+        '      env:      CLOUDSDK_AUTH_ACCESS_TOKEN_FILE, CLOUDSDK_CORE_PROJECT, CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE, CLOUDSDK_CORE_DISABLE_USAGE_REPORTING',
+        '      projects: acme-web, acme-web-prod',
+        '      allow:    logging.read',
+        '',
+      ].join('\n'),
+    );
+    assertEquals(deps.lines.join('\n').includes(GCLOUD_REFRESH), false);
+  });
+});
+
 // Custom services
 
 const SENTRY_TOKEN = 'sntrys_REALsentryTOKEN0123456789';
@@ -5699,6 +5914,28 @@ Deno.test('policy SERVICE: every group, the applied ones marked, each with its r
   });
 });
 
+Deno.test('policy gcloud: logging.read marked, a path per listed project, the check line after entries:list', async () => {
+  await withTemp(async (t) => {
+    const home = await policySandbox(t);
+    const deps = fakeDeps(home, policyRunner('running'));
+    assertEquals(await policyCmd(deps, 'gcloud', { name: 'work' }), 0);
+    assertEquals(deps.lines.slice(1), [
+      '',
+      'gcloud · logging.googleapis.com · token: held by the proxy · project acme-web, acme-web-prod',
+      '',
+      "  ✓ logging.read  read the listed projects' log entries and log names (logging read)",
+      '      GET   /v2/projects/acme-web/logs',
+      '      GET   /v2/projects/acme-web-prod/logs',
+      '      POST  /v2/entries:list  (only the listed projects; no organizations, folders or billing',
+      '            accounts)',
+      '',
+      'The token is minted from your Google login, an hour at a time; the login never enters the sandbox.',
+      '',
+      '✓ = in services.gcloud.allow · changes apply at "devc-sbx up"',
+    ]);
+  });
+});
+
 Deno.test('policy: a stopped sandbox runs the proxy image on the policy last applied; not configured services', async () => {
   await withTemp(async (t) => {
     const home = await policySandbox(t);
@@ -5871,7 +6108,7 @@ Deno.test('policy: an unknown SERVICE is exit 2 naming the services; a sandbox w
     assertEquals(
       err.message,
       [
-        'no service "nope" in this policy (services: github, claude, jira, sentry, egress)',
+        'no service "nope" in this policy (services: github, claude, gcloud, jira, sentry, egress)',
         'Usage: devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]',
         'Run "devc-sbx policy --help" for details.',
       ].join('\n'),

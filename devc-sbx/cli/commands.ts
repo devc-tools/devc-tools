@@ -200,6 +200,13 @@ import {
   readJiraCredential,
   resolveCloudId,
 } from './jira.ts';
+import {
+  checkGoogleLogin,
+  gcloudEntry,
+  gcloudEnv,
+  parseGoogleLogin,
+  readGcloudCredential,
+} from './gcloud.ts';
 import { readCredential } from './credential.ts';
 import {
   accessText,
@@ -470,13 +477,16 @@ interface ServiceSecrets {
   claude: ClaudeCredential | null;
   /** The Jira token and the site's cloud id. */
   jira: { token: string; cloudId: string } | null;
+  /** The Google login, as the one line of JSON the proxy is given. */
+  gcloud: string | null;
   /** Each custom service's token, by name. */
   custom: Record<string, string>;
 }
 
 /**
- * Reads every configured service credential (Claude, Jira and its site's cloud id, the custom
- * services'), before anything is written or started.
+ * Reads every configured service credential (Claude, Jira and its site's cloud id, the Google
+ * login, checked once at Google's token endpoint, the custom services'), before anything is
+ * written or started.
  */
 async function readServiceSecrets(
   config: SandboxConfig,
@@ -492,6 +502,11 @@ async function readServiceSecrets(
     token: await readJiraCredential(s.jira.credential.source, deps),
     cloudId: await resolveCloudId(deps.fetch, s.jira.site),
   };
+  let gcloud: string | null = null;
+  if (s.gcloud !== undefined) {
+    gcloud = await readGcloudCredential(s.gcloud.credential.source, deps);
+    await checkGoogleLogin(deps.fetch, parseGoogleLogin(gcloud));
+  }
   const custom: Record<string, string> = {};
   for (const [name, c] of Object.entries(s.custom)) {
     custom[name] = await readCredential(
@@ -500,13 +515,14 @@ async function readServiceSecrets(
       deps,
     );
   }
-  return { claude, jira, custom };
+  return { claude, jira, gcloud, custom };
 }
 
 /** The value of a configured service's secret file. */
 function secretOf(secrets: ServiceSecrets, service: string): string | null {
   if (service === 'claude') return secrets.claude?.value ?? null;
   if (service === 'jira') return secrets.jira?.token ?? null;
+  if (service === 'gcloud') return secrets.gcloud;
   return secrets.custom[service] ?? null;
 }
 
@@ -524,12 +540,16 @@ function entryFor(
   if (service === 'jira') {
     return jiraEntry(placeholder, config.services.jira!, secrets.jira!.cloudId);
   }
+  if (service === 'gcloud') {
+    return gcloudEntry(placeholder, config.services.gcloud!);
+  }
   return customEntry(service, placeholder, config.services.custom[service]);
 }
 
-/** Entries in the policy's order: Claude, Jira, then the custom services by name. */
+/** Entries in the policy's order: Claude, gcloud, Jira, then the custom services by name. */
 function sortEntries(entries: PolicyCredential[]): PolicyCredential[] {
-  const rank = (s: string) => s === 'claude' ? 0 : s === 'jira' ? 1 : 2;
+  const rank = (s: string) =>
+    s === 'claude' ? 0 : s === 'gcloud' ? 1 : s === 'jira' ? 2 : 3;
   return [...entries].sort((a, b) =>
     rank(a.service) - rank(b.service) ||
     (a.service < b.service ? -1 : a.service > b.service ? 1 : 0)
@@ -1394,7 +1414,10 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     dockerfileText(
       config.image,
       volumeMode ? workspace.workspaceFolder : null,
-      { acli: config.services.jira !== undefined },
+      {
+        acli: config.services.jira !== undefined,
+        gcloud: config.services.gcloud !== undefined,
+      },
     ),
     0o644,
   );
@@ -1734,7 +1757,8 @@ function folderSummary(plan: FolderPlan, home: string): string {
 }
 
 /**
- * `github (2 repos, 1 pattern, 5 groups), claude, jira (issue.read), sentry (2 rules)`;
+ * `github (2 repos, 1 pattern, 5 groups), claude, gcloud (2 projects, logging.read), jira
+ * (issue.read), sentry (2 rules)`;
  * `(no access)` for none. github's repos are its exact keys, its patterns its `owner/<prefix>*`
  * keys (none: left out); its groups count its account-level API groups and each key's (none:
  * left out).
@@ -1753,6 +1777,16 @@ export function servicesSummary(config: SandboxConfig): string {
     }${groups === 0 ? '' : `, ${plural(groups, 'group')}`})`,
   ];
   if (config.services.claude !== undefined) parts.push('claude');
+  const gcloud = config.services.gcloud;
+  if (gcloud !== undefined) {
+    parts.push(
+      gcloud.allow.length === 0
+        ? 'gcloud (no access)'
+        : `gcloud (${plural(gcloud.projects.length, 'project')}, ${
+          accessText(gcloud.allow)
+        })`,
+    );
+  }
   const jira = config.services.jira;
   if (jira !== undefined) parts.push(`jira (${accessText(jira.allow)})`);
   for (const [name, c] of Object.entries(config.services.custom)) {
@@ -2064,7 +2098,11 @@ export function policyChanges(old: Policy, now: Policy): string[] {
       out.push(`services.${c.service} now allows ${entryAccess(c)}`);
     }
     for (const [k, v] of Object.entries(c.params ?? {})) {
-      if (w.params?.[k] !== v) out.push(`services.${c.service} ${k}: ${v}`);
+      if (!sameJson(w.params?.[k], v)) {
+        out.push(
+          `services.${c.service} ${k}: ${Array.isArray(v) ? v.join(', ') : v}`,
+        );
+      }
     }
   }
   for (const svc of entriesBefore.keys()) {
@@ -2342,6 +2380,9 @@ export function configPolicy(config: SandboxConfig): Policy {
     );
     entries.push(entry);
   }
+  if (s.gcloud !== undefined) {
+    entries.push(gcloudEntry(generatePlaceholder(), s.gcloud));
+  }
   for (const [name, c] of Object.entries(s.custom)) {
     entries.push(customEntry(name, generatePlaceholder(), c));
   }
@@ -2522,6 +2563,10 @@ export function serviceStatusLines(
       env = Object.keys(claudeEnv(kind, '', built?.agents ?? []));
     } else if (c.service === 'jira' && built?.services.jira !== undefined) {
       head += ` (${built.services.jira.site})`;
+    } else if (c.service === 'gcloud') {
+      env = built?.services.gcloud === undefined
+        ? []
+        : Object.keys(gcloudEnv(built.services.gcloud));
     } else {
       env = built?.services.custom[c.service]?.credential.target.env ?? [];
     }

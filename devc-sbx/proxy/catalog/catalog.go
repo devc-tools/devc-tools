@@ -16,6 +16,9 @@
 // Checks, a further judgement the proxy makes on a request the rule matches (its query, headers
 // and body). Without its check passing, such a rule allows nothing.
 //
+// A param's value is one string or, for an entry that lists several (gcloud's projects), a list:
+// a rule naming that param expands into one rule per value.
+//
 // Not a JSON Schema file: Load checks every catalog, and a test loads them all.
 package catalog
 
@@ -136,12 +139,17 @@ const (
 	// its body only "fields" and "update", neither naming comment, worklog, issuelinks or
 	// attachment; no screen-security override. The proxy's policy package runs it.
 	CheckJiraIssueEdit = "jira-issue-edit"
+	// CheckGcloudLoggingEntriesList: Logging's entries:list with a body naming only the entry's
+	// projects (or log views in them) in resourceNames; no organization, folder or billing
+	// account, no other key. The proxy's policy package runs it.
+	CheckGcloudLoggingEntriesList = "gcloud-logging-entries-list"
 )
 
 // Checks are the checks a catalog rule may name, each with its one line for people (devc-sbx
 // policy prints it after the rule's path).
 var Checks = map[string]string{
-	CheckJiraIssueEdit: "fields and update only; no comment, worklog, issuelinks or attachment; issue key or id",
+	CheckJiraIssueEdit:            "fields and update only; no comment, worklog, issuelinks or attachment; issue key or id",
+	CheckGcloudLoggingEntriesList: "only the listed projects; no organizations, folders or billing accounts",
 }
 
 // builtinSegments map a catalog path's readable segments to the matcher's patterns.
@@ -499,32 +507,68 @@ func (c *Catalog) RepoGroupNames() []string {
 // CheckParams checks an entry's params against the catalog: every param given, no other, each
 // value matching its pattern and holding none of / * { }.
 func (c *Catalog) CheckParams(values map[string]string) error {
+	return c.CheckParamLists(Lists(values))
+}
+
+// CheckParamLists is CheckParams for params that may have several values (none is an error).
+func (c *Catalog) CheckParamLists(values map[string][]string) error {
 	for p := range c.Params {
 		if _, ok := values[p]; !ok {
 			return fmt.Errorf("missing param %q (catalog %s)", p, c.Name)
 		}
 	}
-	return c.CheckParamValues(values)
+	return c.CheckParamListValues(values)
 }
 
 // CheckParamValues checks the params given, each a param of the catalog with a value matching
 // its pattern and holding none of / * { }; a param left out is not an error.
 func (c *Catalog) CheckParamValues(values map[string]string) error {
-	for p, v := range values {
+	return c.CheckParamListValues(Lists(values))
+}
+
+// CheckParamListValues is CheckParamValues for params that may have several values: each param
+// given has at least one value, every value checked, none twice.
+func (c *Catalog) CheckParamListValues(values map[string][]string) error {
+	for p, vs := range values {
 		re, ok := c.Params[p]
 		if !ok {
 			return fmt.Errorf("catalog %s has no param %q", c.Name, p)
 		}
-		if v == "" || strings.ContainsAny(v, "/*{}") || !re.MatchString(v) {
-			return fmt.Errorf("param %q: %q does not match %s", p, v, re)
+		if len(vs) == 0 {
+			return fmt.Errorf("param %q: no value", p)
+		}
+		seen := map[string]bool{}
+		for _, v := range vs {
+			if v == "" || strings.ContainsAny(v, "/*{}") || !re.MatchString(v) {
+				return fmt.Errorf("param %q: %q does not match %s", p, v, re)
+			}
+			if seen[v] {
+				return fmt.Errorf("param %q: %q is listed twice", p, v)
+			}
+			seen[v] = true
 		}
 	}
 	return nil
 }
 
+// Lists turns single-valued params into lists of one.
+func Lists(values map[string]string) map[string][]string {
+	out := make(map[string][]string, len(values))
+	for k, v := range values {
+		out[k] = []string{v}
+	}
+	return out
+}
+
 // Expand is the rules of groups, their {param} segments filled from values (CheckParams has
 // passed). An unknown group is an error.
 func (c *Catalog) Expand(groups []string, values map[string]string) ([]pathmatch.Rule, error) {
+	return c.ExpandLists(groups, Lists(values))
+}
+
+// ExpandLists is Expand for params that may have several values: a path naming such a param
+// becomes one path per value (CheckParamLists has passed).
+func (c *Catalog) ExpandLists(groups []string, values map[string][]string) ([]pathmatch.Rule, error) {
 	var out []pathmatch.Rule
 	for _, g := range groups {
 		rules, ok := c.Groups[g]
@@ -542,21 +586,56 @@ func (c *Catalog) Expand(groups []string, values map[string]string) ([]pathmatch
 
 // PublicRules is the catalog's public rules, filled from values.
 func (c *Catalog) PublicRules(values map[string]string) ([]pathmatch.Rule, error) {
+	return fill(c.Public, Lists(values))
+}
+
+// PublicRulesLists is PublicRules for params that may have several values.
+func (c *Catalog) PublicRulesLists(values map[string][]string) ([]pathmatch.Rule, error) {
 	return fill(c.Public, values)
 }
 
-func fill(rules []pathmatch.Rule, values map[string]string) ([]pathmatch.Rule, error) {
+func fill(rules []pathmatch.Rule, values map[string][]string) ([]pathmatch.Rule, error) {
 	out := make([]pathmatch.Rule, 0, len(rules))
 	for _, r := range rules {
-		paths := make([]string, len(r.Paths))
-		for i, p := range r.Paths {
-			f, err := pathmatch.Fill(p, values)
+		var paths []string
+		for _, p := range r.Paths {
+			f, err := FillAll(p, values)
 			if err != nil {
 				return nil, err
 			}
-			paths[i] = f
+			paths = append(paths, f...)
 		}
 		out = append(out, pathmatch.Rule{Methods: r.Methods, Paths: paths, Check: r.Check})
+	}
+	return out, nil
+}
+
+// FillAll fills a path's {param} segments, one path per combination of the params' values (in
+// the values' order). A param with no value is an error.
+func FillAll(p string, values map[string][]string) ([]string, error) {
+	out := []string{""}
+	for i, s := range strings.Split(p, "/") {
+		opts := []string{s}
+		if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
+			if _, builtin := builtinSegments[s]; !builtin {
+				vs := values[s[1:len(s)-1]]
+				if len(vs) == 0 {
+					return nil, fmt.Errorf("path %q: no value for %q", p, s[1:len(s)-1])
+				}
+				opts = vs
+			}
+		}
+		next := make([]string, 0, len(out)*len(opts))
+		for _, prefix := range out {
+			for _, o := range opts {
+				if i > 0 {
+					next = append(next, prefix+"/"+o)
+				} else {
+					next = append(next, o)
+				}
+			}
+		}
+		out = next
 	}
 	return out, nil
 }

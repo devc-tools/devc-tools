@@ -46,8 +46,9 @@ type Service struct {
 	// Hosts are the hosts the service's token is swapped on.
 	Hosts []string     `json:"hosts,omitempty"`
 	Auth  *policy.Auth `json:"auth,omitempty"`
-	// Params are the catalog's params: each a value (string), or {"pattern": "^…$"} when the
-	// policy gives none (not configured, or parsed with AllowMissingParams).
+	// Params are the catalog's params: each a value (string), a list of values (gcloud's
+	// projects, when the entry lists more than one), or {"pattern": "^…$"} when the policy gives
+	// none (not configured, or parsed with AllowMissingParams).
 	Params map[string]any `json:"params,omitempty"`
 	Groups []*Group       `json:"groups,omitempty"`
 
@@ -164,8 +165,8 @@ func Build(p *policy.Policy) *Ruleset {
 	return rs
 }
 
-// sortServices: github, claude, the built-in catalogs' services (jira), then the rest in
-// policy order.
+// sortServices: github, claude, the built-in catalogs' services (gcloud, jira) by name, then the
+// rest in policy order.
 func sortServices(s []*Service) {
 	rank := func(x *Service) int {
 		switch {
@@ -178,7 +179,13 @@ func sortServices(s []*Service) {
 		}
 		return 3
 	}
-	sort.SliceStable(s, func(i, j int) bool { return rank(s[i]) < rank(s[j]) })
+	sort.SliceStable(s, func(i, j int) bool {
+		ri, rj := rank(s[i]), rank(s[j])
+		if ri == 2 && rj == 2 {
+			return s[i].Name < s[j].Name
+		}
+		return ri < rj
+	})
 }
 
 func nonNil(l []string) []string {
@@ -194,12 +201,12 @@ func credentialService(c *policy.Credential) *Service {
 	s := &Service{Name: c.Service, Configured: true, Hosts: append([]string{}, c.Hosts...), Auth: &auth}
 	if c.Catalog != "" {
 		cat := catalog.Get(c.Catalog)
-		s.Params = paramPatterns(cat, c.Params)
+		s.Params = paramPatterns(cat, c.ParamLists())
 		applied := map[string]bool{}
 		for _, g := range c.Groups {
 			applied[g] = true
 		}
-		s.Groups = catalogGroups(cat, applied, c.Params, nil)
+		s.Groups = catalogGroups(cat, applied, c.ParamLists(), nil)
 	}
 	if len(c.Rules) > 0 {
 		name := OwnRules
@@ -225,14 +232,16 @@ func isAny(r pathmatch.Rule) bool {
 }
 
 // paramPatterns: each catalog param's value, or its pattern when the policy gives none.
-func paramPatterns(cat *catalog.Catalog, values map[string]string) map[string]any {
+func paramPatterns(cat *catalog.Catalog, values map[string][]string) map[string]any {
 	if len(cat.Params) == 0 {
 		return nil
 	}
 	out := map[string]any{}
 	for name, re := range cat.Params {
-		if v, ok := values[name]; ok {
-			out[name] = v
+		if v, ok := values[name]; ok && len(v) == 1 {
+			out[name] = v[0]
+		} else if ok {
+			out[name] = append([]string{}, v...)
 		} else {
 			out[name] = map[string]string{"pattern": re.String()}
 		}
@@ -242,7 +251,7 @@ func paramPatterns(cat *catalog.Catalog, values map[string]string) map[string]an
 
 // catalogGroups: the catalog's public rules as (public), then its groups in the file's order
 // (only those keep says yes to, when keep is non-nil), their params filled where values has them.
-func catalogGroups(cat *catalog.Catalog, applied map[string]bool, values map[string]string, keep func(string) bool) []*Group {
+func catalogGroups(cat *catalog.Catalog, applied map[string]bool, values map[string][]string, keep func(string) bool) []*Group {
 	var out []*Group
 	if len(cat.Public) > 0 {
 		no := false
@@ -266,31 +275,40 @@ func catalogGroups(cat *catalog.Catalog, applied map[string]bool, values map[str
 	return out
 }
 
-// restRules: one rule per path, {param} segments filled where values has them; a rule with a
-// check carries the check's line as its condition.
-func restRules(r pathmatch.Rule, values map[string]string) []*Rule {
+// restRules: one rule per path (and per value of a param with several), {param} segments
+// filled where values has them; a rule with a check carries the check's line as its condition.
+func restRules(r pathmatch.Rule, values map[string][]string) []*Rule {
 	out := make([]*Rule, 0, len(r.Paths))
 	for _, p := range r.Paths {
-		p = fillSome(p, values)
-		out = append(out, &Rule{
-			Kind: KindREST, Methods: append([]string{}, r.Methods...), Path: p,
-			Wildcard: strings.Contains(p, "*"), Condition: catalog.Checks[r.Check],
-		})
+		for _, f := range fillSome(p, values) {
+			out = append(out, &Rule{
+				Kind: KindREST, Methods: append([]string{}, r.Methods...), Path: f,
+				Wildcard: strings.Contains(f, "*"), Condition: catalog.Checks[r.Check],
+			})
+		}
 	}
 	return out
 }
 
-// fillSome fills the {param} segments values has a value for and keeps the others.
-func fillSome(p string, values map[string]string) string {
-	segs := strings.Split(p, "/")
-	for i, s := range segs {
+// fillSome fills the {param} segments values has values for (one path per combination) and
+// keeps the others.
+func fillSome(p string, values map[string][]string) []string {
+	known := map[string][]string{}
+	for _, s := range strings.Split(p, "/") {
 		if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
-			if v, ok := values[s[1:len(s)-1]]; ok {
-				segs[i] = v
+			name := s[1 : len(s)-1]
+			if v := values[name]; len(v) > 0 {
+				known[name] = v
+			} else {
+				known[name] = []string{s}
 			}
 		}
 	}
-	return strings.Join(segs, "/")
+	out, err := catalog.FillAll(p, known)
+	if err != nil {
+		return []string{p}
+	}
+	return out
 }
 
 // graphQLRules: a group's query fields (viewer and, in a repo group, search with their
@@ -367,7 +385,7 @@ func github(p *policy.Policy) *Service {
 				Fetch: r.Read == nil || *r.Read, Push: nonNilRules(r.Push), Tags: nonNilTags(r.Tags),
 				Workflows: r.Workflows, Web: true,
 			},
-			Groups: catalogGroups(cat, applied, map[string]string{"owner": owner, "repo": repo}, func(g string) bool { return !cat.Account[g] }),
+			Groups: catalogGroups(cat, applied, map[string][]string{"owner": {owner}, "repo": {repo}}, func(g string) bool { return !cat.Account[g] }),
 		})
 	}
 	f := ghapi.WalkerFields()

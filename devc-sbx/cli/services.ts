@@ -7,11 +7,12 @@
 import { PROG } from './prog.ts';
 import githubCatalog from '../proxy/catalog/github.json' with { type: 'json' };
 import jiraCatalog from '../proxy/catalog/jira.json' with { type: 'json' };
+import gcloudCatalog from '../proxy/catalog/gcloud.json' with { type: 'json' };
 import { type CredentialSource, parseCredentialSource } from './credential.ts';
 import { usageError } from './errors.ts';
 
 /** The built-in services: devc-sbx knows their hosts, auth forms and setup. */
-export const BUILTIN_SERVICES = ['github', 'claude', 'jira'] as const;
+export const BUILTIN_SERVICES = ['github', 'claude', 'jira', 'gcloud'] as const;
 export type BuiltinService = typeof BUILTIN_SERVICES[number];
 
 /** A service name, as the policy's `credentials[].service` has it. */
@@ -27,6 +28,7 @@ export const BUILTIN_HOSTS: Record<string, BuiltinService> = {
   'uploads.github.com': 'github',
   'api.anthropic.com': 'claude',
   'api.atlassian.com': 'jira',
+  'logging.googleapis.com': 'gcloud',
 };
 
 /** How the client sends a placeholder, and the only place the proxy swaps it. */
@@ -36,6 +38,8 @@ export type ServiceAuth = 'bearer' | { header: string } | { basic: string };
 export interface PathRule {
   methods: string[];
   paths: string[];
+  /** A catalog rule's body check, run by the proxy on a request it matches. */
+  check?: string;
 }
 
 /** A custom service's `credential.target`: env names (maybe none) and the auth form. */
@@ -70,7 +74,10 @@ export interface Catalog {
 }
 
 /** The proxy's catalogs, by name: the very files it embeds. */
-export const CATALOGS: Record<string, Catalog> = { jira: jiraCatalog };
+export const CATALOGS: Record<string, Catalog> = {
+  jira: jiraCatalog,
+  gcloud: gcloudCatalog,
+};
 
 /** A catalog's group names, sorted. */
 export function groupNames(catalog: string): string[] {
@@ -100,14 +107,14 @@ export const GITHUB_CATALOG: {
 } = githubCatalog;
 
 /** The built-ins with a group catalog: the catalog's name is the service's. */
-export type CatalogService = 'github' | 'jira';
+export type CatalogService = 'github' | 'jira' | 'gcloud';
 
 /** A catalog's groups in the file's order (`groups` key order); GitHub's of one level only. */
 export function catalogGroups(
   catalog: CatalogService,
   level?: GitHubLevel,
 ): string[] {
-  if (catalog === 'jira') return Object.keys(CATALOGS.jira.groups);
+  if (catalog !== 'github') return Object.keys(CATALOGS[catalog].groups);
   return Object.entries(GITHUB_CATALOG.groups)
     .filter(([, g]) =>
       level === undefined || (g.account === true) === (level === 'account')
@@ -120,7 +127,7 @@ export function groupDescription(
   catalog: CatalogService,
   group: string,
 ): string {
-  const c = catalog === 'jira' ? CATALOGS.jira : GITHUB_CATALOG;
+  const c = catalog === 'github' ? GITHUB_CATALOG : CATALOGS[catalog];
   return c.descriptions[group] ?? '';
 }
 
@@ -189,8 +196,11 @@ export interface PolicyCredential {
   placeholder: string;
   hosts: string[];
   auth: ServiceAuth;
+  /** How the proxy turns the real value into what it sends (gcloud's login: access tokens). */
+  mint?: 'google-authorized-user';
   catalog?: string;
-  params?: Record<string, string>;
+  /** A catalog param's value: one, or a list (a rule with it holds for each). */
+  params?: Record<string, string | string[]>;
   groups?: string[];
   rules?: PathRule[];
 }
@@ -267,6 +277,10 @@ export const SET_BY_DEVC_SBX: readonly string[] = [
   'REQUESTS_CA_BUNDLE',
   'CURL_CA_BUNDLE',
   'GIT_SSL_CAINFO',
+  'CLOUDSDK_AUTH_ACCESS_TOKEN_FILE',
+  'CLOUDSDK_CORE_PROJECT',
+  'CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE',
+  'CLOUDSDK_CORE_DISABLE_USAGE_REPORTING',
 ];
 
 /** Env names that change how processes run; a `*` entry is a prefix. */
@@ -500,7 +514,7 @@ export function parseRules(v: unknown, key: string): PathRule[] {
 export function parseGroups(
   v: unknown,
   key: string,
-  catalog: 'jira',
+  catalog: 'jira' | 'gcloud',
 ): string[] {
   if (v === undefined) return [];
   if (!Array.isArray(v)) fail(key, 'must be a list of group names');

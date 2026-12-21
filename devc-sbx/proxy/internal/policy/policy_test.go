@@ -214,7 +214,8 @@ func runEgressFixture(t *testing.T, dir string) {
 
 // credentialCase is a case of the fixtures/credentials* directories: the credential the
 // host-first decision picks for host (and the entry's service), whether plain egress to it on
-// port 443 is allowed, and the entry's verdict on requests ("allow", "public" or "refuse").
+// port 443 is allowed, and the entry's verdict on requests ("allow", "public", "refuse", or
+// "check": allowed only if a checked rule's check passes, which needs the body).
 type credentialCase struct {
 	Name       string `json:"name"`
 	Host       string `json:"host"`
@@ -266,7 +267,7 @@ func runCredentialFixture(t *testing.T, dir string) {
 				t.Fatal(err)
 			}
 			a, reason := entry.Decide(r.Method, u)
-			got := map[Access]string{AccessAllow: "allow", AccessPublic: "public", AccessRefuse: "refuse"}[a]
+			got := map[Access]string{AccessAllow: "allow", AccessPublic: "public", AccessRefuse: "refuse", AccessCheck: "check"}[a]
 			if got != r.Want || !strings.HasPrefix(reason, r.ReasonPrefix) {
 				t.Errorf("%s: %s %s: %s %q, want %s %q…", c.Name, r.Method, r.Path, got, reason, r.Want, r.ReasonPrefix)
 			}

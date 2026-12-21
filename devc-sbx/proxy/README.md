@@ -172,7 +172,8 @@ allows, and a repo not listed gets no API access. An allowed request gets the re
 
 The policy's `credentials` list holds one entry per service besides GitHub:
 
-- `service`: its name (`claude`, `jira`, or the user's own), the log's `op` and its file's name;
+- `service`: its name (`claude`, `jira`, `gcloud`, or the user's own), the log's `op` and its
+  file's name;
 - `placeholder`: `DEVCSBX_` and 40 base62 characters, with an optional lower-case prefix ending
   `-` (Claude's carry the real prefix, `sk-ant-oat01-DEVCSBX_…`, since Claude Code and pi branch
   on it); different from every other placeholder and containing none of them;
@@ -183,9 +184,13 @@ The policy's `credentials` list holds one entry per service besides GitHub:
 - what it may do: `rules` (`[{"methods": [...], "paths": [...]}]`), or `catalog` with `params`
   and `groups`, expanded by the proxy from the catalog built into it
   ([catalog/](catalog/), e.g. `jira.json`: `issue.read`, with `{cloudId}` filled from `params`;
-  a catalog also has `public` rules, allowed without the credential). A catalog group's rule
+  a catalog also has `public` rules, allowed without the credential). A `params` value is a
+  string or a non-empty list of distinct strings, each matching the catalog's pattern; a rule
+  naming a list param holds once per value (`gcloud.json`'s `{project}`). A catalog group's rule
   may name a `check` the proxy runs on top of method and path (below); a custom service's
-  `rules` have none.
+  `rules` have none;
+- `mint` (optional, only `"google-authorized-user"`, only on `"service": "gcloud"` with
+  `"auth": "bearer"`): the real value is not sent as is but minted from (below).
 
 The host decides first which credential may be injected (`CredentialFor`): GitHub's token only
 on GitHub's hosts, an entry's only on its own hosts, nothing anywhere else.
@@ -206,6 +211,7 @@ On an entry's hosts (CONNECT to port 443, intercepted), in this order:
 | matched only by a rule with a `check`, the check failing (the body read up to 1 MiB; over it: 413)                             | 403 (413)                  |
 | matched only by a catalog `public` rule, with the placeholder                                                                  | 403; without it, forwarded |
 | allowed, the placeholder in its auth form, no real value                                                                       | 503                        |
+| allowed, the placeholder in its auth form, `mint` set and no token to be had (below)                                           | 503 or 502                 |
 | allowed, the placeholder in its auth form                                                                                      | the real value injected    |
 | allowed, no placeholder                                                                                                        | forwarded unchanged        |
 
@@ -220,7 +226,31 @@ query, or a query that does not parse; a `Content-Encoding` other than `identity
 `fields` or `update`; a top-level key other than `fields` and `update`, or either not an object;
 `comment`, `worklog`, `issuelinks` or `attachment` (any case) in `fields` or `update`. Refusals are
 `{"message":"devc-sbx: <reason>"}` (JSON), e.g. `devc-sbx: services.jira: POST
-/ex/jira/<cloudId>/rest/api/3/issue is not allowed`. The upstream is dialed through the egress
+/ex/jira/<cloudId>/rest/api/3/issue is not allowed`.
+
+The other check, `gcloud-logging-entries-list` (Google Cloud's `logging.read`, on `POST
+/v2/entries:list`), refuses, in order: a query parameter other than `alt`, `prettyPrint`,
+`fields` and `$.xgafv`, or a query that does not parse; an `X-HTTP-Method-Override` header; an
+`X-Goog-User-Project` that is not a listed project; a `Content-Encoding` other than `identity`;
+a body over 1 MiB (413); a body that is not one JSON object; a key twice (case folded); a key
+other than `resourceNames`, `filter`, `orderBy`, `pageSize` and `pageToken` in that exact case
+(Google also takes each field's snake_case name, so `resource_names` is refused, never ignored);
+a `resourceNames` that is missing, empty or not a list of strings; an entry that is not
+`projects/<id>` or `projects/<id>/locations/<loc>/buckets/<bucket>/views/<view>` with `<id>` one
+of the entry's `project` values.
+
+**Minting** (an entry with `mint`): the file holds an `authorized_user` login, one JSON object
+with `client_id`, `client_secret` and `refresh_token`. On an allowed request carrying the
+placeholder, the proxy uses an access token it got from
+`POST https://oauth2.googleapis.com/token` (`grant_type=refresh_token`, a form, 10 s timeout,
+dialled by the proxy itself, not through the egress rules) and keeps until 5 minutes before its
+`expires_in` runs out; one refresh at a time, concurrent requests wait for it. The swap is
+`Authorization: Bearer <access token>`. A 400 or 401 with `invalid_grant` is 503
+`services.gcloud: the Google login has expired or was revoked; run "gcloud auth
+application-default login" on your computer, then devc-sbx up`; any other failure is 502
+`services.gcloud: could not get an access token: <why>`, retried on the next request; a file that
+is not such a login is 503. A changed file drops the token kept. Neither the login nor any access
+token is logged. A refused request never mints. The upstream is dialed through the egress
 address check: an entry's host that resolves to a private address is refused unless an
 `egress.private` entry opens it. On GitHub's hosts and plain HTTP every entry's
 placeholder is stripped from all headers; on tunnelled hosts nothing is seen.

@@ -152,6 +152,27 @@ names the method and path). `up` applies a changed `allow` to a running sandbox.
 - [ ] A company site (the capture ran on a free personal site): the same paths, no other
       request refused
 
+## Google Cloud (`services.gcloud`) ([devc-sbx-gcloud](archived/devc-sbx-gcloud.md))
+
+Needs a Google account with read access to a project's logs. Run `gcloud auth
+application-default login` on the Mac first; config `projects: ["<p>"]`, `allow:
+["logging.read"]`.
+
+- [ ] `up` prints `gcloud (1 project, logging.read)`; `gcloud logging read 'severity>=DEFAULT'
+      --limit 5` in the sandbox prints entries
+- [ ] `gcloud logging read … --project <another project>` is refused (403; the proxy log names
+      `"<…>" is not a listed project`); `--organization <id>` is refused
+- [ ] `gcloud logging logs list` works; `gcloud logging sinks list` and `gcloud logging sinks
+      delete x` are refused
+- [ ] `gcloud config list` exits 0 (Resource Manager is not intercepted)
+- [ ] An hour or more later, the same `logging read` still works (the proxy minted a new token)
+- [ ] `cat /run/devc-sbx/services/gcloud` shows only the stand-in; `gcloud auth
+      print-access-token` prints the same
+- [ ] Without `logging.read` (`allow: []`, `up`), the read is refused; `services:` shows
+      `gcloud (no access)`
+- [ ] A revoked login (`gcloud auth application-default revoke` on the Mac, then `up`): `up` is
+      exit 1 with the re-login line
+
 ## Sandbox homes (devc-sbx-homes, devc-sbx-home-only)
 
 - [ ] `devc-sbx init --volume --path ~/sbx/t1 && cd ~/sbx/t1 && devc-sbx up`: `/workspaces` is a

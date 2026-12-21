@@ -72,6 +72,10 @@ type Options struct {
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	// InterfaceAddrs replaces net.InterfaceAddrs: the source of the proxy's own subnets.
 	InterfaceAddrs func() ([]net.Addr, error)
+	// MintTokenURL replaces Google's token endpoint (an entry with "mint").
+	MintTokenURL string
+	// MintClient replaces the client that calls the token endpoint.
+	MintClient *http.Client
 }
 
 type state struct {
@@ -105,6 +109,8 @@ type Server struct {
 	defaults *defaultBranches
 	// nodes caches resolved GraphQL node ids (api.go).
 	nodes *nodeCache
+	// minter mints the access tokens of entries with "mint" (mint.go).
+	minter *minter
 
 	mu      sync.Mutex
 	inner   map[*http.Server]struct{}
@@ -224,6 +230,7 @@ func New(o Options) (*Server, error) {
 		locks:  map[string]*sync.Mutex{},
 	}
 	s.nodes = &nodeCache{m: map[string]nodeEntry{}}
+	s.minter = newMinter(o.MintTokenURL, o.MintClient)
 	s.defaults = &defaultBranches{client: &http.Client{Transport: s.upstream, Timeout: 15 * time.Second}, cache: map[string]defaultEntry{}}
 	if err := os.MkdirAll(s.clones.tmp, 0o700); err != nil {
 		return nil, err

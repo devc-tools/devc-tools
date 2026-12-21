@@ -5,7 +5,13 @@
 
 import { type ConfigObject, mergeConfigs } from '@devc-tools/core/merge.ts';
 import { shellQuote } from '@devc-tools/core/mount_check.ts';
-import { AGENTS, HOST_FOLDER_TARGET, type SandboxConfig } from './config.ts';
+import {
+  AGENTS,
+  type GcloudService,
+  HOST_FOLDER_TARGET,
+  type SandboxConfig,
+} from './config.ts';
+import { gcloudEnv } from './gcloud.ts';
 import type { SandboxMode } from './names.ts';
 import type { FolderPlan } from './folder.ts';
 import {
@@ -158,16 +164,20 @@ export function baseEnv(): Record<string, string> {
 /**
  * The sandbox's credentials, its `remoteEnv`: the placeholders are the only tokens in it,
  * GitHub's, the Claude one (when configured) in the env names the configured agents read for its
- * kind, and each custom service's in its `credential.target.env` names (`custom`: name → env
- * names and placeholder). Not `containerEnv`: the devcontainer CLI writes that into the image as
+ * kind, each custom service's in its `credential.target.env` names (`custom`: name → env
+ * names and placeholder), and the Google Cloud CLI's settings (`gcloud`: no secret; its stand-in
+ * is read from the services dir). Not `containerEnv`: the devcontainer CLI writes that into the image as
  * `ENV` lines, which the build's linter flags as secrets (`SecretsUsedInArgOrEnv`).
  */
 export function credentialEnv(
   placeholder: string,
   claude?: { placeholder: string; agents: readonly string[] },
   custom: Array<{ env: string[]; placeholder: string }> = [],
+  gcloud?: GcloudService,
 ): Record<string, string> {
-  const env: Record<string, string> = {};
+  const env: Record<string, string> = gcloud === undefined
+    ? {}
+    : gcloudEnv(gcloud);
   for (const c of custom) {
     for (const n of c.env) env[n] = c.placeholder;
   }
@@ -200,6 +210,7 @@ export function credentialEnvFor(spec: SandboxSpec): Record<string, string> {
       agents: spec.config.agents,
     },
     custom,
+    spec.config.services.gcloud,
   );
 }
 
@@ -300,7 +311,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
 export function dockerfileText(
   image: string,
   volumeTarget: string | null = null,
-  opts: { acli?: boolean } = {},
+  opts: { acli?: boolean; gcloud?: boolean } = {},
 ): string {
   const mkdir = volumeTarget === null
     ? ''
@@ -317,7 +328,7 @@ USER root
 COPY ca.crt /usr/local/share/ca-certificates/devc-sbx-proxy.crt
 RUN if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates; \\
     else echo "devc-sbx: the image has no update-ca-certificates, so the proxy's CA cannot be trusted" >&2; exit 1; fi${mkdir}${herdrDirs}${zshHook}
-${opts.acli ? ACLI_STEP : ''}`;
+${opts.acli ? ACLI_STEP : ''}${opts.gcloud ? GCLOUD_STEP : ''}`;
 }
 
 /**
@@ -335,6 +346,24 @@ export const ACLI_STEP =
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/acli-archive-keyring.gpg] https://acli.atlassian.com/linux/deb stable main" > /etc/apt/sources.list.d/acli.list \\
  && apt-get update \\
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends acli \\
+ && rm -rf /var/lib/apt/lists/*
+`;
+
+/**
+ * The `RUN` that installs the Google Cloud CLI from Google's apt repository
+ * (`services.gcloud`), as the devc-sbx-gcloud-capture pass did
+ * (devc-sbx/capture/gcloud/Dockerfile). An image without `apt-get` is refused with a message.
+ */
+export const GCLOUD_STEP =
+  `RUN if ! command -v apt-get >/dev/null 2>&1; then echo "devc-sbx: services.gcloud installs the Google Cloud CLI with apt-get; the image has none (use a Debian or Ubuntu image)" >&2; exit 1; fi \\
+ && apt-get update \\
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gnupg \\
+ && mkdir -p -m 755 /etc/apt/keyrings \\
+ && curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor -o /etc/apt/keyrings/cloud.google.gpg \\
+ && chmod go+r /etc/apt/keyrings/cloud.google.gpg \\
+ && echo "deb [signed-by=/etc/apt/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list \\
+ && apt-get update \\
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends google-cloud-cli \\
  && rm -rf /var/lib/apt/lists/*
 `;
 

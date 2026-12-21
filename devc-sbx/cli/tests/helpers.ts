@@ -163,7 +163,8 @@ export type FetchAnswer = Response | Error;
 
 /**
  * A stub `fetch`: every URL is recorded in `urls`; `answer` decides the reply (by default a
- * `tenant_info` with {@link FAKE_CLOUD_ID}). No network.
+ * `tenant_info` with {@link FAKE_CLOUD_ID}, and an access token from Google's token endpoint).
+ * No network.
  */
 export function stubFetch(): {
   fetch: typeof globalThis.fetch;
@@ -172,11 +173,13 @@ export function stubFetch(): {
 } {
   const stub = {
     urls: [] as string[],
-    answer: (_url: string): FetchAnswer =>
-      new Response(JSON.stringify({ cloudId: FAKE_CLOUD_ID }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
+    answer: (url: string): FetchAnswer =>
+      url === 'https://oauth2.googleapis.com/token'
+        ? Response.json({ access_token: 'ya29.checked', expires_in: 3599 })
+        : new Response(JSON.stringify({ cloudId: FAKE_CLOUD_ID }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
     fetch: (input: string | URL | Request): Promise<Response> => {
       const url = input instanceof Request ? input.url : String(input);
       stub.urls.push(url);

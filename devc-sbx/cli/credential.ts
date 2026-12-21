@@ -92,8 +92,23 @@ export function expandHome(path: string, home: string): string {
   return path.startsWith('~/') ? `${home}${path.slice(1)}` : path;
 }
 
+/** The value, trimmed; an error naming `where` when it is empty (spaces and lines allowed). */
+function wholeValue(
+  raw: string,
+  key: string,
+  where: string,
+  empty: string,
+  _many: string,
+): string {
+  const value = raw.trim();
+  if (value === '') {
+    throw new SandboxError(`${key}: ${where} ${empty}`, EXIT.missing);
+  }
+  return value;
+}
+
 /** The value, trimmed; an error naming `where` unless it is one non-empty token. */
-function oneToken(
+function oneWord(
   raw: string,
   key: string,
   where: string,
@@ -115,13 +130,16 @@ function oneToken(
  * `services.github.credential.source`), named in every error. Errors: an unset or empty variable, a
  * missing or empty file, a failing or silent command, or more than one word are exit 3; a file
  * group or others can read or write is exit 2 (with the `chmod 600` to run). The value is never
- * part of a message.
+ * part of a message. `whole`: the value is a document (the gcloud login's JSON), trimmed but
+ * not held to one word.
  */
 export async function readCredential(
   source: CredentialSource,
   key: string,
   host: CredentialHost,
+  opts: { whole?: boolean } = {},
 ): Promise<string> {
+  const oneToken = opts.whole === true ? wholeValue : oneWord;
   if ('env' in source) {
     const raw = host.env(source.env);
     if (raw === undefined || raw.trim() === '') {

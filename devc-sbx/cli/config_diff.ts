@@ -146,10 +146,14 @@ function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** The configured services besides GitHub: `claude`, `jira` and the custom ones, sorted. */
+/**
+ * The configured services besides GitHub: `claude`, `gcloud`, `jira` and the custom ones,
+ * sorted.
+ */
 export function serviceNames(services: SandboxConfig['services']): string[] {
   const out: string[] = [];
   if (services.claude !== undefined) out.push('claude');
+  if (services.gcloud !== undefined) out.push('gcloud');
   if (services.jira !== undefined) out.push('jira');
   out.push(...Object.keys(services.custom));
   return out.sort();
@@ -157,7 +161,8 @@ export function serviceNames(services: SandboxConfig['services']): string[] {
 
 /**
  * The services (besides GitHub) that are build items: added or removed, a custom service's
- * `credential.target` changed (the sandbox's env), and Claude's credential kind changed (when
+ * `credential.target` changed (the sandbox's env), gcloud's first project changed (its
+ * `CLOUDSDK_CORE_PROJECT`), and Claude's credential kind changed (when
  * `claudeKind` is known: `up` reads it, `status` does not). Such a service keeps what the
  * running sandbox has until `devc-sbx build`.
  */
@@ -179,6 +184,12 @@ export function serviceBuildItems(
     if (w !== undefined && !same(w.credential.target, c.credential.target)) {
       out.add(name);
     }
+  }
+  if (
+    was.gcloud !== undefined && now.gcloud !== undefined &&
+    was.gcloud.projects[0] !== now.gcloud.projects[0]
+  ) {
+    out.add('gcloud');
   }
   if (
     claudeKind !== undefined && was.claude !== undefined &&
@@ -245,6 +256,16 @@ export function liveChanges(applied: Applied, config: SandboxConfig): string[] {
     }
     for (const f of ['site', 'email', 'allow'] as const) {
       if (!same(jw[f], jn[f])) out.push(`services.jira.${f}`);
+    }
+  }
+  const gcw = was.services.gcloud;
+  const gcn = config.services.gcloud;
+  if (gcw !== undefined && gcn !== undefined && !build.has('gcloud')) {
+    if (!same(gcw.credential.source, gcn.credential.source)) {
+      out.push('services.gcloud.credential.source');
+    }
+    for (const f of ['projects', 'allow'] as const) {
+      if (!same(gcw[f], gcn[f])) out.push(`services.gcloud.${f}`);
     }
   }
   for (const [name, c] of Object.entries(config.services.custom)) {
@@ -321,6 +342,11 @@ export function buildItems(
       items.push(`services.${svc}.credential.target changed`);
     }
   }
+  const gw = was.services.gcloud;
+  const gc = cfg.services.gcloud;
+  if (gw !== undefined && gc !== undefined) {
+    value('services.gcloud.projects[0]', gw.projects[0], gc.projects[0]);
+  }
   if (
     now.claudeKind !== undefined && now.claudeKind !== null &&
     applied.claudeKind !== null && now.claudeKind !== applied.claudeKind &&
@@ -373,6 +399,12 @@ export function appliedAfterLive(
   const jira = was.services.jira !== undefined && now.jira !== undefined
     ? now.jira
     : was.services.jira;
+  // gcloud keeps what the container was built with when its first project changed.
+  const gcloud =
+    was.services.gcloud !== undefined && now.gcloud !== undefined &&
+      was.services.gcloud.projects[0] === now.gcloud.projects[0]
+      ? now.gcloud
+      : was.services.gcloud;
   // A custom service keeps what the container was built with when it is a build item.
   const custom: SandboxConfig['services']['custom'] = {};
   for (const [name, w] of Object.entries(was.services.custom)) {
@@ -391,6 +423,7 @@ export function appliedAfterLive(
         github: now.github,
         ...(claude === undefined ? {} : { claude }),
         ...(jira === undefined ? {} : { jira }),
+        ...(gcloud === undefined ? {} : { gcloud }),
         custom,
       },
     },

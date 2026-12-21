@@ -1,0 +1,19 @@
+{
+  "params": {
+    "project": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+  },
+  "public": [],
+  "groups": {
+    "logging.read": [
+      { "methods": ["GET"], "paths": ["/v2/projects/{project}/logs"] },
+      {
+        "methods": ["POST"],
+        "paths": ["/v2/entries:list"],
+        "check": "gcloud-logging-entries-list"
+      }
+    ]
+  },
+  "descriptions": {
+    "logging.read": "read the listed projects' log entries and log names (logging read)"
+  }
+}

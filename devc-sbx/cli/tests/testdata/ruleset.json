@@ -1097,6 +1097,51 @@
       ]
     },
     {
+      "name": "gcloud",
+      "configured": true,
+      "hosts": [
+        "logging.googleapis.com"
+      ],
+      "auth": "bearer",
+      "params": {
+        "project": [
+          "acme-web",
+          "acme-web-prod"
+        ]
+      },
+      "groups": [
+        {
+          "name": "logging.read",
+          "applied": true,
+          "description": "read the listed projects' log entries and log names (logging read)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/v2/projects/acme-web/logs"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/v2/projects/acme-web-prod/logs"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/v2/entries:list",
+              "condition": "only the listed projects; no organizations, folders or billing accounts"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "jira",
       "configured": true,
       "hosts": [

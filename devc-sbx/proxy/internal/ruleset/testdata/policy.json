@@ -58,6 +58,16 @@
       "groups": ["issue.read", "comment.add"]
     },
     {
+      "service": "gcloud",
+      "placeholder": "DEVCSBX_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "hosts": ["logging.googleapis.com"],
+      "auth": "bearer",
+      "mint": "google-authorized-user",
+      "catalog": "gcloud",
+      "params": { "project": ["acme-web", "acme-web-prod"] },
+      "groups": ["logging.read"]
+    },
+    {
       "service": "sentry",
       "placeholder": "DEVCSBX_dddddddddddddddddddddddddddddddddddddddd",
       "hosts": ["sentry.io"],

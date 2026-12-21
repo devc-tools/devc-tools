@@ -212,8 +212,8 @@ function githubGroupProblems(policy: unknown): string[] {
 /**
  * The credentials entries' rules the schema cannot state: services, placeholders and hosts
  * unique (no placeholder the GitHub one or inside another); no GitHub host; no host in
- * `egress.deny`; an allowed auth header; the catalog, its params and groups known; rule paths
- * well formed.
+ * `egress.deny`; an allowed auth header; `mint` only on gcloud with bearer auth; the catalog, its
+ * params (one value or a list of distinct ones) and groups known; rule paths well formed.
  */
 function credentialProblems(policy: unknown): string[] {
   const p = policy as {
@@ -268,6 +268,12 @@ function credentialProblems(policy: unknown): string[] {
     ) {
       out.push(`${at}.auth.header: ${auth.header} cannot carry a credential`);
     }
+    if (c.mint !== undefined) {
+      if (c.service !== 'gcloud') {
+        out.push(`${at}.mint: only the gcloud service mints its credential`);
+      }
+      if (c.auth !== 'bearer') out.push(`${at}.mint: needs "auth": "bearer"`);
+    }
     if (typeof c.catalog === 'string') {
       const cat = CATALOGS[c.catalog];
       if (cat === undefined) {
@@ -287,10 +293,19 @@ function credentialProblems(policy: unknown): string[] {
             out.push(
               `${at}.params: catalog ${c.catalog} has no param "${name}"`,
             );
-          } else if (
-            typeof v !== 'string' || !new RegExp(want[name]).test(v)
-          ) {
-            out.push(`${at}.params.${name}: does not match ${want[name]}`);
+          } else {
+            const re = new RegExp(want[name]);
+            const list = Array.isArray(v) ? v : [v];
+            if (
+              list.length === 0 ||
+              list.some((x) =>
+                typeof x !== 'string' || !re.test(x)
+              )
+            ) {
+              out.push(`${at}.params.${name}: does not match ${want[name]}`);
+            } else if (new Set(list).size !== list.length) {
+              out.push(`${at}.params.${name}: lists a value twice`);
+            }
           }
         }
         for (const g of Array.isArray(c.groups) ? c.groups : []) {
@@ -408,9 +423,21 @@ export function credentialEntries(
 ): Array<[string, string]> {
   const out: Array<[string, string]> = [
     ['hosts', c.hosts.join(', ')],
-    ['auth', authText(c.auth)],
+    [
+      'auth',
+      c.mint === undefined
+        ? authText(c.auth)
+        : `${authText(c.auth)} (minted from your Google login)`,
+    ],
   ];
   if (env.length > 0) out.push(['env', env.join(', ')]);
+  const projects = c.params?.project;
+  if (c.service === 'gcloud' && projects !== undefined) {
+    out.push([
+      'projects',
+      Array.isArray(projects) ? projects.join(', ') : projects,
+    ]);
+  }
   if (c.groups !== undefined) {
     out.push([
       'allow',

@@ -105,7 +105,7 @@
       }
     },
     "credentials": {
-      "description": "The service credentials the proxy holds besides GitHub's (Claude, Jira, custom services): one entry each, with its own placeholder, the only hosts its token is swapped on, the form it travels in, and what it may do (catalog groups and/or rules; neither: nothing passes). Absent or empty: none. Hand-checked rules: service names, placeholders and hosts unique across entries; placeholders differ from the GitHub one; no host is a GitHub host or covered by egress.deny; catalog, params and groups exist in the proxy's catalog.",
+      "description": "The service credentials the proxy holds besides GitHub's (Claude, Jira, gcloud, custom services): one entry each, with its own placeholder, the only hosts its token is swapped on, the form it travels in, and what it may do (catalog groups and/or rules; neither: nothing passes). Absent or empty: none. Hand-checked rules: service names, placeholders and hosts unique across entries; placeholders differ from the GitHub one; no host is a GitHub host or covered by egress.deny; catalog, params and groups exist in the proxy's catalog.",
       "type": "array",
       "default": [],
       "items": {
@@ -296,12 +296,30 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]*$"
         },
+        "mint": {
+          "description": "The credential is a Google user login (an authorized_user Application Default Credentials object, one line of JSON) the proxy mints access tokens from, swapping in an access token, never the login. Only for the gcloud entry, with auth \"bearer\" (by hand).",
+          "type": "string",
+          "enum": [
+            "google-authorized-user"
+          ]
+        },
         "params": {
-          "description": "The catalog's params: name to value (a value never contains /, *, { or }).",
+          "description": "The catalog's params: name to value, or to a non-empty list of distinct values (a rule naming the param expands into one rule per value). A value never contains /, *, { or }.",
           "type": "object",
           "additionalProperties": {
-            "type": "string",
-            "pattern": "^[^/*{}]+$"
+            "oneOf": [
+              {
+                "$ref": "#/$defs/paramValue"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/$defs/paramValue"
+                }
+              }
+            ]
           }
         },
         "groups": {
@@ -332,6 +350,10 @@
           "catalog"
         ]
       }
+    },
+    "paramValue": {
+      "type": "string",
+      "pattern": "^[^/*{}]+$"
     },
     "serviceHost": {
       "description": "An exact lower-case host name with at least one dot whose last label starts with a letter (no IP literal, port or wildcard).",

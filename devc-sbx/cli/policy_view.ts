@@ -67,7 +67,8 @@ export interface RulesetService {
   hosts?: string[];
   auth?: unknown;
   /** Each param's value, or `{pattern}` when the policy has none. */
-  params?: Record<string, string | { pattern: string }>;
+  /** A param's value, its values (a list param: each rule is listed per value), or unknown. */
+  params?: Record<string, string | string[] | { pattern: string }>;
   groups?: RulesetGroup[];
   unlisted?: 'refuse' | 'anonymous';
   account?: { groups: RulesetGroup[] };
@@ -122,6 +123,7 @@ function sourceOf(
   if (service === 'github') return s.github.credential.source;
   if (service === 'claude') return s.claude?.credential.source;
   if (service === 'jira') return s.jira?.credential.source;
+  if (service === 'gcloud') return s.gcloud?.credential.source;
   return s.custom[service]?.credential.source;
 }
 
@@ -411,7 +413,11 @@ function wrap(text: string, width: number): string[] {
 
 function paramText(s: RulesetService): string {
   return Object.entries(s.params ?? {}).map(([n, v]) =>
-    typeof v === 'string' ? `${n} ${v}` : `${n} (not known until "${PROG} up")`
+    typeof v === 'string'
+      ? `${n} ${v}`
+      : Array.isArray(v)
+      ? `${n} ${v.join(', ')}`
+      : `${n} (not known until "${PROG} up")`
   ).join(' · ');
 }
 
@@ -428,11 +434,15 @@ function serviceHead(s: RulesetService): string {
 /** A service's notes under its groups in `policy SERVICE`. */
 const SERVICE_NOTES: Record<string, string> = {
   jira: 'Writes on many issues at once (--jql) also need issue.read.',
+  gcloud:
+    'The token is minted from your Google login, an hour at a time; the login never enters the sandbox.',
 };
 
 const NOT_CONFIGURED_HINT: Record<string, string> = {
   jira:
     'Add "services.jira" to config.jsonc (site, email, credential, allow); see the README\'s "Jira".',
+  gcloud:
+    'Add "services.gcloud" to config.jsonc (projects, allow) after "gcloud auth application-default login"; see the README\'s "Google Cloud".',
   claude:
     'Add "services.claude" to config.jsonc to hold your Claude token in the proxy; see the README\'s "Claude without a login".',
 };

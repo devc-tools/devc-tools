@@ -8,6 +8,7 @@ import {
   buildDevcontainerConfig,
   dockerfileText,
   featuresFor,
+  GCLOUD_STEP,
   GH_FEATURE,
   gitconfigText,
   hostWorkspace,
@@ -549,4 +550,60 @@ Deno.test('services.jira adds the acli step after the CA step; unset, the Docker
   ) {
     assertStringIncludes(ACLI_STEP, part);
   }
+});
+
+Deno.test('services.gcloud adds the Google Cloud CLI step after the CA step (and after acli)', () => {
+  for (const vol of [null, '/workspaces']) {
+    const plain = dockerfileText('ubuntu:24.04', vol);
+    assertEquals(
+      dockerfileText('ubuntu:24.04', vol, { gcloud: true }),
+      plain + GCLOUD_STEP,
+    );
+    assertEquals(
+      dockerfileText('ubuntu:24.04', vol, { acli: true, gcloud: true }),
+      plain + ACLI_STEP + GCLOUD_STEP,
+    );
+  }
+  assert(GCLOUD_STEP.startsWith('RUN if ! command -v apt-get'));
+  for (
+    const part of [
+      'echo "devc-sbx: services.gcloud installs the Google Cloud CLI with apt-get; the image has none (use a Debian or Ubuntu image)" >&2; exit 1; fi',
+      'apt-get install -y --no-install-recommends ca-certificates curl gnupg',
+      'curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor -o /etc/apt/keyrings/cloud.google.gpg',
+      'echo "deb [signed-by=/etc/apt/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list',
+      'apt-get install -y --no-install-recommends google-cloud-cli \\\n',
+      '&& rm -rf /var/lib/apt/lists/*\n',
+    ]
+  ) {
+    assertStringIncludes(GCLOUD_STEP, part);
+  }
+});
+
+Deno.test('services.gcloud: the CLI settings in remoteEnv (and the login env), never containerEnv', async () => {
+  await withTemp(async (f) => {
+    const s = await spec(f, {
+      services: { gcloud: { projects: ['acme-web', 'acme-web-prod'] } },
+    });
+    const cfg = buildDevcontainerConfig(s) as {
+      containerEnv: Record<string, string>;
+      remoteEnv: Record<string, string>;
+    };
+    const want = {
+      CLOUDSDK_AUTH_ACCESS_TOKEN_FILE: '/run/devc-sbx/services/gcloud',
+      CLOUDSDK_CORE_PROJECT: 'acme-web',
+      CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE: '/etc/ssl/certs/ca-certificates.crt',
+      CLOUDSDK_CORE_DISABLE_USAGE_REPORTING: 'true',
+    };
+    for (const [k, v] of Object.entries(want)) {
+      assertEquals(cfg.remoteEnv[k], v, k);
+      assertEquals(cfg.containerEnv[k], undefined, k);
+    }
+    const plain = buildDevcontainerConfig(await spec(f)) as {
+      remoteEnv: Record<string, string>;
+    };
+    assertEquals(
+      Object.keys(plain.remoteEnv).some((k) => k.startsWith('CLOUDSDK_')),
+      false,
+    );
+  });
 });

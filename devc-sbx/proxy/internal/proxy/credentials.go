@@ -23,10 +23,11 @@ import (
 const opService = "service"
 
 // credHandler serves requests inside an intercepted connection to one of a credentials entry's
-// hosts (Claude, Jira, a custom service). Every request is judged by the entry's groups and
-// rules, with or without its placeholder; the placeholder is swapped for the real token only in
-// the entry's auth form, on a request a group or rule allows. Every other placeholder (GitHub's,
-// the other entries') is stripped first.
+// hosts (Claude, Jira, gcloud, a custom service). Every request is judged by the entry's groups
+// and rules, with or without its placeholder; the placeholder is swapped for the real token only
+// in the entry's auth form, on a request a group or rule allows. For an entry with "mint" the
+// real token is an access token minted from the entry's credential (mint.go), only then. Every
+// other placeholder (GitHub's, the other entries') is stripped first.
 type credHandler struct {
 	s    *Server
 	host string
@@ -106,6 +107,17 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if tok == "" {
 			refuseWith(http.StatusServiceUnavailable, "services."+c.Service+": the proxy has no credential for it (see the proxy's log)")
 			return
+		}
+		if c.Mint != "" {
+			minted, err := s.minter.token(r.Context(), c, tok)
+			if me, ok := errors.AsType[*mintError](err); ok {
+				refuseWith(me.code, me.reason)
+				return
+			} else if err != nil {
+				refuseWith(http.StatusBadGateway, "services."+c.Service+": could not get an access token")
+				return
+			}
+			tok = minted
 		}
 		switch c.Auth.Kind {
 		case policy.AuthHeader:

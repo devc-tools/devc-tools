@@ -8,9 +8,10 @@ request on a service's hosts.
 
 ## Decisions
 
-- **Built-in services by name, custom services by any other name.** `github`, `claude` and `jira`
-  are built-ins: devc-sbx knows their hosts, how their clients send the credential and what
-  setup they need (acli and its login, the cloud id, the agents' env vars, git smart-HTTP). Any
+- **Built-in services by name, custom services by any other name.** `github`, `claude`, `jira`
+  and `gcloud` are built-ins: devc-sbx knows their hosts, how their clients send the credential
+  and what setup they need (acli and its login, the cloud id, the agents' env vars, git
+  smart-HTTP, the Google Cloud CLI and minted tokens). Any
   other name under `services` is a **custom service**: a credential, the hosts it is used on and
   rules. No `kind` key (one Jira site, one GitHub, until a concrete need for two).
 - **`credential` is the credential end to end: `source` and `target`.** `source` is where `up`
@@ -189,6 +190,26 @@ to the user's own comments by path; Jira's permissions decide.
 
 The groups are in `catalog/jira.json`; the policy names them with the cloud id as a param.
 
+### `gcloud`
+
+Built ([devc-sbx-gcloud](../archived/devc-sbx-gcloud.md), 2026-12-21, from the
+[capture](../archived/devc-sbx-gcloud-capture.md) of gcloud 596). Google Cloud through its own CLI,
+installed in the image, with a stand-in in `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`.
+
+- **The credential is a login, not a token**: the user's Application Default Credentials
+  (`gcloud auth application-default login`, `"type": "authorized_user"`). Access tokens last an
+  hour, so the proxy **mints** them: the entry says `"mint": "google-authorized-user"`, the
+  file holds the login (four keys), and the proxy keeps one access token per entry, minted at
+  Google's token endpoint, until 5 minutes before it expires. The login never leaves the proxy
+  but to the token endpoint. `up` checks it there once (an expired login is exit 1).
+- `projects` (project IDs) become the catalog's **list param** `project`; a rule with
+  `{project}` holds once per value.
+- One host, `logging.googleapis.com`, and one group, `logging.read`: `GET
+  /v2/projects/{project}/logs` and `POST /v2/entries:list` with the check
+  `gcloud-logging-entries-list`, which pins `resourceNames` to the listed projects and refuses
+  snake_case aliases (Google accepts both spellings). The logging setup and saved queries are
+  out by decision; `logging tail` is gRPC and out until intercepted hosts speak HTTP/2.
+
 ### `github`
 
 - `allow` at the top: account-level groups, for requests that name no repo: `user.read`
@@ -277,7 +298,9 @@ fold back into it). `anthropic` and `jira` go, into `credentials`. Every entry e
 
 The secrets folder holds one token per `service`. Each entry's placeholder is its own (never
 another's); hosts are disjoint across entries and GitHub's. The entry's `service` name is for
-logs, refusals and file names. The site Jira needs admitted (acli reads the cloud id there) is an
+logs, refusals and file names. An entry may say `"mint": "google-authorized-user"` (only
+`gcloud`, only bearer): the file holds a Google login and what is sent is an access token minted
+from it (see `gcloud` above). A catalog `params` value is a string or a non-empty list. The site Jira needs admitted (acli reads the cloud id there) is an
 `egress` allowance the CLI adds, not a credentials host.
 
 ### The catalog
@@ -329,8 +352,9 @@ walker's own sets), egress. It is what `devc-sbx policy` shows.
 ## Live and build
 
 On a running sandbox `up` applies live: `source` values, `hosts`, `allow` (every service, GitHub's
-included), Jira's `site` and `email`. Needs build: a service added or removed, a changed
-`target` (the sandbox's env), the Claude credential's kind. `up` applies the rest and says so:
+included), Jira's `site` and `email`, Google Cloud's `projects` but the first. Needs build: a
+service added or removed, a changed `target` (the sandbox's env), the Claude credential's kind,
+Google Cloud's first project (`CLOUDSDK_CORE_PROJECT`). `up` applies the rest and says so:
 
 ```
 Already up: acme

@@ -6,7 +6,7 @@ depends_on: []
 
 # devc-sbx-gcloud-capture — what gcloud sends for read-only logs, before building the Google Cloud built-in
 
-Step 0 for [devc-sbx-gcloud](../devc-sbx-gcloud.md), as `capture/jira` was for Jira: a script that
+Step 0 for [devc-sbx-gcloud](devc-sbx-gcloud.md), as `capture/jira` was for Jira: a script that
 runs the Google Cloud CLI behind a logging proxy that holds the user's Google login (the
 Application Default Credentials file), mints access tokens from it the way devc-sbx's proxy
 will, and swaps them in for a stand-in. It drives the log-reading commands an agent will use,

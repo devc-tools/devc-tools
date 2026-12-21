@@ -176,6 +176,28 @@ export const JIRA_HOSTS: readonly string[] = ['api.atlassian.com'];
 /** `services.jira.site`: a Jira Cloud site's host, as the policy schema has it. */
 export const JIRA_SITE_RE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/;
 
+/** The Google Cloud service block (`services.gcloud`). */
+export interface GcloudService {
+  /** Where `up` reads the Google login (source default {@link DEFAULT_GCLOUD_CREDENTIAL}). */
+  credential: BuiltinCredential;
+  /** The project IDs the agent may read; the first is the CLI's default project. */
+  projects: string[];
+  /** Group names of `catalog/gcloud.json` (default none: no access). */
+  allow: string[];
+}
+
+/** Where `gcloud auth application-default login` writes the login. */
+export const DEFAULT_GCLOUD_CREDENTIAL: CredentialSource = {
+  file: '~/.config/gcloud/application_default_credentials.json',
+};
+/**
+ * The only host the proxy swaps the gcloud stand-in on (the devc-sbx-gcloud-capture pass: every
+ * logging command reaches only it). Never refused by egress.
+ */
+export const GCLOUD_HOSTS: readonly string[] = ['logging.googleapis.com'];
+/** A Google Cloud project ID (not a number, not domain-scoped), as the catalog's param has it. */
+export const GCLOUD_PROJECT_RE = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+
 /** `herdr`'s values. */
 export type HerdrMode = 'prompt' | 'auto' | 'off';
 export const HERDR_MODES: readonly HerdrMode[] = ['prompt', 'auto', 'off'];
@@ -237,6 +259,7 @@ export interface SandboxConfig {
     github: GitHubService;
     claude?: ClaudeService;
     jira?: JiraService;
+    gcloud?: GcloudService;
     custom: Record<string, CustomService>;
   };
 }
@@ -701,6 +724,46 @@ function readJira(v: unknown, where: string): JiraService {
   return { credential, site, email, allow };
 }
 
+/** The Google Cloud service block: its credential (default the ADC file), projects, groups. */
+function readGcloud(v: unknown, where: string): GcloudService {
+  const gcloud = obj(v, where);
+  onlyKeys(gcloud, ['credential', 'projects', 'allow'], where);
+  const credential = gcloud.credential === undefined
+    ? { source: DEFAULT_GCLOUD_CREDENTIAL }
+    : parseServiceCredential(
+      gcloud.credential,
+      `${where}.credential`,
+      'gcloud',
+    );
+  if (gcloud.projects === undefined) {
+    fail(
+      `${where}.projects`,
+      'missing; the project IDs the agent may read, e.g. ["my-project"]',
+    );
+  }
+  const list = arr(gcloud.projects, `${where}.projects`);
+  if (list.length === 0) {
+    fail(`${where}.projects`, 'must list at least one project ID');
+  }
+  const projects = list.map((p, i) => {
+    const k = `${where}.projects[${i}]`;
+    if (typeof p !== 'string' || !GCLOUD_PROJECT_RE.test(p)) {
+      fail(
+        k,
+        `${
+          JSON.stringify(p)
+        } is not a project ID (6 to 30 lower-case letters, digits and -, starting with a letter; not a project number)`,
+      );
+    }
+    return p;
+  });
+  if (new Set(projects).size !== projects.length) {
+    fail(`${where}.projects`, 'lists a project twice');
+  }
+  const allow = parseGroups(gcloud.allow, `${where}.allow`, 'gcloud');
+  return { credential, projects, allow };
+}
+
 /**
  * A custom service block: its credential (`source` and `target`), the hosts it is used on and
  * its rules. A block without hosts is refused first, so a misspelled built-in is named as such.
@@ -754,6 +817,7 @@ export function serviceHosts(
   if (services.jira !== undefined) {
     out.push(['jira', [...JIRA_HOSTS, services.jira.site]]);
   }
+  if (services.gcloud !== undefined) out.push(['gcloud', [...GCLOUD_HOSTS]]);
   for (const [name, c] of Object.entries(services.custom)) {
     out.push([name, c.hosts]);
   }
@@ -762,7 +826,13 @@ export function serviceHosts(
 
 /** What the credential is called in messages: `the Claude credential`, `the sentry credential`. */
 function credentialLabel(name: string): string {
-  return name === 'claude' ? 'Claude' : name === 'jira' ? 'Jira' : name;
+  return name === 'claude'
+    ? 'Claude'
+    : name === 'jira'
+    ? 'Jira'
+    : name === 'gcloud'
+    ? 'Google Cloud'
+    : name;
 }
 
 /**
@@ -925,6 +995,9 @@ export function validateConfig(
   const jira = servicesRaw.jira === undefined
     ? undefined
     : readJira(servicesRaw.jira, 'services.jira');
+  const gcloud = servicesRaw.gcloud === undefined
+    ? undefined
+    : readGcloud(servicesRaw.gcloud, 'services.gcloud');
   const custom: Record<string, CustomService> = {};
   for (
     const [name, v] of Object.entries(servicesRaw).sort(([a], [b]) =>
@@ -938,6 +1011,7 @@ export function validateConfig(
     github,
     ...(claude === undefined ? {} : { claude }),
     ...(jira === undefined ? {} : { jira }),
+    ...(gcloud === undefined ? {} : { gcloud }),
     custom,
   };
   // Hosts and env names are each one service's.
@@ -1563,6 +1637,18 @@ export const STARTER_CONFIG =
     //   // attachment.delete, watcher.delete, link.add, link.delete. A --jql form also needs
     //   // issue.read. "devc-sbx policy jira" lists every group with what it allows.
     //   "allow": ["issue.read"]
+    // },
+    // Google Cloud with the gcloud CLI in the sandbox: run "gcloud auth
+    // application-default login" once on this computer. The proxy holds that login and mints
+    // hour-long tokens from it; the sandbox gets the CLI with a stand-in. "logging.read" reads
+    // the listed projects' logs (gcloud logging read, gcloud logging logs list) and nothing
+    // else. "devc-sbx policy gcloud" lists every group with what it allows.
+    // "gcloud": {
+    //   // The project IDs the agent may read; the first is the CLI's default project.
+    //   "projects": ["my-project"],
+    //   "allow": ["logging.read"]
+    //   // "credential" defaults to
+    //   // { "source": { "file": "~/.config/gcloud/application_default_credentials.json" } }
     // },
     // Any other name is a custom service: a token the proxy holds, the hosts it is sent to,
     // and the requests it may make there ("methods"; "paths", where * is one segment and a

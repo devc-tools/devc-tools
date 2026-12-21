@@ -82,17 +82,47 @@ func (a Auth) String() string {
 	return `"Authorization: Bearer <placeholder>"`
 }
 
+// ParamValue is a catalog param's value in an entry: one string, or a non-empty list of strings
+// (gcloud's projects). A rule naming the param expands into one rule per value.
+type ParamValue []string
+
+// UnmarshalJSON reads a string or a non-empty array of strings.
+func (v *ParamValue) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*v = ParamValue{s}
+		return nil
+	}
+	var l []string
+	if err := json.Unmarshal(b, &l); err != nil || l == nil {
+		return errors.New("a param is a string or a list of strings")
+	}
+	if len(l) == 0 {
+		return errors.New("a param's list is empty")
+	}
+	*v = ParamValue(l)
+	return nil
+}
+
+// MintGoogle is the one "mint" value: the entry's credential is a Google user login (an
+// authorized_user Application Default Credentials object) the proxy mints access tokens from.
+const MintGoogle = "google-authorized-user"
+
+// MintService is the only service an entry with "mint" may be.
+const MintService = "gcloud"
+
 // Credential is one "credentials" entry: a service's own placeholder, the only hosts its token is
 // swapped on, the form it travels in, and what it may do (catalog groups and/or rules).
 type Credential struct {
-	Service     string            `json:"service"`
-	Placeholder string            `json:"placeholder"`
-	Hosts       []string          `json:"hosts"`
-	Auth        Auth              `json:"auth"`
-	Catalog     string            `json:"catalog"`
-	Params      map[string]string `json:"params"`
-	Groups      []string          `json:"groups"`
-	Rules       []pathmatch.Rule  `json:"rules"`
+	Service     string                `json:"service"`
+	Placeholder string                `json:"placeholder"`
+	Hosts       []string              `json:"hosts"`
+	Auth        Auth                  `json:"auth"`
+	Mint        string                `json:"mint"`
+	Catalog     string                `json:"catalog"`
+	Params      map[string]ParamValue `json:"params"`
+	Groups      []string              `json:"groups"`
+	Rules       []pathmatch.Rule      `json:"rules"`
 
 	// allowed: the expanded groups and the rules; public: the catalog's public rules, filled.
 	allowed, public []pathmatch.Rule
@@ -130,6 +160,18 @@ func (c *Credential) Decide(method string, u *url.URL) (Access, string) {
 		return AccessPublic, ""
 	}
 	return AccessRefuse, "services." + c.Service + ": " + method + " " + u.Path + " is not allowed"
+}
+
+// ParamLists is the entry's params as lists (nil when it has none).
+func (c *Credential) ParamLists() map[string][]string {
+	if c.Params == nil {
+		return nil
+	}
+	out := make(map[string][]string, len(c.Params))
+	for k, v := range c.Params {
+		out[k] = []string(v)
+	}
+	return out
 }
 
 // HasHost reports whether h (lower-case, no trailing dot) is one of the entry's hosts.
@@ -196,7 +238,7 @@ func checkCredentialKeys(rawList json.RawMessage) error {
 				return fmt.Errorf("policy: credentials[%d]: %q needs %q", i, k, needs)
 			}
 		}
-		for _, k := range []string{"auth", "groups", "rules", "hosts", "params"} {
+		for _, k := range []string{"auth", "groups", "rules", "hosts", "params", "mint"} {
 			if v, ok := e[k]; ok && bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
 				return fmt.Errorf("policy: credentials[%d].%s: null", i, k)
 			}
@@ -274,6 +316,15 @@ func (p *Policy) validateCredentials() error {
 		default:
 			return fmt.Errorf("%s.auth is missing", at)
 		}
+		switch {
+		case c.Mint == "":
+		case c.Mint != MintGoogle:
+			return fmt.Errorf("%s.mint %q: the only value is %q", at, c.Mint, MintGoogle)
+		case c.Service != MintService:
+			return fmt.Errorf("%s.mint: only the %s entry mints its tokens", at, MintService)
+		case c.Auth.Kind != AuthBearer:
+			return fmt.Errorf("%s.mint: a minted token travels as \"bearer\" only", at)
+		}
 		c.allowed = nil
 		c.public = nil
 		if c.Catalog == catalog.GitHubCatalog {
@@ -285,7 +336,7 @@ func (p *Policy) validateCredentials() error {
 				return fmt.Errorf("%s.catalog %q: the proxy has no such catalog (%s)", at, c.Catalog, strings.Join(catalog.Names(), ", "))
 			}
 			if c.Params == nil {
-				c.Params = map[string]string{}
+				c.Params = map[string]ParamValue{}
 			}
 			missing := false
 			for name := range cat.Params {
@@ -294,10 +345,10 @@ func (p *Policy) validateCredentials() error {
 				}
 			}
 			if missing && p.opts.AllowMissingParams {
-				if err := cat.CheckParamValues(c.Params); err != nil {
+				if err := cat.CheckParamListValues(c.ParamLists()); err != nil {
 					return fmt.Errorf("%s.params: %w", at, err)
 				}
-			} else if err := cat.CheckParams(c.Params); err != nil {
+			} else if err := cat.CheckParamLists(c.ParamLists()); err != nil {
 				return fmt.Errorf("%s.params: %w", at, err)
 			}
 			seen := map[string]bool{}
@@ -314,11 +365,11 @@ func (p *Policy) validateCredentials() error {
 					}
 				}
 			} else {
-				rules, err := cat.Expand(c.Groups, c.Params)
+				rules, err := cat.ExpandLists(c.Groups, c.ParamLists())
 				if err != nil {
 					return fmt.Errorf("%s.groups: %w", at, err)
 				}
-				if c.public, err = cat.PublicRules(c.Params); err != nil {
+				if c.public, err = cat.PublicRulesLists(c.ParamLists()); err != nil {
 					return fmt.Errorf("%s: %w", at, err)
 				}
 				c.allowed = rules

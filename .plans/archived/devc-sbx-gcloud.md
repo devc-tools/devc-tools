@@ -1,5 +1,6 @@
 ---
-status: ready
+status: done
+completed: 2026-12-21
 depends_on: [devc-sbx-gcloud-capture]
 ---
 
@@ -11,7 +12,7 @@ access tokens from it. The sandbox gets the Google Cloud CLI with a stand-in tok
 `logging.googleapis.com` the proxy lets through only what the groups in `allow` name, for the
 projects in `projects`. The first and only group is `logging.read`.
 
-The capture ([devc-sbx-gcloud-capture](archived/devc-sbx-gcloud-capture.md), gcloud 596.0.1,
+The capture ([devc-sbx-gcloud-capture](devc-sbx-gcloud-capture.md), gcloud 596.0.1,
 2026-12-21) answered every open question; the answers are written in place below. The user
 confirmed the narrowed `logging.read` rule list on 2026-12-21.
 
@@ -35,25 +36,25 @@ confirmed the narrowed `logging.read` rule list on 2026-12-21.
 
 - [x] Open questions answered from the capture (each answer written in place below)
 - [x] User confirms the `logging.read` rule list and the config shape
-- [ ] Catalog: `catalog/gcloud.json` (param `project`, group `logging.read`, no public rules)
-- [ ] Catalog and policy: a param's value may be a list; a rule with that param expands into one
+- [x] Catalog: `catalog/gcloud.json` (param `project`, group `logging.read`, no public rules)
+- [x] Catalog and policy: a param's value may be a list; a rule with that param expands into one
       rule per value
-- [ ] Proxy: the `gcloud-logging-entries-list` check
-- [ ] Proxy: an entry with `"mint": "google-authorized-user"`: token minting, caching, refresh,
+- [x] Proxy: the `gcloud-logging-entries-list` check
+- [x] Proxy: an entry with `"mint": "google-authorized-user"`: token minting, caching, refresh,
       errors (contract below)
-- [ ] Proxy: `devc-sbx-proxy rules` lists the gcloud ruleset, with the check's condition line
-- [ ] Policy schema: list-valued params, `mint`; fixture `credentials-gcloud`; invalid fixtures
-- [ ] CLI: `services.gcloud` parsing, validation and home layering; credential read and
+- [x] Proxy: `devc-sbx-proxy rules` lists the gcloud ruleset, with the check's condition line
+- [x] Policy schema: list-valued params, `mint`; fixture `credentials-gcloud`; invalid fixtures
+- [x] CLI: `services.gcloud` parsing, validation and home layering; credential read and
       checked on the host; policy entry; sandbox env and install step; summary line; `status`;
       `policy gcloud`; live vs build
-- [ ] CLI: the config template's commented `services.gcloud` example
-- [ ] Tests (see Validation)
-- [ ] README: a Google Cloud section and a Google Cloud groups section
-- [ ] Proxy README: minting, list params, the check
-- [ ] Design docs: `design/devc-sbx-services.md` (built-in, policy, catalog, minting),
+- [x] CLI: the config template's commented `services.gcloud` example
+- [x] Tests (see Validation)
+- [x] README: a Google Cloud section and a Google Cloud groups section
+- [x] Proxy README: minting, list params, the check
+- [x] Design docs: `design/devc-sbx-services.md` (built-in, policy, catalog, minting),
       `design/devc-sbx-config.md` (the config contract)
-- [ ] Host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) § Google Cloud
-- [ ] `deno fmt` on touched markdown and TS; `go vet` and `gofmt` on touched Go
+- [x] Host test cases in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md) § Google Cloud
+- [x] `deno fmt` on touched markdown and TS; `go vet` and `gofmt` on touched Go
 
 ## Contracts
 
@@ -285,7 +286,7 @@ stays under Later).
 
 ## Validation
 
-- [ ] `cd devc-sbx/proxy && go test ./...` passes, including:
+- [x] `cd devc-sbx/proxy && go test ./...` passes, including:
   - catalog: `gcloud.json` loads; a list param expands into one rule per value; a list value
     failing the pattern is refused; with `logging.read`, `GET /v2/projects/<listed>/logs` passes
     and `GET /v2/projects/<listed>/sinks`, `…/locations/global/recentQueries`,
@@ -307,7 +308,7 @@ stays under Later).
   - policy: `mint` with another service or auth fails to load; unknown `mint` fails
   - a request with no group, or to a path outside the rules, is refused with or without the
     stand-in, and never mints
-- [ ] `cd devc-sbx && deno task test` passes, including:
+- [x] `cd devc-sbx && deno task test` passes, including:
   - config: the default source; a missing or bad `projects` entry; a project number; an unknown
     group; `target` given; `logging.googleapis.com` claimed by a custom service; home layering
   - credential: an `authorized_user` JSON accepted; a `service_account` JSON and a missing
@@ -315,18 +316,39 @@ stays under Later).
   - the host check: `invalid_grant` is exit 1 with the re-login message (fake fetch)
   - the policy entry written; env names; the Dockerfile with `GCLOUD_STEP`; the summary line;
     `needs build:` for `projects[0]`; `policy gcloud` rendering with the condition line
-- [ ] The schema accepts `credentials-gcloud`, and the invalid fixtures (`mint` on a custom
+- [x] The schema accepts `credentials-gcloud`, and the invalid fixtures (`mint` on a custom
       service, an empty list param) are refused by the schema and the proxy
-- [ ] `deno fmt --check` on touched markdown and TS; `gofmt -l` empty on touched Go
-- [ ] Host check (in devc-sbx-host-tests.md; the user runs it): after `gcloud auth
+- [x] `deno fmt --check` on touched markdown and TS; `gofmt -l` empty on touched Go
+- [-] Host check (in devc-sbx-host-tests.md; the user runs it; not run here, see As built): after `gcloud auth
       application-default login` on the Mac, with `projects: ["<p>"]` and `allow:
       ["logging.read"]`, `gcloud logging read 'severity>=DEFAULT' --limit 5` in the sandbox prints
-      entries; `--project <another project>` is refused (403, proxy log reason);
-      `--organization <id>` is refused; `gcloud logging sinks delete x` is refused;
-      `gcloud logging logs list` works and `gcloud logging sinks list` is refused;
-      `gcloud config list` exits 0 (Resource Manager not intercepted); an hour later
-      the same read still works (a refresh happened); `cat /run/devc-sbx/services/gcloud` shows
-      only the stand-in; without `logging.read`, the read is refused
+  entries; `--project <another project>` is refused (403, proxy log reason);
+  `--organization <id>` is refused; `gcloud logging sinks delete x` is refused;
+  `gcloud logging logs list` works and `gcloud logging sinks list` is refused;
+  `gcloud config list` exits 0 (Resource Manager not intercepted); an hour later
+  the same read still works (a refresh happened); `cat /run/devc-sbx/services/gcloud` shows
+  only the stand-in; without `logging.read`, the read is refused
+
+## As built (2026-12-21)
+
+- **Not run:** the host check above (a real Google login on the Mac, a live sandbox, an hour's
+  wait for a refresh). Its cases are in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md) §
+  Google Cloud.
+- `deno task test` runs in `devc-sbx/cli` (there is no task at `devc-sbx/`); 353 pass. Go: `go
+  test -race ./...` passes in `devc-sbx/proxy`.
+- The proxy's checks now take the entry (`checkFunc(c, r)`), so the gcloud check reads the listed
+  projects from `params.project`. `Options.MintTokenURL` and `MintClient` exist for tests only.
+- The ruleset sorts the built-in catalog services by name (`gcloud` before `jira`), and the CLI's
+  policy orders entries Claude, gcloud, Jira, then custom, to match.
+- A changed first project makes gcloud a build item as a whole (as a changed custom `target`
+  does): `up` keeps the running entry until `devc-sbx build`, and says
+  `services.gcloud.projects[0] is <new> in config.jsonc; the sandbox has <old>`.
+- The shared credential reader gained a whole-value mode (`readCredential(…, { whole: true })`)
+  for the login's JSON; every other credential still must be one word.
+- `policyChanges` compared params with `!==`, which a list never passes; it compares by value now
+  and prints a list joined with `,` (`services.gcloud project: acme-web, acme-other`).
+- The schema fixture runner (Go) gained a `"check"` verdict for a request that a checked rule
+  decides only with its body.
 
 ## Relevant Files
 
