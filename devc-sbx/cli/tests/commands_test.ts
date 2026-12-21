@@ -5886,7 +5886,7 @@ Deno.test('policy SERVICE: every group, the applied ones marked, each with its r
       text,
       [
         '    issue.edit  edit issues (summary, description, labels, any field) and assign them',
-        "      ⚠ custom fields: REST PUT only (acli edit can't set them)",
+        '      ⚠ custom fields: REST PUT only, not acli edit',
         '      PUT  /cli/{cloudId}/api/v1/jira/issue',
         '      PUT  /cli/{cloudId}/api/v1/jira/issue/assign',
         '      PUT  /ex/jira/{cloudId}/rest/api/3/issue/*  (fields and update only; no comment, worklog,',

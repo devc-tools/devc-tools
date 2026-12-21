@@ -156,7 +156,7 @@
   },
   "notes": {
     "issue.read": "every Jira read your token can, all projects",
-    "issue.edit": "custom fields: REST PUT only (acli edit can't set them)",
+    "issue.edit": "custom fields: REST PUT only, not acli edit",
     "issue.create": "acli only: Jira's REST API for this is refused",
     "issue.transition": "acli only: Jira's REST API for this is refused",
     "issue.delete": "acli only: Jira's REST API for this is refused",
