@@ -58,7 +58,7 @@ export type DevcPane = {
   exit_code: number | null;
 };
 
-/** An environment's panes, as the `snapshot` message carries them. */
+/** An environment's live panes, as the `snapshot` message carries them (finished ones left out). */
 export type DevcSnapshot = { panes: DevcPane[] };
 
 /** A snapshot's panes; none for `null`. */
@@ -336,7 +336,7 @@ export class CoreLink {
     if (after === undefined) return;
     for (const m of this.members) {
       if (inPlace(address, m.env.hc.machine)) {
-        m.linkChanged(address, before, after, ev);
+        m.linkChanged(address, before, after);
       }
     }
   }
@@ -668,7 +668,6 @@ export class EnvTerminals {
     address: string,
     before: HcTerminal | undefined,
     after: HcTerminal | null,
-    ev: HcEvent,
   ): void {
     if (this.state !== 'connected') return;
     if (after === null) {
@@ -677,8 +676,23 @@ export class EnvTerminals {
       this.#scheduleSnapshot();
       return;
     }
-    const pane = devcPane(after);
     const old = this.#panes.get(address);
+    if (after.state !== 'live') {
+      // Finished: no longer listed (as `hc ls`), like a removal. A finished terminal can't be
+      // attached, so a card or tile kept for it could never open; its record stays in the core.
+      if (old === undefined) return;
+      this.#panes.delete(address);
+      if (old.agent !== '' || old.agent_status !== '') {
+        this.hooks.onAgentStatus(address, '', '');
+      }
+      const reason = typeof after.reason === 'string' && after.reason !== ''
+        ? after.reason
+        : 'finished';
+      this.hooks.onPaneClosed(address, reason);
+      this.#scheduleSnapshot();
+      return;
+    }
+    const pane = devcPane(after);
     this.#panes.set(address, pane);
     if (before === undefined || old === undefined) {
       this.#scheduleSnapshot();
@@ -691,12 +705,6 @@ export class EnvTerminals {
       this.hooks.onAgentStatus(address, pane.agent, pane.agent_status);
     }
     this.hooks.onPaneUpdated(pane);
-    if (ev.type === 'finished') {
-      const reason = typeof after.reason === 'string' && after.reason !== ''
-        ? after.reason
-        : 'finished';
-      this.hooks.onPaneClosed(address, reason);
-    }
   }
 
   #patchSnapshot(pane: DevcPane): void {
@@ -719,7 +727,7 @@ export class EnvTerminals {
     if (this.#disposed) return;
     const machine = this.env.hc.machine;
     const records = [...this.#link.terminals.values()]
-      .filter((t) => inPlace(t.address, machine))
+      .filter((t) => t.state === 'live' && inPlace(t.address, machine))
       .sort((a, b) => (a.created_ms ?? 0) - (b.created_ms ?? 0));
     const old = this.#panes;
     this.#panes = new Map(records.map((t) => [t.address, devcPane(t)]));

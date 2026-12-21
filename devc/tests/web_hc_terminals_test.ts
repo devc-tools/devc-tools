@@ -270,14 +270,22 @@ const tick = () => new Promise((r) => setTimeout(r, 50));
 
 Deno.test('a host project: connected, its own terminals only, events translated', async () => {
   const { core, deps } = fakeCore();
-  core.terminals = [term('t1'), term('m/t2')];
+  core.terminals = [
+    term('t1'),
+    term('m/t2'),
+    term('t3', { state: 'finished', exit_code: 0 }),
+  ];
   const hub = new HcHub(deps);
   const { log, hooks } = recorder();
   const env = new EnvTerminals(fakeEnv(null), hub, hooks);
   await env.run();
   assertEquals(env.state, 'connected');
+  // A finished terminal (killed elsewhere, its record not removed) isn't listed, but can still
+  // be closed.
   assertEquals(env.snapshot?.panes.map((p) => p.pane_id), ['t1']);
   assert(env.has('t1'));
+  assert(env.has('t3'));
+  assertEquals(env.pane('t3'), undefined);
   assert(!env.has('m/t2'));
   assert(!env.has('t9'));
 
@@ -289,6 +297,7 @@ Deno.test('a host project: connected, its own terminals only, events translated'
   });
   assertEquals(log, [['status', 't1', 'pi', 'working'], ['updated', 't1']]);
 
+  // Finishing drops it from the panes like a removal; later events about it change nothing.
   log.length = 0;
   core.emit({
     type: 'finished',
@@ -297,9 +306,12 @@ Deno.test('a host project: connected, its own terminals only, events translated'
   });
   assertEquals(log, [
     ['status', 't1', '', ''],
-    ['updated', 't1'],
     ['closed', 't1', 'exited'],
   ]);
+  assertEquals(env.pane('t1'), undefined);
+  core.emit({ type: 'labels', terminal: 't1', data: { labels: {} } });
+  await tick();
+  assertEquals(log.slice(2), [['snapshot', []]]);
 
   log.length = 0;
   core.emit({
@@ -310,6 +322,12 @@ Deno.test('a host project: connected, its own terminals only, events translated'
   core.emit({ type: 'removed', terminal: 't1', data: {} });
   await tick();
   assertEquals(log, [['closed', 't1', 'removed'], ['snapshot', ['t5']]]);
+
+  // A finished terminal that restarts is listed again.
+  log.length = 0;
+  core.emit({ type: 'restarted', terminal: 't3', data: term('t3') });
+  await tick();
+  assertEquals(log, [['snapshot', ['t3', 't5']]]);
   env.dispose();
 });
 
