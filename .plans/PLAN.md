@@ -21,6 +21,7 @@ Designed, and every plan in `depends_on` is done.
 - [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
 - [devc-sbx-git-dir-freezes](devc-sbx-git-dir-freezes.md) — freeze `commondir`, `config.worktree` and worktree admin folders, so a frozen repo cannot be pointed at a config the agent wrote (23 open)
+- [devc-sbx-service-details](devc-sbx-service-details.md) — agents learn how to call each service, and the proxy accepts only placeholders on a service's hosts (39 open)
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
 - [devc-show](devc-show.md) — agents show you a file or a PR diff in devc web (25 open)
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) (6 open)
