@@ -2,11 +2,12 @@
 
 # Done plans
 
-Every done plan, newest first (210). Archived plans are history, not current
+Every done plan, newest first (211). Archived plans are history, not current
 behavior. Open work: [../PLAN.md](../PLAN.md).
 
 - 2026-12-21 [devc-sbx-gcloud](devc-sbx-gcloud.md) — a Google Cloud built-in: read-only logs of the listed projects
 - 2026-12-21 [devc-sbx-gcloud-capture](devc-sbx-gcloud-capture.md) — what gcloud sends for read-only logs, before building the Google Cloud built-in
+- 2026-12-21 [devc-sbx-service-details](devc-sbx-service-details.md) — agents learn how to call each service, and the proxy accepts only placeholders on a service's hosts (1 deferred)
 - 2026-12-17 [devc-sbx-egress-public-private](devc-sbx-egress-public-private.md) — `egress.allow` becomes `egress.public` and `egress.private`, so wildcard and portless entries can open VPN and LAN hosts (1 deferred)
 - 2026-12-17 [devc-sbx-jira-rest-edit](devc-sbx-jira-rest-edit.md) — `issue.edit` allows Jira's REST edit (custom fields), checked by the proxy (1 deferred)
 - 2026-12-16 [devc-sbx-access-file](devc-sbx-access-file.md) — agents read their current access from `/etc/devc-sbx/policy.txt` (1 deferred)

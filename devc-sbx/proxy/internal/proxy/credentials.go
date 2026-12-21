@@ -75,11 +75,17 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.credProxy.ServeHTTP(w, r)
 		return
 	}
+	auth := credAuthState(r, c)
+	if auth == authForeign {
+		// Only the placeholder is accepted on an entry's hosts, before anything else is judged.
+		refuseWith(http.StatusForbidden, "services."+c.Service+": only the sandbox's placeholder is accepted here, as "+
+			c.Auth.String()+"; it is in /run/devc-sbx/services/"+c.Service)
+		return
+	}
 	if bad := pathmatch.UnsafePath(r.URL); bad != "" {
 		refuseWith(http.StatusForbidden, "services."+c.Service+": a path with "+bad+" is refused")
 		return
 	}
-	auth := credAuthState(r, c)
 	if auth == authMangled {
 		refuseWith(http.StatusForbidden, "services."+c.Service+": its placeholder is swapped only as "+c.Auth.String()+
 			"; this request carries it some other way")
@@ -127,10 +133,10 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			r.Header.Set("Authorization", "Bearer "+tok)
 		}
-		e.Reason = "credential injected"
+		e.Reason = reasonInjected
 	}
 	s.logLine(e)
-	s.credProxy.ServeHTTP(w, r)
+	s.credProxy.ServeHTTP(w, markCredential(r, e.Reason == reasonInjected))
 }
 
 // checkRequest runs the checks of the rules a request matched (policy.AccessCheck): it reads the
@@ -167,8 +173,9 @@ func redact(s string, phs []string) string {
 // credAuthState classifies a request for an entry's placeholder: authPlaceholder when the
 // entry's auth header has one value, exactly the placeholder in its form (the Basic user part
 // compared exactly), and the placeholder appears nowhere else; authMangled when it appears in
-// any other way (another header, another form, the query or the path); else authNone. Bodies
-// are not looked at.
+// any other way (another header, another form, the query or the path); authForeign when the
+// entry's auth header holds a value that does not mention it (some other credential); else
+// authNone. Bodies are not looked at.
 func credAuthState(r *http.Request, c *policy.Credential) authKind {
 	ph := c.Placeholder
 	if strings.Contains(r.URL.RawQuery, ph) || strings.Contains(r.URL.Path, ph) || strings.Contains(r.URL.RawPath, ph) {
@@ -199,6 +206,9 @@ func credAuthState(r *http.Request, c *policy.Credential) authKind {
 		}
 	}
 	if !mentioned {
+		if hasValue(r.Header, own) {
+			return authForeign
+		}
 		return authNone
 	}
 	if len(vals) != 1 {

@@ -45,6 +45,11 @@ export const SANDBOX_SERVICES_DIR = '/run/devc-sbx/services';
  * place on every policy change, read-only.
  */
 export const SANDBOX_POLICY_TEXT_PATH = '/etc/devc-sbx/policy.txt';
+/**
+ * Where the sandbox sees how to call each service: one text file per service
+ * (`<name>.txt`), rewritten by `up` with the policy's text, read-only (a directory mount).
+ */
+export const SANDBOX_SERVICE_DETAILS_DIR = '/etc/devc-sbx/services';
 /** Where the sandbox sees the proxy's CA certificate. */
 export const SANDBOX_CA_PATH = '/etc/devc-sbx/ca.crt';
 

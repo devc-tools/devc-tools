@@ -126,6 +126,10 @@ func newCredHarnessWith(t *testing.T, pol string, creds map[string]string, opts 
 		h.seen = append(h.seen, upstreamReq{host, r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"),
 			r.Header.Get("X-Registry-Token"), r.Header.Clone(), string(b)})
 		h.mu.Unlock()
+		if v := r.Header.Get("X-Upstream-Cred"); v != "" {
+			// Upstream claiming the proxy's own response header: the proxy must overwrite it.
+			w.Header().Set(CredentialHeader, v)
+		}
 		io.WriteString(w, `{}`)
 	})}
 	go upstream.Serve(ln)
@@ -303,7 +307,7 @@ func allCreds() map[string]string {
 }
 
 // TestCredentialSwap: each auth form, on a request a group or rule allows: the placeholder
-// swapped; no placeholder: sent untouched.
+// swapped; no credential: sent untouched.
 func TestCredentialSwap(t *testing.T) {
 	h := newCredHarness(t, credPolicy(jiraEntry, sentryEntry, registryEntry), allCreds())
 	for _, tc := range []struct {
@@ -323,8 +327,6 @@ func TestCredentialSwap(t *testing.T) {
 			"Bearer " + realSentry, "", http.MethodHead, true},
 		{"header", "https://registry.example.com/v2/x/manifests/1", map[string]string{"X-Registry-Token": testRegistryPH},
 			"", realRegistry, http.MethodPut, true},
-		{"no placeholder: untouched", "https://sentry.io/api/0/x", map[string]string{"Authorization": "Bearer own"},
-			"Bearer own", "", http.MethodGet, false},
 		{"no credential at all", myURL, nil, "", "", http.MethodGet, false},
 	} {
 		code, body := h.do(tc.method, tc.u, tc.hdr)

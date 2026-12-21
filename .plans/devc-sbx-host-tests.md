@@ -351,3 +351,22 @@ server (`--live-yolo`, or an updated `devc`):
       egress.private to open it`
 - [ ] A config still holding `egress.allow`: `devc-sbx up` exits 2 with `egress.allow: renamed;
       use "public", and "private" for hosts on your VPN or local network`
+
+## Service details and placeholder-only hosts ([devc-sbx-service-details](archived/devc-sbx-service-details.md))
+
+- [ ] A sandbox built before this change lists `needs build: service details at
+      /etc/devc-sbx/services`; after `devc-sbx build`, `ls /etc/devc-sbx/services` in the sandbox
+      shows `github.txt` and one file per configured service, and `policy.txt` ends with the
+      `details` list and has a `token:` row per service
+- [ ] With Jira `issue.read` + `issue.edit`: `cat /etc/devc-sbx/services/jira.txt` shows your
+      email, site and cloud id, and every rule path with the cloud id; the file's curl example
+      returns your Jira user; its `PUT …/issue/<key>` with `{"fields":{"customfield_…":"x"}}`
+      edits the field
+- [ ] `curl -u <email>:wrong …/rest/api/3/myself` gets `devc-sbx: services.jira: only the
+      sandbox's placeholder is accepted here, …`; `curl -sI` with no credential shows
+      `devc-sbx-credential: none`, with the stand-in `devc-sbx-credential: injected`
+- [ ] `gh api user` works; `curl -H "Authorization: token ghp_x" https://api.github.com/user` is
+      refused with the GitHub message; `git fetch` and `git push` still work; acli and Claude
+      Code still work
+- [ ] Removing `issue.edit` from `allow` and running `devc-sbx up`: `jira.txt` shows `issue.edit`
+      unmarked, without a rebuild

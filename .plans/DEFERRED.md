@@ -2,8 +2,14 @@
 
 # Deferred checks
 
-Every `[~]` item, newest plan first: 326 in 94 plans. Run them, then tick
+Every `[~]` item, newest plan first: 327 in 95 plans. Run them, then tick
 `[x]` in the plan, or waive with `[-] … — waived: reason`.
+
+### [devc-sbx-service-details](archived/devc-sbx-service-details.md) — 2026-12-21
+
+How to run them: [devc-sbx-service-details](archived/devc-sbx-service-details.md#validation).
+
+- Host check (in devc-sbx-host-tests.md; the user runs it): in a rebuilt sandbox with Jira
 
 ### [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md) — 2026-12-17
 

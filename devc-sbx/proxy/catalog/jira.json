@@ -155,6 +155,17 @@
     "link.delete": "remove links between issues (link delete)"
   },
   "notes": {
-    "issue.read": "every Jira read your token can, all projects"
+    "issue.read": "every Jira read your token can, all projects",
+    "issue.create": "acli only: Jira's REST API for this is refused",
+    "issue.transition": "acli only: Jira's REST API for this is refused",
+    "issue.delete": "acli only: Jira's REST API for this is refused",
+    "issue.archive": "acli only: Jira's REST API for this is refused",
+    "comment.add": "acli only: Jira's REST API for this is refused",
+    "comment.edit": "acli only: Jira's REST API for this is refused",
+    "comment.delete": "acli only: Jira's REST API for this is refused",
+    "attachment.delete": "acli only: Jira's REST API for this is refused",
+    "watcher.delete": "acli only: Jira's REST API for this is refused",
+    "link.add": "acli only: Jira's REST API for this is refused",
+    "link.delete": "acli only: Jira's REST API for this is refused"
   }
 }

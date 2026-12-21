@@ -66,10 +66,23 @@ const CONFIG = `{
   "services": { "github": { "repos": { "o/r": { "push": [{ "branch": "*" }] } } } }
 }`;
 
+/** `docker exec <proxy> devc-sbx-proxy rules --policy-json …`: the details files' rules. */
+function isDetailsRules(c: { cmd: string; args: string[] }): boolean {
+  return c.cmd === 'docker' && c.args[0] === 'exec' &&
+    c.args.includes('rules') && c.args.includes('--policy-json');
+}
+
+const EMPTY_RULESET = {
+  services: [],
+  egress: { any: false, public: [], private: [], deny: [] },
+};
+
 /** A runner answering like a healthy host with no sandbox yet. */
 function healthyRunner(): FakeRunner {
   return new FakeRunner()
     .on(starts('gh', 'auth', 'token'), { stdout: TOKEN + '\n' })
+    // The running proxy's rules for the services' details files: none unless a test says so.
+    .on(isDetailsRules, { stdout: JSON.stringify(EMPTY_RULESET) + '\n' })
     .on(
       (c) =>
         c.cmd === 'docker' && c.args[1] === 'inspect' &&
@@ -5865,6 +5878,7 @@ Deno.test('policy SERVICE: every group, the applied ones marked, each with its r
       text,
       [
         '    issue.create  create issues and sub-tasks (also create-bulk, clone)',
+        "      ⚠ acli only: Jira's REST API for this is refused",
         '      POST  /cli/{cloudId}/api/v1/jira/issue',
       ].join('\n'),
     );
@@ -6124,6 +6138,205 @@ Deno.test('policy: an unknown SERVICE is exit 2 naming the services; a sandbox w
     assertStringIncludes(
       none.message,
       'work has no policy yet; run "devc-sbx up',
+    );
+  });
+});
+
+// The services' details files (/etc/devc-sbx/services/<name>.txt)
+
+/** The proxy's rules fixture, with each Jira group applied as `allow` lists. */
+async function rulesetWith(allow: string[]): Promise<string> {
+  const rs = JSON.parse(
+    await Deno.readTextFile(
+      new URL('./testdata/ruleset.json', import.meta.url),
+    ),
+  );
+  for (const s of rs.services) {
+    if (s.name !== 'jira') continue;
+    for (const g of s.groups) {
+      if (!g.name.startsWith('(')) g.applied = allow.includes(g.name);
+    }
+  }
+  return JSON.stringify(rs) + '\n';
+}
+
+/** `runner` with the details rules call answered by `answer`, ahead of healthyRunner's. */
+function withDetailsRules(
+  runner: FakeRunner,
+  answer: { stdout?: string; stderr?: string; code?: number },
+): FakeRunner {
+  runner.rules.unshift({ match: isDetailsRules, answer });
+  return runner;
+}
+
+Deno.test("up writes each service's details file from the running proxy's rules; policy.txt lists them", async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, jiraConfig());
+    const paths = statePaths(home, 'work');
+    // A file of a service no longer in the policy (from an earlier build) goes.
+    await Deno.mkdir(paths.serviceDetailsDir, { recursive: true });
+    await Deno.writeTextFile(`${paths.serviceDetailsDir}/old.txt`, 'x\n');
+    const runner = withDetailsRules(healthyRunner(), {
+      stdout: await rulesetWith(['issue.read']),
+    });
+    assertEquals(await up(jiraDeps(home, runner), folder), 0);
+
+    // The new policy, from the proxy just started (named: no lookup).
+    const calls = runner.calls.filter(isDetailsRules);
+    assertEquals(calls.length, 1);
+    assertEquals(calls[0].args.slice(0, 5), [
+      'exec',
+      'devc-sbx-work-proxy',
+      'devc-sbx-proxy',
+      'rules',
+      '--policy-json',
+    ]);
+    const policy = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(JSON.parse(calls[0].args[5]), policy);
+
+    const names = [];
+    for await (const f of Deno.readDir(paths.serviceDetailsDir)) {
+      names.push(f.name);
+    }
+    assertEquals(names.sort(), ['github.txt', 'jira.txt']);
+    const jira = await Deno.readTextFile(`${paths.serviceDetailsDir}/jira.txt`);
+    assertStringIncludes(jira, '  site:  yourcompany.atlassian.net\n');
+    assertStringIncludes(
+      jira,
+      '  auth:  Authorization: Basic base64(you@example.com:<token>)\n',
+    );
+    assertStringIncludes(
+      jira,
+      `  base:  https://api.atlassian.com/ex/jira/${FAKE_CLOUD_ID}/rest/api/3\n`,
+    );
+    assertStringIncludes(jira, '  ✓ issue.read');
+    assertEquals(
+      (await Deno.stat(`${paths.serviceDetailsDir}/jira.txt`)).mode! & 0o777,
+      0o644,
+    );
+    const github = await Deno.readTextFile(
+      `${paths.serviceDetailsDir}/github.txt`,
+    );
+    assertStringIncludes(github, 'https://api.github.com/repos/o/r\n');
+    for (const text of [jira, github]) {
+      assertEquals(text.toLowerCase().includes('devcsbx_'), false);
+      assertEquals(text.includes(JIRA_TOKEN), false);
+      assertEquals(text.includes('secrets/'), false);
+    }
+
+    const txt = await Deno.readTextFile(paths.policyText);
+    assertStringIncludes(txt, '    token: /run/devc-sbx/services/jira\n');
+    assert(
+      txt.endsWith(
+        '\ndetails (how to call each service, its exact rules, an example):\n' +
+          '  github  /etc/devc-sbx/services/github.txt\n' +
+          '  jira    /etc/devc-sbx/services/jira.txt\n',
+      ),
+      txt,
+    );
+    // GitHub's placeholder is a file too.
+    assertEquals(
+      await Deno.readTextFile(`${paths.servicePlaceholdersDir}/github`),
+      policy.placeholder + '\n',
+    );
+    assertEquals((await readApplied(paths.applied))!.serviceDetails, true);
+  });
+});
+
+Deno.test('up on a running sandbox: a policy change rewrites the details in place; a failed rules call warns and keeps them', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(
+      t,
+      jiraConfig({ allow: ['issue.read', 'issue.edit'] }),
+    );
+    const paths = statePaths(home, 'work');
+    await up(
+      jiraDeps(
+        home,
+        withDetailsRules(healthyRunner(), {
+          stdout: await rulesetWith(['issue.read', 'issue.edit']),
+        }),
+      ),
+      folder,
+    );
+    const file = `${paths.serviceDetailsDir}/jira.txt`;
+    const before = await Deno.readTextFile(file);
+    assertStringIncludes(before, '  ✓ issue.edit');
+    const inode = (await Deno.stat(file)).ino;
+
+    // issue.edit removed: rewritten, same inode (the directory bind follows it either way).
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      jiraConfig({ allow: ['issue.read'] }),
+    );
+    const rr = withDetailsRules(runningRunner(), {
+      stdout: await rulesetWith(['issue.read']),
+    });
+    const r = jiraDeps(home, rr);
+    assertEquals(await up(r, folder), 0);
+    const after = await Deno.readTextFile(file);
+    assertEquals(after.includes('  ✓ issue.edit'), false);
+    assertStringIncludes(after, '    issue.edit');
+    assertEquals((await Deno.stat(file)).ino, inode);
+    assertEquals(rr.calls.filter(isDetailsRules)[0].args[1], 'p1');
+
+    // The proxy cannot list its rules: up still succeeds, says so, and leaves the files.
+    await Deno.writeTextFile(
+      `${home}/.config/devc-sbx/config.jsonc`,
+      jiraConfig({ allow: ['issue.read', 'comment.add'] }),
+    );
+    const fr = withDetailsRules(runningRunner(), {
+      code: 1,
+      stderr: 'usage: devc-sbx-proxy --policy FILE\n',
+    });
+    const f = jiraDeps(home, fr);
+    assertEquals(await up(f, folder), 0);
+    assert(
+      f.lines.includes(
+        '  service details not updated: usage: devc-sbx-proxy --policy FILE',
+      ),
+      f.lines.join('\n'),
+    );
+    assertEquals(await Deno.readTextFile(file), after);
+
+    // Nothing changed: no rules call at all.
+    const nr = withDetailsRules(runningRunner(), {
+      stdout: await rulesetWith(['issue.read']),
+    });
+    assertEquals(await up(jiraDeps(home, nr), folder), 0);
+    assertEquals(nr.calls.filter(isDetailsRules), []);
+  });
+});
+
+Deno.test('status: applied.json without serviceDetails: needs build: service details at /etc/devc-sbx/services; no token rows', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, jiraConfig());
+    await up(jiraDeps(home, healthyRunner()), folder);
+    const paths = statePaths(home, 'work');
+    const ok = fakeDeps(home, runningRunner());
+    assertEquals(await status(ok, 'work'), 0);
+    assertEquals(
+      ok.lines.includes('  needs build:'),
+      false,
+      ok.lines.join('\n'),
+    );
+    assertEquals(
+      ok.lines.some((l) => l.includes('/run/devc-sbx/services')),
+      false,
+      ok.lines.join('\n'),
+    );
+    const applied = (await readApplied(paths.applied))!;
+    delete applied.serviceDetails;
+    await writeApplied(paths.applied, applied);
+    const deps = fakeDeps(home, runningRunner());
+    assertEquals(await status(deps, 'work'), 0);
+    const at = deps.lines.indexOf('  needs build:');
+    assert(at >= 0, deps.lines.join('\n'));
+    assert(
+      deps.lines.slice(at + 1).includes(
+        '    service details at /etc/devc-sbx/services',
+      ),
+      deps.lines.join('\n'),
     );
   });
 });

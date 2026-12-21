@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (126 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (131 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -21,7 +21,6 @@ Designed, and every plan in `depends_on` is done.
 - [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
 - [devc-sbx-git-dir-freezes](devc-sbx-git-dir-freezes.md) — freeze `commondir`, `config.worktree` and worktree admin folders, so a frozen repo cannot be pointed at a config the agent wrote (23 open)
-- [devc-sbx-service-details](devc-sbx-service-details.md) — agents learn how to call each service, and the proxy accepts only placeholders on a service's hosts (39 open)
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
 - [devc-show](devc-show.md) — agents show you a file or a PR diff in devc web (25 open)
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) (6 open)
@@ -116,9 +115,15 @@ mount, and no string mount).
 
 ## Deferred checks
 
-Items marked `[~]` — done for now, still outstanding: 326 in 94 plans.
+Items marked `[~]` — done for now, still outstanding: 327 in 95 plans.
 Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newest
 5 plans are listed item by item; all are in [DEFERRED.md](DEFERRED.md).
+
+### [devc-sbx-service-details](archived/devc-sbx-service-details.md) — 2026-12-21
+
+How to run them: [devc-sbx-service-details](archived/devc-sbx-service-details.md#validation).
+
+- Host check (in devc-sbx-host-tests.md; the user runs it): in a rebuilt sandbox with Jira
 
 ### [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md) — 2026-12-17
 
@@ -144,15 +149,9 @@ How to run them: [devc-sbx-install-pull](archived/devc-sbx-install-pull.md#valid
 
 - Host check (deferrable): on the Mac with Docker running, the release's `install.sh`
 
-### [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md) — 2026-12-16
-
-How to run them: [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md#validation).
-
-- Release dry run (CI, deferrable): with the proxy unchanged since the last published
-- Host check (deferrable): after the first release with this plan, a sandbox started on
-
 ### Older
 
+- [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md): 2 deferred (2026-12-16)
 - [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md): 1 deferred (2026-12-16)
 - [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md): 5 deferred (2026-12-15)
 - [bridge-task-add](archived/bridge-task-add.md): 1 deferred (2026-12-12)
@@ -162,13 +161,13 @@ How to run them: [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-
 - [devc-web-granted-push](archived/devc-web-granted-push.md): 7 deferred (2026-12-12)
 - [devc-web-light-mode](archived/devc-web-light-mode.md): 4 deferred (2026-12-12)
 - [devc-web-push-arrow](archived/devc-web-push-arrow.md): 7 deferred (2026-12-12)
-- [devc-web-screenshots](archived/devc-web-screenshots.md): 4 deferred (2026-12-12)
-- 79 older plans with 278 deferred: [DEFERRED.md](DEFERRED.md)
+- 80 older plans with 282 deferred: [DEFERRED.md](DEFERRED.md)
 
 ## Recently done
 
 - 2026-12-21 [devc-sbx-gcloud](archived/devc-sbx-gcloud.md) — a Google Cloud built-in: read-only logs of the listed projects
 - 2026-12-21 [devc-sbx-gcloud-capture](archived/devc-sbx-gcloud-capture.md) — what gcloud sends for read-only logs, before building the Google Cloud built-in
+- 2026-12-21 [devc-sbx-service-details](archived/devc-sbx-service-details.md) — agents learn how to call each service, and the proxy accepts only placeholders on a service's hosts
 - 2026-12-17 [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md) — `egress.allow` becomes `egress.public` and `egress.private`, so wildcard and portless entries can open VPN and LAN hosts
 - 2026-12-17 [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md) — `issue.edit` allows Jira's REST edit (custom fields), checked by the proxy
 - 2026-12-16 [devc-sbx-access-file](archived/devc-sbx-access-file.md) — agents read their current access from `/etc/devc-sbx/policy.txt`
@@ -181,5 +180,4 @@ How to run them: [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-
 - 2026-12-12 [bridge-task-add](archived/bridge-task-add.md) — agents add tasks to devc web's task list
 - 2026-12-12 [devc-desktop-containers-column](archived/devc-desktop-containers-column.md) — devc-desktop: Containers in a trusted pane below devc web's sidebar
 - 2026-12-12 [devc-desktop-host-actions](archived/devc-desktop-host-actions.md) — devc-desktop: host actions — push and container starts confirmed in the HOST drawer
-- 2026-12-12 [devc-desktop-inpage-host-tiles](archived/devc-desktop-inpage-host-tiles.md) — devc-desktop: host tiles drawn in devc web's page
-- All 210 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 211 done plans: [archived/INDEX.md](archived/INDEX.md)

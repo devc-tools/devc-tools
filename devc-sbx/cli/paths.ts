@@ -188,6 +188,11 @@ export interface StatePaths {
    * `/etc/devc-sbx/policy.txt`; rewritten in place whenever {@link policy} is.
    */
   policyText: string;
+  /**
+   * How to call each service, one `<name>.txt` per service (0644, no secrets, in a 0755 dir),
+   * mounted read-only at `/etc/devc-sbx/services`; rewritten whenever {@link policyText} is.
+   */
+  serviceDetailsDir: string;
   /** The directory only the proxy mounts (0700). */
   secretsDir: string;
   /** The real GitHub token (0600). */
@@ -198,7 +203,8 @@ export interface StatePaths {
    */
   serviceSecretsDir: string;
   /**
-   * The services' placeholders (one 0444 file per credentials entry, named by its service),
+   * The services' placeholders (one 0444 file per credentials entry, named by its service, and
+   * GitHub's as `github`),
    * mounted read-only at `/run/devc-sbx/services` in the sandbox.
    */
   servicePlaceholdersDir: string;
@@ -236,6 +242,7 @@ export function statePaths(home: string, name: string): StatePaths {
     record: `${dir}/sandbox.json`,
     policy: `${dir}/policy.json`,
     policyText: `${dir}/policy.txt`,
+    serviceDetailsDir: `${dir}/service-details`,
     secretsDir: `${dir}/secrets`,
     token: `${dir}/secrets/github-token`,
     serviceSecretsDir: `${dir}/secrets/services`,

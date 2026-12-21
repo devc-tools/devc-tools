@@ -107,6 +107,15 @@ the host, reaching only the proxy.
   The placeholder anywhere else (another header, the query, another form) is refused (403). A
   token in the query string (`?api_key=`) is not offered: it lands in logs, and is later if a
   real service needs it.
+- **Only the placeholder is accepted** on a service's hosts, built-ins and GitHub's included: a
+  non-empty value in the service's auth header (`Authorization`, or the `header`) that is not
+  the placeholder is refused (403, naming the auth form and `/run/devc-sbx/services/<name>`),
+  before the path is judged. A request with no credential is judged and forwarded without one.
+  Every forwarded response carries `Devc-Sbx-Credential: injected` or `none`.
+- **The sandbox's `/etc/devc-sbx/services/<name>.txt`** tells agents how to call each service
+  (hosts, the placeholder's file, the auth form, the base URL, an example, the groups with their
+  exact rules), built from the sandbox's config and the running proxy's `rules`, rewritten by
+  `up` with `policy.txt`. GitHub's placeholder is also in `/run/devc-sbx/services/github`.
 
 The placeholder is not secret: it works only through the proxy, on the service's hosts, for
 requests `allow` lets through.

@@ -1243,6 +1243,7 @@
           "name": "issue.create",
           "applied": false,
           "description": "create issues and sub-tasks (also create-bulk, clone)",
+          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1301,6 +1302,7 @@
           "name": "issue.transition",
           "applied": false,
           "description": "move issues through their workflow (transition)",
+          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1315,6 +1317,7 @@
           "name": "issue.delete",
           "applied": false,
           "description": "delete issues",
+          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1329,6 +1332,7 @@
           "name": "issue.archive",
           "applied": false,
           "description": "archive and unarchive issues",
+          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1350,6 +1354,7 @@
           "name": "comment.add",
           "applied": true,
           "description": "add comments (comment create)",
+          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1364,6 +1369,7 @@
           "name": "comment.edit",
           "applied": false,
           "description": "edit comments (comment update, comment create --edit-last)",
+          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1386,6 +1392,7 @@
           "name": "comment.delete",
           "applied": false,
           "description": "delete comments",
+          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1461,6 +1468,7 @@
           "name": "attachment.delete",
           "applied": false,
           "description": "delete attachments",
+          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1476,6 +1484,7 @@
           "name": "watcher.delete",
           "applied": false,
           "description": "remove watchers from issues (watcher remove)",
+          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1491,6 +1500,7 @@
           "name": "link.add",
           "applied": false,
           "description": "link issues to each other (link create)",
+          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1505,6 +1515,7 @@
           "name": "link.delete",
           "applied": false,
           "description": "remove links between issues (link delete)",
+          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",

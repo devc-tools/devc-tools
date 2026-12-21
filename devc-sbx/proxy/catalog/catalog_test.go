@@ -406,6 +406,25 @@ func TestNotes(t *testing.T) {
 	}
 }
 
+// Jira's groups that only acli's own paths serve say so, so an agent does not try Jira's REST API.
+func TestJiraACLIOnlyNotes(t *testing.T) {
+	c := Get("jira")
+	if c == nil {
+		t.Fatal("no jira catalog")
+	}
+	for _, g := range []string{"issue.create", "issue.transition", "issue.delete", "issue.archive", "comment.add",
+		"comment.edit", "comment.delete", "attachment.delete", "watcher.delete", "link.add", "link.delete"} {
+		if c.Notes[g] != "acli only: Jira's REST API for this is refused" {
+			t.Errorf("%s: note %q", g, c.Notes[g])
+		}
+	}
+	for _, g := range []string{"issue.read", "issue.edit", "worklog.add", "attachment.add"} {
+		if strings.HasPrefix(c.Notes[g], "acli only") {
+			t.Errorf("%s has REST rules but an acli-only note", g)
+		}
+	}
+}
+
 // The gcloud catalog: a list param expands into one path per value, in order; a value failing
 // the pattern, a value twice or an empty list is refused.
 func TestGcloudListParam(t *testing.T) {

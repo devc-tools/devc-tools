@@ -196,7 +196,9 @@ credential, where a service has more than one, is detected from the value (see `
 - `auth`: how the client sends the placeholder, and the only place the proxy swaps it:
   `"bearer"` (default; `Authorization: Bearer`), `{ "header": "<Name>" }` (that header, the
   whole value) or `{ "basic": "<user>" }` (`Authorization: Basic`, the placeholder as the
-  password). The placeholder anywhere else is refused.
+  password). The placeholder anywhere else is refused, and so is any other value in that header:
+  only the placeholder is accepted on the service's hosts. How to call it is in the sandbox's
+  `/etc/devc-sbx/services/<name>.txt`.
 
 ### `services.github`
 

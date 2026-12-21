@@ -38,6 +38,7 @@ async function spec(f: string, raw: unknown = {}): Promise<SandboxSpec> {
     loginEnvPath: '/h/.cache/devc-sbx/abc/login-env.sh',
     servicePlaceholdersPath: '/h/.cache/devc-sbx/abc/services',
     policyTextPath: '/h/.cache/devc-sbx/abc/policy.txt',
+    serviceDetailsPath: '/h/.cache/devc-sbx/abc/service-details',
     herdrVolume: 'devc-sbx-abc-herdr-core',
   };
 }
@@ -99,6 +100,13 @@ Deno.test('the merged config: env, mounts, network; no secrets in the sandbox', 
     assertEquals(
       mounts.includes(
         'type=bind,source=/h/.cache/devc-sbx/abc/policy.txt,target=/etc/devc-sbx/policy.txt,readonly',
+      ),
+      true,
+    );
+    // How to call each service, read-only, as a directory (files change without a rebuild).
+    assertEquals(
+      mounts.includes(
+        'type=bind,source=/h/.cache/devc-sbx/abc/service-details,target=/etc/devc-sbx/services,readonly',
       ),
       true,
     );
@@ -281,6 +289,21 @@ Deno.test('the agent note points at /etc/devc-sbx/policy.txt, not "refused for n
     assertEquals(note.includes('refused for now'), false);
     assertEquals(note.includes('DEVC_SBX_CLONES'), false);
     assertEquals(note.includes('read-only, so new repos'), false);
+  }
+});
+
+Deno.test("the agent note points at the services' details files, after the policy bullet", () => {
+  const bullet =
+    '- To call a service directly (curl, fetch, an SDK) rather than through its CLI, first read its\n' +
+    '  file in `/etc/devc-sbx/services/` (`policy.txt` lists them). It gives the header form, where the\n' +
+    '  placeholder is, the base URL and the exact rules. Only the placeholder is accepted on a\n' +
+    "  service's hosts: any other credential is refused.\n";
+  for (const mode of ['host', 'volume'] as const) {
+    const note = agentNoteText(mode, '/workspaces');
+    assertStringIncludes(
+      note,
+      '  file gives that repo `repo.read`.\n' + bullet,
+    );
   }
 });
 

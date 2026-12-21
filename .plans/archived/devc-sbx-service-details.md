@@ -1,5 +1,6 @@
 ---
-status: ready
+status: done
+completed: 2026-12-21
 ---
 
 # devc-sbx-service-details — agents learn how to call each service, and the proxy accepts only placeholders on a service's hosts
@@ -145,7 +146,8 @@ directory is already mounted, so no rebuild is needed.
 `devc-sbx/proxy/catalog/jira.json` `notes` gains, for each group whose rules are all under
 `/cli/{cloudId}/` (`issue.create`, `issue.transition`, `issue.delete`, `issue.archive`,
 `comment.add`, `comment.edit`, `comment.delete`, `attachment.delete`, `watcher.delete`, `link.add`,
-`link.delete`): `"acli only: the REST API's request for this is refused"`. The existing
+`link.delete`): `"acli only: Jira's REST API for this is refused"` (the catalog caps notes at 50
+characters). The existing
 `issue.read` note stays.
 
 ### The agent note
@@ -222,102 +224,102 @@ treatment.
 
 ## Checklist
 
-- [ ] Proxy: classify a present non-placeholder credential header for credentials entries; refuse
+- [x] Proxy: classify a present non-placeholder credential header for credentials entries; refuse
       it with the message above (`credentials.go`)
-- [ ] Proxy: the same for GitHub's three intercepted hosts, refusing both foreign and mangled
+- [x] Proxy: the same for GitHub's three intercepted hosts, refusing both foreign and mangled
       values (`github.go`, `api.go`, `auth.go`), except in capture mode
-- [ ] Proxy: `Devc-Sbx-Credential: injected|none` on every forwarded response from these hosts,
+- [x] Proxy: `Devc-Sbx-Credential: injected|none` on every forwarded response from these hosts,
       push path included
-- [ ] Catalog: the acli-only notes in `jira.json`
-- [ ] CLI: write `/run/devc-sbx/services/github`; keep it in the stale-file cleanup
-- [ ] CLI: state dir `service-details/`, target constant `/etc/devc-sbx/services`, the read-only
+- [x] Catalog: the acli-only notes in `jira.json`
+- [x] CLI: write `/run/devc-sbx/services/github`; keep it in the stale-file cleanup
+- [x] CLI: state dir `service-details/`, target constant `/etc/devc-sbx/services`, the read-only
       bind
-- [ ] CLI: the details text builder (header, `how to call it`, the note paragraph, `example`,
+- [x] CLI: the details text builder (header, `how to call it`, the note paragraph, `example`,
       `rules` from the proxy's ruleset with params filled in)
-- [ ] CLI: written where `policy.txt` is written, and at start when empty; stale files removed; a
+- [x] CLI: written where `policy.txt` is written, and at start when empty; stale files removed; a
       failed `rules` exec warns and does not fail `up`
-- [ ] CLI: `policy.txt` gains the `token:` rows and the `details` block
-- [ ] CLI: agent note bullet
-- [ ] CLI: `applied.json` `serviceDetails` flag and the `needs build:` item
-- [ ] README (`devc-sbx/README.md`): "Services" (the details files, only placeholders accepted, the
+- [x] CLI: `policy.txt` gains the `token:` rows and the `details` block
+- [x] CLI: agent note bullet
+- [x] CLI: `applied.json` `serviceDetails` flag and the `needs build:` item
+- [x] README (`devc-sbx/README.md`): "Services" (the details files, only placeholders accepted, the
       response header, the GitHub placeholder file), "Seeing the policy" (`policy.txt`'s new rows
       and block), "Jira groups" (acli-only groups refuse REST), the GitHub section (a foreign
       credential is refused), "What is where" (the state dir and the mount)
-- [ ] Proxy README (`devc-sbx/proxy/README.md`): replace "A request carrying some other credential
+- [x] Proxy README (`devc-sbx/proxy/README.md`): replace "A request carrying some other credential
       is forwarded with it unchanged" with the refusal; the credentials-entry section; the response
       header
-- [ ] Design docs: `.plans/design/devc-sbx-services.md` and `.plans/design/devc-sbx-config.md`
+- [x] Design docs: `.plans/design/devc-sbx-services.md` and `.plans/design/devc-sbx-config.md`
       (the placeholder files list now includes `github`; only placeholders accepted; the details
       files)
-- [ ] Host test cases added to `.plans/devc-sbx-host-tests.md` under a new section
+- [x] Host test cases added to `.plans/devc-sbx-host-tests.md` under a new section
       `## Service details and placeholder-only hosts ([devc-sbx-service-details](devc-sbx-service-details.md))`
 
 ## Validation
 
 From `devc-sbx/proxy` unless stated.
 
-- [ ] `go vet ./...` and `go test ./...` pass; `gofmt -l .` prints nothing
-- [ ] Credentials entry, Basic (Jira-shaped entry with `issue.read`): `GET …/myself` with
+- [x] `go vet ./...` and `go test ./...` pass; `gofmt -l .` prints nothing
+- [x] Credentials entry, Basic (Jira-shaped entry with `issue.read`): `GET …/myself` with
       `Basic base64(<email>:<placeholder>)` is injected and the response has
       `Devc-Sbx-Credential: injected`; with no `Authorization`, forwarded unchanged with
       `Devc-Sbx-Credential: none`; with `Basic base64(<email>:wrong)` and with
       `Basic base64(other:wrong)`, 403 with exactly the entry message, nothing reaches upstream
-- [ ] Credentials entry, header kind (custom `X-Api-Key`): a foreign `X-Api-Key` value is refused;
+- [x] Credentials entry, header kind (custom `X-Api-Key`): a foreign `X-Api-Key` value is refused;
       an `Authorization: Bearer x` alongside the placeholder in `X-Api-Key` is not refused by this
       check
-- [ ] Credentials entry, mint (gcloud-shaped): a foreign Bearer is refused before any mint (the
+- [x] Credentials entry, mint (gcloud-shaped): a foreign Bearer is refused before any mint (the
       test minter records no call)
-- [ ] A whitespace-only credential header counts as absent
-- [ ] GitHub: on `api.github.com` a request with `Authorization: token ghp_other` is 403 JSON with
+- [x] A whitespace-only credential header counts as absent
+- [x] GitHub: on `api.github.com` a request with `Authorization: token ghp_other` is 403 JSON with
       the GitHub message; on `github.com` an upload-pack `info/refs` with `Basic base64(x:ghp_other)`
       is 403 plain text; a placeholder sent as `Basic base64(<placeholder>:)` is still injected;
       two `Authorization` values, one the placeholder, are refused; a request with no
       `Authorization` on a no-repo path is forwarded with `Devc-Sbx-Credential: none`
-- [ ] GitHub push: an allowed receive-pack POST's response has `Devc-Sbx-Credential: injected`
-- [ ] Capture mode: a foreign credential is forwarded as today and the response has no
+- [x] GitHub push: an allowed receive-pack POST's response has `Devc-Sbx-Credential: injected`
+- [x] Capture mode: a foreign credential is forwarded as today and the response has no
       `Devc-Sbx-Credential` header
-- [ ] An upstream response that sets `Devc-Sbx-Credential: injected` itself, on a request the proxy
+- [x] An upstream response that sets `Devc-Sbx-Credential: injected` itself, on a request the proxy
       did not inject, reaches the client as `none`
-- [ ] No refusal reason or log line contains the foreign header's value (assert in the tests above)
-- [ ] `go test ./catalog/...`: every `jira.json` note names a group; the eleven acli-only groups
+- [x] No refusal reason or log line contains the foreign header's value (assert in the tests above)
+- [x] `go test ./catalog/...`: every `jira.json` note names a group; the eleven acli-only groups
       have the note
 
 From `devc-sbx/cli`:
 
-- [ ] `deno task check` and `deno task test` pass
-- [ ] Details text, unit test from a fixture ruleset plus a built config: Jira (site, email,
+- [x] `deno task check` and `deno task test` pass
+- [x] Details text, unit test from a fixture ruleset plus a built config: Jira (site, email,
       `issue.read` + `issue.edit`) gives the exact file, cloud id filled in the `base:` row,
       the example and every rule path; GitHub with two listed repos (one a `*` pattern) uses the
       exact repo in the example; gcloud with two projects names the first as default; a custom
       Basic service and a custom header service give their auth and example forms; Claude gives
       `none: Claude Code uses it already`
-- [ ] No details text contains `DEVCSBX_`, a credential value or `secrets/`
-- [ ] `policyFileText`: a Jira service block has `token: /run/devc-sbx/services/jira`, and the
+- [x] No details text contains `DEVCSBX_`, a credential value or `secrets/`
+- [x] `policyFileText`: a Jira service block has `token: /run/devc-sbx/services/jira`, and the
       file ends with the exact `details` block; `devc-sbx status` output does not contain `token:
       /run/devc-sbx/services`
-- [ ] An `up` test: after start, `service-details/github.txt` and `jira.txt` exist and equal the
+- [x] An `up` test: after start, `service-details/github.txt` and `jira.txt` exist and equal the
       builder's text for the fake `rules` output; `services/github` holds GitHub's placeholder
-- [ ] A live-apply test: removing `services.jira`'s `issue.edit` rewrites `jira.txt` in place
+- [x] A live-apply test: removing `services.jira`'s `issue.edit` rewrites `jira.txt` in place
       (same inode); removing `services.jira` deletes `jira.txt` and the `details` row
-- [ ] A failing `rules` exec: `up` exits 0, prints `service details not updated: <reason>`, and
+- [x] A failing `rules` exec: `up` exits 0, prints `service details not updated: <reason>`, and
       the previous files are unchanged
-- [ ] Sandbox config test: the devcontainer config binds `service-details/` read-only at
+- [x] Sandbox config test: the devcontainer config binds `service-details/` read-only at
       `/etc/devc-sbx/services`
-- [ ] Agent note test: the new bullet is present verbatim, after the "What this sandbox may do"
+- [x] Agent note test: the new bullet is present verbatim, after the "What this sandbox may do"
       bullet
-- [ ] `status` test: a sandbox whose `applied.json` lacks `serviceDetails` lists
+- [x] `status` test: a sandbox whose `applied.json` lacks `serviceDetails` lists
       `service details at /etc/devc-sbx/services` under `needs build:`
-- [ ] `devc-sbx policy jira` (existing view tests updated) shows the acli-only `⚠` notes
+- [x] `devc-sbx policy jira` (existing view tests updated) shows the acli-only `⚠` notes
 
 Repo root:
 
-- [ ] `deno fmt --check` on every touched markdown and TypeScript file; `deno task plans check`
-- [ ] Host check (in devc-sbx-host-tests.md; the user runs it): in a rebuilt sandbox with Jira
-      `issue.read` + `issue.edit`, `cat /etc/devc-sbx/services/jira.txt` shows the email, cloud id
-      and rules; the file's curl example works; `curl -u <email>:wrong …/myself` gets the
-      `devc-sbx:` refusal; `curl -sI` with no credential shows `Devc-Sbx-Credential: none`; `gh`,
-      `git fetch`/`push`, acli and Claude Code still work; removing `issue.edit` and running `up`
-      changes `jira.txt` without a rebuild
+- [x] `deno fmt --check` on every touched markdown and TypeScript file; `deno task plans check`
+- [~] Host check (in devc-sbx-host-tests.md; the user runs it): in a rebuilt sandbox with Jira
+  `issue.read` + `issue.edit`, `cat /etc/devc-sbx/services/jira.txt` shows the email, cloud id
+  and rules; the file's curl example works; `curl -u <email>:wrong …/myself` gets the
+  `devc-sbx:` refusal; `curl -sI` with no credential shows `Devc-Sbx-Credential: none`; `gh`,
+  `git fetch`/`push`, acli and Claude Code still work; removing `issue.edit` and running `up`
+  changes `jira.txt` without a rebuild
 
 ## Relevant Files
 
@@ -352,3 +354,29 @@ Repo root:
 - `devc-sbx/proxy/README.md`: the GitHub paragraph and the credentials-entry section
 - `.plans/design/devc-sbx-services.md`, `.plans/design/devc-sbx-config.md`
 - `.plans/devc-sbx-host-tests.md`: the new section
+
+## Outcome
+
+Built as planned, except the catalog note's text: `acli only: Jira's REST API for this is
+refused` (the catalog caps notes at 50 characters).
+
+- Proxy: `auth.go` gained `authForeign`, `githubForeign` and the response marking
+  (`markCredential` puts the outcome in the request context, `markResponse` is the shared
+  reverse proxies' `ModifyResponse`). `credHandler` refuses a foreign value in the entry's own
+  header right after the Host check and the other-placeholder strip; `ghHandler` refuses a
+  foreign or mangled `Authorization` right after the Host check, except in capture mode. Tests in
+  `placeholder_only_test.go`; two existing tests that expected a foreign credential to pass now
+  expect the refusal. The CLI's ruleset fixtures were regenerated for the new notes.
+- CLI: the builder is `service_details.ts`; the rules part is `serviceRuleLines` in
+  `policy_view.ts` (`serviceFull` with param values kept, without the service's head line, which
+  names the credential's source on the host). `writeServiceDetails` in `commands.ts` runs
+  `docker exec <proxy> devc-sbx-proxy rules --policy-json`: at start with the proxy's container
+  name right after it joins the bridge network; on a running sandbox after the SIGHUP or swap, when
+  `policy.json` changed or the details directory is empty. `policy.txt` and the details files are
+  rewritten only when they differ beyond their `updated:` line.
+- Tests: the stale-file removal is tested with a leftover file at start (removing a service takes
+  a build, which is a start), not with an actual `services.jira` removal. The `up` test checks the
+  written files' key lines, not the whole text: the builder's exact text is pinned in
+  `service_details_test.ts`.
+- The host check was not run (it needs a real sandbox with a Jira login); it is in
+  [devc-sbx-host-tests](../devc-sbx-host-tests.md).

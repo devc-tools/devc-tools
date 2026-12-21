@@ -296,7 +296,28 @@ gets back reaches the sandbox as the service sent it, never filtered.
   set when it is built).
 
 Inside the sandbox each service's stand-in is also in `/run/devc-sbx/services/<name>` (one
-read-only file per service), for tools that read a token from a file.
+read-only file per service, GitHub's as `github`), for tools that read a token from a file.
+
+- **Only the stand-in is accepted** on a service's hosts (GitHub's `github.com`,
+  `api.github.com` and `uploads.github.com` included). A request whose credential header holds
+  anything else (another token, the right user with another password, the stand-in in another
+  form) is refused before anything else is judged:
+  `devc-sbx: services.jira: only the sandbox's placeholder is accepted here, as "Authorization: Basic base64(you@example.com:<placeholder>)"; it is in /run/devc-sbx/services/jira`.
+  The credential header is `Authorization`, or a custom service's own header. A request with
+  no credential is still judged and forwarded, without one (git asks for credentials only after a
+  401; anonymous reads stay possible).
+- **Every response from those hosts says whether the proxy sent the real credential:**
+  `Devc-Sbx-Credential: injected`, or `none`. A 401 with `none` means the request did not carry
+  the stand-in; with `injected`, the service itself refused your token.
+- **Agents see how to call each service** in `/etc/devc-sbx/services/<name>.txt` (read-only):
+  its hosts, the stand-in's file, the header form, the base URL (Jira's with your cloud id), an
+  example, and its groups with their exact rules (`devc-sbx policy <name>`, paths filled in),
+  the allowed ones marked. Built from the sandbox's config: your Jira email and site, your
+  Google Cloud projects. `up` rewrites them whenever it changes the policy, from the running
+  proxy's own rules (a proxy that cannot list them leaves the files as they were and `up` says
+  `service details not updated: <reason>`). They hold no credential or stand-in value. A
+  sandbox built before them lists `service details at /etc/devc-sbx/services` under
+  `needs build:`.
 
 ### Seeing the policy
 
@@ -361,7 +382,9 @@ private  refused (this machine and the local network)
   `allow` ends with the `devc-sbx policy` command that lists them.
 
 Agents in the sandbox see a summary of the same rules at `/etc/devc-sbx/policy.txt` (read-only):
-the lines `devc-sbx status` prints under `policy:` and `services:`, and when they were written.
+the lines `devc-sbx status` prints under `policy:` and `services:`, each service with a
+`token:` row naming its stand-in's file, a closing `details` list naming each service's details
+file (see [Services](#services)), and when they were written.
 `up` rewrites it whenever it changes the policy, on a running sandbox too, and the agent note
 tells agents to read it before relying on some access and again after a refusal. It holds no
 credential or placeholder. A sandbox built before the file existed lists it under
@@ -385,9 +408,11 @@ machine. The file never holds the token itself. Exactly one of:
   `chmod 600 <path>`. Missing or empty stops `up`.
 
 The value must be one word (surrounding whitespace and the final newline are trimmed). It goes
-only to the proxy (`secrets/github-token`); the sandbox gets the stand-in. `up` on a running
-sandbox reads it again (`credential updated: github`), so a rotated token reaches it without a
-rebuild.
+only to the proxy (`secrets/github-token`); the sandbox gets the stand-in (`$GH_TOKEN`, and
+`/run/devc-sbx/services/github`). On GitHub's hosts only the stand-in is accepted: a request
+with another token is refused (`devc-sbx: GitHub's hosts accept only the sandbox's placeholder
+in Authorization …`), never forwarded with it. `up` on a running sandbox reads it again
+(`credential updated: github`), so a rotated token reaches it without a rebuild.
 
 ### GitHub API groups
 
@@ -658,7 +683,11 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
   a field).
 - **Refused:** anything in no group, such as Jira's REST writes other than worklogs,
   attachments and the checked edit (`POST …/rest/api/3/issue` and the like; use acli), and
-  every request on another site's cloud id.
+  every request on another site's cloud id. The groups whose rules are all acli's own
+  (`issue.create`, `issue.transition`, `issue.delete`, `issue.archive`, the `comment.*` groups,
+  `attachment.delete`, `watcher.delete`, `link.add`, `link.delete`) carry the note
+  `acli only: Jira's REST API for this is refused` in `devc-sbx policy jira` and in the
+  sandbox's `/etc/devc-sbx/services/jira.txt`.
 
 ### Google Cloud
 
@@ -1484,9 +1513,10 @@ in both modes), so a relative path in `initializeCommand` means what it says.
 - `~/.cache/devc-sbx/<name>/` — one sandbox's state: its record (`sandbox.json`: its name, mode,
   home and the home's `mount/`; written once, when `up` creates it), the resolved rules
   (`policy.json`) and their summary for agents (`policy.txt`, mounted read-only in the sandbox
-  at `/etc/devc-sbx/policy.txt`), your
+  at `/etc/devc-sbx/policy.txt`), how to call each service (`service-details/<name>.txt`,
+  mounted read-only at `/etc/devc-sbx/services`), your
   token (`secrets/github-token`, readable only by you, seen only by the proxy), every other
-  service's credential (`secrets/services/<name>`, the same), their stand-ins
+  service's credential (`secrets/services/<name>`, the same), their stand-ins and GitHub's
   (`services/<name>`, mounted read-only in the sandbox at `/run/devc-sbx/services`), the proxy's
   certificate, the risky settings found at the last `up` (`warnings.json`), what the running
   sandbox was built and last brought in line with (`applied.json`, no secrets),

@@ -131,7 +131,7 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request, st *state, r
 	r.ContentLength = size
 	r.TransferEncoding = nil
 	r.Header.Del("Transfer-Encoding")
-	s.ghProxies[hostGitHub].ServeHTTP(w, r)
+	s.ghProxies[hostGitHub].ServeHTTP(w, markCredential(r, e.Reason == reasonInjected))
 }
 
 // pushBody is a spooled push request body.

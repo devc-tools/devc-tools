@@ -1038,10 +1038,12 @@ func TestAnthropicThroughProxy(t *testing.T) {
 		last() != "/v1/messages authorization=Bearer "+realClaude+" x-api-key=" {
 		t.Errorf("bearer swap: %d %q", code, last())
 	}
-	// The agent's own credential, or none, passes untouched.
-	if code, _ := do(msgs, map[string]string{"Authorization": "Bearer sk-ant-oat01-own"}); code != 200 ||
-		last() != "/v1/messages authorization=Bearer sk-ant-oat01-own x-api-key=" {
-		t.Errorf("own credential: %d %q", code, last())
+	// Only the placeholder is accepted: the agent's own credential is refused, never forwarded.
+	before := len(h.gh.anthropic)
+	if code, body := do(msgs, map[string]string{"Authorization": "Bearer sk-ant-oat01-own"}); code != 403 ||
+		!strings.Contains(body, "only the sandbox's placeholder is accepted here") ||
+		strings.Contains(body, "sk-ant-oat01-own") || len(h.gh.anthropic) != before {
+		t.Errorf("own credential: %d %q, upstream reached %d", code, body, len(h.gh.anthropic)-before)
 	}
 	// The GitHub placeholder is stripped on Anthropic's host, never swapped.
 	if code, _ := do(msgs, map[string]string{"Authorization": "Bearer " + testPH, "X-Api-Key": testPH}); code != 200 ||

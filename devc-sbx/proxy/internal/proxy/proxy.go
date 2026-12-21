@@ -184,10 +184,11 @@ func New(o Options) (*Server, error) {
 				pr.Out.URL.Host = h
 				pr.Out.Host = h
 			},
-			Transport:     s.upstream,
-			FlushInterval: -1,
-			ErrorHandler:  s.upstreamError,
-			ErrorLog:      log.New(io.Discard, "", 0),
+			Transport:      s.upstream,
+			FlushInterval:  -1,
+			ModifyResponse: markResponse,
+			ErrorHandler:   s.upstreamError,
+			ErrorLog:       log.New(io.Discard, "", 0),
 		}
 	}
 	// The credentials entries' hosts: the handler puts the CONNECT host in the request's URL;
@@ -212,10 +213,11 @@ func New(o Options) (*Server, error) {
 			pr.Out.URL.Host = pr.In.URL.Host
 			pr.Out.Host = pr.In.URL.Host
 		},
-		Transport:     s.credTr,
-		FlushInterval: -1,
-		ErrorHandler:  s.credError,
-		ErrorLog:      log.New(io.Discard, "", 0),
+		Transport:      s.credTr,
+		FlushInterval:  -1,
+		ModifyResponse: markResponse,
+		ErrorHandler:   s.credError,
+		ErrorLog:       log.New(io.Discard, "", 0),
 	}
 	base := o.GitRemoteBase
 	if base == "" {

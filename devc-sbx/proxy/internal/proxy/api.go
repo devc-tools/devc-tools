@@ -72,12 +72,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, st *state, hos
 			return
 		}
 		r.Header.Set("Authorization", "token "+st.token)
-		e.Reason = "credential injected"
+		e.Reason = reasonInjected
 	case authMangled:
 		stripPlaceholder(r.Header, st.policy.Placeholder)
 	}
 	s.logLine(e)
-	s.ghProxies[host].ServeHTTP(w, r)
+	s.ghProxies[host].ServeHTTP(w, markCredential(r, e.Reason == reasonInjected))
 }
 
 func clipHeader(s string) string {

@@ -447,8 +447,11 @@ const NOT_CONFIGURED_HINT: Record<string, string> = {
     'Add "services.claude" to config.jsonc to hold your Claude token in the proxy; see the README\'s "Claude without a login".',
 };
 
-/** `policy SERVICE` for any service but GitHub. */
-function serviceFull(s: RulesetService): string[] {
+/**
+ * `policy SERVICE` for any service but GitHub. `fill`: paths keep each param's value (the
+ * sandbox's details file) instead of `{name}`.
+ */
+function serviceFull(s: RulesetService, fill = false): string[] {
   if (!s.configured) {
     const out = [`${s.name} · not configured`];
     const groups = s.groups ?? [];
@@ -471,7 +474,7 @@ function serviceFull(s: RulesetService): string[] {
     return out;
   }
   const out = [serviceHead(s), ''];
-  const pathOf = (p: string) => unfill(p, s.params);
+  const pathOf = fill ? (p: string) => p : (p: string) => unfill(p, s.params);
   for (const g of s.groups ?? []) {
     out.push(
       ...groupLines(g, { mark: true, pathOf }),
@@ -567,4 +570,17 @@ export function serviceLines(
   if (s === undefined) return null;
   const body = s.name === 'github' ? githubFull(s) : serviceFull(s);
   return [headingLine(rs, appliedText), '', ...body];
+}
+
+/**
+ * The rules part of the sandbox's details file for a configured service: `policy SERVICE`'s
+ * lines without the heading, the service's head line (it names the credential's source on the
+ * user's computer) and the blank line after it, with param values kept in paths. null when the
+ * ruleset has no such configured service.
+ */
+export function serviceRuleLines(rs: Ruleset, name: string): string[] | null {
+  const s = rs.services.find((x) => x.name === name);
+  if (s === undefined || !s.configured) return null;
+  const body = s.name === 'github' ? githubFull(s) : serviceFull(s, true);
+  return body.slice(2);
 }

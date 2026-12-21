@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/base64"
 	"net/http"
 	"strings"
@@ -12,7 +13,61 @@ const (
 	authNone        authKind = iota // no Authorization, or one not mentioning the placeholder
 	authPlaceholder                 // the placeholder, in a form the proxy injects for
 	authMangled                     // mentions the placeholder some other way
+	authForeign                     // a credentials entry's own header holds some other value
 )
+
+// reasonInjected is the log reason of a request forwarded with the real credential.
+const reasonInjected = "credential injected"
+
+// CredentialHeader is the response header the proxy sets on every response it forwards from a
+// host it holds a credential for (GitHub's intercepted hosts, the credentials entries' hosts):
+// "injected" when it put the real credential in, else "none". Capture modes leave it unset.
+const CredentialHeader = "Devc-Sbx-Credential"
+
+// credMarkKey carries, in a forwarded request's context, whether the proxy injected the real
+// credential: the reverse proxies are shared by every request to a host, so their
+// ModifyResponse reads it from there.
+type credMarkKey struct{}
+
+// markCredential returns r carrying the outcome for markResponse.
+func markCredential(r *http.Request, injected bool) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), credMarkKey{}, injected))
+}
+
+// markResponse sets CredentialHeader on a response whose request markCredential marked
+// (overwriting any value upstream sent); an unmarked request (capture modes) is left alone.
+func markResponse(resp *http.Response) error {
+	if resp.Request == nil {
+		return nil
+	}
+	injected, ok := resp.Request.Context().Value(credMarkKey{}).(bool)
+	if !ok {
+		return nil
+	}
+	v := "none"
+	if injected {
+		v = "injected"
+	}
+	resp.Header.Set(CredentialHeader, v)
+	return nil
+}
+
+// hasValue reports whether header name has a value that is not empty after trimming.
+func hasValue(h http.Header, name string) bool {
+	for _, v := range h.Values(name) {
+		if strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// githubForeign reports whether a request to one of GitHub's intercepted hosts carries an
+// Authorization that is not exactly the placeholder in a form the proxy injects for: some other
+// credential, or the placeholder some other way. Only the placeholder is accepted there.
+func githubForeign(h http.Header, ph string) bool {
+	return hasValue(h, "Authorization") && authState(h, ph) != authPlaceholder
+}
 
 // carriesPlaceholder reports whether one Authorization value carries the GitHub placeholder:
 // Basic with the placeholder as password or username, "token <placeholder>", "Bearer

@@ -157,6 +157,8 @@ import {
   PROXY_SERVICES_DIR,
   PROXY_STATE_DIR,
   resourceNames,
+  SANDBOX_SERVICE_DETAILS_DIR,
+  SANDBOX_SERVICES_DIR,
   workspaceVolumeName,
 } from './resources.ts';
 import {
@@ -235,8 +237,14 @@ import {
   type Ruleset,
   serviceLines,
   serviceNames as rulesetServiceNames,
+  serviceRuleLines,
   summaryLines,
 } from './policy_view.ts';
+import {
+  detailsFileName,
+  type DetailsInput,
+  serviceDetailsText,
+} from './service_details.ts';
 
 export interface Deps {
   runner: Runner;
@@ -583,11 +591,13 @@ function newPlaceholders(
 /**
  * Brings the service files in line with the policy's `entries`: each entry's secret (0600 in the
  * 0700 `secrets/services/`; a null value leaves the file as it is) and its placeholder (0444 in
- * `services/`, which the sandbox mounts read-only); files of services no longer listed go. The
- * services whose secret file changed.
+ * `services/`, which the sandbox mounts read-only), and GitHub's placeholder as
+ * `services/github`; files of services no longer listed go. The services whose secret file
+ * changed.
  */
 async function writeServiceFiles(
   paths: StatePaths,
+  githubPlaceholder: string,
   entries: PolicyCredential[],
   values: Map<string, string | null>,
 ): Promise<string[]> {
@@ -599,6 +609,10 @@ async function writeServiceFiles(
   await Deno.chmod(paths.servicePlaceholdersDir, 0o755);
   const listed = new Set(entries.map((e) => e.service));
   const changed: string[] = [];
+  await writePlaceholderFile(
+    `${paths.servicePlaceholdersDir}/github`,
+    githubPlaceholder,
+  );
   for (const e of entries) {
     const value = values.get(e.service) ?? null;
     const secret = `${paths.serviceSecretsDir}/${e.service}`;
@@ -606,19 +620,33 @@ async function writeServiceFiles(
       await writeInPlace(secret, value + '\n', 0o600);
       changed.push(e.service);
     }
-    const file = `${paths.servicePlaceholdersDir}/${e.service}`;
-    if ((await readSecret(file)) !== e.placeholder) {
-      await removeIfExists(file);
-      await Deno.writeTextFile(file, e.placeholder + '\n', { mode: 0o444 });
-      await Deno.chmod(file, 0o444);
+    await writePlaceholderFile(
+      `${paths.servicePlaceholdersDir}/${e.service}`,
+      e.placeholder,
+    );
+  }
+  for await (const f of Deno.readDir(paths.serviceSecretsDir)) {
+    if (!listed.has(f.name)) {
+      await removeIfExists(`${paths.serviceSecretsDir}/${f.name}`);
     }
   }
-  for (const dir of [paths.serviceSecretsDir, paths.servicePlaceholdersDir]) {
-    for await (const f of Deno.readDir(dir)) {
-      if (!listed.has(f.name)) await removeIfExists(`${dir}/${f.name}`);
+  for await (const f of Deno.readDir(paths.servicePlaceholdersDir)) {
+    if (!listed.has(f.name) && f.name !== 'github') {
+      await removeIfExists(`${paths.servicePlaceholdersDir}/${f.name}`);
     }
   }
   return changed;
+}
+
+/** A placeholder file (0444), rewritten only when its value differs. */
+async function writePlaceholderFile(
+  file: string,
+  placeholder: string,
+): Promise<void> {
+  if ((await readSecret(file)) === placeholder) return;
+  await removeIfExists(file);
+  await Deno.writeTextFile(file, placeholder + '\n', { mode: 0o444 });
+  await Deno.chmod(file, 0o444);
 }
 
 /**
@@ -1445,6 +1473,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     ),
     servicePlaceholdersPath: paths.servicePlaceholdersDir,
     policyTextPath: paths.policyText,
+    serviceDetailsPath: paths.serviceDetailsDir,
     herdrVolume: herdrVolumeName(name),
     userMountFreezes: userMountSpecs(ctx.userMounts),
     homeMount: {
@@ -1502,10 +1531,12 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   const policy = resolvePolicy(config, placeholder, entries);
   assertValidPolicy(policy);
   await writeInPlace(paths.policy, policyText(policy), 0o644);
+  await ensureServiceDetailsDir(paths);
   await writePolicyFile(paths, policy, config);
   await writeCredential(paths, token);
   await writeServiceFiles(
     paths,
+    placeholder,
     entries,
     new Map(entries.map((e) => [e.service, secretOf(secrets, e.service)])),
   );
@@ -1582,6 +1613,18 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     ['network', 'connect', 'bridge', names.proxy],
     'connecting the proxy to the internet',
   );
+  const detailsProblem = await writeServiceDetails(
+    deps,
+    docker,
+    name,
+    paths,
+    policy,
+    config,
+    names.proxy,
+  );
+  if (detailsProblem !== null) {
+    deps.err(`  service details not updated: ${detailsProblem}`);
+  }
 
   if (plan !== null) await createHooksDirs(plan);
   await createUserMountHooksDirs(ctx.userMounts);
@@ -1945,7 +1988,12 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
     written = true;
   }
   for (
-    const svc of await writeServiceFiles(paths, policy.credentials, values)
+    const svc of await writeServiceFiles(
+      paths,
+      policy.placeholder,
+      policy.credentials,
+      values,
+    )
   ) {
     lines.push(`  credential updated: ${svc}`);
     written = true;
@@ -1972,6 +2020,22 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
     }
   }
   if (written && !swapped) await docker.signal(ctx.proxy.id, 'HUP');
+  if (
+    policyText(policy) !== policyText(old) ||
+    await serviceDetailsEmpty(paths)
+  ) {
+    const problem = await writeServiceDetails(
+      deps,
+      docker,
+      name,
+      paths,
+      policy,
+      appliedAfterLive(applied, config).config,
+    );
+    if (problem !== null) {
+      lines.push(`  service details not updated: ${problem}`);
+    }
+  }
   const was = applied.config.services.jira;
   const now = config.services.jira;
   let loggedIn = false;
@@ -2546,32 +2610,29 @@ export async function policyCmd(
 /**
  * `status`'s `services:` block: per credentials entry, its hosts, auth form (never a value), the
  * sandbox env names (from `built`, the config the sandbox was built with) and its groups or rules
- * in full. Nothing when the policy has no entries.
+ * in full. Nothing when the policy has no entries. `tokenRows`: each entry also gets a `token:`
+ * row after `auth:` naming its placeholder file in the sandbox (`policy.txt` only).
  */
 export function serviceStatusLines(
   policy: Policy,
   built: SandboxConfig | null,
+  tokenRows = false,
 ): string[] {
   if (policy.credentials.length === 0) return [];
   const out = ['  services:'];
   for (const c of policy.credentials) {
-    let env: string[] = [];
     let head = c.service;
     if (c.service === 'claude') {
-      const kind = placeholderKind(c.placeholder);
-      head += ` (${KIND_NAME[kind]})`;
-      env = Object.keys(claudeEnv(kind, '', built?.agents ?? []));
+      head += ` (${KIND_NAME[placeholderKind(c.placeholder)]})`;
     } else if (c.service === 'jira' && built?.services.jira !== undefined) {
       head += ` (${built.services.jira.site})`;
-    } else if (c.service === 'gcloud') {
-      env = built?.services.gcloud === undefined
-        ? []
-        : Object.keys(gcloudEnv(built.services.gcloud));
-    } else {
-      env = built?.services.custom[c.service]?.credential.target.env ?? [];
     }
     out.push(`    ${head}:`);
-    const rows = credentialEntries(c, env);
+    const rows = credentialEntries(c, serviceEnvNames(c, built));
+    if (tokenRows) {
+      const at = rows.findIndex(([l]) => l === 'auth');
+      rows.splice(at + 1, 0, ['token', `${SANDBOX_SERVICES_DIR}/${c.service}`]);
+    }
     const width = Math.max(...rows.map(([l]) => l.length));
     for (const [label, text] of rows) {
       out.push(
@@ -2584,15 +2645,37 @@ export function serviceStatusLines(
   return out;
 }
 
+/** The env names the sandbox sets to a credentials entry's placeholder (from `built`). */
+function serviceEnvNames(
+  c: PolicyCredential,
+  built: SandboxConfig | null,
+): string[] {
+  if (c.service === 'claude') {
+    return Object.keys(
+      claudeEnv(placeholderKind(c.placeholder), '', built?.agents ?? []),
+    );
+  }
+  if (c.service === 'jira') return [];
+  if (c.service === 'gcloud') {
+    return built?.services.gcloud === undefined
+      ? []
+      : Object.keys(gcloudEnv(built.services.gcloud));
+  }
+  return built?.services.custom[c.service]?.credential.target.env ?? [];
+}
+
 /**
  * The sandbox's `/etc/devc-sbx/policy.txt`: what it may do, from the lines `status` prints under
  * `policy:` and `services:` (`built`: the config the sandbox was built with, for env names), each
- * two spaces less indented. No credential, placeholder or secret path: only what `status` shows.
+ * two spaces less indented, each service with its `token:` row; then the `details` list naming
+ * the services whose details file exists (`details`, in order). No credential, placeholder or
+ * secret path: only what `status` shows and the sandbox's own paths.
  */
 export function policyFileText(
   policy: Policy,
   built: SandboxConfig | null,
   now: Date = new Date(),
+  details: string[] = [],
 ): string {
   const lines = [
     "# What this sandbox may do. Written by devc-sbx on the user's computer from the user's",
@@ -2603,20 +2686,169 @@ export function policyFileText(
     'policy:',
     ...indented(policySummary(policy), 2),
   ];
-  const services = serviceStatusLines(policy, built);
+  const services = serviceStatusLines(policy, built, true);
   if (services.length > 0) {
     lines.push('', ...services.map((l) => l.slice(2)));
+  }
+  if (details.length > 0) {
+    const width = Math.max(...details.map((d) => d.length)) + 2;
+    lines.push(
+      '',
+      'details (how to call each service, its exact rules, an example):',
+      ...details.map((d) =>
+        `  ${d.padEnd(width)}${SANDBOX_SERVICE_DETAILS_DIR}/${
+          detailsFileName(d)
+        }`
+      ),
+    );
   }
   return lines.join('\n') + '\n';
 }
 
-/** Writes {@link policyFileText} to the state file, in place (the sandbox binds it). */
+/**
+ * Writes {@link policyFileText} to the state file, in place (the sandbox binds it), listing the
+ * details files that exist: GitHub first, then the credentials entries in policy order.
+ */
 async function writePolicyFile(
   paths: StatePaths,
   policy: Policy,
   built: SandboxConfig | null,
 ): Promise<void> {
-  await writeInPlace(paths.policyText, policyFileText(policy, built), 0o644);
+  const present = new Set<string>();
+  try {
+    for await (const f of Deno.readDir(paths.serviceDetailsDir)) {
+      present.add(f.name);
+    }
+  } catch (err) {
+    if (!isNotFound(err)) throw err;
+  }
+  const details = ['github', ...policy.credentials.map((c) => c.service)]
+    .filter((svc) => present.has(detailsFileName(svc)));
+  await writeUnlessSame(
+    paths.policyText,
+    policyFileText(policy, built, new Date(), details),
+  );
+}
+
+/**
+ * Writes `text` to `path` in place (0644), unless the file already holds the same text but for
+ * its `updated:` line: an unchanged file keeps its mtime.
+ */
+async function writeUnlessSame(path: string, text: string): Promise<void> {
+  const body = (t: string) => t.replace(/^updated: .*$/m, '');
+  let was: string | null = null;
+  try {
+    was = await Deno.readTextFile(path);
+  } catch (err) {
+    if (!isNotFound(err)) throw err;
+  }
+  if (was !== null && body(was) === body(text)) return;
+  await writeInPlace(path, text, 0o644);
+}
+
+/** Makes the details directory (0755), which the sandbox binds; nothing in it is removed. */
+async function ensureServiceDetailsDir(paths: StatePaths): Promise<void> {
+  await Deno.mkdir(paths.serviceDetailsDir, { recursive: true });
+  await Deno.chmod(paths.serviceDetailsDir, 0o755);
+}
+
+/** Whether the details directory holds no file (or does not exist). */
+async function serviceDetailsEmpty(paths: StatePaths): Promise<boolean> {
+  try {
+    for await (const _ of Deno.readDir(paths.serviceDetailsDir)) return false;
+  } catch (err) {
+    if (!isNotFound(err)) throw err;
+  }
+  return true;
+}
+
+/**
+ * Writes each service's details file (`/etc/devc-sbx/services/<name>.txt` in the sandbox) from
+ * the running proxy's rules for `policy` (`devc-sbx-proxy rules --policy-json`: the new policy,
+ * whether or not the proxy has reloaded it), removes the files of services no longer in it, then
+ * rewrites `policy.txt` so its `details` list names them. `built`: the config the sandbox was
+ * built with. `proxy`: the proxy container (id or name) when known, else the running one is
+ * looked up. When the rules cannot be read, the files are left as they are and the reason is
+ * returned (else null); `policy.txt` is rewritten either way.
+ */
+async function writeServiceDetails(
+  deps: Deps,
+  docker: Docker,
+  name: string,
+  paths: StatePaths,
+  policy: Policy,
+  built: SandboxConfig | null,
+  proxy: string | null = null,
+): Promise<string | null> {
+  await ensureServiceDetailsDir(paths);
+  let problem: string | null = null;
+  if (proxy === null) {
+    const row = byRole(await docker.containers(name), 'proxy');
+    proxy = row?.state === 'running' ? row.id : null;
+  }
+  if (proxy === null) {
+    problem = 'proxy not running';
+  } else {
+    const res = await deps.runner.run('docker', [
+      'exec',
+      proxy,
+      'devc-sbx-proxy',
+      'rules',
+      '--policy-json',
+      policyText(policy),
+    ]);
+    let rs: Ruleset | null = null;
+    if (res.code === 0) {
+      try {
+        rs = JSON.parse(res.stdout) as Ruleset;
+      } catch {
+        problem = "the proxy's rules are not JSON";
+      }
+    } else {
+      problem = firstLine(res.stderr) || `exit ${res.code}`;
+    }
+    if (rs !== null) {
+      const now = new Date();
+      const inputs: DetailsInput[] = [];
+      const githubRules = serviceRuleLines(rs, 'github');
+      if (githubRules !== null) {
+        inputs.push({
+          service: 'github',
+          repos: Object.keys(policy.github.repos),
+          rules: githubRules,
+          now,
+        });
+      }
+      for (const c of policy.credentials) {
+        const rules = serviceRuleLines(rs, c.service);
+        if (rules === null) continue;
+        inputs.push({
+          service: c.service,
+          credential: c,
+          env: serviceEnvNames(c, built),
+          ...(c.service === 'jira' && built?.services.jira !== undefined
+            ? { site: built.services.jira.site }
+            : {}),
+          rules,
+          now,
+        });
+      }
+      const keep = new Set(inputs.map((i) => detailsFileName(i.service)));
+      for (const i of inputs) {
+        await writeUnlessSame(
+          `${paths.serviceDetailsDir}/${detailsFileName(i.service)}`,
+          serviceDetailsText(i),
+        );
+      }
+      for await (const f of Deno.readDir(paths.serviceDetailsDir)) {
+        if (!keep.has(f.name)) {
+          await removeIfExists(`${paths.serviceDetailsDir}/${f.name}`);
+        }
+      }
+    }
+  }
+  await writePolicyFile(paths, policy, built);
+  return problem;
 }
 
 /** `rule`'s lines indented `indent` spaces. */

@@ -116,8 +116,20 @@ pattern's entry is returned as a copy carrying the requested name, so per-repo w
 clones, the default-branch cache) is the repo's own; refusals name the pattern
 (`acme/web (via acme/*)`). This applies to the API below too.
 
-A request carrying some other credential is forwarded with it unchanged. A placeholder is never
-forwarded anywhere: it is replaced or stripped.
+Only the placeholder is accepted on GitHub's hosts (`github.com`, `api.github.com`,
+`uploads.github.com`): a request whose `Authorization` has a non-empty value that is not exactly
+the placeholder in one of the forms above (another token, the placeholder in another form, a
+second value) is refused before anything else is judged, 403 with `devc-sbx: GitHub's hosts
+accept only the sandbox's placeholder in Authorization ($GH_TOKEN, also in
+/run/devc-sbx/services/github)` (JSON on the API hosts, plain text on `github.com`), and logged
+without its value. The capture mode (`--capture-github-api`) keeps forwarding it. A request with
+no `Authorization` is judged as above. A placeholder is never forwarded anywhere: it is replaced
+or stripped.
+
+Every response forwarded from GitHub's hosts or an entry's hosts carries
+`Devc-Sbx-Credential: injected` when the proxy put the real credential in, else
+`Devc-Sbx-Credential: none` (overwriting any value upstream sent). The proxy's own refusals and
+502s do not, nor anything in the capture mode.
 
 ### The GitHub API
 
@@ -205,6 +217,7 @@ On an entry's hosts (CONNECT to port 443, intercepted), in this order:
 | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
 | a `Host` header naming another host                                                                                            | 400                        |
 | every other placeholder (GitHub's, the other entries'), in any header                                                          | stripped                   |
+| the entry's auth header (`Authorization`, or its `header`) with a non-empty value that does not mention the placeholder        | 403 (below)                |
 | a path with `..`, `.` or empty segments, `%2F`, `%5C` or `\`, credential or not                                                | 403                        |
 | the entry's placeholder anywhere but its auth form (another header, a second value, another Basic user, the path or the query) | 403                        |
 | method and path matched by no group or rule, credential or not (catalog `public` aside)                                        | 403                        |
@@ -213,7 +226,12 @@ On an entry's hosts (CONNECT to port 443, intercepted), in this order:
 | allowed, the placeholder in its auth form, no real value                                                                       | 503                        |
 | allowed, the placeholder in its auth form, `mint` set and no token to be had (below)                                           | 503 or 502                 |
 | allowed, the placeholder in its auth form                                                                                      | the real value injected    |
-| allowed, no placeholder                                                                                                        | forwarded unchanged        |
+| allowed, no credential                                                                                                         | forwarded unchanged        |
+
+The refusal of another credential is `devc-sbx: services.<name>: only the sandbox's placeholder
+is accepted here, as "<auth form>"; it is in /run/devc-sbx/services/<name>`, before the path is
+judged; only the entry's own auth header is looked at (an `AuthHeader` entry's request may carry
+an unrelated `Authorization`), and a minting entry mints nothing for it.
 
 Basic is parsed with the scheme case-insensitive, the credential base64 (padded, else unpadded),
 split at the first `:` (no `:`: the whole value is the user); a value that does not decode is

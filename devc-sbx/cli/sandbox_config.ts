@@ -20,6 +20,7 @@ import {
   PROXY_PORT,
   SANDBOX_CA_PATH,
   SANDBOX_POLICY_TEXT_PATH,
+  SANDBOX_SERVICE_DETAILS_DIR,
   SANDBOX_SERVICES_DIR,
 } from './resources.ts';
 import { CLAUDE_CONFIG_DIR, claudeEnv, placeholderKind } from './claude.ts';
@@ -114,6 +115,8 @@ export interface SandboxSpec {
   servicePlaceholdersPath: string;
   /** The host file of the policy's text, mounted at {@link SANDBOX_POLICY_TEXT_PATH}. */
   policyTextPath: string;
+  /** The host dir of the services' details files, mounted at {@link SANDBOX_SERVICE_DETAILS_DIR}. */
+  serviceDetailsPath: string;
   /** The herdr-core state volume. */
   herdrVolume: string;
   /**
@@ -273,6 +276,7 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
     `type=bind,source=${spec.loginEnvPath},target=${LOGIN_ENV_TARGET},readonly`,
     `type=bind,source=${spec.servicePlaceholdersPath},target=${SANDBOX_SERVICES_DIR},readonly`,
     `type=bind,source=${spec.policyTextPath},target=${SANDBOX_POLICY_TEXT_PATH},readonly`,
+    `type=bind,source=${spec.serviceDetailsPath},target=${SANDBOX_SERVICE_DETAILS_DIR},readonly`,
     ...(spec.homeMount === undefined ? [] : homeMountSpecs(spec.homeMount)),
   ];
   if (config.agents.includes('claude')) {
@@ -464,6 +468,10 @@ ${workspace}
   some access, and again after a refusal: the user may have changed the rules since you last
   looked. Use \`git clone https://github.com/<owner>/<repo>\`, not \`gh repo clone\`, unless the
   file gives that repo \`repo.read\`.
+- To call a service directly (curl, fetch, an SDK) rather than through its CLI, first read its
+  file in \`${SANDBOX_SERVICE_DETAILS_DIR}/\` (\`policy.txt\` lists them). It gives the header form, where the
+  placeholder is, the base URL and the exact rules. Only the placeholder is accepted on a
+  service's hosts: any other credential is refused.
 - When the proxy refuses something, the message starts with \`devc-sbx:\`. Report the refusal
   to the user; do not try to work around it.${frozen}
 `;

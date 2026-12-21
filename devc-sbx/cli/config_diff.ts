@@ -35,6 +35,11 @@ export interface Applied {
    */
   policyFile?: boolean;
   /**
+   * The sandbox mounts the services' details at `/etc/devc-sbx/services` (true from that change
+   * on). Missing: built before it, a `needs build:` item.
+   */
+  serviceDetails?: boolean;
+  /**
    * The repos of the user's own mounts were frozen at start: the agent note says so. `up` on the
    * running sandbox rewrites the note from this. Missing: recorded before it (the user file's
    * mounts now are used instead).
@@ -112,6 +117,7 @@ export function appliedAtStart(
     claudeKind,
     homeMount: true,
     policyFile: true,
+    serviceDetails: true,
   };
 }
 
@@ -364,6 +370,9 @@ export function buildItems(
   if (applied.homeMount !== true) items.push('home mounted at /sbx-home');
   if (applied.policyFile !== true) {
     items.push('policy file at /etc/devc-sbx/policy.txt');
+  }
+  if (applied.serviceDetails !== true) {
+    items.push('service details at /etc/devc-sbx/services');
   }
   if (now.folder !== null) {
     const label = now.folderLabel ?? 'the folder';

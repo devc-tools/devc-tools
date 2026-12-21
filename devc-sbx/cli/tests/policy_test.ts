@@ -428,7 +428,20 @@ Deno.test('policy.txt: the status lines under policy: and services:, two spaces 
       '  jira (acme.atlassian.net):',
       '    hosts: api.atlassian.com',
       '    auth:  Authorization: Basic (user me@example.org)',
+      '    token: /run/devc-sbx/services/jira',
       '    allow: issue.read',
+      '',
+    ].join('\n'),
+  );
+  // The details files that exist are listed last, names padded to the widest + 2.
+  assertEquals(
+    policyFileText(policy, config, WHEN, ['github', 'jira']).split('\n')
+      .slice(-5).join('\n'),
+    [
+      '',
+      'details (how to call each service, its exact rules, an example):',
+      '  github  /etc/devc-sbx/services/github.txt',
+      '  jira    /etc/devc-sbx/services/jira.txt',
       '',
     ].join('\n'),
   );

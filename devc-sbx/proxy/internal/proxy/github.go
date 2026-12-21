@@ -57,6 +57,18 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveAPICapture(w, r, st, host)
 		return
 	}
+	// Only the placeholder is accepted: some other credential, or the placeholder in no form the
+	// proxy injects for, is refused before anything else is judged.
+	if githubForeign(r.Header, st.policy.Placeholder) {
+		stripPlaceholder(r.Header, st.policy.Placeholder)
+		s.logLine(entry{Host: host, Op: opForeign(host), Verdict: policy.Refuse, Reason: reasonGitHubForeign})
+		if host != hostGitHub {
+			refuseAPI(w, reasonGitHubForeign)
+		} else {
+			refuse(w, http.StatusForbidden, reasonGitHubForeign)
+		}
+		return
+	}
 	if host != hostGitHub {
 		s.serveAPI(w, r, st, host)
 		return
@@ -73,7 +85,7 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// No repo named: forwarded, never with a credential.
 		stripPlaceholder(r.Header, st.policy.Placeholder)
 		s.logLine(entry{Host: host, Op: opNoRepo, Verdict: policy.Allow})
-		s.ghProxies[host].ServeHTTP(w, r)
+		s.ghProxies[host].ServeHTTP(w, markCredential(r, false))
 		return
 	}
 	repoName := owner + "/" + name
@@ -100,7 +112,7 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			r.Header.Del("Authorization")
 			e.Verdict, e.Reason = policy.Allow, "unlisted, anonymous"
 			s.logLine(e)
-			s.ghProxies[host].ServeHTTP(w, r)
+			s.ghProxies[host].ServeHTTP(w, markCredential(r, e.Reason == reasonInjected))
 		case repo == nil:
 			deny(repoName + " is not in the sandbox's repo list")
 		case !repo.CanRead():
@@ -113,7 +125,7 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				s.clones.warm(repo.Name, st.token)
 			}
 			s.logLine(e)
-			s.ghProxies[host].ServeHTTP(w, r)
+			s.ghProxies[host].ServeHTTP(w, markCredential(r, e.Reason == reasonInjected))
 		}
 	case opPushAdv, opPush:
 		switch {
@@ -128,7 +140,7 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			s.logLine(e)
-			s.ghProxies[host].ServeHTTP(w, r)
+			s.ghProxies[host].ServeHTTP(w, markCredential(r, e.Reason == reasonInjected))
 		default:
 			s.handlePush(w, r, st, repo, e)
 		}
@@ -147,8 +159,20 @@ func (h *ghHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		e.Verdict = policy.Allow
 		s.logLine(e)
-		s.ghProxies[host].ServeHTTP(w, r)
+		s.ghProxies[host].ServeHTTP(w, markCredential(r, e.Reason == reasonInjected))
 	}
+}
+
+// reasonGitHubForeign is the refusal of a request to one of GitHub's hosts carrying some other
+// credential.
+const reasonGitHubForeign = "GitHub's hosts accept only the sandbox's placeholder in Authorization ($GH_TOKEN, also in /run/devc-sbx/services/github)"
+
+// opForeign is the log op of a request refused for its credential, before it is classified.
+func opForeign(host string) string {
+	if host == hostGitHub {
+		return opWeb
+	}
+	return opAPI
 }
 
 // inject swaps a placeholder Authorization for the real credential. A request carrying some
@@ -165,7 +189,7 @@ func (s *Server) inject(w http.ResponseWriter, r *http.Request, st *state, e *en
 			return false
 		}
 		r.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+st.token)))
-		e.Reason = "credential injected"
+		e.Reason = reasonInjected
 	case authMangled:
 		// Mentions the placeholder in no form the proxy injects for: drop it.
 		stripPlaceholder(r.Header, st.policy.Placeholder)
