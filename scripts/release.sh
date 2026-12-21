@@ -1,10 +1,10 @@
 #!/bin/bash
-# One command for a devc-tools release. Run it, answer its prompts, and it takes whatever step
-# comes next — bump, commit, push, preflight, tag, wait for release.yml, npm publish — from
+# One command for a devc-tools release. Run it, confirm its plan once, and it takes every step
+# that is left — bump, commit, push, preflight, tag, wait for release.yml, npm publish — from
 # wherever the last run (or a step done by hand) left off.
 #
 #   bash scripts/release.sh status   # say where the release stands and what is next; change nothing
-#   bash scripts/release.sh run      # do the next steps, asking before each outward one
+#   bash scripts/release.sh run      # list the steps left, confirm once, do them
 #   bash scripts/release.sh          # this help (so does -h / --help)
 #
 # What it releases:
@@ -28,11 +28,14 @@
 #   3. push main: a tag must name a commit origin already has
 #   4. scripts/preflight-core-publish.sh: release.yml's gates, while a failure is still free
 #   5. tag vX.Y.Z and push that one tag (never --tags: this checkout has local-only tags)
-#   6. wait for release.yml (gh run watch). A failed run offers a rerun of its failed jobs, or
-#      deleting the tag so a fix can be re-cut (only while no GitHub release exists for it).
+#   6. wait for release.yml. A failed run offers a rerun of its failed jobs, a re-cut of the tag
+#      from HEAD, or deleting the tag (only while no GitHub release exists for it).
 #   7. npm publish core, last, because an npm version can never be reused
 #
-# Every outward step (commit, push, tag, npm publish, deleting a tag) asks first.
+# It asks which versions to release, then lists everything it will do (npm publish included) and
+# confirms once. After that it asks again only when something needs a decision: a failed
+# release.yml, or without gh, whether release.yml is green. What was confirmed is HEAD as it was
+# then: if someone else's commit lands on this checkout meanwhile, it stops before pushing it.
 #
 # Options (after the command):
 #   --skip-install     passed to the preflight: reuse devc-core/node_modules
@@ -303,7 +306,7 @@ if [ "$status_only" -eq 0 ]; then
   # One descriptor for every prompt, so answers fed from a file are read in order. The braces
   # matter: a bare `exec 3< x 2> /dev/null` would silence stderr for the rest of the script.
   { exec 3< "$TTY_IN"; } 2> /dev/null ||
-    die "no terminal to ask on (each outward step asks first). 'status' works without one."
+    die "no terminal to ask on (the release is confirmed first). 'status' works without one."
 fi
 
 branch="$(git symbolic-ref --quiet --short HEAD)" || die "HEAD is detached. Check out $BRANCH."
@@ -499,7 +502,10 @@ next_step() {
 
 # --- the steps ---------------------------------------------------------------------------------
 
-start_release() {
+# What to bump, as chosen; empty for "not this one".
+new_ver=''
+new_core=''
+choose_versions() {
   [ -z "$dirty_release" ] ||
     die "version files are modified, but neither version is in flight. Revert them (git checkout --$dirty_release) or commit them yourself."
 
@@ -545,29 +551,127 @@ start_release() {
     ok "nothing to release"
     exit 0
   fi
-  [ -z "$nv" ] ||
-    quietly "bump binaries $ver → $nv" bump-version env RELEASE_SH_DRIVER=1 bash scripts/bump-version.sh "$nv"
-  [ -z "$cv" ] ||
-    quietly "bump core $core_v → $cv" bump-core-version env RELEASE_SH_DRIVER=1 bash scripts/bump-core-version.sh "$cv"
+  new_ver="$nv"
+  new_core="$cv"
+}
+
+bump_message() { # bump_message <binaries 0|1> <core 0|1> <tag> <core version>
+  if [ "$1" -eq 1 ] && [ "$2" -eq 1 ]; then
+    echo "Release $3 and @devc-tools/core $4"
+  elif [ "$1" -eq 1 ]; then
+    echo "Release $3"
+  else
+    echo "@devc-tools/core $4"
+  fi
+}
+
+# Which halves the uncommitted version files belong to: sets dirty_bin / dirty_core.
+dirty_halves() {
+  local f
+  dirty_bin=0
+  dirty_core=0
+  for f in $dirty_release; do
+    if in_list "$f" "$BINARY_FILES"; then dirty_bin=1; else dirty_core=1; fi
+  done
+}
+
+check_tree() {
+  [ -z "$dirty_other" ] ||
+    die "there are uncommitted changes outside the version files. Commit or stash them first."
+  [ "$behind" -eq 0 ] || die "$BRANCH is $behind commit(s) behind $upstream. Pull (rebase) first."
+}
+
+# The one confirmation: lists every step left, from the state gathered and the versions chosen.
+# `confirm_plan recut` is for a failed tag that is deleted and cut again.
+approved_head=''
+confirm_plan() {
+  local recut=0 p_tag="$tag" p_core="$core_v" bin="$binaries_pending" core="$core_pending"
+  local n="$ahead" msg='' what
+  if [ "${1:-}" = recut ]; then
+    recut=1
+    bin=1
+  fi
+  if [ -n "$new_ver" ]; then
+    p_tag="v$new_ver"
+    bin=1
+  fi
+  if [ -n "$new_core" ]; then
+    p_core="$new_core"
+    core=1
+  fi
+  if [ -n "$new_ver$new_core" ]; then
+    dirty_bin=0
+    dirty_core=0
+    [ -z "$new_ver" ] || dirty_bin=1
+    [ -z "$new_core" ] || dirty_core=1
+    msg="$(bump_message "$dirty_bin" "$dirty_core" "$p_tag" "$p_core")"
+  elif [ -n "$dirty_release" ]; then
+    dirty_halves
+    msg="$(bump_message "$dirty_bin" "$dirty_core" "$p_tag" "$p_core")"
+  fi
+
+  echo "This will:"
+  [ "$recut" -eq 0 ] || echo "  - delete the failed tag $tag, here and on $REMOTE"
+  [ -z "$new_ver" ] || echo "  - bump the binaries $ver → $new_ver"
+  [ -z "$new_core" ] || echo "  - bump core $core_v → $new_core"
+  if [ -n "$msg" ]; then
+    echo "  - commit \"$msg\""
+    n=$((n + 1))
+  fi
+  if [ "$n" -gt 0 ]; then
+    echo "  - push $n commit(s) to $upstream"
+    if [ "$ahead" -gt 0 ]; then
+      git --no-pager log --format='%h %s' "$upstream..HEAD" | head -5 | cut -c1-90 |
+        while IFS= read -r l; do note "    $l"; done
+      [ "$ahead" -le 5 ] || note "    … and $((ahead - 5)) more"
+      feature_notes
+    fi
+  fi
+  echo "  - run the preflight"
+  if [ "$bin" -eq 1 ]; then
+    if [ "$recut" -eq 0 ] && [ -z "$new_ver" ] && [ -n "$local_tag_sha" ] &&
+      { [ "$local_tag_sha" != "$head_sha" ] || [ -n "$msg" ]; }; then
+      echo "  - move the local tag $tag, now at $(git log -1 --format='%h %s' "$local_tag_sha" | cut -c1-60)"
+    fi
+    echo "  - tag $p_tag, push it, and wait for release.yml to publish the binaries"
+  fi
+  [ "$core" -eq 0 ] ||
+    echo "  - npm publish @devc-tools/core@$p_core (an npm version can never be reused)"
+
+  if [ "$bin" -eq 1 ]; then what="Release $p_tag"; else what="Publish @devc-tools/core@$p_core"; fi
+  confirm "$what?" || die "stopped: nothing was changed"
+  approved_head="$head_sha"
+}
+
+# Other people and agents commit on this checkout too; only what was listed goes out.
+check_head() {
+  [ "$(git rev-parse HEAD)" = "$approved_head" ] ||
+    die "HEAD moved since you confirmed (now $(git log -1 --format='%h %s' | cut -c1-60)). '$RUN_CMD' lists the steps again."
+}
+
+apply_bump() {
+  [ -z "$new_ver" ] ||
+    quietly "bump binaries $ver → $new_ver" bump-version \
+      env RELEASE_SH_DRIVER=1 bash scripts/bump-version.sh "$new_ver"
+  [ -z "$new_core" ] ||
+    quietly "bump core $core_v → $new_core" bump-core-version \
+      env RELEASE_SH_DRIVER=1 bash scripts/bump-core-version.sh "$new_core"
+  new_ver=''
+  new_core=''
 }
 
 commit_bump() {
   [ -n "$dirty_release" ] || return 0
-  local f n=0 bin=0 core=0 msg
-  for f in $dirty_release; do
-    n=$((n + 1))
-    if in_list "$f" "$BINARY_FILES"; then bin=1; else core=1; fi
-  done
-  if [ "$bin" -eq 1 ] && [ "$core" -eq 1 ]; then
-    msg="Release $tag and @devc-tools/core $core_v"
-  elif [ "$bin" -eq 1 ]; then
-    msg="Release $tag"
-  else
-    msg="@devc-tools/core $core_v"
-  fi
-  confirm "Commit \"$msg\" ($n version files)?" || die "stopped before committing"
+  local msg
+  check_head
+  dirty_halves
+  msg="$(bump_message "$dirty_bin" "$dirty_core" "$tag" "$core_v")"
+  # Only the version files, whatever else is staged.
   # shellcheck disable=SC2086 # word-split on purpose: a list of paths without spaces
-  git add -- $dirty_release && git commit --quiet -m "$msg" || die "git commit failed"
+  git commit --quiet -m "$msg" -- $dirty_release || die "git commit failed"
+  [ "$(git rev-parse HEAD^)" = "$approved_head" ] ||
+    die "another commit landed under the bump. '$RUN_CMD' lists the steps again."
+  approved_head="$(git rev-parse HEAD)"
   ok "committed \"$msg\""
 }
 
@@ -593,12 +697,8 @@ feature_notes() {
 
 push_main() {
   [ "$ahead" -gt 0 ] || return 0
-  git --no-pager log --format='%h %s' "$upstream..HEAD" | head -5 | cut -c1-90 |
-    while IFS= read -r l; do note "$l"; done
-  [ "$ahead" -le 5 ] || note "… and $((ahead - 5)) more"
-  feature_notes
-  confirm "Push $ahead commit(s) to $upstream?" || die "stopped before pushing"
-  git push --quiet "$REMOTE" "$BRANCH" || die "git push failed"
+  check_head
+  git push --quiet "$REMOTE" "$approved_head:refs/heads/$BRANCH" || die "git push failed"
   ok "pushed $BRANCH"
 }
 
@@ -612,16 +712,12 @@ run_preflight() {
 }
 
 tag_release() {
-  if [ -n "$local_tag_sha" ] && [ "$local_tag_sha" != "$head_sha" ]; then
-    warn "local tag $tag is at $(git log -1 --format='%h %s' "$local_tag_sha"), not HEAD"
-    confirm "Delete it (it is not on $REMOTE) and tag HEAD instead?" ||
-      die "stopped: tag $tag is local and not at HEAD"
+  check_head
+  if [ -n "$local_tag_sha" ] && [ "$local_tag_sha" != "$approved_head" ]; then
     git tag -d "$tag" > /dev/null || die "git tag -d $tag failed"
     local_tag_sha=''
   fi
-  confirm "Tag $(git log -1 --format='%h "%s"') as $tag and push it (starts release.yml)?" ||
-    die "stopped before tagging"
-  if [ -z "$local_tag_sha" ]; then git tag "$tag" || die "git tag $tag failed"; fi
+  if [ -z "$local_tag_sha" ]; then git tag "$tag" "$approved_head" || die "git tag $tag failed"; fi
   # One tag by name, never --tags.
   # A minute early, for clock skew: watch_release ignores runs created before this, so a commit
   # re-cut under the same tag is not mistaken for its old, failed run.
@@ -637,12 +733,18 @@ iso_utc() { # iso_utc <epoch>: GitHub's createdAt format, with BSD (macOS) or GN
 
 actions_url() { echo "https://github.com/$repo_slug/actions/workflows/release.yml"; }
 
+delete_tag() {
+  git push --quiet "$REMOTE" ":refs/tags/$tag" || die "deleting $tag on $REMOTE failed"
+  if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then git tag -d "$tag" > /dev/null; fi
+  ok "deleted $tag"
+}
+
 # A failed run with no GitHub release: nothing is published yet (the proxy image may be, and a
 # re-cut overwrites it), so the tag can still be retried or taken back.
 handle_failed_run() {
   warn "release.yml for $tag ${run_conclusion:-failed}, no GitHub release yet: ${run_url:-$(actions_url)}"
   local choice
-  choice="$(ask "[r]erun failed jobs, [d]elete $tag to fix and re-cut, or [q]uit?")" || die "no answer"
+  choice="$(ask "[r]erun failed jobs, re-[c]ut $tag from HEAD, [d]elete $tag and stop, or [q]uit?")" || die "no answer"
   case "$choice" in
     r | R)
       [ -n "$run_id" ] || die "there is no run to rerun. Check $(actions_url)"
@@ -650,15 +752,15 @@ handle_failed_run() {
       ok "rerunning the failed jobs"
       watch_release
       ;;
+    c | C)
+      gather
+      check_tree
+      confirm_plan recut
+      delete_tag
+      gather
+      ;;
     d | D)
-      confirm "Delete tag $tag here and on $REMOTE?" || die "stopped"
-      git push --quiet "$REMOTE" ":refs/tags/$tag" || die "deleting $tag on $REMOTE failed"
-      if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then git tag -d "$tag" > /dev/null; fi
-      ok "deleted $tag"
-      if confirm "Re-cut $tag from HEAD now? (no if a fix has to be committed first)"; then
-        gather
-        return 0
-      fi
+      delete_tag
       note "commit the fix, then '$RUN_CMD' re-cuts $tag from HEAD"
       exit 0
       ;;
@@ -727,8 +829,7 @@ publish_core() {
     confirm "Is release.yml for $tag green? (core publishes only after the binaries)" ||
       die "run '$RUN_CMD' again once it is"
   fi
-  confirm "npm publish @devc-tools/core@$core_v? (an npm version can never be reused)" ||
-    die "stopped before npm publish"
+  check_head
   # Not quietly: npm may ask for a one-time password or a browser login.
   (cd devc-core && npm publish --access public --loglevel warn) ||
     die "npm publish failed. If logged out: npm login, then '$RUN_CMD' again."
@@ -758,26 +859,27 @@ if [ "$status_only" -eq 1 ]; then
 fi
 echo
 
-[ -z "$dirty_other" ] ||
-  die "there are uncommitted changes outside the version files. Commit or stash them first."
-[ "$behind" -eq 0 ] || die "$BRANCH is $behind commit(s) behind $upstream. Pull (rebase) first."
+check_tree
 
-# A tag already on origin finishes first. If it was deleted to re-cut, this exits.
+# A tag already on origin finishes first. Choosing to re-cut it confirms the plan there.
 [ "$binaries_pending" -eq 1 ] || settle_existing_tag
 
 if [ "$binaries_pending" -eq 0 ] && [ "$core_pending" -eq 0 ]; then
-  start_release
-  gather
+  choose_versions
 fi
-
+[ -n "$approved_head" ] || confirm_plan
+apply_bump
+gather
 commit_bump
 gather
 push_main
 gather
 
-# A loop, not a single pass: a run that fails and has its tag deleted to re-cut comes back here
-# with the binaries in flight again.
+# A loop, not a single pass: a run that fails and is re-cut comes back here with the binaries in
+# flight again.
 while [ "$binaries_pending" -eq 1 ]; do
+  commit_bump
+  gather
   push_main
   gather
   run_preflight

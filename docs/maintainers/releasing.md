@@ -9,9 +9,10 @@ bash scripts/release.sh run
 ```
 
 It reads where the release stands each time it runs, from the checkout, origin, npm and
-(with `gh`) GitHub. Then it does the next steps, asking before each outward one:
+(with `gh`) GitHub. It lists the steps that are left, asks once, then does them all:
 bump → commit → push → preflight → tag → wait for `release.yml` → `npm publish`.
-Stopping at a prompt, or pressing Ctrl-C while it waits, is safe: run it again
+If HEAD moves after you confirm (another commit on this checkout), it stops rather
+than push or tag what you did not see. Stopping at a prompt, or pressing Ctrl-C while it waits, is safe: run it again
 and it continues from where things stand. `bash scripts/release.sh status`
 only reports the state and the next step, including which of devc, devc-bridge,
 devc-sbx and the sources they share (devc-core, devcontainer-selfexec,
@@ -22,10 +23,11 @@ version-info) changed since the last tag. Changes to only tests and Markdown don
   whether to publish core, and at which version.
 - **In flight:** if the binaries' version has no tag on origin, or core's version
   is not on npm, it finishes that release rather than starting a new one.
-- **A failed `release.yml`** (with `gh`): it offers to rerun the failed jobs, or
-  to delete the tag so you can commit a fix and re-cut. It only offers this while
+- **A failed `release.yml`** (with `gh`): it offers to rerun the failed jobs, to
+  re-cut the tag from HEAD (when the fix is already committed), or to delete the tag
+  and stop, so you can commit a fix and run it again. It only offers this while
   no GitHub release exists for the tag.
-- **Pushing:** it lists the Features the push touches, so a Feature changed
+- **Pushing:** the list of steps names the Features the push touches, so a Feature changed
   without a version bump (which then does not publish) is visible before the push.
 - Without `gh` it cannot watch `release.yml`, so it asks you whether the run is green.
 
