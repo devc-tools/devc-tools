@@ -44,6 +44,7 @@ import {
 } from './lsp_session.ts';
 import { RootWatcher, UNWATCHED_NOTICE } from './lsp_watch.ts';
 import { type ByteProc, closeGracefully } from './proc.ts';
+import { onlyInSandbox } from './env_sbx.ts';
 
 /** How long `describe` and `options` may take: an environment's one-shot timeout. */
 export const DESCRIBE_TIMEOUT_MS = 15_000;
@@ -398,7 +399,8 @@ export class LspManager {
     record.watcher?.stop();
     record.watcher = null;
     const hostRoot = containerToHostPath(record.described.root, record.mounts);
-    if (hostRoot === null) {
+    // A sandbox's volume has no host folder to watch.
+    if (hostRoot === null || onlyInSandbox(hostRoot)) {
       record.session.setNotice(UNWATCHED_NOTICE);
       return;
     }

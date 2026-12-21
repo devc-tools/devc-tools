@@ -130,8 +130,9 @@ import {
 } from './client.js';
 import {
   busyState,
-  canAskDesktop,
+  canAskTerminal,
   containerFilePath,
+  containerPathOf,
   copyPathItems,
   createPane,
   dashboardItem,
@@ -4196,11 +4197,11 @@ export function relistForContainers() {
 
 /**
  * A file or folder's tooltip lines for its path: the host path, then for a container's own file
- * its container path (alone when no bind mount covers it).
+ * its container path (alone when no bind mount covers it, as for a sandbox volume's repo).
  */
 export function pathTitle(fr, path) {
   const host = hostPathOf(fr, path);
-  if (!fr.container) return host;
+  if (!fr.container) return host ?? containerPathOf(fr, path) ?? '';
   const inContainer = containerFilePath(fr, path);
   return host === null ? inContainer : `${host}\n${inContainer}`;
 }
@@ -4320,7 +4321,7 @@ export function dirMenuGroups(fr, path, opts = {}) {
         ? [LABELS.openHere, () => newShellIn(fr, path)]
         : [LABELS.openHere, () => openHerdrTab(fr, path, true)],
       // devc-desktop opens it, once the user confirms it there; never in a browser.
-      ...(opts.hostTerminal && !fr.container && canAskDesktop()
+      ...(opts.hostTerminal && !fr.container && canAskTerminal(fr.root)
         ? [[
           LABELS.openHostTerminal,
           () => requestTerminal(fr.localFolder, fr.root),

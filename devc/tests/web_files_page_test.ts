@@ -6,10 +6,26 @@ import {
   formatSize,
   isWithin,
   newEntryNameError,
+  onlyInSandbox,
   opensAsDir,
   opensAsFile,
   parentDir,
 } from '../web/static/lib/files.js';
+import {
+  onlyInSandbox as serverOnlyInSandbox,
+  sandboxVolumeFolder,
+} from '../web/env_sbx.ts';
+
+Deno.test("onlyInSandbox: a volume's stand-in folders, as the server has them", () => {
+  for (
+    const path of [
+      sandboxVolumeFolder('acme'),
+      `${sandboxVolumeFolder('acme')}/api/a.ts`,
+      '/Users/me/.devc-sbx/x',
+      '/src/app',
+    ]
+  ) assertEquals(onlyInSandbox(path), serverOnlyInSandbox(path), path);
+});
 
 Deno.test('childPath joins relative and absolute paths', () => {
   assertEquals(childPath('', 'src'), 'src');

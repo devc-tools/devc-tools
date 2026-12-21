@@ -24,7 +24,7 @@ import { repoMark, setRepoColor, tileRepoKey } from './repo-colors.js';
 import { menuOf } from './lib/menu.js';
 import { jiraKeys, jiraUrl } from './lib/jira.js';
 import { defaultView, fileView, mediaKind } from './lib/media.js';
-import { childPath, isWithin } from './lib/files.js';
+import { childPath, isWithin, onlyInSandbox } from './lib/files.js';
 import { isDashboardFile } from './lib/dashboard.js';
 import {
   confirmDialog,
@@ -332,14 +332,16 @@ export function paneOpenItems(c, folder, branch) {
   const items = [];
   if (folder) {
     // devc-desktop opens it in the repo the pane is in, once the user confirms it there.
-    if (canAskDesktop()) {
+    if (canAskTerminal(folder)) {
       items.push([
         LABELS.openHostTerminal,
         () => requestTerminal(c.localFolder, folder),
       ]);
     }
     const fr = { localFolder: c.localFolder, root: folder };
-    items.push([LABELS.openInCode, () => void openInCode(fr, '')]);
+    if (!onlyInSandbox(folder)) {
+      items.push([LABELS.openInCode, () => void openInCode(fr, '')]);
+    }
   }
   items.push(...jiraItems(branch));
   return items;
@@ -756,6 +758,16 @@ export function canAskDesktop() {
 }
 
 /**
+ * Whether a host terminal can be asked for in repo `folder`: not one in a sandbox's volume, which
+ * is nowhere on the host.
+ *
+ * @param {string} folder
+ */
+export function canAskTerminal(folder) {
+  return canAskDesktop() && !onlyInSandbox(folder);
+}
+
+/**
  * Asks devc-desktop to open a host terminal in `folder`, a repo of the project at `localFolder`:
  * the app checks the folder itself and opens a host tile there once the user confirms it.
  */
@@ -823,7 +835,7 @@ export function unpinFile(pin) {
  * `path`'s container path: for a repo, from the nearest listed folder at or above it, else from
  * where the container mounts the repo; null if neither knows.
  */
-function containerPathOf(fr, path) {
+export function containerPathOf(fr, path) {
   // On this machine the container path is the host path: Copy path has it.
   if (containerByFolder(fr.localFolder)?.kind === 'host') return null;
   if (fr.container) return containerFilePath(fr, path);
@@ -845,9 +857,15 @@ function containerPathOf(fr, path) {
 /**
  * `path`'s host path: a repo's is under its folder; a container's is known from the nearest
  * listed folder at or above it that a bind mount covers (`hostPath`), or that lists a mount
- * (`mounted`). Null if none does.
+ * (`mounted`). Null if none does, or if it is in a sandbox's volume.
  */
 export function hostPathOf(fr, path) {
+  const host = mappedHostPath(fr, path);
+  return host !== null && onlyInSandbox(host) ? null : host;
+}
+
+/** {@link hostPathOf}, a volume's stand-in path included. */
+function mappedHostPath(fr, path) {
   if (!fr.container) return path === '' ? fr.root : childPath(fr.root, path);
   const tree = fileTreeOf?.(fr);
   if (!tree) return null;
@@ -1126,7 +1144,7 @@ function fileTileMenuGroups(tile) {
       g.open.push(['Open in browser', () => openInBrowser(fr, file.path)]);
     }
     // In the file's repo; devc-desktop opens it once the user confirms it there.
-    if (!file.container && canAskDesktop()) {
+    if (!file.container && canAskTerminal(fr.root)) {
       g.open.push([
         LABELS.openHostTerminal,
         () => requestTerminal(fr.localFolder, fr.root),
@@ -1198,7 +1216,7 @@ function diffTileMenuGroups(tile) {
       ['Open file', () => openFileTile(fr, diff.path, 'stack')],
       ['Open file to the right', () => openFileTile(fr, diff.path, 'right')],
       // In the diff's repo; devc-desktop opens it once the user confirms it there.
-      ...(canAskDesktop()
+      ...(canAskTerminal(fr.root)
         ? [
           /** @type {MenuItem} */ ([
             LABELS.openHostTerminal,

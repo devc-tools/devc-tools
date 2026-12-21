@@ -767,6 +767,23 @@ export function parseStat(out: string): FileStamp | null {
 }
 
 /**
+ * The stamp of the regular file at `path` in the sandbox (a symlink followed), or null when there
+ * is none. Throws when the sandbox can't be asked.
+ */
+export async function statInSandbox(
+  env: Pick<Environment, 'runLimited'>,
+  path: string,
+): Promise<FileStamp | null> {
+  const r = await env.runLimited({
+    cmd: ['sh', '-c', STAT_SCRIPT, 'stat', path],
+    cwd: '/',
+  }, { timeoutMs: 15_000, maxOutput: 1024 });
+  if (r.kind === 'exit' && r.code === 0) return parseStat(r.stdout);
+  if (r.kind === 'exit' && r.code === 3) return null;
+  throw new Error(`could not check ${path} in the sandbox`);
+}
+
+/**
  * {@link FileWatchOps} for file tiles: the files of a sandbox repo the host can't read (in a
  * volume; `inSandbox(root)` gives its environment and path there) are stat'ed and read **in the
  * sandbox**, as `read_file` reads them, and checked every sweep (there is no folder watch through
@@ -800,11 +817,7 @@ export function sandboxFileOps(
       const at = parse(real);
       if (at === null) return null;
       try {
-        const r = await at.env.runLimited({
-          cmd: ['sh', '-c', STAT_SCRIPT, 'stat', at.path],
-          cwd: '/',
-        }, { timeoutMs: 15_000, maxOutput: 1024 });
-        return r.kind === 'exit' && r.code === 0 ? parseStat(r.stdout) : null;
+        return await statInSandbox(at.env, at.path);
       } catch {
         return null;
       }

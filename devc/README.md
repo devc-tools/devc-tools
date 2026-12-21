@@ -1354,6 +1354,9 @@ prints one `devc web:` line and shows none.
   alone decide, and a refusal shows as the error.
 - An open file in a volume workspace is checked for changes every 5 s in the
   sandbox (a host-mode one is watched on the host, as any folder).
+- A sandbox repo's files are opened, saved, created, renamed, deleted and pinned
+  in the sandbox. Those in a volume workspace have no **Copy path**, **Open in
+  Code**, reveal or **Open Host Terminal…** item: they are not on the host.
 
 #### The host status strip and usage limits
 

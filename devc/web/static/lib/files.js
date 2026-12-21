@@ -28,6 +28,16 @@ export function isWithin(dir, path) {
   return path.startsWith(dir.endsWith('/') ? dir : `${dir}/`);
 }
 
+/**
+ * Whether a repo's folder (or a path in it) only stands for one in a sandbox's volume and is
+ * nowhere on the host: `env_sbx.ts`'s `onlyInSandbox`.
+ *
+ * @param {string} path
+ */
+export function onlyInSandbox(path) {
+  return path.startsWith('/.devc-sbx/');
+}
+
 /** The folder above absolute `path`; `null` at `/`. */
 export function parentDir(path) {
   if (path === '/' || path === '') return null;

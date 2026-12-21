@@ -35,6 +35,7 @@ import {
   SandboxSource,
   type SbxCli,
   sbxCli,
+  statInSandbox,
 } from './env_sbx.ts';
 import {
   fetchInEnv,
@@ -800,6 +801,13 @@ export function desktopAsk(
         problem: 'devc-desktop starts no containers under --live-yolo',
       };
   }
+  if (msg.type === 'request_terminal' && onlyInSandbox(msg.folder)) {
+    return {
+      ok: false,
+      code: 'not_mounted',
+      problem: "the repo is in the sandbox's volume, not on the host",
+    };
+  }
   return {
     ok: true,
     kind: msg.type === 'request_push' ? 'push' : 'terminal',
@@ -1285,6 +1293,12 @@ export async function startWeb(
     }
     return null;
   };
+  /**
+   * {@link sandboxRepo} for a repo's files: null for a sandbox's home too, which is an ordinary
+   * host folder (its `mount/` is what the sandbox has).
+   */
+  const sandboxFiles = (root: string) =>
+    sandboxHomes().has(root) ? null : sandboxRepo(root);
   // An SSH environment would need `mountedRepos`' reads to go through `env.run`: they read
   // the host's FS.
   // `reload` reads them again over the ones listed (a worktree made or removed), which stay
@@ -1990,9 +2004,7 @@ export async function startWeb(
       }
       // A sandbox repo's files are read in the sandbox (its workspace may have no host path); its
       // home is an ordinary host folder.
-      const inSandbox = sandboxHomes().has(msg.root)
-        ? null
-        : sandboxRepo(msg.root);
+      const inSandbox = sandboxFiles(msg.root);
       if (inSandbox !== null) {
         await sandboxListing(c, msg, inSandbox);
         return;
@@ -3152,7 +3164,8 @@ export async function startWeb(
 
   /**
    * A repo file's container path for {@link openFile}, or with `kind: 'dir'` a repo folder's for
-   * {@link createFile}; null once the refusal is answered.
+   * {@link createFile}; null once the refusal is answered. A sandbox's repo may exist nowhere on
+   * the host (volume mode), so there the path is confined lexically: the sandbox is the boundary.
    */
   const repoContainerPath = async (
     c: Client,
@@ -3164,6 +3177,28 @@ export async function startWeb(
     if (!isProjectRepo(projects, session.record.localFolder, msg.root)) {
       fail(c, msg.id, 'bad_request', 'unknown repo');
       return null;
+    }
+    if (session.env.kind === 'sandbox' && !sandboxHomes().has(msg.root)) {
+      // Found through the sandbox's mounts, never on the host, as `openTab` finds its folder.
+      // What is missing there, or not a `kind`, is refused by the command that gets the path.
+      const at = sandboxFolderPath(
+        msg.root,
+        msg.path,
+        await mountsOf(session.record.id),
+      );
+      if (at === 'outside') {
+        fail(c, msg.id, 'forbidden', `${msg.path} is outside the project`);
+        return null;
+      }
+      if (at === null) {
+        fail(
+          c,
+          msg.id,
+          'not_mounted',
+          `${msg.path} is not mounted in the sandbox`,
+        );
+      }
+      return at;
     }
     let hostPath: string | null;
     try {
@@ -3380,6 +3415,34 @@ export async function startWeb(
   };
 
   /**
+   * Whether `file` is a file in a sandbox's repo, looked at in the sandbox; if not, the request
+   * `id` is refused.
+   */
+  const checkSandboxFile = async (
+    c: Client,
+    id: string,
+    file: { root: string; path: string },
+  ): Promise<boolean> => {
+    const at = sandboxFiles(file.root);
+    if (at === null || at === 'none') {
+      fail(c, id, 'not_running', 'start the sandbox to use its files');
+      return false;
+    }
+    const path = envPathUnder(at.path, file.path);
+    if (path === null) {
+      fail(c, id, 'forbidden', `${file.path} is outside the project`);
+      return false;
+    }
+    try {
+      if (await statInSandbox(at.env, path) !== null) return true;
+      fail(c, id, 'not_found', `${file.path} is not a file in the sandbox`);
+    } catch (e) {
+      fail(c, id, 'read_failed', e);
+    }
+    return false;
+  };
+
+  /**
    * Where a container path a terminal printed is on the host, for the page's file viewer:
    * `{localFolder, root, path}` as `read_file` takes them, when the file is in one of the
    * container's project repos (confined like `read_file`, symlinks included).
@@ -3406,6 +3469,12 @@ export async function startWeb(
         'forbidden',
         `${msg.path} is outside the project's repos`,
       );
+      return;
+    }
+    if (session.env.kind === 'sandbox' && !sandboxHomes().has(file.root)) {
+      if (await checkSandboxFile(c, msg.id, file)) {
+        reply(c, { id: msg.id, ok: true, result: { localFolder, ...file } });
+      }
       return;
     }
     let confined: string | null;
@@ -3577,6 +3646,15 @@ export async function startWeb(
       }
       file = msg;
     }
+    if (onlyInSandbox(file.root)) {
+      fail(
+        c,
+        msg.id,
+        'not_mounted',
+        `${msg.path || 'the repo'} is in the sandbox's volume, not on the host`,
+      );
+      return null;
+    }
     let confined: string | null;
     try {
       confined = await confine(file.root, file.path);
@@ -3681,7 +3759,7 @@ export async function startWeb(
     }
     const shown = msg.path || '.';
     let cwd: string | null;
-    if (session.env.kind === 'sandbox') {
+    if (session.env.kind === 'sandbox' && !sandboxHomes().has(msg.root)) {
       // A sandbox's repos are its own (in volume mode they exist nowhere on the host): the
       // folder is found through its mounts, as `repoTarget` finds the repo, and `path` joined on
       // lexically. A folder missing in the sandbox is herdr-core's refusal.
@@ -3780,6 +3858,9 @@ export async function startWeb(
           : 'unknown project',
       });
       return false;
+    }
+    if (sandboxFiles(file.root) !== null) {
+      return await checkSandboxFile(c, id, file);
     }
     let hostPath: string | null;
     try {

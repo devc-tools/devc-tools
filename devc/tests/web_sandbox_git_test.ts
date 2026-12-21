@@ -3,13 +3,14 @@
 // repo offers New worktree (`sandboxWorktreesState`), and file tiles' checks of a volume-only file
 // (`sandboxFileOps`). Commands run locally in place of `docker exec`, against throwaway repos.
 
-import { assert, assertEquals } from 'jsr:@std/assert';
+import { assert, assertEquals, assertRejects } from 'jsr:@std/assert';
 import { join } from 'jsr:@std/path';
 import type { ContainerMount } from '@devc-tools/core/container.ts';
 import {
   parseStat,
   sandboxFileOps,
   sandboxWorktreesState,
+  statInSandbox,
 } from '../web/env_sbx.ts';
 import type { Environment, ExecOutput } from '../web/environment.ts';
 import type { FileWatchOps } from '../web/file_watch.ts';
@@ -310,6 +311,28 @@ Deno.test("sandboxFileOps: a volume-only repo's file is stat'ed and hashed in th
     assertEquals(await ops.resolve('/Users/me/p', 'a'), 'a');
     assertEquals(await ops.hash('/Users/me/p', 'a'), 'host');
     assertEquals(calls, ['host resolve a']);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test('statInSandbox: a file or a link to one; null for a folder or nothing; else throws', async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.writeTextFile(join(dir, "it's a.txt"), 'abc');
+    await Deno.symlink("it's a.txt", join(dir, 'link'));
+    const at = (name: string) => statInSandbox(localEnv, join(dir, name));
+    assertEquals((await at("it's a.txt"))?.size, 3);
+    assertEquals((await at('link'))?.size, 3);
+    assertEquals(await at('.'), null);
+    assertEquals(await at('gone'), null);
+    // `docker exec` into a stopped container exits 1: unknown, not missing.
+    await assertRejects(() =>
+      statInSandbox({
+        runLimited: (x, limits) =>
+          localEnv.runLimited({ ...x, cmd: ['sh', '-c', 'exit 1'] }, limits),
+      }, dir)
+    );
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
