@@ -68,7 +68,7 @@ function list(c: PolicyCredential, name: string): string[] {
 /** The `how to call it` rows and the `example` lines for one service. */
 function callAndExample(
   input: DetailsInput,
-): { call: Array<[string, string]>; example: string[] } {
+): { call: Array<[string, string]>; example: string[]; extra?: string[] } {
   if (input.service === 'github' && 'repos' in input) {
     const repo = input.repos.find((r) => !r.includes('*')) ?? 'OWNER/REPO';
     return {
@@ -108,6 +108,32 @@ function callAndExample(
         example: [
           `curl -u "${email}:$(cat ${file})" \\`,
           `  https://api.atlassian.com/ex/jira/${cloud}/rest/api/3/myself`,
+        ],
+        extra: [
+          'custom fields (customfield_N), paths under base:',
+          ...rows([
+            [
+              'ids',
+              'GET /field, GET /issue/<key>/editmeta (types, allowed values), JQL cf[N]',
+            ],
+            [
+              'read',
+              'GET /issue/<key>?fields=customfield_N, POST /search/jql (acli --fields refuses them)',
+            ],
+            [
+              'set',
+              'PUT /issue/<key> {"fields":{…}} (issue.edit; acli edit can\'t; values not checked)',
+            ],
+            [
+              'create',
+              'acli jira workitem create --from-json, under additionalAttributes',
+            ],
+            [
+              'transition',
+              'acli sets only --status: set required fields with PUT first',
+            ],
+          ]),
+          '',
         ],
       };
     }
@@ -171,7 +197,7 @@ function callAndExample(
 
 /** The details file's text. */
 export function serviceDetailsText(input: DetailsInput): string {
-  const { call, example } = callAndExample(input);
+  const { call, example, extra = [] } = callAndExample(input);
   const lines = [
     `# services.${input.service} in this sandbox: how to call it and what it may do. Written by devc-sbx on`,
     "# the user's computer from the user's rules, and rewritten when they change: read it again",
@@ -188,6 +214,7 @@ export function serviceDetailsText(input: DetailsInput): string {
     'example:',
     ...example.map((l) => `  ${l}`),
     '',
+    ...extra,
     'rules:',
     ...input.rules,
   ];

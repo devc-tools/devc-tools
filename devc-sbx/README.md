@@ -663,7 +663,9 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
   `historyMetadata`, `transition`, a key given twice, an encoded body, a body over 1 MiB, the
   `overrideScreenSecurity` and `overrideEditableFlag` flags, and `…/issue/archive` and
   `…/issue/unarchive` (`issue.archive`'s). The values aren't checked: any field your token may
-  edit, set with any operation, and Jira's history records it. For example, with
+  edit, set with any operation, and Jira's history records it. acli can't set custom fields, so
+  this is how they are set; the sandbox's `/etc/devc-sbx/services/jira.txt` also lists how to
+  find their ids and read them. For example, with
   `allow: ["issue.read", "issue.edit"]`:
 
   ```sh

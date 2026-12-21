@@ -1272,6 +1272,7 @@
           "name": "issue.edit",
           "applied": false,
           "description": "edit issues (summary, description, labels, any field) and assign them",
+          "note": "custom fields: REST PUT only (acli edit can't set them)",
           "rules": [
             {
               "kind": "rest",
