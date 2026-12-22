@@ -59,11 +59,11 @@ curl -sS -o /dev/null -D - \
 - A redirect: record the target's host and path shape here (never its query or any token), and
   revise the catalog rule with the user before setting `status: ready`.
 
-Answer: not run (see Outcome).
+Answer (2026-12-22, run by the user on one repo): `200`, no redirect. The rules are complete.
 
 ## Checklist
 
-- [~] User runs the jar check (Open question): a jar download stays on the repo's path
+- [x] User runs the jar check (Open question): a jar download stays on the repo's path
 - [x] Catalog rules can name a host; the logging rules name theirs
 - [x] Catalog params: `artifact`; a param is required only when a listed group uses it
 - [x] Group `artifacts.read` and its check
@@ -299,7 +299,8 @@ An existing sandbox gets the wrapper only on `devc-sbx build`; the README says s
 
 Built as designed. Go tests pass with `-race`; 368 CLI tests pass. Differences and notes:
 
-- **Not run:** the jar check, and everything needing a real login, a built image or Gradle. The
+- **The jar check** was run after the build: `200`, no redirect, on one repo.
+- **Not run:** everything needing a real login, a built image or Gradle. The
   wrapper is tested as the Dockerfile step writes it, against a fake `gcloud`. If jars redirect off
   the repo's path, the proxy refuses the redirected request and `artifacts.read` needs that path
   too. The cases are in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md) § Google Cloud.

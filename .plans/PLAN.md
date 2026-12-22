@@ -115,7 +115,7 @@ mount, and no string mount).
 
 ## Deferred checks
 
-Items marked `[~]` — done for now, still outstanding: 330 in 97 plans.
+Items marked `[~]` — done for now, still outstanding: 329 in 97 plans.
 Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newest
 5 plans are listed item by item; all are in [DEFERRED.md](DEFERRED.md).
 
@@ -123,7 +123,6 @@ Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newes
 
 How to run them: [devc-sbx-gcloud-artifacts](archived/devc-sbx-gcloud-artifacts.md#validation).
 
-- User runs the jar check (Open question): a jar download stays on the repo's path
 - Host check (the user runs it; also added to devc-sbx-host-tests.md), in a rebuilt sandbox,
 
 ### [devc-sbx-jira-rest](archived/devc-sbx-jira-rest.md) — 2026-12-22
