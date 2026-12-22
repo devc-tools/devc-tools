@@ -104,6 +104,9 @@ the host, reaching only the proxy.
   | `{ "header": "X-Api-Key" }`       | `X-Api-Key: <placeholder>`                        | `X-Api-Key: <token>`                    |
   | `{ "basic": "user@example.com" }` | `Authorization: Basic base64(user:<placeholder>)` | the same with the token as the password |
 
+  Jira's placeholder is also accepted as `Authorization: Bearer <placeholder>`, still forwarded
+  as Basic with the configured email, so an agent need not send the email.
+
   The placeholder anywhere else (another header, the query, another form) is refused (403). A
   token in the query string (`?api_key=`) is not offered: it lands in logs, and is later if a
   real service needs it.

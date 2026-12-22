@@ -79,7 +79,7 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if auth == authForeign {
 		// Only the placeholder is accepted on an entry's hosts, before anything else is judged.
 		refuseWith(http.StatusForbidden, "services."+c.Service+": only the sandbox's placeholder is accepted here, as "+
-			c.Auth.String()+"; it is in /run/devc-sbx/services/"+c.Service)
+			c.AuthForms()+"; it is in /run/devc-sbx/services/"+c.Service)
 		return
 	}
 	if bad := pathmatch.UnsafePath(r.URL); bad != "" {
@@ -87,7 +87,7 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if auth == authMangled {
-		refuseWith(http.StatusForbidden, "services."+c.Service+": its placeholder is swapped only as "+c.Auth.String()+
+		refuseWith(http.StatusForbidden, "services."+c.Service+": its placeholder is swapped only as "+c.AuthForms()+
 			"; this request carries it some other way")
 		return
 	}
@@ -172,7 +172,7 @@ func redact(s string, phs []string) string {
 
 // credAuthState classifies a request for an entry's placeholder: authPlaceholder when the
 // entry's auth header has one value, exactly the placeholder in its form (the Basic user part
-// compared exactly), and the placeholder appears nowhere else; authMangled when it appears in
+// compared exactly; for Jira also as a bearer, see AcceptsBearer), and the placeholder appears nowhere else; authMangled when it appears in
 // any other way (another header, another form, the query or the path); authForeign when the
 // entry's auth header holds a value that does not mention it (some other credential); else
 // authNone. Bodies are not looked at.
@@ -224,12 +224,22 @@ func credAuthState(r *http.Request, c *policy.Credential) authKind {
 		if user, pass, ok := decodeBasic(v); ok && user == c.Auth.User && pass == ph {
 			return authPlaceholder
 		}
+		if c.AcceptsBearer() && isBearer(v, ph) {
+			return authPlaceholder
+		}
 	default:
-		if scheme, cred, ok := strings.Cut(v, " "); ok && strings.EqualFold(scheme, "bearer") && strings.TrimSpace(cred) == ph {
+		if isBearer(v, ph) {
 			return authPlaceholder
 		}
 	}
 	return authMangled
+}
+
+// isBearer reports whether an Authorization value is exactly "Bearer <ph>" (the scheme
+// case-insensitively).
+func isBearer(v, ph string) bool {
+	scheme, cred, ok := strings.Cut(v, " ")
+	return ok && strings.EqualFold(scheme, "bearer") && strings.TrimSpace(cred) == ph
 }
 
 // credentialDial dials a credentials entry's host for the upstream request: the host's egress

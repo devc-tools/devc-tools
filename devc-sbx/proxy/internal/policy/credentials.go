@@ -128,6 +128,21 @@ type Credential struct {
 	allowed, public []pathmatch.Rule
 }
 
+// AcceptsBearer reports whether the placeholder is also accepted as "Authorization: Bearer
+// <placeholder>" though the entry's own form is Basic: for Jira, so that a client in the sandbox
+// need not send (or know) the account's email. The proxy forwards the entry's own form.
+func (c *Credential) AcceptsBearer() bool {
+	return c.Catalog == "jira" && c.Auth.Kind == AuthBasic
+}
+
+// AuthForms is the forms the placeholder is accepted in, for messages.
+func (c *Credential) AuthForms() string {
+	if c.AcceptsBearer() {
+		return Auth{Kind: AuthBearer}.String() + " (or Basic, with the account's email as the user)"
+	}
+	return c.Auth.String()
+}
+
 // Access is a credentials entry's verdict on one request.
 type Access int
 

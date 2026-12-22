@@ -6204,7 +6204,7 @@ Deno.test("up writes each service's details file from the running proxy's rules;
     assertStringIncludes(jira, '  site:  yourcompany.atlassian.net\n');
     assertStringIncludes(
       jira,
-      '  auth:  Authorization: Basic base64(you@example.com:<token>)\n',
+      '  auth:  Authorization: Bearer <token>\n',
     );
     assertStringIncludes(
       jira,

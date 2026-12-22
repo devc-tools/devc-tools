@@ -91,22 +91,20 @@ function callAndExample(
   switch (c.service) {
     case 'jira': {
       const cloud = param(c, 'cloudId') ?? '<cloud id>';
-      const email = typeof c.auth === 'object' && 'basic' in c.auth
-        ? c.auth.basic
-        : '<email>';
       const site = input.site ?? '<site>';
       return {
         call: [
           ['site', site],
           ['hosts', 'api.atlassian.com'],
           ['token', file],
-          ['auth', authForm(c.auth)],
+          // The proxy takes a bearer for Jira and sends Basic with the email itself.
+          ['auth', authForm('bearer')],
           ['base', `https://api.atlassian.com/ex/jira/${cloud}/rest/api/3`],
           ['cli', 'acli jira … (already logged in)'],
           ['not', `https://${site}/rest/… (never gets the token)`],
         ],
         example: [
-          `curl -u "${email}:$(cat ${file})" \\`,
+          `curl -H "Authorization: Bearer $(cat ${file})" \\`,
           `  https://api.atlassian.com/ex/jira/${cloud}/rest/api/3/myself`,
         ],
         extra: [

@@ -321,6 +321,8 @@ func TestCredentialSwap(t *testing.T) {
 		{"basic, issue.read search POST", cliJ + "issue/search/jql", jiraAuth, basic(jiraEmail + ":" + realJira), "", http.MethodPost, true},
 		{"basic, raw base64", myURL, map[string]string{"Authorization": "basic " + rawBasic(jiraEmail+":"+testJiraPH)},
 			basic(jiraEmail + ":" + realJira), "", http.MethodGet, true},
+		{"jira as a bearer: forwarded as basic", myURL, map[string]string{"Authorization": "Bearer " + testJiraPH},
+			basic(jiraEmail + ":" + realJira), "", http.MethodGet, true},
 		{"bearer", "https://sentry.io/api/0/projects/", map[string]string{"Authorization": "Bearer " + testSentryPH},
 			"Bearer " + realSentry, "", http.MethodGet, true},
 		{"bearer, lower-case scheme", "https://sentry.io/api/0", map[string]string{"Authorization": "bearer " + testSentryPH},
@@ -340,6 +342,18 @@ func TestCredentialSwap(t *testing.T) {
 		if !strings.Contains(logs, op+`,"method"`) || !strings.Contains(logs, `"reason":"credential injected"`) {
 			t.Errorf("no %s injection log line", op)
 		}
+	}
+}
+
+// TestCredentialBasicNoBearer: a Basic entry other than Jira's takes only its own form.
+func TestCredentialBasicNoBearer(t *testing.T) {
+	entry := credEntry("wiki", testWikiPH, "wiki.example.org", `{"basic":"bot"}`, `"rules":[{"methods":["GET"],"paths":["/**"]}]`)
+	h := newCredHarness(t, credPolicy(entry), allCreds())
+	n := h.count()
+	code, body := h.do("GET", "https://wiki.example.org/x", map[string]string{"Authorization": "Bearer " + testWikiPH})
+	want := `devc-sbx: services.wiki: its placeholder is swapped only as "Authorization: Basic base64(bot:<placeholder>)"`
+	if code != 403 || !strings.HasPrefix(serviceError(body), want) || h.count() != n {
+		t.Errorf("%d %q", code, body)
 	}
 }
 
@@ -376,7 +390,8 @@ func TestCredentialRefusals(t *testing.T) {
 
 		{"basic: wrong user", "GET", myURL, map[string]string{"Authorization": basic("other@example.com:" + testJiraPH)}, 403, "services.jira: its placeholder is swapped only as"},
 		{"basic: as the user part", "GET", myURL, map[string]string{"Authorization": basic(testJiraPH + ":x")}, 403, "services.jira: its placeholder"},
-		{"basic: as a bearer", "GET", myURL, map[string]string{"Authorization": "Bearer " + testJiraPH}, 403, "services.jira: its placeholder"},
+		{"jira bearer: suffix", "GET", myURL, map[string]string{"Authorization": "Bearer " + testJiraPH + "x"}, 403, "services.jira: its placeholder"},
+		{"jira bearer: no group", "POST", exJ + "rest/api/3/issue", map[string]string{"Authorization": "Bearer " + testJiraPH}, 403, "services.jira: POST /ex/jira/" + jiraCloud + "/rest/api/3/issue is not allowed"},
 		{"basic: in another header", "GET", myURL, with(jiraAuth, "X-Token", testJiraPH), 403, "services.jira: its placeholder"},
 		{"basic: in the query", "GET", myURL + "?t=" + testJiraPH, nil, 403, "services.jira: its placeholder"},
 		{"basic: two Authorization headers", "GET", myURL, nil, 0, ""},

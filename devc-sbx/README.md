@@ -302,7 +302,7 @@ read-only file per service, GitHub's as `github`), for tools that read a token f
   `api.github.com` and `uploads.github.com` included). A request whose credential header holds
   anything else (another token, the right user with another password, the stand-in in another
   form) is refused before anything else is judged:
-  `devc-sbx: services.jira: only the sandbox's placeholder is accepted here, as "Authorization: Basic base64(you@example.com:<placeholder>)"; it is in /run/devc-sbx/services/jira`.
+  `devc-sbx: services.jira: only the sandbox's placeholder is accepted here, as "Authorization: Bearer <placeholder>" (or Basic, with the account's email as the user); it is in /run/devc-sbx/services/jira`.
   The credential header is `Authorization`, or a custom service's own header. A request with
   no credential is still judged and forwarded, without one (git asks for credentials only after a
   401; anonymous reads stay possible).
@@ -646,6 +646,9 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
 `devc-sbx policy jira` lists these groups with their rules, the ones your config allows marked
 (see [Seeing the policy](#seeing-the-policy)).
 
+- **REST calls need no email**: send the stand-in as `Authorization: Bearer`, and the proxy
+  sends Jira the Basic login it needs, with the `email` from your config. acli's own form (Basic
+  with that email) works too; Basic with any other user is refused.
 - **`issue.read`** passes `GET`, `HEAD` and `OPTIONS` on both prefixes, the three `POST`s an
   acli search sends (`…/rest/api/3/jql/parse`, `…/issue/search/jql`,
   `…/issue/search/approximate-count`), and REST's reads sent as `POST`
@@ -669,7 +672,7 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
   `allow: ["issue.read", "issue.edit"]`:
 
   ```sh
-  curl -u "you@example.com:$(cat /run/devc-sbx/services/jira)" -X PUT \
+  curl -H "Authorization: Bearer $(cat /run/devc-sbx/services/jira)" -X PUT \
     -H 'Content-Type: application/json' -d '{"fields": {"customfield_10042": "x"}}' \
     "https://api.atlassian.com/ex/jira/<cloud id>/rest/api/3/issue/DEV-12"
   ```

@@ -192,7 +192,9 @@ The policy's `credentials` list holds one entry per service besides GitHub:
 - `hosts`: exact names, port 443; unique across entries, never GitHub's, never in `egress.deny`;
 - `auth`: `"bearer"` (`Authorization: Bearer`), `{"header": "<name>"}` (the token as that
   header's value; never `Authorization`, `Proxy-Authorization`, `Cookie`, `Host` or a hop-by-hop
-  header) or `{"basic": "<user>"}` (`Authorization: Basic base64(<user>:<token>)`);
+  header) or `{"basic": "<user>"}` (`Authorization: Basic base64(<user>:<token>)`).
+  With the `jira` catalog the placeholder is also accepted as `Authorization: Bearer`, and
+  forwarded as Basic;
 - what it may do: `rules` (`[{"methods": [...], "paths": [...]}]`), or `catalog` with `params`
   and `groups`, expanded by the proxy from the catalog built into it
   ([catalog/](catalog/), e.g. `jira.json`: `issue.read`, with `{cloudId}` filled from `params`;

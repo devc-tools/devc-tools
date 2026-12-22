@@ -38,8 +38,8 @@ func one(k, v string) map[string][]string { return map[string][]string{k: {v}} }
 // whether the credential was injected.
 func TestCredentialsPlaceholderOnly(t *testing.T) {
 	h := newCredHarness(t, credPolicy(jiraEntry, sentryEntry, registryEntry), allCreds())
-	jiraMsg := `devc-sbx: services.jira: only the sandbox's placeholder is accepted here, as "Authorization: Basic base64(` +
-		jiraEmail + `:<placeholder>)"; it is in /run/devc-sbx/services/jira`
+	jiraMsg := `devc-sbx: services.jira: only the sandbox's placeholder is accepted here, as "Authorization: Bearer <placeholder>" ` +
+		`(or Basic, with the account's email as the user); it is in /run/devc-sbx/services/jira`
 
 	// The placeholder: injected, and the response says so.
 	code, body, hdr := h.doHeader(http.MethodGet, myURL, one("Authorization", basic(jiraEmail+":"+testJiraPH)))
@@ -67,7 +67,7 @@ func TestCredentialsPlaceholderOnly(t *testing.T) {
 	for name, tc := range map[string]struct{ u, k, v, want string }{
 		"basic, right user, wrong token": {myURL, "Authorization", basic(jiraEmail + ":wrongSECRET"), jiraMsg},
 		"basic, other user":              {myURL, "Authorization", basic("other:wrongSECRET"), jiraMsg},
-		"bearer on a basic entry":        {myURL, "Authorization", "Bearer wrongSECRET", jiraMsg},
+		"bearer, wrong token":            {myURL, "Authorization", "Bearer wrongSECRET", jiraMsg},
 		"path in no group":               {atl + "/admin/x", "Authorization", basic(jiraEmail + ":wrongSECRET"), jiraMsg},
 		"bearer entry": {"https://sentry.io/api/0/x", "Authorization", "Bearer wrongSECRET",
 			`devc-sbx: services.sentry: only the sandbox's placeholder is accepted here, as "Authorization: Bearer <placeholder>"; it is in /run/devc-sbx/services/sentry`},
