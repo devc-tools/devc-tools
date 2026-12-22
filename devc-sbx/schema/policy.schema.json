@@ -304,7 +304,7 @@
           ]
         },
         "params": {
-          "description": "The catalog's params: name to value, or to a non-empty list of distinct values (a rule naming the param expands into one rule per value). A value never contains /, *, { or }.",
+          "description": "The catalog's params: name to value, or to a non-empty list of distinct values (a rule naming the param expands into one rule per value). A value never contains *, { or }, nor / unless the catalog starts a path with the param (gcloud's artifact: host/project/repo, by hand, its host one of hosts). A param may be left out when no listed group's rule names it.",
           "type": "object",
           "additionalProperties": {
             "oneOf": [
@@ -353,7 +353,7 @@
     },
     "paramValue": {
       "type": "string",
-      "pattern": "^[^/*{}]+$"
+      "pattern": "^[^*{}]+$"
     },
     "serviceHost": {
       "description": "An exact lower-case host name with at least one dot whose last label starts with a letter (no IP literal, port or wildcard).",

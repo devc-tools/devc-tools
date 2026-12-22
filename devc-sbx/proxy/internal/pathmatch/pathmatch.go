@@ -7,6 +7,10 @@
 // is literal and case-sensitive, a trailing "/" counting. Methods are upper-case names, or "*"
 // for any. Requests are matched on the decoded path, the query ignored, and only after
 // UnsafePath found nothing wrong with them.
+//
+// A built-in catalog's path may start with a host instead of "/" ("logging.googleapis.com/v2/…",
+// or a {param} whose value starts with one): it holds on that host only. ForHost picks a host's
+// rules; a path still carrying its host matches nothing.
 package pathmatch
 
 import (
@@ -59,13 +63,46 @@ func CheckRule(r Rule, params map[string]bool) error {
 	return nil
 }
 
-// CheckPath reports what is wrong with a path pattern: not starting "/", a "*" or "**" inside a
+// leadRe is a catalog path's leading host: a lower-case name with a dot.
+var leadRe = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?$`)
+
+// ForHost is the rules as they hold on host: paths starting "/" as they are, those starting with
+// host without it, the others left out (and a rule with no path left).
+func ForHost(rules []Rule, host string) []Rule {
+	out := make([]Rule, 0, len(rules))
+	for _, r := range rules {
+		paths := make([]string, 0, len(r.Paths))
+		for _, p := range r.Paths {
+			if strings.HasPrefix(p, "/") {
+				paths = append(paths, p)
+			} else if h, rest, ok := strings.Cut(p, "/"); ok && host != "" && h == host {
+				paths = append(paths, "/"+rest)
+			}
+		}
+		if len(paths) > 0 {
+			out = append(out, Rule{Methods: r.Methods, Paths: paths, Check: r.Check})
+		}
+	}
+	return out
+}
+
+// CheckPath reports what is wrong with a path pattern: not starting "/" (or, with params
+// non-nil, a host or a {name} and then "/"), a "*" or "**" inside a
 // segment, "**" not last, a ".", ".." or empty segment (a trailing "/" excepted), a backslash,
 // a control character or whitespace. With params non-nil, a {name} segment must name one of
 // them, and braces may appear nowhere else.
 func CheckPath(p string, params map[string]bool) error {
+	full := p
 	if !strings.HasPrefix(p, "/") {
-		return fmt.Errorf("path %q does not start with /", p)
+		lead, _, ok := strings.Cut(p, "/")
+		m := paramRe.FindStringSubmatch(lead)
+		if params == nil || !ok || m == nil && !leadRe.MatchString(lead) {
+			return fmt.Errorf("path %q does not start with /", p)
+		}
+		if m != nil && !params[m[1]] {
+			return fmt.Errorf("path %q: no param %q", p, m[1])
+		}
+		p = p[len(lead):]
 	}
 	for _, c := range p {
 		if c <= ' ' || c == 0x7f || c == '\\' || c == '?' || c == '#' {
@@ -78,23 +115,23 @@ func CheckPath(p string, params map[string]bool) error {
 		switch {
 		case s == "" && last:
 		case s == "":
-			return fmt.Errorf("path %q has an empty segment", p)
+			return fmt.Errorf("path %q has an empty segment", full)
 		case s == "." || s == "..":
-			return fmt.Errorf("path %q has a %s segment", p, s)
+			return fmt.Errorf("path %q has a %s segment", full, s)
 		case s == "**":
 			if !last {
-				return fmt.Errorf("path %q: ** is only allowed as the last segment", p)
+				return fmt.Errorf("path %q: ** is only allowed as the last segment", full)
 			}
 		case s == "*":
 		case strings.Contains(s, "*"):
-			return fmt.Errorf("path %q: * and ** stand for whole segments", p)
+			return fmt.Errorf("path %q: * and ** stand for whole segments", full)
 		case params != nil && strings.ContainsAny(s, "{}"):
 			m := paramRe.FindStringSubmatch(s)
 			if m == nil {
-				return fmt.Errorf("path %q: a {param} is a whole segment", p)
+				return fmt.Errorf("path %q: a {param} is a whole segment", full)
 			}
 			if !params[m[1]] {
-				return fmt.Errorf("path %q: no param %q", p, m[1])
+				return fmt.Errorf("path %q: no param %q", full, m[1])
 			}
 		}
 	}

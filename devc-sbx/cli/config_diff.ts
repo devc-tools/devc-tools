@@ -270,8 +270,9 @@ export function liveChanges(applied: Applied, config: SandboxConfig): string[] {
     if (!same(gcw.credential.source, gcn.credential.source)) {
       out.push('services.gcloud.credential.source');
     }
-    for (const f of ['projects', 'allow'] as const) {
-      if (!same(gcw[f], gcn[f])) out.push(`services.gcloud.${f}`);
+    for (const f of ['projects', 'artifacts', 'allow'] as const) {
+      // An older applied.json has no artifacts.
+      if (!same(gcw[f] ?? [], gcn[f])) out.push(`services.gcloud.${f}`);
     }
   }
   for (const [name, c] of Object.entries(config.services.custom)) {

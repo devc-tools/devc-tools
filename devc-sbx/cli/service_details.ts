@@ -5,6 +5,7 @@
 
 import type { PolicyCredential, ServiceAuth } from './services.ts';
 import { canonicalHeader } from './services.ts';
+import { GOOGLE_TOKEN_USER } from './gcloud.ts';
 import { SANDBOX_SERVICES_DIR } from './resources.ts';
 
 /** GitHub's intercepted hosts, in the order the details name them. */
@@ -154,22 +155,53 @@ function callAndExample(
     }
     case 'gcloud': {
       const projects = list(c, 'project');
-      const first = projects[0] ?? '<project>';
+      const artifacts = list(c, 'artifact');
+      const first = projects[0];
+      const maven = authForm({ basic: GOOGLE_TOKEN_USER });
       return {
         call: [
-          [
-            'projects',
-            `${projects.join(', ')} (the first is the default)`,
-          ],
+          ...(first === undefined ? [] : [
+            [
+              'projects',
+              `${projects.join(', ')} (the first is the default)`,
+            ] as [string, string],
+          ]),
+          ...(artifacts.length === 0 ? [] : [
+            [
+              'artifacts',
+              `${artifacts.join(', ')} (Maven repos, read only)`,
+            ] as [
+              string,
+              string,
+            ],
+          ]),
           ['hosts', hosts],
           ['token', `${file} (CLOUDSDK_AUTH_ACCESS_TOKEN_FILE)`],
-          ['auth', authForm(c.auth)],
-          ['base', 'https://logging.googleapis.com/v2'],
-          ['cli', `gcloud (project ${first})`],
+          [
+            'auth',
+            artifacts.length === 0
+              ? authForm(c.auth)
+              : `${authForm(c.auth)}; on Maven hosts ${maven}`,
+          ],
+          ...(first === undefined ? [] : [
+            ['base', 'https://logging.googleapis.com/v2'] as [string, string],
+          ]),
+          ['cli', first === undefined ? 'gcloud' : `gcloud (project ${first})`],
         ],
         example: [
-          `curl -H "Authorization: Bearer $(cat ${file})" \\`,
-          `  https://logging.googleapis.com/v2/projects/${first}/logs`,
+          ...(first === undefined ? [] : [
+            `curl -H "Authorization: Bearer $(cat ${file})" \\`,
+            `  https://logging.googleapis.com/v2/projects/${first}/logs`,
+          ]),
+          ...(artifacts.length === 0 ? [] : [
+            `curl -u "${GOOGLE_TOKEN_USER}:$(cat ${file})" \\`,
+            `  https://${
+              artifacts[0]
+            }/<group path>/<artifact>/maven-metadata.xml`,
+          ]),
+          ...(first === undefined && artifacts.length === 0
+            ? ['none: no projects or artifacts are listed']
+            : []),
         ],
       };
     }

@@ -51,6 +51,104 @@
         "method": "DELETE",
         "path": "/v2/projects/acme-web/logs/x",
         "want": "refuse"
+      },
+      {
+        "method": "GET",
+        "path": "/acme-web/libs-release/a.pom",
+        "want": "refuse"
+      }
+    ]
+  },
+  {
+    "name": "a Maven host: artifacts.read, the repo listed on it",
+    "host": "us-central1-maven.pkg.dev",
+    "credential": "service",
+    "service": "gcloud",
+    "egress": "allow",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/acme-web/libs-release/com/acme/lib/1.0/lib-1.0.jar",
+        "want": "check"
+      },
+      {
+        "method": "HEAD",
+        "path": "/acme-web/libs-release/com/acme/lib/1.0/lib-1.0.jar",
+        "want": "check"
+      },
+      {
+        "method": "PUT",
+        "path": "/acme-web/libs-release/com/acme/lib/1.0/lib-1.0.jar",
+        "want": "refuse"
+      },
+      {
+        "method": "POST",
+        "path": "/acme-web/libs-release/com/acme/lib/1.0/lib-1.0.jar",
+        "want": "refuse"
+      },
+      {
+        "method": "PATCH",
+        "path": "/acme-web/libs-release/com/acme/lib/1.0/lib-1.0.jar",
+        "want": "refuse"
+      },
+      {
+        "method": "DELETE",
+        "path": "/acme-web/libs-release/com/acme/lib/1.0/lib-1.0.jar",
+        "want": "refuse"
+      },
+      {
+        "method": "GET",
+        "path": "/acme-web/libs-release-2/a.pom",
+        "want": "refuse"
+      },
+      {
+        "method": "GET",
+        "path": "/acme-web/libs-snapshot/a.pom",
+        "want": "refuse"
+      },
+      {
+        "method": "GET",
+        "path": "/other-proj/libs-release/a.pom",
+        "want": "refuse"
+      },
+      {
+        "method": "GET",
+        "path": "/acme-web/libs-release/../libs-snapshot/a.pom",
+        "want": "refuse"
+      },
+      {
+        "method": "GET",
+        "path": "/acme-web/libs-release/..%2Flibs-snapshot/a.pom",
+        "want": "refuse"
+      },
+      {
+        "method": "GET",
+        "path": "/v2/projects/acme-web/logs",
+        "want": "refuse"
+      },
+      {
+        "method": "POST",
+        "path": "/v2/entries:list",
+        "want": "refuse"
+      }
+    ]
+  },
+  {
+    "name": "a second Maven host: only its own repo",
+    "host": "europe-maven.pkg.dev",
+    "credential": "service",
+    "service": "gcloud",
+    "egress": "allow",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/acme-web/libs-snapshot/a.pom",
+        "want": "check"
+      },
+      {
+        "method": "GET",
+        "path": "/acme-web/libs-release/com/acme/lib/1.0/lib-1.0.jar",
+        "want": "refuse"
       }
     ]
   },

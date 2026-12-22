@@ -13,12 +13,15 @@ import {
   CATALOGS,
   forbiddenAuthHeader,
   githubGroupProblem,
+  hostParams,
   type PolicyCredential,
+  requiredParams,
   ruleProblem,
   ruleText,
 } from './services.ts';
 import { validateSchema } from './schema.ts';
 import { SandboxError } from './errors.ts';
+import { GOOGLE_TOKEN_USER } from './gcloud.ts';
 
 export interface PolicyBranchRule {
   branch: string;
@@ -213,7 +216,8 @@ function githubGroupProblems(policy: unknown): string[] {
  * The credentials entries' rules the schema cannot state: services, placeholders and hosts
  * unique (no placeholder the GitHub one or inside another); no GitHub host; no host in
  * `egress.deny`; an allowed auth header; `mint` only on gcloud with bearer auth; the catalog, its
- * params (one value or a list of distinct ones) and groups known; rule paths well formed.
+ * params (one value or a list of distinct ones; those its groups need given) and groups known;
+ * rule paths well formed.
  */
 function credentialProblems(policy: unknown): string[] {
   const p = policy as {
@@ -283,7 +287,12 @@ function credentialProblems(policy: unknown): string[] {
           ? c.params
           : {}) as Record<string, unknown>;
         const want = cat.params ?? {};
-        for (const name of Object.keys(want)) {
+        const groups = (Array.isArray(c.groups) ? c.groups : [])
+          .filter((g): g is string =>
+            typeof g === 'string'
+          );
+        const withHost = hostParams(cat);
+        for (const name of requiredParams(cat, groups)) {
           if (!(name in params)) {
             out.push(`${at}.params: missing "${name}"`);
           }
@@ -299,17 +308,28 @@ function credentialProblems(policy: unknown): string[] {
             if (
               list.length === 0 ||
               list.some((x) =>
-                typeof x !== 'string' || !re.test(x)
+                typeof x !== 'string' || !re.test(x) ||
+                (x.includes('/') && !withHost.includes(name))
               )
             ) {
               out.push(`${at}.params.${name}: does not match ${want[name]}`);
             } else if (new Set(list).size !== list.length) {
               out.push(`${at}.params.${name}: lists a value twice`);
+            } else if (withHost.includes(name)) {
+              for (const x of list as string[]) {
+                if (
+                  !(Array.isArray(c.hosts) && c.hosts.includes(x.split('/')[0]))
+                ) {
+                  out.push(
+                    `${at}.params.${name}: "${x}" is not on one of the entry's hosts`,
+                  );
+                }
+              }
             }
           }
         }
-        for (const g of Array.isArray(c.groups) ? c.groups : []) {
-          if (typeof g === 'string' && !(g in cat.groups)) {
+        for (const g of groups) {
+          if (!(g in cat.groups)) {
             out.push(`${at}.groups: catalog ${c.catalog} has no group "${g}"`);
           }
         }
@@ -427,7 +447,11 @@ export function credentialEntries(
       'auth',
       c.mint === undefined
         ? authText(c.auth)
-        : `${authText(c.auth)} (minted from your Google login)`,
+        : `${authText(c.auth)}${
+          c.params?.artifact === undefined
+            ? ''
+            : `; on Maven hosts ${authText({ basic: GOOGLE_TOKEN_USER })}`
+        } (minted from your Google login)`,
     ],
   ];
   if (env.length > 0) out.push(['env', env.join(', ')]);
@@ -436,6 +460,13 @@ export function credentialEntries(
     out.push([
       'projects',
       Array.isArray(projects) ? projects.join(', ') : projects,
+    ]);
+  }
+  const artifacts = c.params?.artifact;
+  if (c.service === 'gcloud' && artifacts !== undefined) {
+    out.push([
+      'artifacts',
+      Array.isArray(artifacts) ? artifacts.join(', ') : artifacts,
     ]);
   }
   if (c.groups !== undefined) {

@@ -260,7 +260,7 @@ this order.
     name `github.com`, `api.github.com` or `uploads.github.com` (the repo rules govern those), or
     be `"*"`. Nor can it cover a configured service's hosts (`api.anthropic.com` with
     `services.claude`, `api.atlassian.com` and the site with `services.jira`,
-    `logging.googleapis.com` with `services.gcloud`, a custom service's `hosts`): the service's own rules govern those, and an allowlist need not list them.
+    `logging.googleapis.com` and the listed Maven repos' hosts with `services.gcloud`, a custom service's `hosts`): the service's own rules govern those, and an allowlist need not list them.
 - **`workspace`**: where the workspace is in the sandbox (`target`), the most repos and
   worktrees `up` freezes in a home's `mount/` (`maxRepos`, default 500), and, in a
   [sandbox home](#sandbox-homes)'s config only, its `mode` (`"host"` or `"volume"`, required
@@ -718,9 +718,10 @@ same operations.
 ### Google Cloud
 
 With `services.gcloud` set, the sandbox gets the Google Cloud CLI, `gcloud`, and the proxy holds
-your Google login: gcloud gets a stand-in token, and on `logging.googleapis.com` the proxy swaps
-it for a real access token, only on the requests the groups in `allow` name, for the projects in
-`projects`. With no group, nothing gets through.
+your Google login: gcloud gets a stand-in token, and on `logging.googleapis.com` (and the
+Artifact Registry hosts you list) the proxy swaps it for a real access token, only on the requests
+the groups in `allow` name, for the projects in `projects` and the Maven repos in `artifacts`.
+With no group, nothing gets through.
 
 1. Log in once on your computer (no service account, no key):
 
@@ -739,8 +740,11 @@ it for a real access token, only on the requests the groups in `allow` name, for
      "gcloud": {
        // optional; this is the default:
        // "credential": { "source": { "file": "~/.config/gcloud/application_default_credentials.json" } },
-       "projects": ["acme-web", "acme-web-prod"], // project IDs, not numbers; the first is the default
-       "allow": ["logging.read"] // the groups (see "Google Cloud groups"); none: no access
+       // for logging.read: project IDs, not numbers; the first is the CLI's default
+       "projects": ["acme-web", "acme-web-prod"],
+       // for artifacts.read: Maven repos, <location>-maven.pkg.dev/<project>/<repo>
+       "artifacts": ["us-central1-maven.pkg.dev/acme-web/libs-release"],
+       "allow": ["logging.read", "artifacts.read"] // see "Google Cloud groups"; none: no access
      }
    }
    ```
@@ -748,20 +752,24 @@ it for a real access token, only on the requests the groups in `allow` name, for
    The credential forms and their checks are those of
    [the GitHub credential](#the-github-credential), except that the value is the login's JSON
    (`"type": "authorized_user"`), not one word; a service-account key or any other kind is
-   refused. `egress.deny` may not cover `logging.googleapis.com`.
+   refused. `projects` and `artifacts` are each needed only by their group, and neither gives
+   access to the other's. `egress.deny` may not cover `logging.googleapis.com` or a listed repo's
+   host.
 
 3. `devc-sbx build` (or `up`, if it is not running). `up` checks the login once at Google's token
    endpoint (an expired one says to run the login again), installs the Google Cloud CLI in the
    image (from Google's apt repository: the image needs `apt-get`), and sets
    `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE` (the stand-in's file), `CLOUDSDK_CORE_PROJECT` (the first
-   project), `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE` and `CLOUDSDK_CORE_DISABLE_USAGE_REPORTING`. The
-   summary's `services:` line lists `gcloud (2 projects, logging.read)`, and `devc-sbx status`
+   project, if any), `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE` and `CLOUDSDK_CORE_DISABLE_USAGE_REPORTING`. The
+   summary's `services:` line lists `gcloud (2 projects, 1 artifact repo, logging.read,
+   artifacts.read)`, and `devc-sbx status`
    lists it under `services:` with the host, `Authorization: Bearer (minted from your Google
    login)`, the env names, the projects and its groups.
 
 Then, in the sandbox: `gcloud logging read 'severity>=ERROR' --limit 20`,
 `gcloud logging read 'resource.type="cloud_run_revision"' --project acme-web-prod --freshness 1h`,
-`gcloud logging logs list`.
+`gcloud logging logs list`. A Gradle build that uses Google's Artifact Registry plugin resolves
+from the listed repos with no change to the build.
 
 - **What may pass** is the groups in `allow`: see [Google Cloud groups](#google-cloud-groups).
 - **The proxy mints the tokens.** Access tokens last an hour; the proxy gets a new one from your
@@ -784,20 +792,27 @@ Then, in the sandbox: `gcloud logging read 'severity>=ERROR' --limit 20`,
 - **Other Google hosts are ordinary hosts.** `gcloud config list` also asks
   `cloudresourcemanager.googleapis.com` about the project; it gets no token (a 401, or the proxy's
   refusal under an allowlist) and `config list` still works.
-- **`up` on a running sandbox** reads the login again and applies `allow` and `projects` live. A
+- **`gcloud config config-helper`**, which build tools run to get a token, gives the stand-in and an
+  expiry in 2099. gcloud itself gives no expiry for a token read from a file, and the Artifact
+  Registry Gradle plugin fails without one, so the image has a small wrapper,
+  `/usr/local/bin/gcloud`, that fills it in; every other command goes straight to the real CLI. A
+  sandbox built before the wrapper existed needs `devc-sbx build`.
+- **`up` on a running sandbox** reads the login again and applies `allow`, `projects` and
+  `artifacts` live. A
   new first project (`CLOUDSDK_CORE_PROJECT`) and adding or removing `services.gcloud` take
   `devc-sbx build` (the CLI is part of the image); `up` lists them under `needs build:`.
 
 ### Google Cloud groups
 
-gcloud (and `curl` with the stand-in) gets only what a listed group allows on
-`logging.googleapis.com`, for the projects in `projects`. The groups are defined in
-[proxy/catalog/gcloud.json](proxy/catalog/gcloud.json), built into the proxy; the requests are
-those gcloud 596 was seen to send.
+gcloud, a build tool or `curl` with the stand-in gets only what a listed group allows, for the
+projects in `projects` and the repos in `artifacts`. The groups are defined in
+[proxy/catalog/gcloud.json](proxy/catalog/gcloud.json), built into the proxy; the logging
+requests are those gcloud 596 was seen to send.
 
-| Group          | gcloud commands                                                          |
-| -------------- | ------------------------------------------------------------------------ |
-| `logging.read` | `logging read` (any filter, order, freshness, view), `logging logs list` |
+| Group            | What it is for                                                                         |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `logging.read`   | `gcloud logging read` (any filter, order, freshness, view), `gcloud logging logs list` |
+| `artifacts.read` | Gradle and Maven builds resolving packages from the repos in `artifacts`               |
 
 `devc-sbx policy gcloud` lists the groups with their rules, the ones your config allows marked
 (see [Seeing the policy](#seeing-the-policy)).
@@ -811,6 +826,13 @@ those gcloud 596 was seen to send.
   snake_case key (`resource_names`), a query parameter other than `alt`, `prettyPrint`,
   `fields` and `$.xgafv`, a method override, an encoded body and a body over 1 MiB. The filter is
   not checked: `resourceNames` bounds what it can read.
+- **`artifacts.read`** passes `GET` and `HEAD` below `/<project>/<repo>/` on the listed repo's own
+  host, and nothing else: no publishing, no deleting, no repo you did not list. A request with a
+  body or a method-override header is refused. On these hosts the stand-in is accepted only as
+  Google's tools send it, HTTP Basic with the user `oauth2accesstoken`; on
+  `logging.googleapis.com` only as a bearer token. A virtual repo serves whatever its upstream
+  repos hold. Maven repos only: Artifact Registry's Docker, npm and Python hosts are ordinary
+  hosts, with no credential.
 - **Not included:** the logging setup (`logging sinks`, `buckets`, `views`, `metrics`,
   `settings`, `resource-descriptors`), saved and recent queries, every write and delete, and
   `gcloud beta logging tail` (it streams over gRPC, which the proxy cannot carry).

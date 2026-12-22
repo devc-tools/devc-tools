@@ -280,3 +280,27 @@ Deno.test('authForm: the proxy forms with <token>', () => {
     'Authorization: Basic base64(me@x.org:<token>)',
   );
 });
+
+Deno.test('gcloud details with Maven repos: the Basic form and an example; no logging rows without projects', () => {
+  const text = serviceDetailsText({
+    service: 'gcloud',
+    credential: entry('gcloud', {
+      hosts: ['logging.googleapis.com', 'us-central1-maven.pkg.dev'],
+      mint: 'google-authorized-user',
+      params: { artifact: ['us-central1-maven.pkg.dev/acme-web/libs-release'] },
+    }),
+    env: ['CLOUDSDK_AUTH_ACCESS_TOKEN_FILE'],
+    rules: [],
+    now: WHEN,
+  });
+  assertEquals(text.split('\n').slice(6, 19), [
+    '  artifacts: us-central1-maven.pkg.dev/acme-web/libs-release (Maven repos, read only)',
+    '  hosts:     logging.googleapis.com, us-central1-maven.pkg.dev',
+    '  token:     /run/devc-sbx/services/gcloud (CLOUDSDK_AUTH_ACCESS_TOKEN_FILE)',
+    '  auth:      Authorization: Bearer <token>; on Maven hosts Authorization: Basic base64(oauth2accesstoken:<token>)',
+    '  cli:       gcloud',
+    ...NOTE,
+    '  curl -u "oauth2accesstoken:$(cat /run/devc-sbx/services/gcloud)" \\',
+    '    https://us-central1-maven.pkg.dev/acme-web/libs-release/<group path>/<artifact>/maven-metadata.xml',
+  ]);
+});

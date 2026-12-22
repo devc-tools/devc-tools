@@ -166,3 +166,19 @@ func TestGcloudEntryLoad(t *testing.T) {
 		}
 	}
 }
+
+// TestGcloudArtifactsAlone: artifacts.read needs no project; a repo's host must be the entry's.
+func TestGcloudArtifactsAlone(t *testing.T) {
+	entry := strings.Replace(gcloudEntry(`["artifacts.read"]`, ""), `"project":["acme-web","acme-web-prod"]`,
+		`"artifact":["us-maven.pkg.dev/acme-web/libs"]`, 1)
+	load := func(e string) error {
+		_, err := Parse([]byte(`{"version":1,"placeholder":"` + ph + `","github":{"repos":{}},"credentials":[` + e + `]}`))
+		return err
+	}
+	if err := load(entry); err == nil || !strings.Contains(err.Error(), "not on one of the entry's hosts") {
+		t.Errorf("a repo on a host the entry lacks: %v", err)
+	}
+	if err := load(strings.Replace(entry, `"logging.googleapis.com"`, `"logging.googleapis.com","us-maven.pkg.dev"`, 1)); err != nil {
+		t.Errorf("artifacts.read alone: %v", err)
+	}
+}

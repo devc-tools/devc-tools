@@ -7,6 +7,7 @@ import {
 } from '@std/assert';
 import {
   checkGoogleLogin,
+  GCLOUD_WRAPPER,
   gcloudEntry,
   gcloudEnv,
   type GoogleLogin,
@@ -16,6 +17,7 @@ import {
 import { claudeEntry, generateClaudePlaceholder } from '../claude.ts';
 import { parseConfig, STARTER_CONFIG, validateConfig } from '../config.ts';
 import { SandboxError } from '../errors.ts';
+import { GCLOUD_STEP } from '../sandbox_config.ts';
 import {
   credentialEntries,
   generatePlaceholder,
@@ -37,6 +39,7 @@ const LOGIN = {
   type: 'authorized_user',
   universe_domain: 'googleapis.com',
 };
+const REPO = 'us-central1-maven.pkg.dev/acme-web/libs-release';
 const SERVICE = { projects: ['acme-web', 'acme-web-prod'] };
 
 function hostWith(v: string | undefined, home = '/h') {
@@ -56,6 +59,7 @@ Deno.test('services.gcloud: the ADC file by default, projects required and check
       },
     },
     projects: ['acme-web', 'acme-web-prod'],
+    artifacts: [],
     allow: [],
   });
   assertEquals(
@@ -71,11 +75,37 @@ Deno.test('services.gcloud: the ADC file by default, projects required and check
     {
       credential: { source: { env: 'K' } },
       projects: ['acme-web'],
+      artifacts: [],
       allow: ['logging.read'],
     },
   );
   const bad: Array<[unknown, string]> = [
-    [{}, 'config.jsonc: services.gcloud.projects: missing'],
+    [
+      { allow: ['logging.read'] },
+      'config.jsonc: services.gcloud.projects: missing; logging.read needs',
+    ],
+    [
+      { projects: ['acme-web'], allow: ['artifacts.read'] },
+      'config.jsonc: services.gcloud.artifacts: missing; artifacts.read needs',
+    ],
+    [{ artifacts: [] }, 'services.gcloud.artifacts: must list at least one'],
+    [
+      { artifacts: [REPO, REPO] },
+      'services.gcloud.artifacts: lists a repo twice',
+    ],
+    ...[
+      `https://${REPO}`,
+      `${REPO}/`,
+      `${REPO}/com`,
+      'us-central1-maven.pkg.dev/acme-web/*',
+      'us-central1-maven.pkg.dev/acme-web',
+      'us-central1-npm.pkg.dev/acme-web/libs',
+      'maven.example.com/acme-web/libs',
+      'us-central1-maven.pkg.dev/example.com:proj/libs',
+    ].map((a): [unknown, string] => [
+      { artifacts: [REPO, a] },
+      `services.gcloud.artifacts[1]: "${a}" is not an Artifact Registry Maven repo`,
+    ]),
     [{ projects: [] }, 'services.gcloud.projects: must list at least one'],
     [{ projects: 'acme-web' }, 'services.gcloud.projects:'],
     [
@@ -94,7 +124,7 @@ Deno.test('services.gcloud: the ADC file by default, projects required and check
     ],
     [
       { projects: ['acme-web'], allow: ['logging.write'] },
-      'services.gcloud.allow[0]: unknown group logging.write (groups: logging.read)',
+      'services.gcloud.allow[0]: unknown group logging.write (groups: artifacts.read, logging.read)',
     ],
     [
       { projects: ['acme-web'], allow: ['logging.read', 'logging.read'] },
@@ -171,6 +201,7 @@ Deno.test('services.gcloud in a home config: keys replace the global ones, lists
     assertEquals(config.services.gcloud, {
       credential: { source: { env: 'K' } },
       projects: ['acme-other'],
+      artifacts: [],
       allow: ['logging.read'],
     });
     assert(dir !== '');
@@ -446,6 +477,141 @@ Deno.test('the starter config commented gcloud block validates when uncommented'
       },
     },
     projects: ['my-project'],
+    artifacts: [],
     allow: ['logging.read'],
+  });
+});
+
+Deno.test('services.gcloud.artifacts: alone, its hosts, entry and env; a home list replaces it whole', async () => {
+  const other = 'europe-maven.pkg.dev/acme-other/libs';
+  const config = validateConfig({
+    services: {
+      gcloud: {
+        artifacts: [REPO, other, REPO.replace('release', 'snapshot')],
+        allow: ['artifacts.read'],
+      },
+    },
+  });
+  const svc = config.services.gcloud!;
+  assertEquals(svc.projects, []);
+  const entry = gcloudEntry(generatePlaceholder(), svc);
+  assertEquals(entry.hosts, [
+    'logging.googleapis.com',
+    'europe-maven.pkg.dev',
+    'us-central1-maven.pkg.dev',
+  ]);
+  assertEquals(entry.params, { artifact: svc.artifacts });
+  const gh = generatePlaceholder();
+  assertEquals(policyProblems(resolvePolicy(config, gh, [entry])), []);
+  assertEquals('CLOUDSDK_CORE_PROJECT' in gcloudEnv(svc), false);
+  assertEquals(credentialEntries(entry, []), [
+    ['hosts', entry.hosts.join(', ')],
+    [
+      'auth',
+      'Authorization: Bearer; on Maven hosts Authorization: Basic (user oauth2accesstoken) (minted from your Google login)',
+    ],
+    ['artifacts', svc.artifacts.join(', ')],
+    ['allow', 'artifacts.read'],
+  ]);
+  const problems = (e: Record<string, unknown>) =>
+    policyProblems({ ...resolvePolicy(config, gh), credentials: [e] }).join(
+      '\n',
+    );
+  assertStringIncludes(
+    problems({ ...entry, hosts: ['logging.googleapis.com'] }),
+    "is not on one of the entry's hosts",
+  );
+  assertStringIncludes(
+    problems({ ...entry, params: {} }),
+    'params: missing "artifact"',
+  );
+
+  const { mergeConfigRaw } = await import('../config.ts');
+  const merged = mergeConfigRaw(
+    { services: { gcloud: { ...SERVICE, artifacts: [REPO] } } },
+    { services: { gcloud: { artifacts: [other] } } },
+  );
+  assertEquals(validateConfig(merged).services.gcloud!.artifacts, [other]);
+});
+
+Deno.test('services.gcloud.artifacts: a listed host is never a custom service or egress.deny', () => {
+  const gcloud = { artifacts: [REPO], allow: ['artifacts.read'] };
+  const claim = assertThrows(
+    () =>
+      validateConfig({
+        services: {
+          gcloud,
+          pkgs: {
+            credential: { source: { env: 'K' }, target: {} },
+            hosts: ['us-central1-maven.pkg.dev'],
+          },
+        },
+      }),
+    SandboxError,
+  );
+  assertStringIncludes(
+    claim.message,
+    'services.pkgs.hosts[0]: us-central1-maven.pkg.dev belongs to services.gcloud',
+  );
+  const deny = assertThrows(
+    () =>
+      validateConfig({
+        egress: { deny: ['*.pkg.dev'] },
+        services: { gcloud },
+      }),
+    SandboxError,
+  );
+  assertStringIncludes(deny.message, 'covers us-central1-maven.pkg.dev');
+});
+
+Deno.test("the gcloud wrapper: only config-helper's null expiry changes; arguments, stderr and exit codes are kept", async () => {
+  await withTemp(async (dir) => {
+    const run = async (body: string, ...args: string[]) => {
+      await Deno.writeTextFile(`${dir}/real`, `#!/bin/sh\n${body}\n`);
+      await Deno.chmod(`${dir}/real`, 0o755);
+      // The image step's own printf writes it, so its quoting is tested too.
+      const print = /printf '%s\\n' [\s\S]*?(?= > \/usr\/local\/bin\/gcloud)/
+        .exec(GCLOUD_STEP)![0];
+      const made = await new Deno.Command('sh', { args: ['-c', print] })
+        .output();
+      const text = new TextDecoder().decode(made.stdout);
+      assertEquals(text, GCLOUD_WRAPPER);
+      await Deno.writeTextFile(
+        `${dir}/gcloud`,
+        text.replaceAll('/usr/bin/gcloud', `${dir}/real`),
+      );
+      const o = await new Deno.Command('sh', {
+        args: [`${dir}/gcloud`, ...args],
+      }).output();
+      const d = new TextDecoder();
+      return [o.code, d.decode(o.stdout), d.decode(o.stderr)];
+    };
+    const json = (expiry: string) =>
+      `{\n  "credential": {\n    "access_token": "DEVCSBX_x",\n    "id_token": null,\n    "token_expiry": ${expiry}\n  }\n}\n`;
+    const helper = ['config', 'config-helper', '--format=json(credential)'];
+    const say = (s: string) => `cat <<'E'\n${s}E`;
+    assertEquals(await run(say(json('null')), ...helper), [
+      0,
+      json('"2099-12-31T23:59:59Z"'),
+      '',
+    ]);
+    const real = json('"2026-12-22T10:00:00Z"');
+    assertEquals(await run(say(real), ...helper), [0, real, '']);
+    assertEquals(await run('echo out; echo no >&2; exit 3', ...helper), [
+      3,
+      'out\n',
+      'no\n',
+    ]);
+    // Any other command passes through, untouched.
+    assertEquals(
+      await run(
+        `printf '[%s]' "$@"; echo '"token_expiry": null'; exit 4`,
+        'logging',
+        'read',
+        'a b',
+        '',
+      ),
+      [4, '[logging][read][a b][]"token_expiry": null\n', ''],
+    );
   });
 });

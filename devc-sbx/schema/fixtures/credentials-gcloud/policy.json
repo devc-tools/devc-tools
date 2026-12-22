@@ -17,7 +17,9 @@
       "service": "gcloud",
       "placeholder": "DEVCSBX_Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7Gc7x",
       "hosts": [
-        "logging.googleapis.com"
+        "logging.googleapis.com",
+        "europe-maven.pkg.dev",
+        "us-central1-maven.pkg.dev"
       ],
       "auth": "bearer",
       "mint": "google-authorized-user",
@@ -26,10 +28,15 @@
         "project": [
           "acme-web",
           "acme-web-prod"
+        ],
+        "artifact": [
+          "us-central1-maven.pkg.dev/acme-web/libs-release",
+          "europe-maven.pkg.dev/acme-web/libs-snapshot"
         ]
       },
       "groups": [
-        "logging.read"
+        "logging.read",
+        "artifacts.read"
       ]
     }
   ]

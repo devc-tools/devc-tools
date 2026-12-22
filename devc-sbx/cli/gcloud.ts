@@ -13,7 +13,7 @@
 
 import type { CredentialHost, CredentialSource } from './credential.ts';
 import { readCredential } from './credential.ts';
-import { GCLOUD_HOSTS, type GcloudService } from './config.ts';
+import { gcloudHosts, type GcloudService } from './config.ts';
 import type { PolicyCredential } from './services.ts';
 import { EXIT, SandboxError } from './errors.ts';
 import { SANDBOX_SERVICES_DIR } from './resources.ts';
@@ -147,7 +147,8 @@ export async function checkGoogleLogin(
 
 /**
  * The gcloud `credentials` entry: bearer auth with a minted token, the `gcloud` catalog's groups
- * `allow` names, the projects as the catalog's list param.
+ * `allow` names, the projects and the Maven repos as the catalog's list params (one the config does
+ * not give is left out).
  */
 export function gcloudEntry(
   placeholder: string,
@@ -156,24 +157,53 @@ export function gcloudEntry(
   return {
     service: 'gcloud',
     placeholder,
-    hosts: [...GCLOUD_HOSTS],
+    hosts: gcloudHosts(service),
     auth: 'bearer',
     mint: 'google-authorized-user',
     catalog: 'gcloud',
-    params: { project: [...service.projects] },
+    params: {
+      ...(service.projects.length === 0
+        ? {}
+        : { project: [...service.projects] }),
+      ...(service.artifacts.length === 0
+        ? {}
+        : { artifact: [...service.artifacts] }),
+    },
     groups: [...service.allow],
   };
 }
 
+/** The Basic user Google's Maven hosts take an access token under (Google's name for it). */
+export const GOOGLE_TOKEN_USER = 'oauth2accesstoken';
+
 /**
- * The env the Google Cloud CLI runs with in the sandbox: the stand-in's file, the first project as
- * the default, the system CA bundle (which holds the proxy's CA), no usage reports. No value is a
+ * `/usr/local/bin/gcloud`, ahead of the real one: `config config-helper`, which build tools ask
+ * for a token (the Artifact Registry Gradle plugin among them), answers `"token_expiry": null`
+ * for a token read from a file, and that plugin fails on it. This gives a date. It is far off
+ * because the stand-in does not expire, and fixed because Gradle keys its configuration cache on
+ * the output.
+ */
+export const GCLOUD_WRAPPER = `#!/bin/sh
+# Written by devc-sbx: gives "gcloud config config-helper" the expiry build tools need.
+if [ "\${1-}" = config ] && [ "\${2-}" = config-helper ]; then
+  out=$(/usr/bin/gcloud "$@") || { s=$?; [ -z "$out" ] || printf "%s\\n" "$out"; exit "$s"; }
+  printf "%s\\n" "$out" | sed "s/\\"token_expiry\\": *null/\\"token_expiry\\": \\"2099-12-31T23:59:59Z\\"/"
+  exit
+fi
+exec /usr/bin/gcloud "$@"
+`;
+
+/**
+ * The env the Google Cloud CLI runs with in the sandbox: the stand-in's file, the first project (if
+ * any) as the default, the system CA bundle (which holds the proxy's CA), no usage reports. No value is a
  * secret.
  */
 export function gcloudEnv(service: GcloudService): Record<string, string> {
   return {
     CLOUDSDK_AUTH_ACCESS_TOKEN_FILE: `${SANDBOX_SERVICES_DIR}/gcloud`,
-    CLOUDSDK_CORE_PROJECT: service.projects[0],
+    ...(service.projects.length === 0
+      ? {}
+      : { CLOUDSDK_CORE_PROJECT: service.projects[0] }),
     CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE: SYSTEM_CA_BUNDLE,
     CLOUDSDK_CORE_DISABLE_USAGE_REPORTING: 'true',
   };

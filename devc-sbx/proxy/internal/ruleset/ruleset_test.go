@@ -254,7 +254,7 @@ func TestGcloudListParam(t *testing.T) {
 	if !reflect.DeepEqual(g.Params["project"], []string{"acme-web", "acme-web-prod"}) {
 		t.Errorf("project %v", g.Params["project"])
 	}
-	if got := groupNames(g.Groups, true); !reflect.DeepEqual(got, []string{"logging.read"}) {
+	if got := groupNames(g.Groups, true); !reflect.DeepEqual(got, []string{"logging.read", "artifacts.read"}) {
 		t.Fatalf("gcloud applied %v", got)
 	}
 	var got []string
@@ -262,11 +262,15 @@ func TestGcloudListParam(t *testing.T) {
 		got = append(got, strings.Join(r.Methods, ",")+" "+r.Path+" "+r.Condition)
 	}
 	want := []string{
-		"GET /v2/projects/acme-web/logs ",
-		"GET /v2/projects/acme-web-prod/logs ",
-		"POST /v2/entries:list " + catalog.Checks[catalog.CheckGcloudLoggingEntriesList],
+		"GET logging.googleapis.com/v2/projects/acme-web/logs ",
+		"GET logging.googleapis.com/v2/projects/acme-web-prod/logs ",
+		"POST logging.googleapis.com/v2/entries:list " + catalog.Checks[catalog.CheckGcloudLoggingEntriesList],
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("logging.read rules %q, want %q", got, want)
+	}
+	r := g.Groups[1].Rules[0]
+	if r.Path != "us-central1-maven.pkg.dev/acme-web/libs-release/**" || r.Condition != catalog.Checks[catalog.CheckGcloudArtifactsRead] {
+		t.Errorf("artifacts.read rule %+v", r)
 	}
 }

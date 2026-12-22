@@ -493,7 +493,7 @@ func TestGcloudListParam(t *testing.T) {
 		t.Fatal("no gcloud catalog")
 	}
 	vals := map[string][]string{"project": {"acme-web", "acme-web-prod"}}
-	if err := c.CheckParamLists(vals); err != nil {
+	if err := c.CheckParamLists([]string{"logging.read"}, vals); err != nil {
 		t.Fatal(err)
 	}
 	rules, err := c.ExpandLists([]string{"logging.read"}, vals)
@@ -507,9 +507,9 @@ func TestGcloudListParam(t *testing.T) {
 		}
 	}
 	want := []string{
-		"GET /v2/projects/acme-web/logs ",
-		"GET /v2/projects/acme-web-prod/logs ",
-		"POST /v2/entries:list " + CheckGcloudLoggingEntriesList,
+		"GET logging.googleapis.com/v2/projects/acme-web/logs ",
+		"GET logging.googleapis.com/v2/projects/acme-web-prod/logs ",
+		"POST logging.googleapis.com/v2/entries:list " + CheckGcloudLoggingEntriesList,
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("logging.read %q, want %q", got, want)
@@ -518,12 +518,48 @@ func TestGcloudListParam(t *testing.T) {
 		"number": {"123456789"}, "upper case": {"Acme-web"}, "too short": {"acme"},
 		"twice": {"acme-web", "acme-web"}, "empty list": {}, "slash": {"acme-web/x"},
 	} {
-		if err := c.CheckParamLists(map[string][]string{"project": bad}); err == nil {
+		if err := c.CheckParamLists([]string{"logging.read"}, map[string][]string{"project": bad}); err == nil {
 			t.Errorf("%s: %q accepted", name, bad)
 		}
 	}
-	if err := c.CheckParamLists(map[string][]string{}); err == nil {
+	if err := c.CheckParamLists([]string{"logging.read"}, map[string][]string{}); err == nil {
 		t.Error("missing project accepted")
+	}
+}
+
+// gcloud's artifact values hold a host, project and repo, so only they may hold a "/"; each
+// param is required only by a group whose rules name it.
+func TestGcloudArtifactParam(t *testing.T) {
+	c := Get("gcloud")
+	const repo = "us-central1-maven.pkg.dev/acme-web/libs-release"
+	for _, tc := range []struct {
+		groups []string
+		values map[string][]string
+		ok     bool
+	}{
+		{[]string{"artifacts.read"}, map[string][]string{"artifact": {repo}}, true},
+		{[]string{"artifacts.read"}, map[string][]string{"project": {"acme-web"}}, false},
+		{[]string{"logging.read"}, map[string][]string{"artifact": {repo}}, false},
+		{nil, map[string][]string{}, true},
+		{nil, map[string][]string{"artifact": {"us-maven.pkg.dev/acme-web/libs"}}, true},
+		{nil, map[string][]string{"artifact": {"https://" + repo}}, false},
+		{nil, map[string][]string{"artifact": {repo + "/"}}, false},
+		{nil, map[string][]string{"artifact": {repo + "/com"}}, false},
+		{nil, map[string][]string{"artifact": {"us-central1-maven.pkg.dev/acme-web/*"}}, false},
+		{nil, map[string][]string{"artifact": {"us-central1-maven.pkg.dev/acme-web/.."}}, false},
+		{nil, map[string][]string{"artifact": {"us-central1-npm.pkg.dev/acme-web/libs"}}, false},
+		{nil, map[string][]string{"artifact": {"us-central1-maven.pkg.dev.evil.example/acme-web/libs"}}, false},
+	} {
+		if err := c.CheckParamLists(tc.groups, tc.values); (err == nil) != tc.ok {
+			t.Errorf("%v %v: %v, want ok %v", tc.groups, tc.values, err, tc.ok)
+		}
+	}
+	rules, err := c.ExpandLists([]string{"artifacts.read"}, map[string][]string{"artifact": {repo}})
+	if err != nil || len(rules) != 1 || strings.Join(rules[0].Paths, " ") != repo+"/**" {
+		t.Errorf("artifacts.read %v %v", rules, err)
+	}
+	if err := Get("jira").CheckParamLists([]string{"issue.read"}, map[string][]string{"cloudId": {"a/b"}}); err == nil {
+		t.Error("a slash in cloudId accepted")
 	}
 }
 

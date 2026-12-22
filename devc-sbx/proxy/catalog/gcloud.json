@@ -1,19 +1,31 @@
 {
   "params": {
-    "project": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+    "project": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$",
+    "artifact": "^[a-z0-9]+(?:-[a-z0-9]+)*-maven\\.pkg\\.dev/[a-z][a-z0-9-]{4,28}[a-z0-9]/[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$"
   },
   "public": [],
   "groups": {
     "logging.read": [
-      { "methods": ["GET"], "paths": ["/v2/projects/{project}/logs"] },
+      {
+        "methods": ["GET"],
+        "paths": ["logging.googleapis.com/v2/projects/{project}/logs"]
+      },
       {
         "methods": ["POST"],
-        "paths": ["/v2/entries:list"],
+        "paths": ["logging.googleapis.com/v2/entries:list"],
         "check": "gcloud-logging-entries-list"
+      }
+    ],
+    "artifacts.read": [
+      {
+        "methods": ["GET", "HEAD"],
+        "paths": ["{artifact}/{path}"],
+        "check": "gcloud-artifacts-read"
       }
     ]
   },
   "descriptions": {
-    "logging.read": "read the listed projects' log entries and log names (logging read)"
+    "logging.read": "read the listed projects' log entries and log names (logging read)",
+    "artifacts.read": "read packages from the listed Maven repositories"
   }
 }

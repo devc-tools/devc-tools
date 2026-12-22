@@ -262,7 +262,7 @@ func runCredentialFixture(t *testing.T, dir string) {
 			continue
 		}
 		for _, r := range c.Requests {
-			u, err := url.Parse(r.Path)
+			u, err := url.Parse("https://" + c.Host + r.Path)
 			if err != nil {
 				t.Fatal(err)
 			}

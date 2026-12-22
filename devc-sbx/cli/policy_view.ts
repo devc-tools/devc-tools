@@ -191,6 +191,11 @@ const INDENT_RULE = '      ';
 
 /** A param's value written back as `{name}` in paths, so a long id does not fill every line. */
 function unfill(path: string, params: RulesetService['params']): string {
+  // A listed Maven repo (gcloud's artifact) is shown whole: its project is not {project}'s.
+  const whole = Object.values(params ?? {}).flat().some((v) =>
+    typeof v === 'string' && v.includes('/') && path.startsWith(`${v}/`)
+  );
+  if (whole) return path;
   let out = path;
   for (const [name, v] of Object.entries(params ?? {})) {
     if (typeof v === 'string') out = out.split(`/${v}/`).join(`/{${name}}/`);
@@ -442,7 +447,7 @@ const NOT_CONFIGURED_HINT: Record<string, string> = {
   jira:
     'Add "services.jira" to config.jsonc (site, email, credential, allow); see the README\'s "Jira".',
   gcloud:
-    'Add "services.gcloud" to config.jsonc (projects, allow) after "gcloud auth application-default login"; see the README\'s "Google Cloud".',
+    'Add "services.gcloud" to config.jsonc (projects or artifacts, allow) after "gcloud auth application-default login"; see the README\'s "Google Cloud".',
   claude:
     'Add "services.claude" to config.jsonc to hold your Claude token in the proxy; see the README\'s "Claude without a login".',
 };

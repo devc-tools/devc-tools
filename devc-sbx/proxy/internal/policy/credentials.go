@@ -135,12 +135,27 @@ func (c *Credential) AcceptsBearer() bool {
 	return c.Catalog == "jira" && c.Auth.Kind == AuthBasic
 }
 
-// AuthForms is the forms the placeholder is accepted in, for messages.
-func (c *Credential) AuthForms() string {
+// mavenHostSuffix ends every Artifact Registry Maven host (<location>-maven.pkg.dev).
+const mavenHostSuffix = "-maven.pkg.dev"
+
+// googleTokenUser is the Basic user Google's package hosts take an access token under.
+const googleTokenUser = "oauth2accesstoken"
+
+// AuthFor is the form the credential travels in on host: the entry's own, but on gcloud's Maven
+// hosts Basic, which is what build tools' Artifact Registry plugins send.
+func (c *Credential) AuthFor(host string) Auth {
+	if c.Catalog == "gcloud" && strings.HasSuffix(host, mavenHostSuffix) {
+		return Auth{Kind: AuthBasic, User: googleTokenUser}
+	}
+	return c.Auth
+}
+
+// AuthForms is the forms the placeholder is accepted in on host, for messages.
+func (c *Credential) AuthForms(host string) string {
 	if c.AcceptsBearer() {
 		return Auth{Kind: AuthBearer}.String() + " (or Basic, with the account's email as the user)"
 	}
-	return c.Auth.String()
+	return c.AuthFor(host).String()
 }
 
 // Access is a credentials entry's verdict on one request.
@@ -159,19 +174,21 @@ const (
 	AccessCheck
 )
 
-// Decide judges a request on one of the entry's hosts: the unsafe-path refusal first, then the
+// Decide judges a request on one of the entry's hosts (u names it: some catalog rules hold on
+// one host only): the unsafe-path refusal first, then the
 // groups and rules (those without a check, then those with one), then the catalog's public
 // rules. The reason (without ReasonPrefix) is set for AccessRefuse.
 func (c *Credential) Decide(method string, u *url.URL) (Access, string) {
 	if bad := pathmatch.UnsafePath(u); bad != "" {
 		return AccessRefuse, "services." + c.Service + ": a path with " + bad + " is refused"
 	}
+	allowed := pathmatch.ForHost(c.allowed, u.Hostname())
 	switch {
-	case pathmatch.Match(c.allowed, method, u.Path):
+	case pathmatch.Match(allowed, method, u.Path):
 		return AccessAllow, ""
-	case len(pathmatch.MatchedChecks(c.allowed, method, u.Path)) > 0:
+	case len(pathmatch.MatchedChecks(allowed, method, u.Path)) > 0:
 		return AccessCheck, ""
-	case pathmatch.Match(c.public, method, u.Path):
+	case pathmatch.Match(pathmatch.ForHost(c.public, u.Hostname()), method, u.Path):
 		return AccessPublic, ""
 	}
 	return AccessRefuse, "services." + c.Service + ": " + method + " " + u.Path + " is not allowed"
@@ -354,7 +371,7 @@ func (p *Policy) validateCredentials() error {
 				c.Params = map[string]ParamValue{}
 			}
 			missing := false
-			for name := range cat.Params {
+			for _, name := range cat.RequiredParams(c.Groups) {
 				if _, ok := c.Params[name]; !ok {
 					missing = true
 				}
@@ -363,8 +380,15 @@ func (p *Policy) validateCredentials() error {
 				if err := cat.CheckParamListValues(c.ParamLists()); err != nil {
 					return fmt.Errorf("%s.params: %w", at, err)
 				}
-			} else if err := cat.CheckParamLists(c.ParamLists()); err != nil {
+			} else if err := cat.CheckParamLists(c.Groups, c.ParamLists()); err != nil {
 				return fmt.Errorf("%s.params: %w", at, err)
+			}
+			for name, vs := range c.Params {
+				for _, v := range vs {
+					if h, _, _ := strings.Cut(v, "/"); cat.HostParams[name] && !c.HasHost(h) {
+						return fmt.Errorf("%s.params: param %q: %q is not on one of the entry's hosts", at, name, v)
+					}
+				}
 			}
 			seen := map[string]bool{}
 			for _, g := range c.Groups {

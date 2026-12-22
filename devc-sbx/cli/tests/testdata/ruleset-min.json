@@ -1085,6 +1085,9 @@
       "name": "gcloud",
       "configured": false,
       "params": {
+        "artifact": {
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*-maven\\.pkg\\.dev/[a-z][a-z0-9-]{4,28}[a-z0-9]/[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+        },
         "project": {
           "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
         }
@@ -1100,15 +1103,32 @@
               "methods": [
                 "GET"
               ],
-              "path": "/v2/projects/{project}/logs"
+              "path": "logging.googleapis.com/v2/projects/{project}/logs"
             },
             {
               "kind": "rest",
               "methods": [
                 "POST"
               ],
-              "path": "/v2/entries:list",
+              "path": "logging.googleapis.com/v2/entries:list",
               "condition": "only the listed projects; no organizations, folders or billing accounts"
+            }
+          ]
+        },
+        {
+          "name": "artifacts.read",
+          "applied": false,
+          "description": "read packages from the listed Maven repositories",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET",
+                "HEAD"
+              ],
+              "path": "{artifact}/**",
+              "wildcard": true,
+              "condition": "the listed repositories only; no publishing"
             }
           ]
         }

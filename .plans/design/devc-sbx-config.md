@@ -305,17 +305,19 @@ access tokens from the user's login.
   `"type": "authorized_user"` with non-empty `client_id`, `client_secret` and `refresh_token`;
   any other kind is exit 3, never echoed. Only those four keys reach the proxy. `up` checks the
   login once at Google's token endpoint (`invalid_grant`: exit 1, log in again).
-- `projects`: required, non-empty, distinct project IDs (`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`; a
-  project number or a domain-scoped ID is exit 2). The first is `CLOUDSDK_CORE_PROJECT`.
-- `allow`: groups from `proxy/catalog/gcloud.json`; default none. Today only `logging.read`
-  (`gcloud logging read`, `gcloud logging logs list`, for the listed projects). An unknown group
-  is exit 2.
-- Its host, `logging.googleapis.com`, cannot be covered by `egress.deny` or claimed by a custom
+- `projects`: required by `logging.read`; non-empty, distinct project IDs (`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`; a
+  project number or a domain-scoped ID is exit 2). The first is `CLOUDSDK_CORE_PROJECT` (none: not set).
+- `artifacts`: required by `artifacts.read`; non-empty, distinct Artifact Registry Maven repos,
+  `<location>-maven.pkg.dev/<project>/<repo>` (no scheme, no final `/`, no wildcard).
+- `allow`: groups from `proxy/catalog/gcloud.json`; default none. `logging.read`
+  (`gcloud logging read`, `gcloud logging logs list`, for the listed projects) and
+  `artifacts.read` (`GET` and `HEAD` in the listed repos). An unknown group is exit 2.
+- Its hosts, `logging.googleapis.com` and each listed repo's, cannot be covered by `egress.deny` or claimed by a custom
   service.
-- In a home's config, its keys replace the global ones key by key; `projects` and `allow` replace
-  whole.
-- `up` on a running sandbox re-reads and re-checks the login and applies `allow` and `projects`
-  live; adding or removing the block, or a new first project, takes `devc-sbx build`.
+- In a home's config, its keys replace the global ones key by key; `projects`, `artifacts` and
+  `allow` replace whole.
+- `up` on a running sandbox re-reads and re-checks the login and applies `allow`, `projects`
+  and `artifacts` live; adding or removing the block, or a new first project, takes `devc-sbx build`.
 
 ### Custom services
 

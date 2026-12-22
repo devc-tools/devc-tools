@@ -202,6 +202,16 @@ func credentialService(c *policy.Credential) *Service {
 	if c.Catalog != "" {
 		cat := catalog.Get(c.Catalog)
 		s.Params = paramPatterns(cat, c.ParamLists())
+		needed := map[string]bool{}
+		for _, p := range cat.RequiredParams(c.Groups) {
+			needed[p] = true
+		}
+		for p := range s.Params {
+			// Left out because no group of the entry needs it, not because it is still to come.
+			if _, given := c.Params[p]; !given && !needed[p] {
+				delete(s.Params, p)
+			}
+		}
 		applied := map[string]bool{}
 		for _, g := range c.Groups {
 			applied[g] = true

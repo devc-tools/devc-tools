@@ -79,6 +79,33 @@ export const CATALOGS: Record<string, Catalog> = {
   gcloud: gcloudCatalog,
 };
 
+/** The params `rules`' paths name; `lead`: only those a path starts with (a host comes first). */
+function paramsIn(rules: PathRule[], lead: boolean): string[] {
+  return rules.flatMap((r) => r.paths).flatMap((p) => {
+    const segs = p.split('/');
+    return (lead ? segs.slice(0, 1) : segs).flatMap((s) =>
+      /^\{(.+)\}$/.exec(s)?.[1] ?? []
+    );
+  });
+}
+
+/** The params an entry with `groups` must give: those its groups' or the public rules name. */
+export function requiredParams(cat: Catalog, groups: string[]): string[] {
+  const named = paramsIn([
+    ...(cat.public ?? []),
+    ...groups.flatMap((g) => cat.groups[g] ?? []),
+  ], false);
+  return Object.keys(cat.params ?? {}).filter((p) => named.includes(p));
+}
+
+/** The params whose values start with a host (gcloud's `artifact`); only they may hold a `/`. */
+export function hostParams(cat: Catalog): string[] {
+  return paramsIn([
+    ...(cat.public ?? []),
+    ...Object.values(cat.groups).flat(),
+  ], true);
+}
+
 /** A catalog's group names, sorted. */
 export function groupNames(catalog: string): string[] {
   return Object.keys(CATALOGS[catalog]?.groups ?? {}).sort();
@@ -437,10 +464,10 @@ function parseAuth(v: unknown, key: string): ServiceAuth {
 /**
  * What is wrong with a path pattern, or null: not starting `/`, `*` or `**` inside a segment,
  * `**` not last, a `.`, `..` or empty segment (a trailing `/` excepted), a character a path
- * cannot hold. `params` (a catalog's) allows `{name}` segments naming one of them. The proxy's
- * `pathmatch.CheckPath`, word for word.
+ * cannot hold. The proxy's `pathmatch.CheckPath`, word for word, for a custom service's rule (a
+ * built-in catalog's paths, checked by the proxy, may also hold params and start with a host).
  */
-export function pathProblem(p: string, params?: string[]): string | null {
+export function pathProblem(p: string): string | null {
   if (!p.startsWith('/')) return `path "${p}" does not start with /`;
   // deno-lint-ignore no-control-regex
   if (/[\x00-\x20\x7f\\?#]/.test(p)) {
@@ -461,17 +488,12 @@ export function pathProblem(p: string, params?: string[]): string | null {
     if (s.includes('*')) {
       return `path "${p}": * and ** stand for whole segments`;
     }
-    if (params !== undefined && /[{}]/.test(s)) {
-      const m = /^\{([A-Za-z][A-Za-z0-9]*)\}$/.exec(s);
-      if (m === null) return `path "${p}": a {param} is a whole segment`;
-      if (!params.includes(m[1])) return `path "${p}": no param "${m[1]}"`;
-    }
   }
   return null;
 }
 
 /** What is wrong with a rule (methods, paths), or null. */
-export function ruleProblem(r: unknown, params?: string[]): string | null {
+export function ruleProblem(r: unknown): string | null {
   if (!isObj(r)) {
     return 'must be an object { "methods": [...], "paths": [...] }';
   }
@@ -492,7 +514,7 @@ export function ruleProblem(r: unknown, params?: string[]): string | null {
   }
   for (const p of paths) {
     if (typeof p !== 'string') return 'paths must be strings';
-    const why = pathProblem(p, params);
+    const why = pathProblem(p);
     if (why !== null) return why;
   }
   return null;

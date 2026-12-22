@@ -17,7 +17,12 @@
 // and body). Without its check passing, such a rule allows nothing.
 //
 // A param's value is one string or, for an entry that lists several (gcloud's projects), a list:
-// a rule naming that param expands into one rule per value.
+// a rule naming that param expands into one rule per value. An entry must give the params the
+// rules of its groups (and the public rules) name, and may leave out the others.
+//
+// A path may start with a host instead of "/": it holds on that host only. The host is written
+// out, or is the start of a leading {param}'s value (gcloud's {artifact}, a whole
+// host/project/repo): only such a param's values may hold a "/".
 //
 // Not a JSON Schema file: Load checks every catalog, and a test loads them all.
 package catalog
@@ -46,7 +51,9 @@ var files embed.FS
 type Catalog struct {
 	Name   string
 	Params map[string]*regexp.Regexp
-	Public []pathmatch.Rule
+	// HostParams are the params a path starts with: their values start with a host.
+	HostParams map[string]bool
+	Public     []pathmatch.Rule
 	// Groups are each group's method and path rules ({n}, {name} and {path} mapped to the
 	// matcher's patterns); a GitHub group with GraphQL only has none.
 	Groups map[string][]pathmatch.Rule
@@ -156,6 +163,9 @@ const (
 	// projects (or log views in them) in resourceNames; no organization, folder or billing
 	// account, no other key. The proxy's policy package runs it.
 	CheckGcloudLoggingEntriesList = "gcloud-logging-entries-list"
+	// CheckGcloudArtifactsRead: a package read with no method override and no body, so nothing
+	// upstream takes it for a publish.
+	CheckGcloudArtifactsRead = "gcloud-artifacts-read"
 )
 
 // Checks are the checks a catalog rule may name, each with its one line for people (devc-sbx
@@ -167,6 +177,7 @@ var Checks = map[string]string{
 	CheckJiraIssueLink:            "type, inwardIssue and outwardIssue only; no comment",
 	CheckJiraIssueKey:             "issue key or id",
 	CheckGcloudLoggingEntriesList: "only the listed projects; no organizations, folders or billing accounts",
+	CheckGcloudArtifactsRead:      "the listed repositories only; no publishing",
 }
 
 // builtinSegments map a catalog path's readable segments to the matcher's patterns.
@@ -239,7 +250,7 @@ func Parse(name string, b []byte) (*Catalog, error) {
 		return nil, fmt.Errorf("catalog %s: trailing data", name)
 	}
 	c := &Catalog{
-		Name: name, Params: map[string]*regexp.Regexp{}, Groups: map[string][]pathmatch.Rule{},
+		Name: name, Params: map[string]*regexp.Regexp{}, HostParams: map[string]bool{}, Groups: map[string][]pathmatch.Rule{},
 		Account: map[string]bool{}, GraphQL: map[string]*GraphQL{},
 		Descriptions: r.Descriptions, Notes: r.Notes,
 	}
@@ -280,6 +291,9 @@ func Parse(name string, b []byte) (*Catalog, error) {
 			return nil, fmt.Errorf("catalog %s: public: [%d]: a public rule has no check", name, i)
 		}
 	}
+	for _, rule := range c.Public {
+		c.noteHostParams(rule)
+	}
 	if len(r.Groups) == 0 {
 		return nil, fmt.Errorf("catalog %s: no groups", name)
 	}
@@ -291,6 +305,11 @@ func Parse(name string, b []byte) (*Catalog, error) {
 			return nil, fmt.Errorf("catalog %s: group %s: %w", name, g, err)
 		}
 	}
+	for _, rules := range c.Groups {
+		for _, rule := range rules {
+			c.noteHostParams(rule)
+		}
+	}
 	if err := checkDescriptions(r.Groups, r.Descriptions); err != nil {
 		return nil, fmt.Errorf("catalog %s: %w", name, err)
 	}
@@ -298,6 +317,15 @@ func Parse(name string, b []byte) (*Catalog, error) {
 		return nil, fmt.Errorf("catalog %s: %w", name, err)
 	}
 	return c, nil
+}
+
+// noteHostParams records the params rule's paths start with.
+func (c *Catalog) noteHostParams(rule pathmatch.Rule) {
+	for _, p := range rule.Paths {
+		if lead, _, _ := strings.Cut(p, "/"); strings.HasPrefix(lead, "{") {
+			c.HostParams[strings.Trim(lead, "{}")] = true
+		}
+	}
 }
 
 // maxNote is the longest a group's note may be, in characters.
@@ -524,17 +552,45 @@ func (c *Catalog) RepoGroupNames() []string {
 // CheckParams checks an entry's params against the catalog: every param given, no other, each
 // value matching its pattern and holding none of / * { }.
 func (c *Catalog) CheckParams(values map[string]string) error {
-	return c.CheckParamLists(Lists(values))
+	return c.CheckParamLists(c.GroupNames(), Lists(values))
 }
 
-// CheckParamLists is CheckParams for params that may have several values (none is an error).
-func (c *Catalog) CheckParamLists(values map[string][]string) error {
-	for p := range c.Params {
+// CheckParamLists is CheckParams for an entry with these groups, whose params may have several
+// values: only the params the entry needs (RequiredParams) must be given.
+func (c *Catalog) CheckParamLists(groups []string, values map[string][]string) error {
+	for _, p := range c.RequiredParams(groups) {
 		if _, ok := values[p]; !ok {
 			return fmt.Errorf("missing param %q (catalog %s)", p, c.Name)
 		}
 	}
 	return c.CheckParamListValues(values)
+}
+
+// RequiredParams are the params the rules of groups and the public rules name, sorted. An
+// unknown group names none.
+func (c *Catalog) RequiredParams(groups []string) []string {
+	seen := map[string]bool{}
+	note := func(rules []pathmatch.Rule) {
+		for _, r := range rules {
+			for _, p := range r.Paths {
+				for _, s := range strings.Split(p, "/") {
+					if name := strings.Trim(s, "{}"); "{"+name+"}" == s && c.Params[name] != nil {
+						seen[name] = true
+					}
+				}
+			}
+		}
+	}
+	note(c.Public)
+	for _, g := range groups {
+		note(c.Groups[g])
+	}
+	out := make([]string, 0, len(seen))
+	for p := range seen {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // CheckParamValues checks the params given, each a param of the catalog with a value matching
@@ -544,7 +600,8 @@ func (c *Catalog) CheckParamValues(values map[string]string) error {
 }
 
 // CheckParamListValues is CheckParamValues for params that may have several values: each param
-// given has at least one value, every value checked, none twice.
+// given has at least one value, every value checked, none twice. A "/" passes only in a value a
+// path starts with (HostParams).
 func (c *Catalog) CheckParamListValues(values map[string][]string) error {
 	for p, vs := range values {
 		re, ok := c.Params[p]
@@ -555,8 +612,12 @@ func (c *Catalog) CheckParamListValues(values map[string][]string) error {
 			return fmt.Errorf("param %q: no value", p)
 		}
 		seen := map[string]bool{}
+		bad := "/*{}"
+		if c.HostParams[p] {
+			bad = "*{}"
+		}
 		for _, v := range vs {
-			if v == "" || strings.ContainsAny(v, "/*{}") || !re.MatchString(v) {
+			if v == "" || strings.ContainsAny(v, bad) || !re.MatchString(v) {
 				return fmt.Errorf("param %q: %q does not match %s", p, v, re)
 			}
 			if seen[v] {

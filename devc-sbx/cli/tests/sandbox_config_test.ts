@@ -595,7 +595,8 @@ Deno.test('services.gcloud adds the Google Cloud CLI step after the CA step (and
       'curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor -o /etc/apt/keyrings/cloud.google.gpg',
       'echo "deb [signed-by=/etc/apt/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list',
       'apt-get install -y --no-install-recommends google-cloud-cli \\\n',
-      '&& rm -rf /var/lib/apt/lists/*\n',
+      '&& rm -rf /var/lib/apt/lists/* \\\n',
+      '&& chmod 755 /usr/local/bin/gcloud\n',
     ]
   ) {
     assertStringIncludes(GCLOUD_STEP, part);

@@ -4230,6 +4230,57 @@ Deno.test('up on a running sandbox with services.gcloud: allow and later project
   });
 });
 
+Deno.test('up on a running sandbox: Maven repos are live, also from a config with none; the summary counts them', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, gcloudConfig());
+    await up(gcloudDeps(home, healthyRunner()), folder);
+    const paths = statePaths(home, 'work');
+    // As an older devc-sbx wrote it.
+    const applied = JSON.parse(await Deno.readTextFile(paths.applied));
+    delete applied.config.services.gcloud.artifacts;
+    await Deno.writeTextFile(paths.applied, JSON.stringify(applied));
+    const repo = 'us-central1-maven.pkg.dev/acme-web/libs-release';
+    const write = (gcloud: Record<string, unknown>) =>
+      Deno.writeTextFile(
+        `${home}/.config/devc-sbx/config.jsonc`,
+        gcloudConfig(gcloud),
+      );
+    await write({
+      artifacts: [repo],
+      allow: ['logging.read', 'artifacts.read'],
+    });
+    const st = fakeDeps(home, runningRunner());
+    assertEquals(await status(st, 'work'), 0);
+    assertStringIncludes(st.lines.join('\n'), 'services.gcloud.artifacts');
+    const r = gcloudDeps(home, runningRunner());
+    assertEquals(await up(r, folder), 0);
+    assertEquals(r.lines, [
+      'Already up: work',
+      workHome(t),
+      '  policy updated: services.gcloud hosts: logging.googleapis.com, us-central1-maven.pkg.dev',
+      '  policy updated: services.gcloud now allows logging.read, artifacts.read',
+      `  policy updated: services.gcloud artifact: ${repo}`,
+    ]);
+    await write({});
+    const back = gcloudDeps(home, runningRunner());
+    assertEquals(await up(back, folder), 0);
+    assertStringIncludes(
+      back.lines.join('\n'),
+      '  policy updated: services.gcloud artifact: none',
+    );
+    const { servicesSummary } = await import('../commands.ts');
+    const { validateConfig } = await import('../config.ts');
+    assertEquals(
+      servicesSummary(validateConfig({
+        services: {
+          gcloud: { artifacts: [repo], allow: ['artifacts.read'] },
+        },
+      })),
+      'github (no repos), gcloud (1 artifact repo, artifacts.read)',
+    );
+  });
+});
+
 Deno.test('status prints gcloud: minted bearer, the env names, the projects and groups', async () => {
   await withTemp(async (t) => {
     const { home, folder } = await setup(t, gcloudConfig());
@@ -5939,13 +5990,16 @@ Deno.test('policy gcloud: logging.read marked, a path per listed project, the ch
     assertEquals(await policyCmd(deps, 'gcloud', { name: 'work' }), 0);
     assertEquals(deps.lines.slice(1), [
       '',
-      'gcloud · logging.googleapis.com · token: held by the proxy · project acme-web, acme-web-prod',
+      'gcloud · logging.googleapis.com, us-central1-maven.pkg.dev · token: held by the proxy · artifact us-central1-maven.pkg.dev/acme-web/libs-release · project acme-web, acme-web-prod',
       '',
       "  ✓ logging.read  read the listed projects' log entries and log names (logging read)",
-      '      GET   /v2/projects/acme-web/logs',
-      '      GET   /v2/projects/acme-web-prod/logs',
-      '      POST  /v2/entries:list  (only the listed projects; no organizations, folders or billing',
-      '            accounts)',
+      '      GET   logging.googleapis.com/v2/projects/acme-web/logs',
+      '      GET   logging.googleapis.com/v2/projects/acme-web-prod/logs',
+      '      POST  logging.googleapis.com/v2/entries:list  (only the listed projects; no organizations,',
+      '            folders or billing accounts)',
+      '  ✓ artifacts.read  read packages from the listed Maven repositories',
+      '      GET,HEAD  us-central1-maven.pkg.dev/acme-web/libs-release/**  (the listed repositories only;',
+      '                no publishing)',
       '',
       'The token is minted from your Google login, an hour at a time; the login never enters the sandbox.',
       '',

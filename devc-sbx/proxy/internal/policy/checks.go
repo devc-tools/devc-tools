@@ -39,13 +39,14 @@ var checks = map[string]checkFunc{
 	catalog.CheckJiraIssueLink:            checkJiraIssueLink,
 	catalog.CheckJiraIssueKey:             checkJiraIssueKey,
 	catalog.CheckGcloudLoggingEntriesList: checkGcloudLoggingEntriesList,
+	catalog.CheckGcloudArtifactsRead:      checkGcloudArtifactsRead,
 }
 
 // RunChecks judges a request Decide answered AccessCheck for: it passes when one of the checks of
 // the rules it matched passes. Else the status and reason of the first (the reason without
 // ReasonPrefix, naming the service, method and path).
 func (c *Credential) RunChecks(r *CheckRequest) (int, string) {
-	names := pathmatch.MatchedChecks(c.allowed, r.Method, r.URL.Path)
+	names := pathmatch.MatchedChecks(pathmatch.ForHost(c.allowed, r.URL.Hostname()), r.Method, r.URL.Path)
 	code, why := http.StatusForbidden, "no check matched"
 	for i, n := range names {
 		f := checks[n]
@@ -314,6 +315,22 @@ func checkGcloudLoggingEntriesList(c *Credential, r *CheckRequest) (int, string)
 		if !listed[id] {
 			return refuse(fmt.Sprintf("%q is not a listed project", n))
 		}
+	}
+	return 0, ""
+}
+
+// methodOverrides are the headers some servers take the method from instead of the request line.
+var methodOverrides = []string{"X-Http-Method-Override", "X-Http-Method", "X-Method-Override"}
+
+// checkGcloudArtifactsRead is catalog.CheckGcloudArtifactsRead: no method override, no body.
+func checkGcloudArtifactsRead(_ *Credential, r *CheckRequest) (int, string) {
+	for _, h := range methodOverrides {
+		if len(r.Header.Values(h)) > 0 {
+			return http.StatusForbidden, "a method override is refused"
+		}
+	}
+	if len(r.Body) > 0 {
+		return http.StatusForbidden, "a body is refused"
 	}
 	return 0, ""
 }

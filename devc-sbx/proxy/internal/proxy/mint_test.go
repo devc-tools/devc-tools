@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -260,5 +261,95 @@ func TestGcloudEntriesList(t *testing.T) {
 	h.setPolicy(credPolicy(gcloudEntry(`[]`)))
 	if code, resp := send(body); code != 403 || h.count() != n {
 		t.Errorf("without logging.read: %d %q", code, resp)
+	}
+}
+
+// TestGcloudArtifacts: on a Maven host the stand-in travels as Basic oauth2accesstoken, in and
+// out, and only reads of the repo listed on that host pass; logging stays Bearer.
+func TestGcloudArtifacts(t *testing.T) {
+	const (
+		host = "https://us-central1-maven.pkg.dev"
+		jar  = host + "/acme-web/libs-release/com/acme/lib/1.0/lib-1.0.jar"
+	)
+	h, ep, _ := gcloudHarness(t, `["logging.read"]`, gcloudLogin(gcloudRefresh))
+	h.setPolicy(credPolicy(`{"service":"gcloud","placeholder":"` + testGcloudPH + `",` +
+		`"hosts":["logging.googleapis.com","us-central1-maven.pkg.dev","europe-maven.pkg.dev"],` +
+		`"auth":"bearer","mint":"google-authorized-user","catalog":"gcloud","params":{"project":["acme-web"],` +
+		`"artifact":["us-central1-maven.pkg.dev/acme-web/libs-release","europe-maven.pkg.dev/acme-web/libs-snapshot"]},` +
+		`"groups":["logging.read","artifacts.read"]}`))
+	basic := func(user, tok string) map[string]string {
+		return map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+tok))}
+	}
+	ok := basic("oauth2accesstoken", testGcloudPH)
+	with := func(k, v string) map[string]string {
+		m := map[string]string{k: v}
+		for k, v := range ok {
+			m[k] = v
+		}
+		return m
+	}
+
+	// Refused before any mint.
+	for _, tc := range []struct {
+		name, method, url string
+		hdr               map[string]string
+		why               string
+	}{
+		{"publish", http.MethodPut, jar, ok, "is not allowed"},
+		{"delete", http.MethodDelete, jar, ok, "is not allowed"},
+		{"a longer repo name", http.MethodGet, host + "/acme-web/libs-release-2/a.pom", ok, "is not allowed"},
+		{"another host's repo", http.MethodGet, host + "/acme-web/libs-snapshot/a.pom", ok, "is not allowed"},
+		{"a logging path", http.MethodGet, host + "/v2/projects/acme-web/logs", ok, "is not allowed"},
+		{"a repo path on logging", http.MethodGet, logging + "/acme-web/libs-release/a.pom", bearer(testGcloudPH), "is not allowed"},
+		{"bearer", http.MethodGet, jar, bearer(testGcloudPH), "Basic base64(oauth2accesstoken:<placeholder>)"},
+		{"another basic user", http.MethodGet, jar, basic("me", testGcloudPH), "Basic base64(oauth2accesstoken:<placeholder>)"},
+		{"a real token", http.MethodGet, jar, basic("oauth2accesstoken", "ya29.other"), "only the sandbox's placeholder"},
+		{"basic on logging", http.MethodGet, logging + "/v2/projects/acme-web/logs", ok, "Bearer <placeholder>"},
+		{"override", http.MethodGet, jar, with("X-HTTP-Method-Override", "PUT"), "a method override is refused"},
+		{"override, short", http.MethodGet, jar, with("X-HTTP-Method", "PUT"), "a method override is refused"},
+	} {
+		n := h.count()
+		code, body := h.do(tc.method, tc.url, tc.hdr)
+		var m struct{ Message string }
+		json.Unmarshal([]byte(body), &m) //nolint:errcheck // an empty message fails below
+		if code != 403 || !strings.Contains(m.Message, tc.why) || h.count() != n {
+			t.Errorf("%s: %d %s, want 403 %q", tc.name, code, body, tc.why)
+		}
+	}
+	req, _ := http.NewRequest(http.MethodGet, jar, strings.NewReader("x"))
+	req.Header.Set("Authorization", ok["Authorization"])
+	if resp, err := h.client.Do(req); err != nil || resp.StatusCode != 403 {
+		t.Errorf("a GET with a body: %v %v", resp, err)
+	} else {
+		resp.Body.Close()
+	}
+	if ep.count() != 0 {
+		t.Errorf("a refused request minted (%d)", ep.count())
+	}
+
+	want := basic("oauth2accesstoken", "ya29.minted-1")["Authorization"]
+	for _, m := range []string{http.MethodGet, http.MethodHead} {
+		req, _ := http.NewRequest(m, jar, nil)
+		req.Header.Set("Authorization", ok["Authorization"])
+		resp, err := h.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := h.last(); resp.StatusCode != 200 || got.auth != want || got.host != "us-central1-maven.pkg.dev" {
+			t.Errorf("%s: %d, upstream saw %+v", m, resp.StatusCode, got)
+		}
+		if v := resp.Header.Get(CredentialHeader); v != "injected" {
+			t.Errorf("%s: %s %q", m, CredentialHeader, v)
+		}
+	}
+	// No credential (a client waiting for the 401 challenge): forwarded without one.
+	if code, body := h.do(http.MethodGet, jar, nil); code != 200 || h.last().auth != "" {
+		t.Errorf("no credential: %d %s, upstream auth %q", code, body, h.last().auth)
+	}
+	// The same token serves logging, as Bearer.
+	h.do(http.MethodGet, logging+"/v2/projects/acme-web/logs", bearer(testGcloudPH))
+	if h.last().auth != "Bearer ya29.minted-1" || ep.count() != 1 {
+		t.Errorf("logging: %q, %d mints", h.last().auth, ep.count())
 	}
 }

@@ -11,7 +11,7 @@ import {
   HOST_FOLDER_TARGET,
   type SandboxConfig,
 } from './config.ts';
-import { gcloudEnv } from './gcloud.ts';
+import { GCLOUD_WRAPPER, gcloudEnv } from './gcloud.ts';
 import type { SandboxMode } from './names.ts';
 import type { FolderPlan } from './folder.ts';
 import {
@@ -356,7 +356,8 @@ export const ACLI_STEP =
 /**
  * The `RUN` that installs the Google Cloud CLI from Google's apt repository
  * (`services.gcloud`), as the devc-sbx-gcloud-capture pass did
- * (devc-sbx/capture/gcloud/Dockerfile). An image without `apt-get` is refused with a message.
+ * (devc-sbx/capture/gcloud/Dockerfile), then {@link GCLOUD_WRAPPER} in front of it. An image
+ * without `apt-get` is refused with a message.
  */
 export const GCLOUD_STEP =
   `RUN if ! command -v apt-get >/dev/null 2>&1; then echo "devc-sbx: services.gcloud installs the Google Cloud CLI with apt-get; the image has none (use a Debian or Ubuntu image)" >&2; exit 1; fi \\
@@ -368,7 +369,12 @@ export const GCLOUD_STEP =
  && echo "deb [signed-by=/etc/apt/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list \\
  && apt-get update \\
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends google-cloud-cli \\
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \\
+ && rm -f /usr/local/bin/gcloud \\
+ && printf '%s\\n' ${
+    GCLOUD_WRAPPER.trimEnd().split('\n').map(shellQuote).join(' ')
+  } > /usr/local/bin/gcloud \\
+ && chmod 755 /usr/local/bin/gcloud
 `;
 
 /** A git config value, quoted. Validation keeps newlines out. */

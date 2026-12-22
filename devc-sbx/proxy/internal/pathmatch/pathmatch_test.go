@@ -158,3 +158,37 @@ func TestCheckedRules(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A catalog path may start with a host (or a {param} standing for one); it holds on that host
+// only, and never matches with its host still on.
+func TestHostPaths(t *testing.T) {
+	params := map[string]bool{"repo": true}
+	for p, ok := range map[string]bool{
+		"a.example/x": true, "{repo}/**": true, "{repo}": false, "a.example": false,
+		"{other}/x": false, "nodot/x": false, "A.example/x": false, "*.example/x": false, "a.example//x": false,
+	} {
+		if err := CheckPath(p, params); (err == nil) != ok {
+			t.Errorf("%q: %v, want ok %v", p, err, ok)
+		}
+		if CheckPath(p, nil) == nil {
+			t.Errorf("%q accepted in a custom rule", p)
+		}
+	}
+	rules := []Rule{{Methods: []string{"GET"}, Paths: []string{"a.example/x/**", "/any"}}}
+	for _, tc := range []struct {
+		host, path string
+		want       bool
+	}{
+		{"a.example", "/x/y", true},
+		{"b.example", "/x/y", false},
+		{"", "/x/y", false},
+		{"b.example", "/any", true},
+	} {
+		if got := Match(ForHost(rules, tc.host), "GET", tc.path); got != tc.want {
+			t.Errorf("%s %s: %v, want %v", tc.host, tc.path, got, tc.want)
+		}
+	}
+	if Match(rules, "GET", "/x/y") {
+		t.Error("a path with its host matched")
+	}
+}

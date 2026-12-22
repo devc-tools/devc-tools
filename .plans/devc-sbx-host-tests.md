@@ -180,6 +180,18 @@ application-default login` on the Mac first; config `projects: ["<p>"]`, `allow:
       print-access-token` prints the same
 - [ ] Without `logging.read` (`allow: []`, `up`), the read is refused; `services:` shows
       `gcloud (no access)`
+- [ ] Artifact Registry ([devc-sbx-gcloud-artifacts](archived/devc-sbx-gcloud-artifacts.md)), with a
+      Maven repo you can read in `artifacts` and `artifacts.read` in `allow`, after `devc-sbx
+      build`: `curl -sS -o /dev/null -D - -u "oauth2accesstoken:$(cat
+      /run/devc-sbx/services/gcloud)" https://<a listed repo>/<path to a .jar>` answers 200 with
+      `Devc-Sbx-Credential: injected`. A redirect (302, 307) to a path outside the repo means the
+      group's rules need that path too
+- [ ] The same `curl` with `-X PUT`, and on a repo that is not listed, is the proxy's 403
+- [ ] `gcloud config config-helper --format='json(credential)'` in the sandbox prints the stand-in and
+      `"token_expiry": "2099-12-31T23:59:59Z"`
+- [ ] A Gradle project using the Artifact Registry plugin compiles with `--refresh-dependencies` and an
+      empty `GRADLE_USER_HOME` (`gradle dependencies` is not enough: it can exit 0 with entries
+      marked `FAILED`); the proxy log has no refusal on the Maven host
 - [ ] A revoked login (`gcloud auth application-default revoke` on the Mac, then `up`): `up` is
       exit 1 with the re-login line
 

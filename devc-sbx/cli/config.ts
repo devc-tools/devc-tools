@@ -180,8 +180,10 @@ export const JIRA_SITE_RE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/;
 export interface GcloudService {
   /** Where `up` reads the Google login (source default {@link DEFAULT_GCLOUD_CREDENTIAL}). */
   credential: BuiltinCredential;
-  /** The project IDs the agent may read; the first is the CLI's default project. */
+  /** The project IDs whose logs the agent may read ([]: none); the first is the CLI's default. */
   projects: string[];
+  /** The Maven repos it may read, each `<location>-maven.pkg.dev/<project>/<repo>` ([]: none). */
+  artifacts: string[];
   /** Group names of `catalog/gcloud.json` (default none: no access). */
   allow: string[];
 }
@@ -191,12 +193,22 @@ export const DEFAULT_GCLOUD_CREDENTIAL: CredentialSource = {
   file: '~/.config/gcloud/application_default_credentials.json',
 };
 /**
- * The only host the proxy swaps the gcloud stand-in on (the devc-sbx-gcloud-capture pass: every
- * logging command reaches only it). Never refused by egress.
+ * The host the proxy always swaps the gcloud stand-in on (the devc-sbx-gcloud-capture pass: every
+ * logging command reaches only it); {@link gcloudHosts} adds the Maven ones. Never refused by
+ * egress.
  */
 export const GCLOUD_HOSTS: readonly string[] = ['logging.googleapis.com'];
 /** A Google Cloud project ID (not a number, not domain-scoped), as the catalog's param has it. */
 export const GCLOUD_PROJECT_RE = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+/** `services.gcloud.artifacts[]`: an Artifact Registry Maven repo, as the catalog's param has it. */
+export const GCLOUD_ARTIFACT_RE =
+  /^[a-z0-9]+(?:-[a-z0-9]+)*-maven\.pkg\.dev\/[a-z][a-z0-9-]{4,28}[a-z0-9]\/[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** The hosts the gcloud stand-in is swapped on: logging's, then each listed Maven repo's. */
+export function gcloudHosts(service: { artifacts?: string[] }): string[] {
+  const maven = (service.artifacts ?? []).map((a) => a.split('/')[0]);
+  return [...GCLOUD_HOSTS, ...[...new Set(maven)].sort()];
+}
 
 /** `herdr`'s values. */
 export type HerdrMode = 'prompt' | 'auto' | 'off';
@@ -724,10 +736,13 @@ function readJira(v: unknown, where: string): JiraService {
   return { credential, site, email, allow };
 }
 
-/** The Google Cloud service block: its credential (default the ADC file), projects, groups. */
+/**
+ * The Google Cloud service block: its credential (default the ADC file), projects, Maven repos,
+ * groups. Each list is needed only by the group that reads it.
+ */
 function readGcloud(v: unknown, where: string): GcloudService {
   const gcloud = obj(v, where);
-  onlyKeys(gcloud, ['credential', 'projects', 'allow'], where);
+  onlyKeys(gcloud, ['credential', 'projects', 'artifacts', 'allow'], where);
   const credential = gcloud.credential === undefined
     ? { source: DEFAULT_GCLOUD_CREDENTIAL }
     : parseServiceCredential(
@@ -735,14 +750,23 @@ function readGcloud(v: unknown, where: string): GcloudService {
       `${where}.credential`,
       'gcloud',
     );
-  if (gcloud.projects === undefined) {
+  const allow = parseGroups(gcloud.allow, `${where}.allow`, 'gcloud');
+  if (gcloud.projects === undefined && allow.includes('logging.read')) {
     fail(
       `${where}.projects`,
-      'missing; the project IDs the agent may read, e.g. ["my-project"]',
+      'missing; logging.read needs the project IDs the agent may read, e.g. ["my-project"]',
     );
   }
-  const list = arr(gcloud.projects, `${where}.projects`);
-  if (list.length === 0) {
+  if (gcloud.artifacts === undefined && allow.includes('artifacts.read')) {
+    fail(
+      `${where}.artifacts`,
+      'missing; artifacts.read needs the Maven repos the agent may read, e.g. ["us-central1-maven.pkg.dev/my-project/my-repo"]',
+    );
+  }
+  const list = gcloud.projects === undefined
+    ? []
+    : arr(gcloud.projects, `${where}.projects`);
+  if (gcloud.projects !== undefined && list.length === 0) {
     fail(`${where}.projects`, 'must list at least one project ID');
   }
   const projects = list.map((p, i) => {
@@ -760,8 +784,27 @@ function readGcloud(v: unknown, where: string): GcloudService {
   if (new Set(projects).size !== projects.length) {
     fail(`${where}.projects`, 'lists a project twice');
   }
-  const allow = parseGroups(gcloud.allow, `${where}.allow`, 'gcloud');
-  return { credential, projects, allow };
+  const repos = gcloud.artifacts === undefined
+    ? []
+    : arr(gcloud.artifacts, `${where}.artifacts`);
+  if (gcloud.artifacts !== undefined && repos.length === 0) {
+    fail(`${where}.artifacts`, 'must list at least one Maven repo');
+  }
+  const artifacts = repos.map((a, i) => {
+    if (typeof a !== 'string' || !GCLOUD_ARTIFACT_RE.test(a)) {
+      fail(
+        `${where}.artifacts[${i}]`,
+        `${
+          JSON.stringify(a)
+        } is not an Artifact Registry Maven repo (<location>-maven.pkg.dev/<project>/<repo>, with no https:// and no final /)`,
+      );
+    }
+    return a;
+  });
+  if (new Set(artifacts).size !== artifacts.length) {
+    fail(`${where}.artifacts`, 'lists a repo twice');
+  }
+  return { credential, projects, artifacts, allow };
 }
 
 /**
@@ -817,7 +860,9 @@ export function serviceHosts(
   if (services.jira !== undefined) {
     out.push(['jira', [...JIRA_HOSTS, services.jira.site]]);
   }
-  if (services.gcloud !== undefined) out.push(['gcloud', [...GCLOUD_HOSTS]]);
+  if (services.gcloud !== undefined) {
+    out.push(['gcloud', gcloudHosts(services.gcloud)]);
+  }
   for (const [name, c] of Object.entries(services.custom)) {
     out.push([name, c.hosts]);
   }
@@ -1017,6 +1062,9 @@ export function validateConfig(
   // Hosts and env names are each one service's.
   const hostOwner = new Map<string, string>();
   if (jira !== undefined) hostOwner.set(jira.site, 'jira');
+  if (gcloud !== undefined) {
+    for (const h of gcloudHosts(gcloud)) hostOwner.set(h, 'gcloud');
+  }
   const envOwner = new Map<string, string>();
   for (const [name, c] of Object.entries(custom)) {
     c.hosts.forEach((h, i) => {
@@ -1641,11 +1689,15 @@ export const STARTER_CONFIG =
     // Google Cloud with the gcloud CLI in the sandbox: run "gcloud auth
     // application-default login" once on this computer. The proxy holds that login and mints
     // hour-long tokens from it; the sandbox gets the CLI with a stand-in. "logging.read" reads
-    // the listed projects' logs (gcloud logging read, gcloud logging logs list) and nothing
-    // else. "devc-sbx policy gcloud" lists every group with what it allows.
+    // the listed projects' logs (gcloud logging read, gcloud logging logs list);
+    // "artifacts.read" reads packages from the Artifact Registry Maven repos in "artifacts"
+    // (Gradle and Maven builds); nothing else passes. "devc-sbx policy gcloud" lists every group
+    // with what it allows.
     // "gcloud": {
-    //   // The project IDs the agent may read; the first is the CLI's default project.
+    //   // The project IDs the agent may read; the first is the CLI's default project. Only
+    //   // logging.read needs them.
     //   "projects": ["my-project"],
+    //   // For artifacts.read: "artifacts": ["us-central1-maven.pkg.dev/my-project/my-repo"],
     //   "allow": ["logging.read"]
     //   // "credential" defaults to
     //   // { "source": { "file": "~/.config/gcloud/application_default_credentials.json" } }

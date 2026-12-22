@@ -221,7 +221,15 @@ installed in the image, with a stand-in in `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`.
   but to the token endpoint. `up` checks it there once (an expired login is exit 1).
 - `projects` (project IDs) become the catalog's **list param** `project`; a rule with
   `{project}` holds once per value.
-- One host, `logging.googleapis.com`, and one group, `logging.read`: `GET
+- `artifacts` (`<location>-maven.pkg.dev/<project>/<repo>`) become the list param `artifact`. It
+  is apart from `projects` so that reading packages never opens a project's logs. The param
+  starts with a host, so a repo is allowed only on the host it is listed on; the logging rules
+  name `logging.googleapis.com` the same way.
+- `artifacts.read` ([devc-sbx-gcloud-artifacts](../archived/devc-sbx-gcloud-artifacts.md)): `GET`
+  and `HEAD` below each listed repo, Maven only. There the token travels as Basic, user
+  `oauth2accesstoken`, which is what Google's build plugins send. The image's
+  `/usr/local/bin/gcloud` wrapper gives `config config-helper` the expiry those plugins need.
+- `logging.read`, on `logging.googleapis.com`: `GET
   /v2/projects/{project}/logs` and `POST /v2/entries:list` with the check
   `gcloud-logging-entries-list`, which pins `resourceNames` to the listed projects and refuses
   snake_case aliases (Google accepts both spellings). The logging setup and saved queries are

@@ -2,8 +2,15 @@
 
 # Deferred checks
 
-Every `[~]` item, newest plan first: 328 in 96 plans. Run them, then tick
+Every `[~]` item, newest plan first: 330 in 97 plans. Run them, then tick
 `[x]` in the plan, or waive with `[-] … — waived: reason`.
+
+### [devc-sbx-gcloud-artifacts](archived/devc-sbx-gcloud-artifacts.md) — 2026-12-22
+
+How to run them: [devc-sbx-gcloud-artifacts](archived/devc-sbx-gcloud-artifacts.md#validation).
+
+- User runs the jar check (Open question): a jar download stays on the repo's path
+- Host check (the user runs it; also added to devc-sbx-host-tests.md), in a rebuilt sandbox,
 
 ### [devc-sbx-jira-rest](archived/devc-sbx-jira-rest.md) — 2026-12-22
 

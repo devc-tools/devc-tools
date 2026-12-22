@@ -75,11 +75,12 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.credProxy.ServeHTTP(w, r)
 		return
 	}
-	auth := credAuthState(r, c)
+	form := c.AuthFor(host)
+	auth := credAuthState(r, c, form)
 	if auth == authForeign {
 		// Only the placeholder is accepted on an entry's hosts, before anything else is judged.
 		refuseWith(http.StatusForbidden, "services."+c.Service+": only the sandbox's placeholder is accepted here, as "+
-			c.AuthForms()+"; it is in /run/devc-sbx/services/"+c.Service)
+			c.AuthForms(host)+"; it is in /run/devc-sbx/services/"+c.Service)
 		return
 	}
 	if bad := pathmatch.UnsafePath(r.URL); bad != "" {
@@ -87,7 +88,7 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if auth == authMangled {
-		refuseWith(http.StatusForbidden, "services."+c.Service+": its placeholder is swapped only as "+c.AuthForms()+
+		refuseWith(http.StatusForbidden, "services."+c.Service+": its placeholder is swapped only as "+c.AuthForms(host)+
 			"; this request carries it some other way")
 		return
 	}
@@ -125,11 +126,11 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			tok = minted
 		}
-		switch c.Auth.Kind {
+		switch form.Kind {
 		case policy.AuthHeader:
-			r.Header.Set(c.Auth.Header, tok)
+			r.Header.Set(form.Header, tok)
 		case policy.AuthBasic:
-			r.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(c.Auth.User+":"+tok)))
+			r.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(form.User+":"+tok)))
 		default:
 			r.Header.Set("Authorization", "Bearer "+tok)
 		}
@@ -173,13 +174,14 @@ func redact(s string, phs []string) string {
 	return s
 }
 
-// credAuthState classifies a request for an entry's placeholder: authPlaceholder when the
-// entry's auth header has one value, exactly the placeholder in its form (the Basic user part
+// credAuthState classifies a request for an entry's placeholder, form being the entry's auth form
+// on the request's host (AuthFor): authPlaceholder when that form's
+// auth header has one value, exactly the placeholder in its form (the Basic user part
 // compared exactly; for Jira also as a bearer, see AcceptsBearer), and the placeholder appears nowhere else; authMangled when it appears in
 // any other way (another header, another form, the query or the path); authForeign when the
 // entry's auth header holds a value that does not mention it (some other credential); else
 // authNone. Bodies are not looked at.
-func credAuthState(r *http.Request, c *policy.Credential) authKind {
+func credAuthState(r *http.Request, c *policy.Credential, form policy.Auth) authKind {
 	ph := c.Placeholder
 	if strings.Contains(r.URL.RawQuery, ph) || strings.Contains(r.URL.Path, ph) || strings.Contains(r.URL.RawPath, ph) {
 		return authMangled
@@ -188,8 +190,8 @@ func credAuthState(r *http.Request, c *policy.Credential) authKind {
 		return authMangled
 	}
 	own := "Authorization"
-	if c.Auth.Kind == policy.AuthHeader {
-		own = c.Auth.Header
+	if form.Kind == policy.AuthHeader {
+		own = form.Header
 	}
 	for name, vals := range r.Header {
 		if name == own {
@@ -218,13 +220,13 @@ func credAuthState(r *http.Request, c *policy.Credential) authKind {
 		return authMangled
 	}
 	v := strings.TrimSpace(vals[0])
-	switch c.Auth.Kind {
+	switch form.Kind {
 	case policy.AuthHeader:
 		if v == ph {
 			return authPlaceholder
 		}
 	case policy.AuthBasic:
-		if user, pass, ok := decodeBasic(v); ok && user == c.Auth.User && pass == ph {
+		if user, pass, ok := decodeBasic(v); ok && user == form.User && pass == ph {
 			return authPlaceholder
 		}
 		if c.AcceptsBearer() && isBearer(v, ph) {

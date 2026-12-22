@@ -89,7 +89,7 @@ type credHarness struct {
 var testNames = map[string]string{
 	"api.atlassian.com": "203.0.113.1", "sentry.io": "203.0.113.2", "registry.example.com": "203.0.113.3",
 	"private.example.com": "10.0.0.5", "wiki.example.org": "203.0.113.4", "api.anthropic.com": "203.0.113.5",
-	"logging.googleapis.com": "203.0.113.6",
+	"logging.googleapis.com": "203.0.113.6", "us-central1-maven.pkg.dev": "203.0.113.7", "europe-maven.pkg.dev": "203.0.113.8",
 }
 
 func newCredHarness(t *testing.T, pol string, creds map[string]string) *credHarness {
@@ -108,7 +108,7 @@ func newCredHarnessWith(t *testing.T, pol string, creds map[string]string, opts 
 		t.Fatal(err)
 	}
 	cert, err := upCA.Mint("api.atlassian.com", "github.com", "api.anthropic.com", "sentry.io", "registry.example.com",
-		"private.example.com", "wiki.example.org", "logging.googleapis.com")
+		"private.example.com", "wiki.example.org", "logging.googleapis.com", "us-central1-maven.pkg.dev", "europe-maven.pkg.dev")
 	if err != nil {
 		t.Fatal(err)
 	}

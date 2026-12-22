@@ -1823,11 +1823,17 @@ export function servicesSummary(config: SandboxConfig): string {
   const gcloud = config.services.gcloud;
   if (gcloud !== undefined) {
     parts.push(
-      gcloud.allow.length === 0
-        ? 'gcloud (no access)'
-        : `gcloud (${plural(gcloud.projects.length, 'project')}, ${
-          accessText(gcloud.allow)
-        })`,
+      gcloud.allow.length === 0 ? 'gcloud (no access)' : `gcloud (${
+        [
+          ...(gcloud.projects.length === 0
+            ? []
+            : [plural(gcloud.projects.length, 'project')]),
+          ...(gcloud.artifacts.length === 0
+            ? []
+            : [plural(gcloud.artifacts.length, 'artifact repo')]),
+          accessText(gcloud.allow),
+        ].join(', ')
+      })`,
     );
   }
   const jira = config.services.jira;
@@ -2166,6 +2172,11 @@ export function policyChanges(old: Policy, now: Policy): string[] {
         out.push(
           `services.${c.service} ${k}: ${Array.isArray(v) ? v.join(', ') : v}`,
         );
+      }
+    }
+    for (const k of Object.keys(w.params ?? {})) {
+      if (c.params?.[k] === undefined) {
+        out.push(`services.${c.service} ${k}: none`);
       }
     }
   }

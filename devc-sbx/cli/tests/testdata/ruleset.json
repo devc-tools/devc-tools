@@ -1100,10 +1100,12 @@
       "name": "gcloud",
       "configured": true,
       "hosts": [
-        "logging.googleapis.com"
+        "logging.googleapis.com",
+        "us-central1-maven.pkg.dev"
       ],
       "auth": "bearer",
       "params": {
+        "artifact": "us-central1-maven.pkg.dev/acme-web/libs-release",
         "project": [
           "acme-web",
           "acme-web-prod"
@@ -1120,22 +1122,39 @@
               "methods": [
                 "GET"
               ],
-              "path": "/v2/projects/acme-web/logs"
+              "path": "logging.googleapis.com/v2/projects/acme-web/logs"
             },
             {
               "kind": "rest",
               "methods": [
                 "GET"
               ],
-              "path": "/v2/projects/acme-web-prod/logs"
+              "path": "logging.googleapis.com/v2/projects/acme-web-prod/logs"
             },
             {
               "kind": "rest",
               "methods": [
                 "POST"
               ],
-              "path": "/v2/entries:list",
+              "path": "logging.googleapis.com/v2/entries:list",
               "condition": "only the listed projects; no organizations, folders or billing accounts"
+            }
+          ]
+        },
+        {
+          "name": "artifacts.read",
+          "applied": true,
+          "description": "read packages from the listed Maven repositories",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET",
+                "HEAD"
+              ],
+              "path": "us-central1-maven.pkg.dev/acme-web/libs-release/**",
+              "wildcard": true,
+              "condition": "the listed repositories only; no publishing"
             }
           ]
         }

@@ -60,12 +60,15 @@
     {
       "service": "gcloud",
       "placeholder": "DEVCSBX_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "hosts": ["logging.googleapis.com"],
+      "hosts": ["logging.googleapis.com", "us-central1-maven.pkg.dev"],
       "auth": "bearer",
       "mint": "google-authorized-user",
       "catalog": "gcloud",
-      "params": { "project": ["acme-web", "acme-web-prod"] },
-      "groups": ["logging.read"]
+      "params": {
+        "project": ["acme-web", "acme-web-prod"],
+        "artifact": ["us-central1-maven.pkg.dev/acme-web/libs-release"]
+      },
+      "groups": ["logging.read", "artifacts.read"]
     },
     {
       "service": "sentry",

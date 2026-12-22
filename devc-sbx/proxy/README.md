@@ -194,13 +194,19 @@ The policy's `credentials` list holds one entry per service besides GitHub:
   header's value; never `Authorization`, `Proxy-Authorization`, `Cookie`, `Host` or a hop-by-hop
   header) or `{"basic": "<user>"}` (`Authorization: Basic base64(<user>:<token>)`).
   With the `jira` catalog the placeholder is also accepted as `Authorization: Bearer`, and
-  forwarded as Basic;
+  forwarded as Basic. With the `gcloud` catalog, on a host ending `-maven.pkg.dev` the form is
+  `{"basic": "oauth2accesstoken"}` instead of the entry's, in and out;
 - what it may do: `rules` (`[{"methods": [...], "paths": [...]}]`), or `catalog` with `params`
   and `groups`, expanded by the proxy from the catalog built into it
   ([catalog/](catalog/), e.g. `jira.json`: `issue.read`, with `{cloudId}` filled from `params`;
   a catalog also has `public` rules, allowed without the credential). A `params` value is a
   string or a non-empty list of distinct strings, each matching the catalog's pattern; a rule
-  naming a list param holds once per value (`gcloud.json`'s `{project}`). A catalog group's rule
+  naming a list param holds once per value (`gcloud.json`'s `{project}`). An entry must give the
+  params its groups' rules (and the public ones) name; the others may be left out. A catalog path
+  may start with a host instead of `/` (`logging.googleapis.com/v2/entries:list`), or with a param
+  whose value does (`{artifact}/{path}`, the value a whole `<host>/<project>/<repo>`): it holds on
+  that host only, which must be one of `hosts`. Only such a param's value may hold a `/`. A
+  custom service's `rules` always start with `/`. A catalog group's rule
   may name a `check` the proxy runs on top of method and path (below); a custom service's
   `rules` have none;
 - `mint` (optional, only `"google-authorized-user"`, only on `"service": "gcloud"` with
@@ -266,13 +272,17 @@ a `resourceNames` that is missing, empty or not a list of strings; an entry that
 `projects/<id>` or `projects/<id>/locations/<loc>/buckets/<bucket>/views/<view>` with `<id>` one
 of the entry's `project` values.
 
+`gcloud-artifacts-read` (`artifacts.read`, on `GET` and `HEAD` below a listed repo) refuses an
+`X-HTTP-Method-Override`, `X-HTTP-Method` or `X-Method-Override` header, and a body.
+
 **Minting** (an entry with `mint`): the file holds an `authorized_user` login, one JSON object
 with `client_id`, `client_secret` and `refresh_token`. On an allowed request carrying the
 placeholder, the proxy uses an access token it got from
 `POST https://oauth2.googleapis.com/token` (`grant_type=refresh_token`, a form, 10 s timeout,
 dialled by the proxy itself, not through the egress rules) and keeps until 5 minutes before its
 `expires_in` runs out; one refresh at a time, concurrent requests wait for it. The swap is
-`Authorization: Bearer <access token>`. A 400 or 401 with `invalid_grant` is 503
+`Authorization: Bearer <access token>` (on a Maven host, Basic with the user
+`oauth2accesstoken`). A 400 or 401 with `invalid_grant` is 503
 `services.gcloud: the Google login has expired or was revoked; run "gcloud auth
 application-default login" on your computer, then devc-sbx up`; any other failure is 502
 `services.gcloud: could not get an access token: <why>`, retried on the next request; a file that
