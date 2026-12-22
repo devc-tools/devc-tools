@@ -381,9 +381,61 @@ Deno.test('SandboxSource: running ones added, stopped ones listed, a stop remove
   }
 });
 
+Deno.test('SandboxSource: a sandbox still starting is stopped until its connection is there', async () => {
+  const { dir, argv } = await fakeSbx();
+  try {
+    await Deno.writeTextFile(join(dir, 'ls.json'), listJson([running]));
+    await Deno.writeTextFile(join(dir, 'connection.code'), '1');
+    await Deno.writeTextFile(
+      join(dir, 'connection.err'),
+      'acme is still starting\n',
+    );
+    let reconcile: () => Promise<void> = () => Promise.resolve();
+    const source = new SandboxSource('default', {
+      cli: sbxCli(argv),
+      retryMs: 20,
+      events: (_onLine, r) => {
+        reconcile = r;
+        return { start: () => {}, stop: () => {} };
+      },
+    });
+    const ready = Promise.withResolvers<Environment>();
+    const errors: string[] = [];
+    source.start({
+      onAdd: (e) => ready.resolve(e),
+      onRemove: () => {},
+      onStoppedChange: () => {},
+      onError: (m) => errors.push(m),
+    });
+    await reconcile();
+    await reconcile();
+    assertEquals([...source.stopped().keys()], ['sbx-acme']);
+    assertEquals(errors.length, 1);
+    assert(errors[0].includes('still starting'));
+    // A listing that fails meanwhile does not end the retries.
+    await Deno.writeTextFile(join(dir, 'ls.code'), '1');
+    await new Promise((r) => setTimeout(r, 300));
+    await Deno.remove(join(dir, 'ls.code'));
+    // `up` finishes: found with no Docker event, with the new connection.
+    await Deno.writeTextFile(
+      join(dir, 'connection.json'),
+      connectionJson({ remoteEnv: { GH_TOKEN: 'new' } }),
+    );
+    await Deno.remove(join(dir, 'connection.err'));
+    await Deno.remove(join(dir, 'connection.code'));
+    const env = await ready.promise as SandboxEnvironment;
+    assertEquals((await env.connection()).remoteEnv, { GH_TOKEN: 'new' });
+    assertEquals([...source.stopped().keys()], []);
+    source.stop();
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test('SandboxSource: two sandboxes from one home are two sandboxes', async () => {
   const { dir, argv } = await fakeSbx();
   try {
+    await Deno.writeTextFile(join(dir, 'connection.json'), connectionJson());
     await Deno.writeTextFile(
       join(dir, 'ls.json'),
       listJson([

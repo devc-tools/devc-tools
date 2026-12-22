@@ -5042,6 +5042,17 @@ Deno.test('connection: the saved connection, the record and the applied repo key
 
     const runner = runningFullIds();
     const deps = fakeDeps(home, runner);
+    // Saved for another container (its `up` has not finished): refused, though exec runs.
+    const err = await assertRejects(
+      () => connection(deps, 'work'),
+      SandboxError,
+      'work is still starting',
+    );
+    assert(err.message.includes('devc-sbx up'));
+    assertEquals(deps.lines, []);
+    assertEquals(await exec(fakeDeps(home, runningFullIds()), 'work', []), 0);
+    saved.containerId = FULL_ID('s');
+    await Deno.writeTextFile(paths.connection, JSON.stringify(saved));
     assertEquals(await connection(deps, 'work'), 0);
     assertEquals(deps.lines.length, 1);
     assertEquals(JSON.parse(deps.lines[0]), {

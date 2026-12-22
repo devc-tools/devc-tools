@@ -518,6 +518,29 @@ Deno.test('pr limits: a command past its timeout, and one writing past the cap, 
       reason: 'bridge',
       message: 'devc-bridge: gh-pr-files needs capability gh-pr-read',
     });
+    // A failed step says what gh said: its API error, not the hint after it.
+    await t.write(
+      'gh-pr-files.err',
+      'gh-pr-files: gh: gh: devc-sbx: o/r is not in the list (HTTP 403)\n' +
+        'gh-pr-files: gh: a hint\ngh-pr-files: reading o/r failed\n',
+    );
+    assertEquals(result(await t.review().handle(files)), {
+      available: false,
+      reason: 'bridge',
+      message:
+        'gh-pr-files: reading o/r failed: devc-sbx: o/r is not in the list (HTTP 403)',
+    });
+    await t.write(
+      'gh-pr-files.err',
+      'gh-pr-files: gh: error connecting to api.github.com\n' +
+        'gh-pr-files: reading o/r failed\n',
+    );
+    assertEquals(result(await t.review().handle(files)), {
+      available: false,
+      reason: 'bridge',
+      message:
+        'gh-pr-files: reading o/r failed: error connecting to api.github.com',
+    });
   } finally {
     await t.done();
   }

@@ -1337,7 +1337,8 @@ prints one `devc web:` line and shows none.
 
 - **Start sandbox** runs `devc-sbx up --path <home>` (in herdr-core session
   `devcd`, as a container start); **Stop sandbox…** runs `devc-sbx down <name>`.
-  There is no **Remove**: `devc-sbx rm` asks, in a terminal.
+  There is no **Remove**: `devc-sbx rm` asks, in a terminal. A sandbox shows as
+  running once its `up` has finished, not as soon as its container runs.
 - Terminals are on devc-sbx's own herdr-core machine `devc-sbx-<name>`;
   commands run through `docker exec` as `devc-sbx connection` says, as
   `devc-sbx exec` does.

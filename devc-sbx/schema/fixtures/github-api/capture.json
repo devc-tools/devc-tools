@@ -612,6 +612,18 @@
       }
     },
     {
+      "name": "gql-delete-comment",
+      "method": "POST",
+      "path": "/graphql",
+      "query": "mutation($id:ID!){deletePullRequestReviewComment(input:{id:$id}){pullRequestReview{id}}}",
+      "groups": [
+        "pr.review"
+      ],
+      "variables": {
+        "id": "PRRC_kwDOFixture0000041"
+      }
+    },
+    {
       "name": "gql-submit-review",
       "method": "POST",
       "path": "/graphql",

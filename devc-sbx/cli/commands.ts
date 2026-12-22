@@ -3377,10 +3377,15 @@ export async function rm(
   return EXIT.ok;
 }
 
-/** How to reach the running sandbox `name`, for devc-core's exec argv builder. */
+/**
+ * How to reach the running sandbox `name`, for devc-core's exec argv builder. `up` saves it only
+ * once the container has fully started, so until then (or after a failed start) the saved one is
+ * the previous container's, with placeholders the proxy no longer takes: `current` refuses that.
+ */
 export async function sandboxConnection(
   deps: Deps,
   name: string,
+  current = false,
 ): Promise<ContainerInfo> {
   const paths = statePaths(deps.home, name);
   const docker = new Docker(deps.runner);
@@ -3396,6 +3401,13 @@ export async function sandboxConnection(
   try {
     saved = JSON.parse(await Deno.readTextFile(paths.connection));
   } catch { /* fall back to the defaults below */ }
+  if (current && saved.containerId !== sandbox.id) {
+    throw new SandboxError(
+      `${name} is still starting, or its last start failed; if no "up" is running, run "${
+        commandFor('up', name, null)
+      }"`,
+    );
+  }
   return {
     containerId: sandbox.id,
     remoteUser: saved.remoteUser ?? 'root',
@@ -3418,14 +3430,15 @@ export interface ConnectionJson extends ContainerInfo {
 
 /**
  * `devc-sbx connection [NAME]`: one JSON document on stdout ({@link ConnectionJson}) for programs
- * that exec into the sandbox themselves. The NAME and every failure are `exec`'s.
+ * that exec into the sandbox themselves. The NAME and the failures are `exec`'s, and one more: a
+ * container whose `up` has not finished, since a program may keep what it is told here.
  */
 export async function connection(
   deps: Deps,
   nameArg: string | undefined,
 ): Promise<number> {
   const name = await sandboxName(deps, nameArg);
-  const info = await sandboxConnection(deps, name);
+  const info = await sandboxConnection(deps, name, true);
   let record: SandboxRecord | null = null;
   try {
     record = await readSandboxRecord(deps.home, name);

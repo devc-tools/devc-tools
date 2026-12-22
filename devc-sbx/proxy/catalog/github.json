@@ -56,6 +56,7 @@
           "updatePullRequestReviewComment": ["PullRequest"],
           "submitPullRequestReview": ["PullRequest"],
           "deletePullRequestReview": ["PullRequest"],
+          "deletePullRequestReviewComment": ["PullRequest"],
           "resolveReviewThread": ["PullRequest"],
           "unresolveReviewThread": ["PullRequest"],
           "markFileAsViewed": ["PullRequest"],

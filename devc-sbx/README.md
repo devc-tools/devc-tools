@@ -1257,7 +1257,9 @@ files. Two commands print exactly one JSON document and a newline on stdout, not
   <remoteWorkspaceFolder> -e KEY=value … <containerId> …` runs as `devc-sbx exec` does), and
   `githubRepos`: the `services.github.repos` keys the running proxy has rules for, sorted, a
   pattern such as `acme/*` as written (`[]` without GitHub). A sandbox that is not running, an
-  unknown NAME, or none outside every home fails as `exec` does, with nothing on stdout.
+  unknown NAME, or none outside every home fails as `exec` does, with nothing on stdout. So does
+  one whose container started but whose `up` has not finished (or failed), which `exec` accepts:
+  until then the saved `remoteEnv` holds the previous container's placeholders. Ask again.
 
 `version` is `1`. A program refuses a document whose `version` it does not know; adding a field
 keeps the version, removing or changing one bumps it.

@@ -1061,6 +1061,9 @@ export class SandboxSource implements EnvironmentSource {
   #listed: SbxListed[] = [];
   #queue: Promise<void> = Promise.resolve();
   #pending = false;
+  /** Running containers `devc-sbx connection` does not answer for yet, by id: the tries so far. */
+  #starting = new Map<string, number>();
+  #retry: ReturnType<typeof setTimeout> | undefined;
   /** A version this module does not read: the kind is off, said once. */
   #off = false;
 
@@ -1076,6 +1079,8 @@ export class SandboxSource implements EnvironmentSource {
         onLine: (line: string) => void,
         reconcile: () => Promise<void>,
       ) => { start(): void; stop(): void };
+      /** The first wait before listing again for a sandbox still starting (tests). */
+      retryMs?: number;
     },
   ) {}
 
@@ -1107,6 +1112,8 @@ export class SandboxSource implements EnvironmentSource {
   stop(): void {
     this.#events?.stop();
     this.#hooks = null;
+    clearTimeout(this.#retry);
+    this.#retry = undefined;
   }
 
   /** Every sandbox's home, running or stopped: their projects are sandbox projects. */
@@ -1165,21 +1172,75 @@ export class SandboxSource implements EnvironmentSource {
     } catch (e) {
       if (e instanceof SbxError && e.version) {
         this.#off = true;
-        this.#apply([]);
+        this.#starting.clear();
+        this.#apply([], new Map());
       }
       throw e;
     }
-    this.#apply(listed);
+    this.#apply(listed, await this.#reachable(listed));
   }
 
-  #apply(listed: SbxListed[]): void {
+  /**
+   * The environments of the running sandboxes not known yet, by id, each with its connection
+   * read. devc-sbx has none until the container's `up` has finished, and no Docker event says
+   * when: a sandbox without one counts as stopped, and is listed again shortly.
+   */
+  async #reachable(
+    listed: SbxListed[],
+  ): Promise<Map<string, SandboxEnvironment>> {
+    const out = new Map<string, SandboxEnvironment>();
+    const starting = new Map<string, number>();
+    await Promise.all(listed.map(async (s) => {
+      const id = sandboxEnvironmentId(s.name);
+      if (s.state !== 'running' || s.containerId === null) return;
+      if (this.#known.get(id)?.containerId === s.containerId) return;
+      const env = new SandboxEnvironment(s, this.session, {
+        ...this.opts.deps,
+        cli: this.opts.cli,
+      });
+      try {
+        await env.connection();
+        out.set(id, env);
+      } catch (e) {
+        const tries = this.#starting.get(s.containerId) ?? 0;
+        if (tries === 0) {
+          this.#hooks?.onError(e instanceof Error ? e.message : String(e));
+        }
+        starting.set(s.containerId, tries + 1);
+      }
+    }));
+    this.#starting = starting;
+    this.#retryLater();
+    return out;
+  }
+
+  /** Lists again shortly while a sandbox is starting, also after a listing that failed. */
+  #retryLater(): void {
+    clearTimeout(this.#retry);
+    this.#retry = undefined;
+    if (this.#starting.size === 0 || this.#hooks === null) return;
+    const tries = Math.min(...this.#starting.values());
+    this.#retry = setTimeout(
+      () => void this.refresh().catch(() => this.#retryLater()),
+      Math.min((this.opts.retryMs ?? 2_000) * 2 ** (tries - 1), 30_000),
+    );
+  }
+
+  #apply(
+    listed: SbxListed[],
+    reachable: Map<string, SandboxEnvironment>,
+  ): void {
     const hooks = this.#hooks;
     this.#listed = listed;
     const running = new Map<string, SbxListed>();
     const stopped = new Map<string, SbxListed>();
     for (const s of listed) {
       const id = sandboxEnvironmentId(s.name);
-      if (s.state === 'running' && s.containerId !== null) running.set(id, s);
+      const known = this.#known.get(id)?.containerId === s.containerId;
+      if (
+        s.state === 'running' && s.containerId !== null &&
+        (known || reachable.has(id))
+      ) running.set(id, s);
       else stopped.set(id, s);
     }
     for (const [id, env] of [...this.#known]) {
@@ -1195,12 +1256,10 @@ export class SandboxSource implements EnvironmentSource {
     const changed = key(stopped) !== key(this.#stopped);
     this.#stopped = stopped;
     if (changed) hooks?.onStoppedChange();
-    for (const [id, s] of running) {
-      if (this.#known.has(id)) continue;
-      const env = new SandboxEnvironment(s, this.session, {
-        ...this.opts.deps,
-        cli: this.opts.cli,
-      });
+    // In the listing's order, not the one their connections came in.
+    for (const id of running.keys()) {
+      const env = reachable.get(id);
+      if (env === undefined) continue;
       this.#known.set(id, env);
       hooks?.onAdd(env);
     }

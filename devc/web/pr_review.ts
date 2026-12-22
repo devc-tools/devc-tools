@@ -595,11 +595,22 @@ export function lastViewedMark(
 
 export type { BridgeRun, RunLimits };
 
-/** A failed command's message: its last non-empty stderr line, at most {@link MAX_MESSAGE}. */
+/** A line a recipe relays from `gh` (`gh_fail`): `<recipe>: gh: …`, `gh`'s own `gh: ` dropped. */
+const GH_LINE = /^[a-z-]+: gh: (gh: )?(.+)$/;
+
+/**
+ * A failed command's message: its last non-empty stderr line, at most {@link MAX_MESSAGE}. When
+ * that only names the step that failed (`… failed`), what `gh` said follows it: its API error
+ * (`gh: …`, as a sandbox proxy's refusal), else the last line it wrote.
+ */
 export function bridgeMessage(stderr: string, code: number): string {
   const lines = stderr.split('\n').map((l) => l.trim()).filter((l) => l);
   const last = lines[lines.length - 1];
-  return (last ?? `devc-bridge exited ${code}`).slice(0, MAX_MESSAGE);
+  if (last === undefined) return `devc-bridge exited ${code}`;
+  const said = lines.map((l) => GH_LINE.exec(l)).filter((m) => m !== null);
+  const why = said.find((m) => m[1] !== undefined) ?? said[said.length - 1];
+  const message = why && last.endsWith(' failed') ? `${last}: ${why[2]}` : last;
+  return message.slice(0, MAX_MESSAGE);
 }
 
 // ── the messages ────────────────────────────────────────────────────────────────────────────
