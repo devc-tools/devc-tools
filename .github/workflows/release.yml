@@ -334,13 +334,24 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       # The per-platform tag, and the same manifest as the next build's cache.
+      # ghcr.io sometimes refuses a push with "unknown blob" (v0.27.0, v0.30.0): each is retried.
       - name: Push proxy image (per platform)
         if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run && steps.published.outputs.exists != 'true' }}
         run: |
           set -euo pipefail
           docker tag "$IMAGE:$PROXY_TAG-$ARCH" "$IMAGE:cache-$ARCH"
           for ref in "$IMAGE:$PROXY_TAG-$ARCH" "$IMAGE:cache-$ARCH"; do
-            docker push "$ref"
+            for try in 1 2 3 4 5; do
+              if docker push "$ref"; then
+                break
+              fi
+              if [ "$try" = 5 ]; then
+                echo "::error::could not push $ref in 5 tries"
+                exit 1
+              fi
+              echo "::warning::push of $ref failed (try $try of 5); trying again in $((try * 10)) s"
+              sleep $((try * 10))
+            done
           done
 
   # The multi-arch `:<proxy_tag>` from the two per-platform images. It asks the registry again
