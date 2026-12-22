@@ -2611,7 +2611,8 @@ export async function policyCmd(
  * `status`'s `services:` block: per credentials entry, its hosts, auth form (never a value), the
  * sandbox env names (from `built`, the config the sandbox was built with) and its groups or rules
  * in full. Nothing when the policy has no entries. `tokenRows`: each entry also gets a `token:`
- * row after `auth:` naming its placeholder file in the sandbox (`policy.txt` only).
+ * row after `auth:` naming its placeholder file in the sandbox, and Jira's auth is the bearer
+ * form the sandbox sends, never the email (`policy.txt` only).
  */
 export function serviceStatusLines(
   policy: Policy,
@@ -2631,6 +2632,8 @@ export function serviceStatusLines(
     const rows = credentialEntries(c, serviceEnvNames(c, built));
     if (tokenRows) {
       const at = rows.findIndex(([l]) => l === 'auth');
+      // The sandbox sends Jira's placeholder as a bearer; the proxy sends Basic with the email.
+      if (c.service === 'jira') rows[at] = ['auth', 'Authorization: Bearer'];
       rows.splice(at + 1, 0, ['token', `${SANDBOX_SERVICES_DIR}/${c.service}`]);
     }
     const width = Math.max(...rows.map(([l]) => l.length));

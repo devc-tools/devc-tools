@@ -6226,7 +6226,11 @@ Deno.test("up writes each service's details file from the running proxy's rules;
     }
 
     const txt = await Deno.readTextFile(paths.policyText);
-    assertStringIncludes(txt, '    token: /run/devc-sbx/services/jira\n');
+    assertStringIncludes(
+      txt,
+      '    auth:  Authorization: Bearer\n    token: /run/devc-sbx/services/jira\n',
+    );
+    assertEquals(txt.includes('you@example.com'), false);
     assert(
       txt.endsWith(
         '\ndetails (how to call each service, its exact rules, an example):\n' +

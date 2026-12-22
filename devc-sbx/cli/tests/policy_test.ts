@@ -427,7 +427,7 @@ Deno.test('policy.txt: the status lines under policy: and services:, two spaces 
       'services:',
       '  jira (acme.atlassian.net):',
       '    hosts: api.atlassian.com',
-      '    auth:  Authorization: Basic (user me@example.org)',
+      '    auth:  Authorization: Bearer',
       '    token: /run/devc-sbx/services/jira',
       '    allow: issue.read',
       '',
