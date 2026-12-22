@@ -18,6 +18,12 @@
           "/ex/jira/{cloudId}/rest/api/3/search/jql",
           "/ex/jira/{cloudId}/rest/api/3/search/approximate-count",
           "/ex/jira/{cloudId}/rest/api/3/issue/bulkfetch",
+          "/ex/jira/{cloudId}/rest/api/3/issue/watching",
+          "/ex/jira/{cloudId}/rest/api/3/issue/*/changelog/list",
+          "/ex/jira/{cloudId}/rest/api/3/changelog/bulkfetch",
+          "/ex/jira/{cloudId}/rest/api/3/comment/list",
+          "/ex/jira/{cloudId}/rest/api/3/worklog/list",
+          "/ex/jira/{cloudId}/rest/api/3/jql/match",
           "/cli/{cloudId}/api/v1/jira/issue/search/jql",
           "/cli/{cloudId}/api/v1/jira/issue/search/approximate-count"
         ]
@@ -31,6 +37,11 @@
           "/cli/{cloudId}/api/v1/jira/issue/bulk-create",
           "/cli/{cloudId}/api/v1/jira/issue/clone"
         ]
+      },
+      {
+        "methods": ["POST"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue"],
+        "check": "jira-issue-create"
       }
     ],
     "issue.edit": [
@@ -45,16 +56,30 @@
         "methods": ["PUT"],
         "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/{name}"],
         "check": "jira-issue-edit"
+      },
+      {
+        "methods": ["PUT"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/{name}/assignee"],
+        "check": "jira-issue-key"
       }
     ],
     "issue.transition": [
       {
         "methods": ["POST"],
         "paths": ["/cli/{cloudId}/api/v1/jira/issue/transition"]
+      },
+      {
+        "methods": ["POST"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/{name}/transitions"],
+        "check": "jira-issue-transition"
       }
     ],
     "issue.delete": [
-      { "methods": ["DELETE"], "paths": ["/cli/{cloudId}/api/v1/jira/issue"] }
+      { "methods": ["DELETE"], "paths": ["/cli/{cloudId}/api/v1/jira/issue"] },
+      {
+        "methods": ["DELETE"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/*"]
+      }
     ],
     "issue.archive": [
       {
@@ -63,12 +88,23 @@
           "/cli/{cloudId}/api/v1/jira/issue/archive",
           "/cli/{cloudId}/api/v1/jira/issue/unarchive"
         ]
+      },
+      {
+        "methods": ["PUT"],
+        "paths": [
+          "/ex/jira/{cloudId}/rest/api/3/issue/archive",
+          "/ex/jira/{cloudId}/rest/api/3/issue/unarchive"
+        ]
       }
     ],
     "comment.add": [
       {
         "methods": ["POST"],
         "paths": ["/cli/{cloudId}/api/v1/jira/issue/comment"]
+      },
+      {
+        "methods": ["POST"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/*/comment"]
       }
     ],
     "comment.edit": [
@@ -78,12 +114,20 @@
           "/cli/{cloudId}/api/v1/jira/issue/*/comment/*",
           "/cli/{cloudId}/api/v1/jira/issue/comment"
         ]
+      },
+      {
+        "methods": ["PUT"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/*/comment/*"]
       }
     ],
     "comment.delete": [
       {
         "methods": ["DELETE"],
         "paths": ["/cli/{cloudId}/api/v1/jira/issue/*/comment/*"]
+      },
+      {
+        "methods": ["DELETE"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/*/comment/*"]
       }
     ],
     "worklog.add": [
@@ -114,24 +158,42 @@
       {
         "methods": ["DELETE"],
         "paths": ["/cli/{cloudId}/api/v1/jira/issue/attachment/delete/*"]
+      },
+      {
+        "methods": ["DELETE"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/attachment/*"]
       }
     ],
     "watcher.delete": [
       {
         "methods": ["DELETE"],
         "paths": ["/cli/{cloudId}/api/v1/jira/issue/*/watcher"]
+      },
+      {
+        "methods": ["DELETE"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issue/{name}/watchers"],
+        "check": "jira-issue-key"
       }
     ],
     "link.add": [
       {
         "methods": ["POST"],
         "paths": ["/cli/{cloudId}/api/v1/jira/issue/link"]
+      },
+      {
+        "methods": ["POST"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issueLink"],
+        "check": "jira-issue-link"
       }
     ],
     "link.delete": [
       {
         "methods": ["DELETE"],
         "paths": ["/cli/{cloudId}/api/v1/jira/issue/link/delete/*"]
+      },
+      {
+        "methods": ["DELETE"],
+        "paths": ["/ex/jira/{cloudId}/rest/api/3/issueLink/*"]
       }
     ]
   },
@@ -157,16 +219,6 @@
   "notes": {
     "issue.read": "every Jira read your token can, all projects",
     "issue.edit": "custom fields: REST PUT only, not acli edit",
-    "issue.create": "acli only: Jira's REST API for this is refused",
-    "issue.transition": "acli only: Jira's REST API for this is refused",
-    "issue.delete": "acli only: Jira's REST API for this is refused",
-    "issue.archive": "acli only: Jira's REST API for this is refused",
-    "comment.add": "acli only: Jira's REST API for this is refused",
-    "comment.edit": "acli only: Jira's REST API for this is refused",
-    "comment.delete": "acli only: Jira's REST API for this is refused",
-    "attachment.delete": "acli only: Jira's REST API for this is refused",
-    "watcher.delete": "acli only: Jira's REST API for this is refused",
-    "link.add": "acli only: Jira's REST API for this is refused",
-    "link.delete": "acli only: Jira's REST API for this is refused"
+    "issue.transition": "by REST: a transition id and resolution only"
   }
 }

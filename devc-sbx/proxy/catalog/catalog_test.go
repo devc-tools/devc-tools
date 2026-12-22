@@ -61,7 +61,8 @@ func TestJiraIssueRead(t *testing.T) {
 }
 
 // jiraWrites are the requests acli 1.3.42 (and REST, where acli has none) made for each write
-// group in devc-sbx-jira-groups' capture pass, ids made up. Each passes with its group and with
+// group in devc-sbx-jira-groups' capture pass, and Jira's REST calls for the same operations that
+// need no check (the checked ones: jiraChecked), ids made up. Each passes with its group and with
 // no other: /cli/…/issue and /cli/…/issue/comment are shared paths, told apart by method.
 var jiraWrites = map[string][][2]string{
 	"issue.create": {
@@ -74,25 +75,28 @@ var jiraWrites = map[string][][2]string{
 		{"PUT", "/cli/{cloud}/api/v1/jira/issue/assign"},
 	},
 	"issue.transition": {{"POST", "/cli/{cloud}/api/v1/jira/issue/transition"}},
-	"issue.delete":     {{"DELETE", "/cli/{cloud}/api/v1/jira/issue"}},
+	"issue.delete":     {{"DELETE", "/cli/{cloud}/api/v1/jira/issue"}, {"DELETE", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12"}},
 	"issue.archive": {
 		{"PUT", "/cli/{cloud}/api/v1/jira/issue/archive"},
 		{"PUT", "/cli/{cloud}/api/v1/jira/issue/unarchive"},
+		{"PUT", "/ex/jira/{cloud}/rest/api/3/issue/archive"},
+		{"PUT", "/ex/jira/{cloud}/rest/api/3/issue/unarchive"},
 	},
-	"comment.add": {{"POST", "/cli/{cloud}/api/v1/jira/issue/comment"}},
+	"comment.add": {{"POST", "/cli/{cloud}/api/v1/jira/issue/comment"}, {"POST", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/comment"}},
 	"comment.edit": {
 		{"PUT", "/cli/{cloud}/api/v1/jira/issue/DEV-12/comment/10042"},
 		{"PUT", "/cli/{cloud}/api/v1/jira/issue/comment"},
+		{"PUT", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/comment/10042"},
 	},
-	"comment.delete":    {{"DELETE", "/cli/{cloud}/api/v1/jira/issue/DEV-12/comment/10042"}},
+	"comment.delete":    {{"DELETE", "/cli/{cloud}/api/v1/jira/issue/DEV-12/comment/10042"}, {"DELETE", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/comment/10042"}},
 	"worklog.add":       {{"POST", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/worklog"}},
 	"worklog.edit":      {{"PUT", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/worklog/10107"}},
 	"worklog.delete":    {{"DELETE", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/worklog/10107"}},
 	"attachment.add":    {{"POST", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/attachments"}},
-	"attachment.delete": {{"DELETE", "/cli/{cloud}/api/v1/jira/issue/attachment/delete/10230"}},
+	"attachment.delete": {{"DELETE", "/cli/{cloud}/api/v1/jira/issue/attachment/delete/10230"}, {"DELETE", "/ex/jira/{cloud}/rest/api/3/attachment/10230"}},
 	"watcher.delete":    {{"DELETE", "/cli/{cloud}/api/v1/jira/issue/DEV-12/watcher"}},
 	"link.add":          {{"POST", "/cli/{cloud}/api/v1/jira/issue/link"}},
-	"link.delete":       {{"DELETE", "/cli/{cloud}/api/v1/jira/issue/link/delete/10311"}},
+	"link.delete":       {{"DELETE", "/cli/{cloud}/api/v1/jira/issue/link/delete/10311"}, {"DELETE", "/ex/jira/{cloud}/rest/api/3/issueLink/10311"}},
 }
 
 // jiraReads are the reads the capture pass met on the way (issue.read's, in no write group):
@@ -107,6 +111,12 @@ var jiraReads = [][2]string{
 	{"GET", "/cli/{cloud}/api/v1/jira/issue/DEV-12/link/list"},
 	{"GET", "/cli/{cloud}/api/v1/jira/issue/attachment/list/DEV-12"},
 	{"GET", "/cli/{cloud}/api/v1/jira/issue/DEV-12/watcher"},
+	{"POST", "/ex/jira/{cloud}/rest/api/3/comment/list"},
+	{"POST", "/ex/jira/{cloud}/rest/api/3/worklog/list"},
+	{"POST", "/ex/jira/{cloud}/rest/api/3/changelog/bulkfetch"},
+	{"POST", "/ex/jira/{cloud}/rest/api/3/issue/DEV-12/changelog/list"},
+	{"POST", "/ex/jira/{cloud}/rest/api/3/issue/watching"},
+	{"POST", "/ex/jira/{cloud}/rest/api/3/jql/match"},
 }
 
 func TestJiraGroups(t *testing.T) {
@@ -178,23 +188,70 @@ func TestJiraGroups(t *testing.T) {
 	}
 }
 
-// TestJiraRESTEdit: Jira's REST edit is issue.edit's, only through the jira-issue-edit check:
-// no group lets it through by path alone, and no other group has it checked.
-func TestJiraRESTEdit(t *testing.T) {
+// jiraChecked are the REST writes that pass only through a check.
+var jiraChecked = []struct{ group, method, path, check string }{
+	{"issue.create", "POST", "/issue", CheckJiraIssueCreate},
+	{"issue.edit", "PUT", "/issue/DEV-12", CheckJiraIssueEdit},
+	{"issue.edit", "PUT", "/issue/DEV-12/assignee", CheckJiraIssueKey},
+	{"issue.transition", "POST", "/issue/DEV-12/transitions", CheckJiraIssueTransition},
+	{"watcher.delete", "DELETE", "/issue/DEV-12/watchers", CheckJiraIssueKey},
+	{"link.add", "POST", "/issueLink", CheckJiraIssueLink},
+}
+
+// TestJiraChecked: no group lets a checked REST write through by path alone, and only its own
+// group has it checked.
+func TestJiraChecked(t *testing.T) {
 	c := Get("jira")
-	p := "/ex/jira/" + cloud + "/rest/api/3/issue/DEV-12"
-	for _, g := range c.GroupNames() {
-		rules, err := c.Expand([]string{g}, map[string]string{"cloudId": cloud})
-		if err != nil {
-			t.Fatal(err)
+	for _, tc := range jiraChecked {
+		p := "/ex/jira/" + cloud + "/rest/api/3" + tc.path
+		for _, g := range c.GroupNames() {
+			rules, err := c.Expand([]string{g}, map[string]string{"cloudId": cloud})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pathmatch.Match(rules, tc.method, p) {
+				t.Errorf("%s: %s %s passes without a check", g, tc.method, p)
+			}
+			want := ""
+			if g == tc.group {
+				want = tc.check
+			}
+			if got := strings.Join(pathmatch.MatchedChecks(rules, tc.method, p), " "); got != want {
+				t.Errorf("%s: %s %s: checks %q, want %q", g, tc.method, p, got, want)
+			}
 		}
-		if pathmatch.Match(rules, "PUT", p) {
-			t.Errorf("%s: PUT %s passes without a check", g, p)
+	}
+}
+
+// TestJiraNoGroup: REST writes no group covers, with every group listed.
+func TestJiraNoGroup(t *testing.T) {
+	c := Get("jira")
+	rules, err := c.Expand(c.GroupNames(), map[string]string{"cloudId": cloud})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range [][2]string{
+		{"POST", "3/issue/bulk"},
+		{"POST", "3/issue/archive"},
+		{"POST", "3/bulk/issues/delete"},
+		{"POST", "3/issue/DEV-12/watchers"},
+		{"POST", "3/issue/DEV-12/remotelink"},
+		{"POST", "3/issue/DEV-12/notify"},
+		{"POST", "3/issue/DEV-12/votes"},
+		{"PUT", "3/issue/DEV-12/properties/x"},
+		{"PUT", "3/issue/properties/x"},
+		{"DELETE", "3/issue/properties/x"},
+		{"PUT", "3/comment/10042/properties/x"},
+		{"POST", "2/issue"},
+		{"POST", "2/issue/DEV-12/comment"},
+	} {
+		p := "/ex/jira/" + cloud + "/rest/api/" + r[1]
+		if pathmatch.Match(rules, r[0], p) {
+			t.Errorf("%s %s passes", r[0], p)
 		}
-		checks := pathmatch.MatchedChecks(rules, "PUT", p)
-		want := map[bool]int{true: 1, false: 0}[g == "issue.edit"]
-		if len(checks) != want || want == 1 && checks[0] != CheckJiraIssueEdit {
-			t.Errorf("%s: checks %v", g, checks)
+		// properties/x reaches a check only as assignee or watchers, which refuses it (policy).
+		if got := pathmatch.MatchedChecks(rules, r[0], p); len(got) != 0 {
+			t.Errorf("%s %s: checks %v", r[0], p, got)
 		}
 	}
 }
@@ -406,21 +463,24 @@ func TestNotes(t *testing.T) {
 	}
 }
 
-// Jira's groups that only acli's own paths serve say so, so an agent does not try Jira's REST API.
-func TestJiraACLIOnlyNotes(t *testing.T) {
+// Every Jira group has Jira's REST API as well as acli's own paths, and no note says otherwise.
+func TestJiraGroupsHaveREST(t *testing.T) {
 	c := Get("jira")
 	if c == nil {
 		t.Fatal("no jira catalog")
 	}
-	for _, g := range []string{"issue.create", "issue.transition", "issue.delete", "issue.archive", "comment.add",
-		"comment.edit", "comment.delete", "attachment.delete", "watcher.delete", "link.add", "link.delete"} {
-		if c.Notes[g] != "acli only: Jira's REST API for this is refused" {
+	for _, g := range c.GroupNames() {
+		if strings.HasPrefix(c.Notes[g], "acli only") {
 			t.Errorf("%s: note %q", g, c.Notes[g])
 		}
-	}
-	for _, g := range []string{"issue.read", "issue.edit", "worklog.add", "attachment.add"} {
-		if strings.HasPrefix(c.Notes[g], "acli only") {
-			t.Errorf("%s has REST rules but an acli-only note", g)
+		rest := false
+		for _, r := range c.Groups[g] {
+			for _, p := range r.Paths {
+				rest = rest || strings.HasPrefix(p, "/ex/jira/")
+			}
+		}
+		if !rest {
+			t.Errorf("%s has no REST rule", g)
 		}
 	}
 }

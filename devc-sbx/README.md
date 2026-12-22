@@ -621,27 +621,28 @@ Then, in the sandbox: `acli jira workitem search --jql 'project = AB' --limit 10
 paths: `/ex/jira/<cloud id>/rest/api/3/…` (Jira's REST API) and acli's own
 `/cli/<cloud id>/api/v1/jira/…`, both on `api.atlassian.com`. Each request is judged by method
 and path. The groups are defined in [proxy/catalog/jira.json](proxy/catalog/jira.json), built
-into the proxy; the paths are those acli 1.3.42 was seen to use.
+into the proxy: acli's paths are those acli 1.3.42 was seen to use, and REST has the calls for the
+same operations.
 
-| Group               | `acli jira workitem …` commands (REST where acli has none)                                                |
-| ------------------- | --------------------------------------------------------------------------------------------------------- |
-| `issue.read`        | every read: `view`, `search`, the `list` commands, … (see below)                                          |
-| `issue.create`      | `create` (also a sub-task, `--parent`), `create-bulk`, `clone`                                            |
-| `issue.edit`        | `edit` (summary, description, labels), `assign`; REST `PUT …/rest/api/3/issue/<key>` (checked, below)     |
-| `issue.transition`  | `transition`                                                                                              |
-| `issue.delete`      | `delete`                                                                                                  |
-| `issue.archive`     | `archive`, `unarchive`                                                                                    |
-| `comment.add`       | `comment create`                                                                                          |
-| `comment.edit`      | `comment update`, `comment create --edit-last`                                                            |
-| `comment.delete`    | `comment delete`                                                                                          |
-| `worklog.add`       | none in acli: REST `POST …/rest/api/3/issue/<key>/worklog`                                                |
-| `worklog.edit`      | none in acli: REST `PUT …/rest/api/3/issue/<key>/worklog/<id>`                                            |
-| `worklog.delete`    | none in acli: REST `DELETE …/rest/api/3/issue/<key>/worklog/<id>`                                         |
-| `attachment.add`    | none in acli: REST `POST …/rest/api/3/issue/<key>/attachments` (multipart, `X-Atlassian-Token: no-check`) |
-| `attachment.delete` | `attachment delete`                                                                                       |
-| `watcher.delete`    | `watcher remove` (acli has no command to add a watcher)                                                   |
-| `link.add`          | `link create` (`--type` takes the link type's name, e.g. `Blocks`)                                        |
-| `link.delete`       | `link delete`                                                                                             |
+| Group               | `acli jira workitem …` commands                                    | REST, under `/ex/jira/<cloud id>/rest/api/3`                               |
+| ------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `issue.read`        | every read: `view`, `search`, the `list` commands, …               | every `GET`, and the reads sent as `POST` (below)                          |
+| `issue.create`      | `create` (also a sub-task, `--parent`), `create-bulk`, `clone`     | `POST /issue` (checked)                                                    |
+| `issue.edit`        | `edit` (summary, description, labels), `assign`                    | `PUT /issue/<key>` (checked), `PUT /issue/<key>/assignee`                  |
+| `issue.transition`  | `transition`                                                       | `POST /issue/<key>/transitions` (checked)                                  |
+| `issue.delete`      | `delete`                                                           | `DELETE /issue/<key>`                                                      |
+| `issue.archive`     | `archive`, `unarchive`                                             | `PUT /issue/archive`, `PUT /issue/unarchive`                               |
+| `comment.add`       | `comment create`                                                   | `POST /issue/<key>/comment`                                                |
+| `comment.edit`      | `comment update`, `comment create --edit-last`                     | `PUT /issue/<key>/comment/<id>`                                            |
+| `comment.delete`    | `comment delete`                                                   | `DELETE /issue/<key>/comment/<id>`                                         |
+| `worklog.add`       | none                                                               | `POST /issue/<key>/worklog`                                                |
+| `worklog.edit`      | none                                                               | `PUT /issue/<key>/worklog/<id>`                                            |
+| `worklog.delete`    | none                                                               | `DELETE /issue/<key>/worklog/<id>`                                         |
+| `attachment.add`    | none                                                               | `POST /issue/<key>/attachments` (multipart, `X-Atlassian-Token: no-check`) |
+| `attachment.delete` | `attachment delete`                                                | `DELETE /attachment/<id>`                                                  |
+| `watcher.delete`    | `watcher remove`                                                   | `DELETE /issue/<key>/watchers?accountId=<id>`                              |
+| `link.add`          | `link create` (`--type` takes the link type's name, e.g. `Blocks`) | `POST /issueLink` (checked)                                                |
+| `link.delete`       | `link delete`                                                      | `DELETE /issueLink/<id>`                                                   |
 
 `devc-sbx policy jira` lists these groups with their rules, the ones your config allows marked
 (see [Seeing the policy](#seeing-the-policy)).
@@ -652,7 +653,9 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
 - **`issue.read`** passes `GET`, `HEAD` and `OPTIONS` on both prefixes, the three `POST`s an
   acli search sends (`…/rest/api/3/jql/parse`, `…/issue/search/jql`,
   `…/issue/search/approximate-count`), and REST's reads sent as `POST`
-  (`…/rest/api/3/search/jql`, `…/search/approximate-count`, `…/issue/bulkfetch`), so a REST
+  (`…/rest/api/3/search/jql`, `…/search/approximate-count`, `…/issue/bulkfetch`,
+  `…/issue/watching`, `…/issue/<key>/changelog/list`, `…/changelog/bulkfetch`, `…/comment/list`,
+  `…/worklog/list`, `…/jql/match`), so a REST
   client can search with the stand-in on `https://api.atlassian.com/ex/jira/<cloud id>`.
   Your site's own URL (`https://<site>/rest/api/3/…`) never gets the token. Not included: the
   deprecated `POST …/rest/api/3/search` and `…/expression/eval`.
@@ -677,8 +680,29 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
     "https://api.atlassian.com/ex/jira/<cloud id>/rest/api/3/issue/DEV-12"
   ```
 
+- **Three more REST writes are checked**, since Jira's call can do more than the group. All
+  refuse an encoded body, one over 1 MiB, a key given twice and the `override…` flags:
+  - `POST …/issue` (`issue.create`): a body of `fields` and `update` only, as `issue.edit`'s, so
+    a create can't also transition, comment or link.
+  - `POST …/issue/<key>/transitions` (`issue.transition`): the transition's id
+    (`GET …/transitions` lists them) and, if the workflow wants one, `resolution`, which Jira's
+    history records. Set any other field with `issue.edit` first:
+    `{"transition": {"id": "31"}, "fields": {"resolution": {"name": "Done"}}}`.
+  - `POST …/issueLink` (`link.add`): `type`, `inwardIssue` and `outwardIssue`; its `comment` is
+    refused.
+- **REST text is ADF**, Atlassian's JSON document format, not plain text: comment bodies,
+  descriptions and multi-line custom fields. With `comment.add`:
+
+  ```sh
+  curl -H "Authorization: Bearer $(cat /run/devc-sbx/services/jira)" \
+    -H 'Content-Type: application/json' \
+    -d '{"body": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Done"}]}]}}' \
+    "https://api.atlassian.com/ex/jira/<cloud id>/rest/api/3/issue/DEV-12/comment"
+  ```
+
 - **A group allows many issues at once.** acli sends one request with every key (a `--jql`
   form included) to the same path as for one key, so a group cannot keep bulk changes out.
+  The REST calls take one issue each, except archiving, and a delete with `?deleteSubtasks=true`.
 - **Deletes are ordinary groups**, off until listed: `issue.delete`, `comment.delete`,
   `worklog.delete`, `attachment.delete`, `watcher.delete`, `link.delete`.
 - **Comment edits and deletes are not limited to your own comments** by the proxy (the path
@@ -686,13 +710,10 @@ into the proxy; the paths are those acli 1.3.42 was seen to use.
 - **Jira still decides.** A group lets a request through the proxy; your project permissions
   may still refuse it. A group covers a kind of operation, not content (`issue.edit` can blank
   a field).
-- **Refused:** anything in no group, such as Jira's REST writes other than worklogs,
-  attachments and the checked edit (`POST …/rest/api/3/issue` and the like; use acli), and
-  every request on another site's cloud id. The groups whose rules are all acli's own
-  (`issue.create`, `issue.transition`, `issue.delete`, `issue.archive`, the `comment.*` groups,
-  `attachment.delete`, `watcher.delete`, `link.add`, `link.delete`) carry the note
-  `acli only: Jira's REST API for this is refused` in `devc-sbx policy jira` and in the
-  sandbox's `/etc/devc-sbx/services/jira.txt`.
+- **Refused:** anything in no group, such as REST's bulk calls (`…/bulk/issues/…`,
+  `POST …/issue/bulk`, `POST …/issue/archive` by JQL), issue properties, notifications, votes,
+  remote links, adding a watcher and every write under `…/rest/api/2`; and every request on
+  another site's cloud id.
 
 ### Google Cloud
 

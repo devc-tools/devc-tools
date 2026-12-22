@@ -48,6 +48,41 @@
       },
       {
         "method": "POST",
+        "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/issue/watching",
+        "want": "allow"
+      },
+      {
+        "method": "POST",
+        "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/issue/X-1/changelog/list",
+        "want": "allow"
+      },
+      {
+        "method": "POST",
+        "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/changelog/bulkfetch",
+        "want": "allow"
+      },
+      {
+        "method": "POST",
+        "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/comment/list",
+        "want": "allow"
+      },
+      {
+        "method": "POST",
+        "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/worklog/list",
+        "want": "allow"
+      },
+      {
+        "method": "POST",
+        "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/jql/match",
+        "want": "allow"
+      },
+      {
+        "method": "POST",
+        "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/issue/X-1/comment",
+        "want": "refuse"
+      },
+      {
+        "method": "POST",
         "path": "/ex/jira/0a1b2c3d-4e5f-6789-abcd-ef0123456789/rest/api/3/search",
         "want": "refuse"
       },

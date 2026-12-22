@@ -1196,6 +1196,49 @@
               "methods": [
                 "POST"
               ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/watching"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*/changelog/list",
+              "wildcard": true
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/changelog/bulkfetch"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/comment/list"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/worklog/list"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/jql/match"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
               "path": "/cli/{cloudId}/api/v1/jira/issue/search/jql"
             },
             {
@@ -1211,7 +1254,6 @@
           "name": "issue.create",
           "applied": false,
           "description": "create issues and sub-tasks (also create-bulk, clone)",
-          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1233,6 +1275,14 @@
                 "POST"
               ],
               "path": "/cli/{cloudId}/api/v1/jira/issue/clone"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue",
+              "condition": "fields and update only; no comment, worklog, issuelinks or attachment"
             }
           ]
         },
@@ -1264,6 +1314,15 @@
               "path": "/ex/jira/{cloudId}/rest/api/3/issue/*",
               "wildcard": true,
               "condition": "fields and update only; no comment, worklog, issuelinks or attachment; issue key or id"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*/assignee",
+              "wildcard": true,
+              "condition": "issue key or id"
             }
           ]
         },
@@ -1271,7 +1330,7 @@
           "name": "issue.transition",
           "applied": false,
           "description": "move issues through their workflow (transition)",
-          "note": "acli only: Jira's REST API for this is refused",
+          "note": "by REST: a transition id and resolution only",
           "rules": [
             {
               "kind": "rest",
@@ -1279,6 +1338,15 @@
                 "POST"
               ],
               "path": "/cli/{cloudId}/api/v1/jira/issue/transition"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*/transitions",
+              "wildcard": true,
+              "condition": "transition id and fields.resolution only; issue key or id"
             }
           ]
         },
@@ -1286,7 +1354,6 @@
           "name": "issue.delete",
           "applied": false,
           "description": "delete issues",
-          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1294,6 +1361,14 @@
                 "DELETE"
               ],
               "path": "/cli/{cloudId}/api/v1/jira/issue"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "DELETE"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*",
+              "wildcard": true
             }
           ]
         },
@@ -1301,7 +1376,6 @@
           "name": "issue.archive",
           "applied": false,
           "description": "archive and unarchive issues",
-          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1316,6 +1390,20 @@
                 "PUT"
               ],
               "path": "/cli/{cloudId}/api/v1/jira/issue/unarchive"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/archive"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/unarchive"
             }
           ]
         },
@@ -1323,7 +1411,6 @@
           "name": "comment.add",
           "applied": false,
           "description": "add comments (comment create)",
-          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1331,6 +1418,14 @@
                 "POST"
               ],
               "path": "/cli/{cloudId}/api/v1/jira/issue/comment"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*/comment",
+              "wildcard": true
             }
           ]
         },
@@ -1338,7 +1433,6 @@
           "name": "comment.edit",
           "applied": false,
           "description": "edit comments (comment update, comment create --edit-last)",
-          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1354,6 +1448,14 @@
                 "PUT"
               ],
               "path": "/cli/{cloudId}/api/v1/jira/issue/comment"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "PUT"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*/comment/*",
+              "wildcard": true
             }
           ]
         },
@@ -1361,7 +1463,6 @@
           "name": "comment.delete",
           "applied": false,
           "description": "delete comments",
-          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1369,6 +1470,14 @@
                 "DELETE"
               ],
               "path": "/cli/{cloudId}/api/v1/jira/issue/*/comment/*",
+              "wildcard": true
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "DELETE"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*/comment/*",
               "wildcard": true
             }
           ]
@@ -1437,7 +1546,6 @@
           "name": "attachment.delete",
           "applied": false,
           "description": "delete attachments",
-          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1446,6 +1554,14 @@
               ],
               "path": "/cli/{cloudId}/api/v1/jira/issue/attachment/delete/*",
               "wildcard": true
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "DELETE"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/attachment/*",
+              "wildcard": true
             }
           ]
         },
@@ -1453,7 +1569,6 @@
           "name": "watcher.delete",
           "applied": false,
           "description": "remove watchers from issues (watcher remove)",
-          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1462,6 +1577,15 @@
               ],
               "path": "/cli/{cloudId}/api/v1/jira/issue/*/watcher",
               "wildcard": true
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "DELETE"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issue/*/watchers",
+              "wildcard": true,
+              "condition": "issue key or id"
             }
           ]
         },
@@ -1469,7 +1593,6 @@
           "name": "link.add",
           "applied": false,
           "description": "link issues to each other (link create)",
-          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1477,6 +1600,14 @@
                 "POST"
               ],
               "path": "/cli/{cloudId}/api/v1/jira/issue/link"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "POST"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issueLink",
+              "condition": "type, inwardIssue and outwardIssue only; no comment"
             }
           ]
         },
@@ -1484,7 +1615,6 @@
           "name": "link.delete",
           "applied": false,
           "description": "remove links between issues (link delete)",
-          "note": "acli only: Jira's REST API for this is refused",
           "rules": [
             {
               "kind": "rest",
@@ -1492,6 +1622,14 @@
                 "DELETE"
               ],
               "path": "/cli/{cloudId}/api/v1/jira/issue/link/delete/*",
+              "wildcard": true
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "DELETE"
+              ],
+              "path": "/ex/jira/{cloudId}/rest/api/3/issueLink/*",
               "wildcard": true
             }
           ]

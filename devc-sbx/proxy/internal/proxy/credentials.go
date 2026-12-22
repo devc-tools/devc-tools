@@ -156,7 +156,10 @@ func checkRequest(r *http.Request, c *policy.Credential) (int, string) {
 	if why != "" {
 		return code, why
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.Body = http.NoBody
+	if len(body) > 0 {
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
 	r.ContentLength = int64(len(body))
 	r.TransferEncoding = nil
 	return 0, ""

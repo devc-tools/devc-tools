@@ -627,3 +627,52 @@ func TestCredentialJiraIssueEdit(t *testing.T) {
 	}
 	h.checkLogs()
 }
+
+// TestCredentialJiraREST: Jira's checked REST writes reach the upstream byte for byte with their
+// groups (a DELETE without a body too), and a refused one does not.
+func TestCredentialJiraREST(t *testing.T) {
+	h := newCredHarness(t, credPolicy(credEntry("jira", testJiraPH, "api.atlassian.com", `{"basic":"`+jiraEmail+`"}`,
+		`"catalog":"jira","params":{"cloudId":"`+jiraCloud+`"},"groups":["issue.create","issue.transition","comment.add","watcher.delete"]`)), allCreds())
+	for _, tc := range []struct {
+		method, path, body string
+		code               int
+	}{
+		{"POST", "issue", `{ "fields": {"summary": "x"} }`, 200},
+		{"POST", "issue/ABC-12/transitions", `{"transition":{"id":"31"}, "fields":{"resolution":{"name":"Done"}}}`, 200},
+		{"POST", "issue/ABC-12/comment", `{"body":{"type":"doc","version":1,"content":[]}}`, 200},
+		{"DELETE", "issue/ABC-12/watchers", "", 200},
+		{"POST", "issue/ABC-12/transitions", `{"transition":{"id":"31"},"fields":{"summary":"x"}}`, 403},
+		{"DELETE", "issue/properties/watchers", "", 403},
+	} {
+		n := h.count()
+		var rd io.Reader
+		if tc.body != "" {
+			rd = strings.NewReader(tc.body)
+		}
+		req, err := http.NewRequest(tc.method, exJ+"rest/api/3/"+tc.path, rd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+testJiraPH)
+		resp, err := h.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.code {
+			t.Errorf("%s %s %s: %d, want %d", tc.method, tc.path, tc.body, resp.StatusCode, tc.code)
+			continue
+		}
+		if tc.code != 200 {
+			if h.count() != n {
+				t.Errorf("%s %s: reached the upstream", tc.method, tc.path)
+			}
+			continue
+		}
+		if got := h.last(); got.body != tc.body || got.method != tc.method || got.auth != basic(jiraEmail+":"+realJira) ||
+			got.path != "/ex/jira/"+jiraCloud+"/rest/api/3/"+tc.path {
+			t.Errorf("%s %s upstream: %+v", tc.method, tc.path, got)
+		}
+	}
+	h.checkLogs()
+}

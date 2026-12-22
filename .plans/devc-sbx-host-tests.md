@@ -143,6 +143,16 @@ names the method and path). `up` applies a changed `allow` to a running sandbox.
       `{"fields": {"<customfield_id>": …}}` returns 204 and the change is in the issue's
       history; `{"update": {"comment": [{"add": {"body": …}}]}}` and `…/issue/archive` are
       refused (403, the reason in the proxy log); without `issue.edit` the first is refused
+- [ ] Jira's REST calls in the other groups ([devc-sbx-jira-rest](archived/devc-sbx-jira-rest.md)): with
+      `allow: ["issue.read", "issue.create", "issue.transition", "comment.add"]`, `curl` with the
+      stand-in as a bearer creates an issue (`POST …/issue`), comments on it, and transitions it
+      with `{"transition": {"id": …}, "fields": {"resolution": {"name": "Done"}}}` (a workflow
+      with resolution on that transition's screen; Jira answers 400 without); the issue's
+      history shows the status **and** the resolution change; the same with `"summary"` in
+      `fields` is refused (403, the reason in the response)
+- [ ] One REST call per other group: `DELETE …/issue/<key>`, `PUT …/issue/<key>/assignee`,
+      `PUT` and `DELETE …/issue/<key>/comment/<id>`, `DELETE …/attachment/<id>`,
+      `DELETE …/issue/<key>/watchers?accountId=…`, `POST …/issueLink`, `DELETE …/issueLink/<id>`
 - [ ] `attachment.add`: `curl -F file=@x.txt -H 'X-Atlassian-Token: no-check'` to
       `…/rest/api/3/issue/<key>/attachments`
 - [ ] `attachment.delete`: `workitem attachment delete`

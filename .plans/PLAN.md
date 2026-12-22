@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (131 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (133 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -115,9 +115,15 @@ mount, and no string mount).
 
 ## Deferred checks
 
-Items marked `[~]` — done for now, still outstanding: 327 in 95 plans.
+Items marked `[~]` — done for now, still outstanding: 328 in 96 plans.
 Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newest
 5 plans are listed item by item; all are in [DEFERRED.md](DEFERRED.md).
+
+### [devc-sbx-jira-rest](archived/devc-sbx-jira-rest.md) — 2026-12-22
+
+How to run them: [devc-sbx-jira-rest](archived/devc-sbx-jira-rest.md#validation).
+
+- Host check (the user runs it): with `allow: ["issue.read", "issue.create",
 
 ### [devc-sbx-service-details](archived/devc-sbx-service-details.md) — 2026-12-21
 
@@ -143,14 +149,9 @@ How to run them: [devc-sbx-access-file](archived/devc-sbx-access-file.md#validat
 
 - Host check (deferrable): in a built sandbox, `cat /etc/devc-sbx/policy.txt` shows the
 
-### [devc-sbx-install-pull](archived/devc-sbx-install-pull.md) — 2026-12-16
-
-How to run them: [devc-sbx-install-pull](archived/devc-sbx-install-pull.md#validation).
-
-- Host check (deferrable): on the Mac with Docker running, the release's `install.sh`
-
 ### Older
 
+- [devc-sbx-install-pull](archived/devc-sbx-install-pull.md): 1 deferred (2026-12-16)
 - [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md): 2 deferred (2026-12-16)
 - [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md): 1 deferred (2026-12-16)
 - [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md): 5 deferred (2026-12-15)
@@ -160,11 +161,11 @@ How to run them: [devc-sbx-install-pull](archived/devc-sbx-install-pull.md#valid
 - [devc-web-git-pull](archived/devc-web-git-pull.md): 7 deferred (2026-12-12)
 - [devc-web-granted-push](archived/devc-web-granted-push.md): 7 deferred (2026-12-12)
 - [devc-web-light-mode](archived/devc-web-light-mode.md): 4 deferred (2026-12-12)
-- [devc-web-push-arrow](archived/devc-web-push-arrow.md): 7 deferred (2026-12-12)
-- 80 older plans with 282 deferred: [DEFERRED.md](DEFERRED.md)
+- 81 older plans with 289 deferred: [DEFERRED.md](DEFERRED.md)
 
 ## Recently done
 
+- 2026-12-22 [devc-sbx-jira-rest](archived/devc-sbx-jira-rest.md) — Jira's REST API in every `allow` group, not only acli's paths
 - 2026-12-21 [devc-sbx-gcloud](archived/devc-sbx-gcloud.md) — a Google Cloud built-in: read-only logs of the listed projects
 - 2026-12-21 [devc-sbx-gcloud-capture](archived/devc-sbx-gcloud-capture.md) — what gcloud sends for read-only logs, before building the Google Cloud built-in
 - 2026-12-21 [devc-sbx-service-details](archived/devc-sbx-service-details.md) — agents learn how to call each service, and the proxy accepts only placeholders on a service's hosts
@@ -179,5 +180,4 @@ How to run them: [devc-sbx-install-pull](archived/devc-sbx-install-pull.md#valid
 - 2026-12-15 [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home`
 - 2026-12-12 [bridge-task-add](archived/bridge-task-add.md) — agents add tasks to devc web's task list
 - 2026-12-12 [devc-desktop-containers-column](archived/devc-desktop-containers-column.md) — devc-desktop: Containers in a trusted pane below devc web's sidebar
-- 2026-12-12 [devc-desktop-host-actions](archived/devc-desktop-host-actions.md) — devc-desktop: host actions — push and container starts confirmed in the HOST drawer
-- All 211 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 212 done plans: [archived/INDEX.md](archived/INDEX.md)

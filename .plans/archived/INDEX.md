@@ -2,9 +2,10 @@
 
 # Done plans
 
-Every done plan, newest first (211). Archived plans are history, not current
+Every done plan, newest first (212). Archived plans are history, not current
 behavior. Open work: [../PLAN.md](../PLAN.md).
 
+- 2026-12-22 [devc-sbx-jira-rest](devc-sbx-jira-rest.md) — Jira's REST API in every `allow` group, not only acli's paths (1 deferred)
 - 2026-12-21 [devc-sbx-gcloud](devc-sbx-gcloud.md) — a Google Cloud built-in: read-only logs of the listed projects
 - 2026-12-21 [devc-sbx-gcloud-capture](devc-sbx-gcloud-capture.md) — what gcloud sends for read-only logs, before building the Google Cloud built-in
 - 2026-12-21 [devc-sbx-service-details](devc-sbx-service-details.md) — agents learn how to call each service, and the proxy accepts only placeholders on a service's hosts (1 deferred)

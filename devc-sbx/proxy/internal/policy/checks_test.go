@@ -94,6 +94,104 @@ func TestJiraIssueEditCheck(t *testing.T) {
 	}
 }
 
+// TestJiraRESTChecks: the other Jira checks' contracts, case by case.
+func TestJiraRESTChecks(t *testing.T) {
+	c := jiraPolicy(t, `["issue.read","issue.create","issue.edit","issue.transition","watcher.delete","link.add"]`)
+	const (
+		create = "POST /issue"
+		trans  = "POST /issue/ABC-12/transitions"
+		link   = "POST /issueLink"
+		assign = "PUT /issue/ABC-12/assignee"
+		watch  = "DELETE /issue/ABC-12/watchers"
+	)
+	onlyEdit := `only "fields" and "update" are allowed, not `
+	onlyTrans := `only "transition" and "fields" are allowed, not `
+	needsID := `"transition" needs a numeric "id"`
+	big := `{"fields":{"x":"` + strings.Repeat("a", MaxCheckBody) + `"}}`
+	type tcase struct {
+		req, body, enc string
+		code           int // 0: allowed
+		why            string
+	}
+	cases := []tcase{
+		{create, `{"fields":{"summary":"x","customfield_10042":"y"}}`, "", 0, ""},
+		{create + "?updateHistory=true", `{"fields":{},"update":{"labels":[{"add":"a"}]}}`, "", 0, ""},
+		{create, `{"fields":{},"transition":{"id":"31"}}`, "", 403, onlyEdit + `"transition"`},
+		{create, `{"fields":{},"properties":[]}`, "", 403, onlyEdit + `"properties"`},
+		{create, `{"fields":{},"historyMetadata":{}}`, "", 403, onlyEdit + `"historyMetadata"`},
+		{create, `{"update":{"comment":[]}}`, "", 403, `"comment" is refused here: use its own group`},
+		{create, `{"update":{"issuelinks":[]}}`, "", 403, `"issuelinks" is refused here`},
+		{create, ``, "", 403, "the body is not a JSON object"},
+
+		{trans, `{"transition":{"id":"31"}}`, "", 0, ""},
+		{trans, `{"transition":{"id":31}}`, "", 0, ""},
+		{trans, `{"fields":{"resolution":{"name":"Done"}},"transition":{"id":"31"}}`, "", 0, ""},
+		{trans, `{"transition":{"id":"31"},"fields":{}}`, "", 0, ""},
+		{"POST /issue/properties/transitions", `{"transition":{"id":"31"}}`, "", 403, "not an issue key or id"},
+		{trans, `{"transition":{"id":"31"},"fields":{"summary":"x"}}`, "", 403, `only "resolution" is allowed in "fields", not "summary"`},
+		{trans, `{"transition":{"id":"31"},"fields":{"Resolution":{}}}`, "", 403, `only "resolution" is allowed in "fields", not "Resolution"`},
+		{trans, `{"transition":{"id":"31"},"fields":{"resolution":{},"RESOLUTION":{}}}`, "", 403, `"RESOLUTION" appears twice`},
+		{trans, `{"transition":{"id":"31"},"fields":[]}`, "", 403, `"fields" must be an object`},
+		{trans, `{"transition":{"id":"31"},"update":{"comment":[]}}`, "", 403, onlyTrans + `"update"`},
+		{trans, `{"transition":{"id":"31"},"historyMetadata":{}}`, "", 403, onlyTrans + `"historyMetadata"`},
+		{trans, `{"transition":{"id":"31"},"properties":[]}`, "", 403, onlyTrans + `"properties"`},
+		{trans, `{"transition":{"id":"31"},"Transition":{"id":"32"}}`, "", 403, `"Transition" appears twice`},
+		{trans, `{"fields":{"resolution":{"name":"Done"}}}`, "", 403, `"transition" is required`},
+		{trans, `{}`, "", 403, `"transition" is required`},
+		{trans, `{"transition":"31"}`, "", 403, `"transition" must be an object`},
+		{trans, `{"transition":{"name":"Done"}}`, "", 403, `only "id" is allowed in "transition", not "name"`},
+		{trans, `{"transition":{"id":"31","looped":true}}`, "", 403, `only "id" is allowed in "transition", not "looped"`},
+		{trans, `{"transition":{}}`, "", 403, needsID},
+		{trans, `{"transition":{"id":null}}`, "", 403, needsID},
+		{trans, `{"transition":{"id":"x"}}`, "", 403, needsID},
+		{trans, `{"transition":{"id":3.5}}`, "", 403, needsID},
+		{trans, `{"transition":{"id":["31"]}}`, "", 403, needsID},
+
+		{link, `{"type":{"name":"Blocks"},"inwardIssue":{"key":"A-1"},"outwardIssue":{"key":"A-2"}}`, "", 0, ""},
+		{link, `{"type":{"name":"Blocks"},"comment":{"body":{}}}`, "", 403, `"comment" is refused here: use its own group`},
+		{link, `{"Comment":{}}`, "", 403, `"Comment" is refused here: use its own group`},
+		{link, `{"Type":{}}`, "", 403, `only "type", "inwardIssue" and "outwardIssue" are allowed, not "Type"`},
+		{link, `[]`, "", 403, "the body is not a JSON object"},
+
+		{assign, `{"accountId":"5b10"}`, "", 0, ""},
+		{assign, `{"accountId":null}`, "", 0, ""},
+		{"PUT /issue/properties/assignee", `{}`, "", 403, "not an issue key or id"},
+		{watch + "?accountId=5b10", ``, "", 0, ""},
+		{"DELETE /issue/properties/watchers", ``, "", 403, "not an issue key or id"},
+	}
+	for _, req := range []string{create, trans, link, assign, watch} {
+		cases = append(cases,
+			tcase{req, `{}`, "gzip", 403, "an encoded body is refused"},
+			tcase{req, big, "", 413, "the body is over 1 MiB"},
+			tcase{req + "?overrideEditableFlag=true", `{}`, "", 403, "overrideEditableFlag is refused"},
+			tcase{req + "?a=1;b=2", `{}`, "", 403, "the query does not parse"})
+	}
+	for _, tc := range cases {
+		name := tc.req + " " + tc.body[:min(len(tc.body), 80)]
+		method, path, _ := strings.Cut(tc.req, " ")
+		u, err := url.Parse("https://api.atlassian.com/ex/jira/" + checkCloud + "/rest/api/3" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, why := c.Decide(method, u); a != AccessCheck {
+			t.Errorf("%s: Decide %v %q, want AccessCheck", name, a, why)
+			continue
+		}
+		h := http.Header{}
+		if tc.enc != "" {
+			h.Set("Content-Encoding", tc.enc)
+		}
+		code, why := c.RunChecks(&CheckRequest{Method: method, URL: u, Header: h, Body: []byte(tc.body)})
+		want := ""
+		if tc.code != 0 {
+			want = "services.jira: " + method + " " + u.Path + ": " + tc.why
+		}
+		if code != tc.code || !strings.HasPrefix(why, want) || (want == "" && why != "") {
+			t.Errorf("%s: %d %q, want %d %q", name, code, why, tc.code, want)
+		}
+	}
+}
+
 // TestCheckedRuleScope: without issue.edit the REST edit is refused by path; a checked rule
 // never allows a request through Decide alone, nor reaches another method or path.
 func TestCheckedRuleScope(t *testing.T) {

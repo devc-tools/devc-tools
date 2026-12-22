@@ -139,6 +139,19 @@ const (
 	// its body only "fields" and "update", neither naming comment, worklog, issuelinks or
 	// attachment; no screen-security override. The proxy's policy package runs it.
 	CheckJiraIssueEdit = "jira-issue-edit"
+	// CheckJiraIssueCreate: Jira's REST create (POST /rest/api/3/issue), its body as
+	// CheckJiraIssueEdit's (so no transition, properties or historyMetadata).
+	CheckJiraIssueCreate = "jira-issue-create"
+	// CheckJiraIssueTransition: Jira's REST transition (POST /rest/api/3/issue/<key>/transitions)
+	// on an issue key or id, its body only a transition id and, optionally, fields.resolution
+	// (which Jira's history records).
+	CheckJiraIssueTransition = "jira-issue-transition"
+	// CheckJiraIssueLink: Jira's REST link (POST /rest/api/3/issueLink), its body only the type
+	// and the two issues: the comment it may carry is comment.add's.
+	CheckJiraIssueLink = "jira-issue-link"
+	// CheckJiraIssueKey: a path whose segment after /rest/api/3/issue/ is an issue key or id, so
+	// /issue/*/assignee is not /issue/properties/assignee. The body is not judged.
+	CheckJiraIssueKey = "jira-issue-key"
 	// CheckGcloudLoggingEntriesList: Logging's entries:list with a body naming only the entry's
 	// projects (or log views in them) in resourceNames; no organization, folder or billing
 	// account, no other key. The proxy's policy package runs it.
@@ -149,6 +162,10 @@ const (
 // policy prints it after the rule's path).
 var Checks = map[string]string{
 	CheckJiraIssueEdit:            "fields and update only; no comment, worklog, issuelinks or attachment; issue key or id",
+	CheckJiraIssueCreate:          "fields and update only; no comment, worklog, issuelinks or attachment",
+	CheckJiraIssueTransition:      "transition id and fields.resolution only; issue key or id",
+	CheckJiraIssueLink:            "type, inwardIssue and outwardIssue only; no comment",
+	CheckJiraIssueKey:             "issue key or id",
 	CheckGcloudLoggingEntriesList: "only the listed projects; no organizations, folders or billing accounts",
 }
 

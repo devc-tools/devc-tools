@@ -5878,8 +5878,11 @@ Deno.test('policy SERVICE: every group, the applied ones marked, each with its r
       text,
       [
         '    issue.create  create issues and sub-tasks (also create-bulk, clone)',
-        "      ⚠ acli only: Jira's REST API for this is refused",
         '      POST  /cli/{cloudId}/api/v1/jira/issue',
+        '      POST  /cli/{cloudId}/api/v1/jira/issue/bulk-create',
+        '      POST  /cli/{cloudId}/api/v1/jira/issue/clone',
+        '      POST  /ex/jira/{cloudId}/rest/api/3/issue  (fields and update only; no comment, worklog,',
+        '            issuelinks or attachment)',
       ].join('\n'),
     );
     assertStringIncludes(

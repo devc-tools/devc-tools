@@ -82,20 +82,26 @@ Deno.test('jira details: site, email, cloud id filled in, the example, every rul
       '  ids:        GET /field, GET /issue/<key>/editmeta (types, allowed values), JQL cf[N]',
       '  read:       GET /issue/<key>?fields=customfield_N, POST /search/jql (acli --fields refuses them)',
       '  set:        PUT /issue/<key> {"fields":{…}} (issue.edit; acli edit can\'t; values not checked)',
-      '  create:     acli jira workitem create --from-json, under additionalAttributes',
-      '  transition: acli sets only --status: set required fields with PUT first',
+      '  create:     POST /issue {"fields":{…}}, or acli jira workitem create --from-json, under additionalAttributes',
+      '  transition: set required fields with PUT first (a transition sets only resolution)',
+      '',
+      'REST writes, paths under base (each needs its group; text bodies are ADF JSON, not plain text):',
+      '  comment:    POST /issue/<key>/comment {"body":{"type":"doc","version":1,"content":[…]}}',
+      '  transition: GET /issue/<key>/transitions for ids, then POST {"transition":{"id":"31"},"fields":{"resolution":{"name":"Done"}}}',
+      '  assign:     PUT /issue/<key>/assignee {"accountId":"…"}',
+      '  link:       POST /issueLink {"type":{"name":"Blocks"},"inwardIssue":{"key":"…"},"outwardIssue":{"key":"…"}}',
       '',
       'rules:',
       ...rules,
       '',
     ].join('\n'),
   );
-  // Paths carry the cloud id, never {cloudId}; the acli-only note and the marks are there.
+  // Paths carry the cloud id, never {cloudId}; a group's note and the marks are there.
   assertEquals(text.includes('{cloudId}'), false);
   assertStringIncludes(text, `      GET,HEAD,OPTIONS  /ex/jira/${CLOUD}/**`);
   assertStringIncludes(
     text,
-    "⚠ acli only: Jira's REST API for this is refused",
+    '⚠ by REST: a transition id and resolution only',
   );
   assertStringIncludes(text, '✓ = in services.jira.allow');
   // The rules start below the service's head (which names the credential's source).

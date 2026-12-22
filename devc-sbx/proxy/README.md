@@ -238,17 +238,24 @@ an unrelated `Authorization`), and a minting entry mints nothing for it.
 Basic is parsed with the scheme case-insensitive, the credential base64 (padded, else unpadded),
 split at the first `:` (no `:`: the whole value is the user); a value that does not decode is
 not the placeholder. Bodies are not looked at, except by a rule's `check`; one that passes
-forwards the body unchanged. The one check, `jira-issue-edit` (Jira's `issue.edit`, on `PUT
+forwards the body unchanged. Jira's `jira-issue-edit` (`issue.edit`, on `PUT
 /ex/jira/<cloudId>/rest/api/3/issue/<seg>`), refuses, in order: a `<seg>` that is not an issue
 key or id (`archive`, `unarchive`); `overrideScreenSecurity` or `overrideEditableFlag` in the
 query, or a query that does not parse; a `Content-Encoding` other than `identity`; a body over
 1 MiB (413); a body that is not one JSON object; a key twice (case folded) at the top level or in
 `fields` or `update`; a top-level key other than `fields` and `update`, or either not an object;
-`comment`, `worklog`, `issuelinks` or `attachment` (any case) in `fields` or `update`. Refusals are
+`comment`, `worklog`, `issuelinks` or `attachment` (any case) in `fields` or `update`. Its other
+checks refuse the same path segment (where the path has one), query, encoding and size, then:
+`jira-issue-create` (`issue.create`, `POST …/issue`) the same bodies; `jira-issue-transition`
+(`issue.transition`, `POST …/issue/<seg>/transitions`) all but a `transition` holding only a numeric
+`id`, and an optional `fields` holding only `resolution`; `jira-issue-link` (`link.add`, `POST
+…/issueLink`) a key other than `type`, `inwardIssue` and `outwardIssue`; `jira-issue-key`
+(`issue.edit`'s `PUT …/issue/<seg>/assignee`, `watcher.delete`'s `DELETE …/issue/<seg>/watchers`)
+no body, its job being to keep `…/issue/properties/<name>` out. Refusals are
 `{"message":"devc-sbx: <reason>"}` (JSON), e.g. `devc-sbx: services.jira: POST
 /ex/jira/<cloudId>/rest/api/3/issue is not allowed`.
 
-The other check, `gcloud-logging-entries-list` (Google Cloud's `logging.read`, on `POST
+Google Cloud's check, `gcloud-logging-entries-list` (`logging.read`, on `POST
 /v2/entries:list`), refuses, in order: a query parameter other than `alt`, `prettyPrint`,
 `fields` and `$.xgafv`, or a query that does not parse; an `X-HTTP-Method-Override` header; an
 `X-Goog-User-Project` that is not a listed project; a `Content-Encoding` other than `identity`;

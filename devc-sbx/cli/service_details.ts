@@ -124,11 +124,28 @@ function callAndExample(
             ],
             [
               'create',
-              'acli jira workitem create --from-json, under additionalAttributes',
+              'POST /issue {"fields":{…}}, or acli jira workitem create --from-json, under additionalAttributes',
             ],
             [
               'transition',
-              'acli sets only --status: set required fields with PUT first',
+              'set required fields with PUT first (a transition sets only resolution)',
+            ],
+          ]),
+          '',
+          'REST writes, paths under base (each needs its group; text bodies are ADF JSON, not plain text):',
+          ...rows([
+            [
+              'comment',
+              'POST /issue/<key>/comment {"body":{"type":"doc","version":1,"content":[…]}}',
+            ],
+            [
+              'transition',
+              'GET /issue/<key>/transitions for ids, then POST {"transition":{"id":"31"},"fields":{"resolution":{"name":"Done"}}}',
+            ],
+            ['assign', 'PUT /issue/<key>/assignee {"accountId":"…"}'],
+            [
+              'link',
+              'POST /issueLink {"type":{"name":"Blocks"},"inwardIssue":{"key":"…"},"outwardIssue":{"key":"…"}}',
             ],
           ]),
           '',
