@@ -19,7 +19,8 @@ devc-sbx and the sources they share (devc-core, devcontainer-selfexec,
 version-info) changed since the last tag. Changes to only tests and Markdown don't count.
 
 - **Starting a release:** it lists what changed since the last tag, then asks for the new binaries version (patch, minor, any
-  `X.Y.Z[-rc.N]`, or none). If `devc-core/` changed since the last tag, it also asks
+  `X.Y.Z[-rc.N]`, or none). If nothing changed, it first asks whether to release anyway
+  (default no). If `devc-core/` changed since the last tag, it also asks
   whether to publish core, and at which version.
 - **In flight:** if the binaries' version has no tag on origin, or core's version
   is not on npm, it finishes that release rather than starting a new one.

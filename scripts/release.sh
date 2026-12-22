@@ -32,7 +32,8 @@
 #      from HEAD, or deleting the tag (only while no GitHub release exists for it).
 #   7. npm publish core, last, because an npm version can never be reused
 #
-# It asks which versions to release, then lists everything it will do (npm publish included) and
+# It asks which versions to release (with no source changes since the last tag, first whether to
+# release at all), then lists everything it will do (npm publish included) and
 # confirms once. After that it asks again only when something needs a decision: a failed
 # release.yml, or without gh, whether release.yml is green. What was confirmed is HEAD as it was
 # then: if someone else's commit lands on this checkout meanwhile, it stops before pushing it.
@@ -509,18 +510,23 @@ choose_versions() {
   [ -z "$dirty_release" ] ||
     die "version files are modified, but neither version is in flight. Revert them (git checkout --$dirty_release) or commit them yourself."
 
+  local nv='' want=1
   if [ -n "$unreleased" ]; then
     note "changed since $tag: $unreleased"
     # shellcheck disable=SC2086 # a list of dirs
     git --no-pager log --format='%h %s' "$remote_tag_sha..HEAD" -- $unreleased | head -8 | cut -c1-90 |
       while IFS= read -r l; do note "  $l"; done
-  else
+  elif git cat-file -e "$remote_tag_sha^{commit}" 2> /dev/null; then
     note "no source changes since $tag (devc, devc-bridge, devc-sbx, devc-core)"
+    confirm "Release the binaries anyway?" || want=0
+  else
+    note "$tag's commit is not in this checkout, so what changed since it is unknown"
   fi
   suggest "$ver"
-  local nv
-  nv="$(ask "Binaries version: [p]atch $next_patch, [m]inor $next_minor, X.Y.Z, or blank to skip:")" ||
-    die "no answer"
+  if [ "$want" -eq 1 ]; then
+    nv="$(ask "Binaries version: [p]atch $next_patch, [m]inor $next_minor, X.Y.Z, or blank to skip:")" ||
+      die "no answer"
+  fi
   case "$nv" in
     p | patch) nv="$next_patch" ;;
     m | minor) nv="$next_minor" ;;
