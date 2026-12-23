@@ -39,6 +39,7 @@ import {
   savedInUseGroup,
   savedScope,
   splitRepoName,
+  statusCounts,
 } from './lib/sidebar.js';
 import { AGENT_IDS } from './lib/agent_icons.js';
 import { mediaKind } from './lib/media.js';
@@ -572,6 +573,12 @@ function loadSidebarState() {
         ? saved.collapsed.filter((f) => typeof f === 'string')
         : [],
     ),
+    /** Containers (by local folder) whose box is folded in In use by container; new ones are open. */
+    inUseClosed: new Set(
+      Array.isArray(saved?.inUseClosed)
+        ? saved.inUseClosed.filter((f) => typeof f === 'string')
+        : [],
+    ),
     /** Repo cards (by `repoCardKey`) whose past sessions are shown; new ones start hidden. */
     cardHistoryOpen: new Set(
       Array.isArray(saved?.cardHistoryOpen)
@@ -771,6 +778,10 @@ export function saveSidebarState() {
       SIDEBAR_KEY,
       JSON.stringify({
         collapsed: [...sidebarState.collapsed],
+        // As `cardTags` below: another page's stand unless this one folded a box.
+        inUseClosed: inUseClosedEdited
+          ? [...sidebarState.inUseClosed]
+          : saved?.inUseClosed,
         cardHistoryOpen: [...sidebarState.cardHistoryOpen],
         cardsPinned: [...sidebarState.cardsPinned],
         worktreesOpen: [...sidebarState.worktreesOpen],
@@ -810,6 +821,20 @@ export function saveSidebarState() {
       }),
     );
   } catch { /* storage unavailable: collapsing just won't survive a reload */ }
+}
+
+/** Whether this page folded or opened an In use box since it loaded (see {@link setInUseClosed}). */
+let inUseClosedEdited = false;
+
+/** Folds or opens a container's box in In use (by container), and saves it. */
+export function setInUseClosed(
+  /** @type {string} */ localFolder,
+  /** @type {boolean} */ closed,
+) {
+  if (closed) sidebarState.inUseClosed.add(localFolder);
+  else sidebarState.inUseClosed.delete(localFolder);
+  inUseClosedEdited = true;
+  saveSidebarState();
 }
 
 /** Whether this page tagged or untagged a card since it loaded (see {@link setCardTag}). */
@@ -1855,6 +1880,27 @@ export function hostTerminalRows(view) {
       ),
     ),
   ];
+}
+
+/**
+ * A container's agents (its row's, a folded In use box's), a colored dot and count per status (most in need of attention
+ * first), shown whichever view is open. Every agent is in the tooltip.
+ */
+export function statusRollup(panes) {
+  const counts = statusCounts(panes);
+  if (counts.length === 0) return '';
+  return h(
+    'span',
+    {
+      class: 'status-rollup',
+      title: panes.filter((p) => p.agent).map((p) =>
+        `${paneTitle(p)}: ${p.agent} ${agentStatus(p)}`
+      ).join('\n'),
+    },
+    ...counts.map(({ status, count }) =>
+      h('span', { class: 'badge', 'data-status': status }, String(count))
+    ),
+  );
 }
 
 /** Marks the focused tile's rows in In use and its pane's rows in Containers. */
@@ -4056,7 +4102,8 @@ export function applyFilter(/** @type {HTMLElement[]} */ zones) {
         keep: el.classList.contains('section'),
       };
     }
-    const first = el.querySelector('.row');
+    // A folded In use box is only its name.
+    const first = el.querySelector('.row, .in-use-run-name');
     const depth = first ? depthOf(first) : 0;
     if (!first) return { el, depth, matches: false };
     const [head, ...rest] = [...el.children].map(nodeOf);

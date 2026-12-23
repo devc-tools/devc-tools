@@ -8,15 +8,12 @@
 // (`/containers` beside `/sidebar`) the server relays them (`remote.js`).
 
 import {
-  agentStatus,
   byName,
   collapseContainersState,
   containerLabel,
   gitRollup,
-  paneTitle,
   projectActions,
   repoCardKey,
-  statusCounts,
 } from './lib/sidebar.js';
 import {
   createDirTree,
@@ -107,6 +104,7 @@ import {
   sectionRow,
   setFilterQuery,
   sidebarState,
+  statusRollup,
   treeId,
   treeKeydown,
   treeRow,
@@ -669,27 +667,6 @@ function containerFilesRows(c) {
     LABELS.files,
   );
   return open ? [row, ...containerFileRows(c)] : [row];
-}
-
-/**
- * A container row's agents, a colored dot and count per status (most in need of attention
- * first), shown whichever view is open. Every agent is in the tooltip.
- */
-function statusRollup(panes) {
-  const counts = statusCounts(panes);
-  if (counts.length === 0) return '';
-  return h(
-    'span',
-    {
-      class: 'status-rollup',
-      title: panes.filter((p) => p.agent).map((p) =>
-        `${paneTitle(p)}: ${p.agent} ${agentStatus(p)}`
-      ).join('\n'),
-    },
-    ...counts.map(({ status, count }) =>
-      h('span', { class: 'badge', 'data-status': status }, String(count))
-    ),
-  );
 }
 
 /** A container row's Stop button, when its project is known to be running. */

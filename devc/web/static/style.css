@@ -1389,6 +1389,30 @@ body.resizing-zones {
   white-space: nowrap;
 }
 
+.in-use-run-name[aria-expanded] {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  align-items: center;
+  user-select: none;
+}
+
+.in-use-run-name[aria-expanded] > .row-trail {
+  justify-self: end;
+}
+
+.in-use-run-name[aria-expanded='true'] > .chevron::before {
+  transform: translateY(-75%) rotate(45deg);
+}
+
+/* A folded container box is just its name; its click opens it, so hovering lights it. */
+.in-use-run:has(> .in-use-run-name[aria-expanded='false']) {
+  padding-bottom: 0;
+}
+
+.in-use-run:has(> .in-use-run-name[aria-expanded]:hover) {
+  --box-bg: var(--row-hover);
+}
+
 .in-use-run-name .label {
   overflow: hidden;
   text-overflow: ellipsis;

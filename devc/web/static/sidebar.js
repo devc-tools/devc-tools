@@ -19,6 +19,7 @@ import {
   collapseTasksState,
   containerLabel,
   dragZones,
+  gitRollup,
   inUseRuns,
   isSidebarScope,
   repoCardKey,
@@ -100,10 +101,12 @@ import {
 } from './menus.js';
 import {
   applyFilter,
+  cardMatchesFilter,
   cardsMessage,
   containerMenuItems,
   containerNameOf,
   fileTree,
+  gitMark,
   holdSections,
   hostTerminalRows,
   keepSectionHeights,
@@ -124,8 +127,10 @@ import {
   sectionRow,
   setCardTag,
   setFilterQuery,
+  setInUseClosed,
   setStoredScope,
   sidebarState,
+  statusRollup,
 } from './cards.js';
 import { mountContainers } from './containers.js';
 import { mountOutlineZone } from './outline.js';
@@ -680,6 +685,9 @@ function renderTree() {
  * primary repo with its linked worktrees, whatever their containers; not grouped,
  * every card shares one box in that order. Either way each card names its container; by repo,
  * a card leaves out its repo's name, which its box's heading shows.
+ * By container, a click on a box's name folds it to that name, its agents' statuses and its
+ * repos' git mark (`setInUseClosed`), but not in a sidebar scoped to the focused tile, whose one
+ * box is all it shows. Folded, it opens while the filter matches one of its cards.
  * A status change renders the
  * sidebar again, so cards move as their agents' statuses change. With `only` (a scoped sidebar),
  * the cards it takes instead, active or not, and `empty` the note when it takes none.
@@ -753,6 +761,10 @@ function inUseRows(cards, only, empty = 'Nothing open') {
     const container = run.key.startsWith('container\n')
       ? run.cards[0].localFolder
       : null;
+    const foldable = group === 'container' && container !== null &&
+      !followsFocus();
+    const folded = foldable && sidebarState.inUseClosed.has(container) &&
+      !run.cards.some(cardMatchesFilter);
     // Not by container: each card names its container itself.
     rows.push(
       run.name === null ? h('div', { class: 'in-use-run flat' }) : h(
@@ -770,11 +782,34 @@ function inUseRows(cards, only, empty = 'Nothing open') {
               title: container,
               oncontextmenu: (e) => openMenu(e, containerMenuItems(container)),
             }),
+            ...(foldable
+              ? {
+                'aria-expanded': String(!folded),
+                onclick: () => {
+                  setInUseClosed(
+                    container,
+                    !sidebarState.inUseClosed.has(container),
+                  );
+                  renderTree();
+                },
+              }
+              : {}),
           },
+          foldable ? chevron() : '',
           h('span', { class: 'label' }, run.name),
+          // Open, each card's own marks are right below.
+          folded
+            ? rowTrail(
+              gitMark(
+                gitRollup(run.cards.flatMap((c) => c.repo ? [c.repo] : [])),
+              ),
+              statusRollup(run.cards.flatMap(cardPanes)),
+            )
+            : '',
         ),
       ),
     );
+    if (folded) continue;
     const box = rows[rows.length - 1];
     if (group === 'container') {
       // By container, a container's cards by repo: each repo's (its worktrees' too) under its
@@ -954,8 +989,18 @@ function tellInUse() {
   onInUse(state);
 }
 
-/** Scrolls In use to the card with key `key`, focuses its header and briefly flashes the card. */
+/**
+ * Scrolls In use to the card with key `key`, focuses its header and briefly flashes the card,
+ * first opening its container's box if it is folded.
+ */
 function revealInUse(key) {
+  const folder = [...sidebarState.inUseClosed].find((f) =>
+    key.startsWith(repoCardKey(f, null))
+  );
+  if (folder !== undefined && shownInUse.has(key)) {
+    setInUseClosed(folder, false);
+    renderTree();
+  }
   const el = [...$zoneInUse.querySelectorAll('.repo-card')].find((e) =>
     /** @type {HTMLElement} */ (e).dataset.cardKey === key
   );
