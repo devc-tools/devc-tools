@@ -12,8 +12,6 @@ source dev-container-features-test-lib
 
 SHARE=/usr/local/share/devc-features/godot
 
-check "projectDir baked empty" grep -qx 'PROJECT_DIR=""' "$SHARE/post-create.sh"
-
 check "the requested version was installed" bash -c \
   "case \"\$(godot --version)\" in 4.7.2.stable.*) exit 0 ;; *) exit 1 ;; esac"
 check "headless reports the same" bash -c \

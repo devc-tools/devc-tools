@@ -1,6 +1,6 @@
 #!/bin/sh
 # godot Feature install — download the Godot engine binary and put it on PATH, and place the
-# create-time script that repairs the declared .godot volume's ownership.
+# create-time script that repairs the ownership of volumes mounted at .godot.
 #
 # Runs as root at image *build* time. Network is required — there is no "Godot is already
 # installed" skip to design around here the way `agents` has one, since a Feature's install.sh
@@ -16,12 +16,9 @@ die() {
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # Options reach install.sh uppercased with non-word characters stripped (the CLI's getSafeId),
-# and booleans arrive as the strings "true"/"false". `${VAR-default}` rather than `${VAR:-default}`
-# for projectDir: an explicitly empty value means the workspace root and must not fall back to
-# anything.
+# and booleans arrive as the strings "true"/"false".
 VERSION_OPT="${VERSION:-latest}"
 INSTALL_DEPENDENCIES="${INSTALLDEPENDENCIES:-true}"
-PROJECT_DIR_OPT="${PROJECTDIR-}"
 FIX_GODOT_DIR_OWNERSHIP="${FIXGODOTDIROWNERSHIP:-true}"
 
 # --- 1. validate `version` ---------------------------------------------------------------
@@ -30,21 +27,6 @@ FIX_GODOT_DIR_OWNERSHIP="${FIXGODOTDIROWNERSHIP:-true}"
 # a conservative character set is rejected outright rather than trusted.
 case "$VERSION_OPT" in
   *[!A-Za-z0-9_.-]*) die "version may not contain characters outside [A-Za-z0-9_.-]: $VERSION_OPT" ;;
-esac
-
-# projectDir is pasted into a double-quoted shell assignment when it is baked into
-# post-create.sh (see bake() below). Unvalidated, a value of
-#   packages/app"; touch /tmp/PWNED; :"
-# would bake to a line that runs that command — and pass a verify grep built from the same
-# unescaped value. These are container paths; none of it is a real restriction, but a failed
-# build is the only acceptable outcome for one of these characters.
-case "$PROJECT_DIR_OPT" in
-  *'"'*) die "projectDir may not contain a double quote: $PROJECT_DIR_OPT" ;;
-  *'`'*) die "projectDir may not contain a backtick: $PROJECT_DIR_OPT" ;;
-  *'$'*) die "projectDir may not contain a dollar sign: $PROJECT_DIR_OPT" ;;
-  *'\'*) die "projectDir may not contain a backslash: $PROJECT_DIR_OPT" ;;
-  *'
-'*) die "projectDir may not contain a newline: $PROJECT_DIR_OPT" ;;
 esac
 
 # --- 2. resolve the release tag -----------------------------------------------------------
@@ -174,8 +156,8 @@ echo "godot: $TAG ($ARCH) installed at $GODOT_LINK"
 
 # --- 10. the create-time script ----------------------------------------------------------------
 #
-# The manifest's postCreateCommand takes no arguments, so the options have to cross into
-# post-create.sh at build time. They are baked by rewriting its `VAR="${VAR:-default}"` lines,
+# The manifest's postCreateCommand takes no arguments, so the option has to cross into
+# post-create.sh at build time. It is baked by rewriting its `VAR="${VAR:-default}"` line,
 # which keeps the file in the repo readable and runnable on its own.
 
 bake() { # bake <file> <var> <value>
@@ -196,7 +178,6 @@ FEATURE_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 mkdir -p "$SHARE_DIR"
 cp "$FEATURE_DIR/post-create.sh" "$SHARE_DIR/post-create.sh"
-bake "$SHARE_DIR/post-create.sh" PROJECT_DIR "$PROJECT_DIR_OPT"
 bake "$SHARE_DIR/post-create.sh" FIX_GODOT_DIR_OWNERSHIP "$FIX_GODOT_DIR_OWNERSHIP"
 chmod 0755 "$SHARE_DIR/post-create.sh"
 

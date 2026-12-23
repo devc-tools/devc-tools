@@ -1,8 +1,8 @@
 {
   "id": "godot",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "name": "Godot engine",
-  "description": "Installs the Godot engine at build time — by default the latest stable release, resolved from godotengine/godot's own GitHub releases rather than a version this repo tracks — and declares a per-devcontainer volume for the project's .godot/ cache directory, the Godot 4 equivalent of node_modules. No editor GUI is required to use it: the same binary runs headless (`godot --headless ...`) for imports, exports and tests.",
+  "description": "Installs the Godot engine at build time — by default the latest stable release, resolved from godotengine/godot's own GitHub releases rather than a version this repo tracks. No editor GUI is required to use it: the same binary runs headless (`godot --headless ...`) for imports, exports and tests. Declares no mount; a volume you mount at a project's .godot/ cache is given to the remote user at create time.",
   "documentationURL": "https://github.com/devc-tools/devc-tools/tree/main/features/godot",
   "licenseURL": "https://github.com/devc-tools/devc-tools/blob/main/LICENSE",
   "options": {
@@ -16,23 +16,11 @@
       "default": true,
       "description": "apt-get install the shared libraries Godot dlopens at runtime and silently does without when absent — fontconfig, confirmed by this plan's own measurement to be missing from mcr.microsoft.com/devcontainers/base:ubuntu. Godot's Linux binary is otherwise statically linked (confirmed with ldd: only libc/libm/libpthread/librt/libdl) and dlopens X11/Wayland/ALSA/PulseAudio only when not running --headless, so this option does not chase every optional library — only the one shown to matter for headless import/export."
     },
-    "projectDir": {
-      "type": "string",
-      "default": "",
-      "description": "Workspace-relative directory that is the Godot project — where its .godot/ cache lives. Workspace-relative; an absolute value is used as-is; empty (the default) is the workspace root. The declared volume cannot follow this option (see node-nvmrc's own projectDir for why); a non-empty value makes the create-time step warn and print the mount line to paste into your own devcontainer.json instead of chowning a .godot the volume isn't actually backing."
-    },
     "fixGodotDirOwnership": {
       "type": "boolean",
       "default": true,
-      "description": "chown an existing ./.godot to the create-time user before Godot ever runs. Repairs the named volume mounted there, which first comes up root-owned — same rationale as node-nvmrc's fixNodeModulesOwnership."
+      "description": "At create time, chown every mount point named .godot to the remote user. A named volume you declare there (to keep a project's .godot/ cache off a bind-mounted workspace) first comes up root-owned; a .godot/ Godot creates itself needs nothing. Finds them through /proc/self/mountinfo, so any number of projects anywhere in the container are covered."
     }
   },
-  "mounts": [
-    {
-      "type": "volume",
-      "source": "devc-${devcontainerId}-godot-project-cache",
-      "target": "${containerWorkspaceFolder}/.godot"
-    }
-  ],
   "postCreateCommand": "bash /usr/local/share/devc-features/godot/post-create.sh"
 }

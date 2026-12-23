@@ -40,7 +40,7 @@ copied, not extracted.
 ## Mounts a Feature may and may not declare
 
 A Feature declares **no host bind mounts** — but it may declare **named volumes**, and
-four do (`agents`, `godot`, `node-nvmrc`, `podman-as-docker`).
+three do (`agents`, `node-nvmrc`, `podman-as-docker`).
 
 No bind mounts, because a Feature cannot declare a read-only one (the published Feature
 schema's `Mount` has no `readonly`) and cannot create a bind source (Features cannot
@@ -242,19 +242,20 @@ non-redirecting `file://` fixture standing in for the releases/latest redirect, 
 and its `-stable` tag resolving identically, architecture mapping for both arches from one
 host — the values that must fail the build, a checksum mismatch aborting with nothing
 installed, an asset or checksums-entry missing aborting the same way, `installDependencies`
-toggling the `fontconfig` install, and every option's bake into `post-create.sh` including the
-values a sed bake would corrupt), `post_create_test.sh` (the `.godot` chown and its
-`fixGodotDirOwnership`/no-`sudo` edge cases, and the `projectDir` warn-with-mount-line path,
-against a hand-baked hook rather than a real `install.sh` run — the real run needs a network
-download this harness deliberately does not perform).
+toggling the `fontconfig` install, the `fixGodotDirOwnership` bake into `post-create.sh`, and
+the manifest declaring no mount), `post_create_test.sh` (the chown of every mount point named
+`.godot`, found through a mountinfo fixture — several projects, escaped paths, mounts already
+the user's skipped, look-alike names ignored — and its `fixGodotDirOwnership`/no-`sudo`/refusing-
+`sudo` edge cases, against a hand-baked hook rather than a real `install.sh` run — the real run
+needs a network download this harness deliberately does not perform).
 
 With Docker: the default scenario is the bare `{}` case, resolving `"latest"` for real and
 asserting `godot --version`/`godot --headless --version` succeed identically with no display
-server in the image, `fontconfig` installed, and the `.godot` volume mounted and chowned.
+server in the image, `fontconfig` installed, and no mount at the workspace's `.godot`.
 `scenarios.json` adds `pinned_version` (a bare `4.7.2`, asserting the _installed_ binary reports
-exactly that version regardless of what "latest" resolves to that day) and `project_dir` (the
-volume staying at the workspace root rather than following `projectDir`, mirroring
-node-nvmrc's `project_subdir` scenario).
+exactly that version regardless of what "latest" resolves to that day) and `user_mounts` (two
+projects, each with a volume the consumer declares at its `.godot`, both coming up owned by the
+remote user).
 
 **micro** — offline: `install_options_test.sh` (version resolution — latest via a
 non-redirecting `file://` fixture standing in for the releases/latest redirect, and a pinned

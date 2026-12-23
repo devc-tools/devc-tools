@@ -1,8 +1,8 @@
 # godot (devcontainer Feature)
 
-Installs the [Godot](https://godotengine.org) engine at build time and declares a
-per-devcontainer volume for the project's `.godot/` cache directory — the Godot 4 equivalent
-of `node_modules`.
+Installs the [Godot](https://godotengine.org) engine at build time. It declares no mount: if you
+want a project's `.godot/` cache in a volume, you declare it, and this Feature makes it
+writable — see [Keeping `.godot/` in a volume](#keeping-godot-in-a-volume).
 
 ```jsonc
 "features": {
@@ -11,8 +11,7 @@ of `node_modules`.
 ```
 
 No options you have to set, nothing host-side. A bare `{}` installs the **latest stable**
-release for the container's own architecture and puts `godot` on `PATH`. It declares one
-volume for `.godot/` — see [The `.godot` volume](#the-godot-volume).
+release for the container's own architecture and puts `godot` on `PATH`.
 
 > The tag tracks **this Feature's own** version line, not the devc-tools release, and not the
 > Godot version it installs. It is `:0` while this Feature is pre-1.0.
@@ -75,15 +74,11 @@ rebuilds.
 
 ## Options
 
-| Option                 | Default               | Meaning                                                                                        |
-| ---------------------- | --------------------- | ---------------------------------------------------------------------------------------------- |
-| `version`              | `"latest"`            | Godot version to install: `"latest"`, a bare version, or a full `-stable` tag.                 |
-| `installDependencies`  | `true`                | `apt-get install` the shared libraries Godot dlopens at runtime — currently just `fontconfig`. |
-| `projectDir`           | `""` (workspace root) | The directory that **is** the Godot project: where its `.godot/` cache lives.                  |
-| `fixGodotDirOwnership` | `true`                | `chown` an existing `./.godot` to the create-time user before Godot ever runs.                 |
-
-`projectDir` is workspace-relative by default; an absolute value is used as-is; empty (the
-default) is the workspace root.
+| Option                 | Default    | Meaning                                                                                        |
+| ---------------------- | ---------- | ---------------------------------------------------------------------------------------------- |
+| `version`              | `"latest"` | Godot version to install: `"latest"`, a bare version, or a full `-stable` tag.                 |
+| `installDependencies`  | `true`     | `apt-get install` the shared libraries Godot dlopens at runtime — currently just `fontconfig`. |
+| `fixGodotDirOwnership` | `true`     | At create time, `chown` every volume mounted at a `.godot` directory to the remote user.       |
 
 ## What it does
 
@@ -95,53 +90,55 @@ shared library shown to matter for headless import/export on
 `mcr.microsoft.com/devcontainers/base:ubuntu` — Godot's Linux binary is otherwise statically
 linked.
 
-At **create time**, before any `postCreateCommand` of your own, it repairs `.godot/` ownership
-— see [The `.godot` volume chown](#the-godot-volume-chown) — or warns when `projectDir` means
-the declared volume isn't where your project actually is.
+At **create time**, before any `postCreateCommand` of your own, it repairs the ownership of any
+volume mounted at a `.godot` directory — see [Ownership](#ownership).
 
-## The `.godot` volume
+## Keeping `.godot/` in a volume
 
-This Feature declares its own:
+Godot 4 keeps a project-local `.godot/` directory: editor cache, the asset import cache, and
+`global_script_class_cache.cfg` — a large, disposable, frequently-rewritten build artifact, the
+way `node_modules` is for Node. Godot creates it itself, and it works anywhere.
+
+On a **bind-mounted** workspace (a normal devcontainer on Docker Desktop for Mac or Windows) you
+may want it in a named volume instead: the bind mount's I/O cost is real there, and a cache
+shared with Godot on the host can carry host-specific entries into the container. Declare one
+per project, in your own `devcontainer.json`, at the project's real path:
 
 ```jsonc
-{
-  "type": "volume",
-  "source": "devc-${devcontainerId}-godot-project-cache",
-  "target": "${containerWorkspaceFolder}/.godot"
-}
+"mounts": [
+  "type=volume,source=devc-${devcontainerId}-godot-my-game,target=${containerWorkspaceFolder}/my-game/.godot"
+]
 ```
-
-Godot 4 replaced Godot 3's `.import/` folder with a project-local `.godot/` directory: editor
-cache, the asset import cache, and `global_script_class_cache.cfg`. It is exactly the shape
-`node_modules` is for Node — a large, disposable, frequently-rewritten build artifact that sits
-inside the project tree. Left on the bind-mounted workspace it inherits the host bind mount's
-I/O cost (real on Docker Desktop for Mac/Windows) and can carry host-OS-specific cache entries
-into a Linux container. A named volume avoids both.
 
 `${devcontainerId}` keys it per devcontainer — not the workspace folder name, which collides
 whenever two workspaces share one (a `<repo>.worktrees/<branch>` layout names the folder after
-the branch, so `main` in three repos is one name). The trade is that the volume name is opaque
-and **moving the workspace on disk starts a fresh one** — one re-import, and the old volume is
-left behind untouched.
+the branch). The trade is that the volume name is opaque and **moving the workspace on disk
+starts a fresh one** — one re-import, and the old volume is left behind untouched.
 
-**It does not follow `projectDir`.** A Feature option cannot substitute into that Feature's own
-`mounts`, so the volume is always at the workspace root. With `projectDir` set, the create-time
-step warns and gives you the line to paste:
+When the workspace is **already a volume** (a volume-backed devcontainer, or a
+[devc-sbx](../../devc-sbx/README.md) volume sandbox), there is nothing to gain: leave `.godot/`
+where Godot puts it. devc-sbx refuses a mount inside its workspace volume anyway.
 
-```jsonc
-"mounts": ["type=volume,source=devc-${devcontainerId}-godot-project-cache,target=${containerWorkspaceFolder}/your/project/dir/.godot"]
-```
+The Feature declares no mount of its own because none fits every layout: it cannot know where
+your projects are or how many there are (a Feature's `mounts` are fixed and cannot follow an
+option), and a mount at the workspace root is refused by devc-sbx and useless to a workspace
+holding several projects.
 
-**You cannot remove a declared mount — only override it.** Mounts merge keyed on **target**,
-with your own `devcontainer.json` merged last, so declaring the same target yourself wins with
-no duplicate and no error.
+Versions up to 0.1.1 declared a volume at `${containerWorkspaceFolder}/.godot` themselves. To
+keep using that cache, declare the same mount yourself:
+`"type=volume,source=devc-${devcontainerId}-godot-project-cache,target=${containerWorkspaceFolder}/.godot"`.
+Without it, the next rebuild re-imports into the project folder and the old volume is left
+behind.
 
-### The `.godot` volume chown
+### Ownership
 
-A named volume mounted at `.godot` first comes up root-owned, after which Godot running as the
-remote user cannot write into it. The create-time step repairs that with `sudo -n chown -R`,
-guarded on `sudo` existing and the directory existing, and best-effort so it can never fail the
-create. Set `fixGodotDirOwnership` to `false` if you would rather it never ran.
+A named volume first comes up root-owned, after which Godot running as the remote user cannot
+write into it. At create time this Feature finds every mount point named `.godot` (through
+`/proc/self/mountinfo`, so any number of projects, anywhere) and `chown`s each one not already
+the user's with `sudo -n chown -R`. It is best-effort: guarded on `sudo` existing, never fails the
+create, and skips a mount the user already owns, so a rebuild over a large cache costs nothing.
+A `.godot/` Godot created itself is already the user's and is never touched. Set
+`fixGodotDirOwnership` to `false` if you would rather it never ran.
 
 ## What this is not
 

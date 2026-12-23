@@ -103,7 +103,7 @@ run_install() {
   share="$WORK/$name.share"; link="$WORK/$name.bin/godot"; aptlog="$WORK/$name.apt.log"
   mkdir -p "$(dirname "$link")"
   : > "$aptlog"
-  env -u VERSION -u INSTALLDEPENDENCIES -u PROJECTDIR -u FIXGODOTDIROWNERSHIP \
+  env -u VERSION -u INSTALLDEPENDENCIES -u FIXGODOTDIROWNERSHIP \
     PATH="$STUB_BIN:$PATH" SHARE_DIR="$share" GODOT_LINK="$link" APT_LOG="$aptlog" \
     GODOT_RELEASES_LATEST_URL="$LATEST_URL" GODOT_RELEASE_BASE="file://$RELEASE" "$@" \
     sh "$INSTALL" > "$WORK/out.log" 2>&1
@@ -122,8 +122,6 @@ check "no temp file left beside the binary" \
   bash -c "! ls '$share/bin/'godot.tmp.* >/dev/null 2>&1"
 check "post-create.sh is installed" test -f "$share/post-create.sh"
 check "and is executable" test -x "$share/post-create.sh"
-check "projectDir baked empty — the workspace root" \
-  grep -qx 'PROJECT_DIR=""' "$share/post-create.sh"
 check "fixGodotDirOwnership baked true" \
   grep -qx 'FIX_GODOT_DIR_OWNERSHIP="true"' "$share/post-create.sh"
 check "the baked script still parses as shell" sh -n "$share/post-create.sh"
@@ -216,51 +214,25 @@ check "no apt-get call was made at all" test ! -s "$aptlog"
 check "fixGodotDirOwnership baked true" \
   grep -qx 'FIX_GODOT_DIR_OWNERSHIP="true"' "$share/post-create.sh"
 
-echo "case 11: projectDir bakes through, including values a sed bake would corrupt"
-run_install c11 PROJECTDIR=games/app
-check "projectDir baked" grep -qx 'PROJECT_DIR="games/app"' "$share/post-create.sh"
-run_install c11b 'PROJECTDIR=a & b|c'
-check "an & and a | survive verbatim" \
-  grep -qxF 'PROJECT_DIR="a & b|c"' "$share/post-create.sh"
-check "and the result still parses as shell" sh -n "$share/post-create.sh"
-run_install c11c PROJECTDIR=
-check "an explicitly empty projectDir stays empty, not a fallback default" \
-  grep -qx 'PROJECT_DIR=""' "$share/post-create.sh"
-
-echo "case 12: fixGodotDirOwnership false bakes through"
+echo "case 11: fixGodotDirOwnership false bakes through"
 run_install c12 FIXGODOTDIROWNERSHIP=false
 check "baked false" grep -qx 'FIX_GODOT_DIR_OWNERSHIP="false"' "$share/post-create.sh"
 
-echo "case 13: a projectDir that would break the baked quoting is refused, loudly"
-for bad in 'a"b' 'a`b' 'a$b' 'a\b' 'a
-b'; do
-  run_install "c13.$RANDOM" "PROJECTDIR=$bad"
-  check "projectDir containing $(printf '%q' "$bad") fails the build" test "$status" -ne 0
-  check_out "naming the option" "projectDir"
-  check "and installs no hook" test ! -e "$share/post-create.sh"
-done
-run_install c13x 'PROJECTDIR=a"; touch '"$WORK"'/PWNED; :"'
-check "the quote-escape injection fails the build" test "$status" -ne 0
-check "and nothing was executed" test ! -e "$WORK/PWNED"
-
-echo "case 14: no DEVC_TOOLS_RELEASE-style pin — this Feature tracks upstream, not a devc-tools release"
+echo "case 12: no DEVC_TOOLS_RELEASE-style pin — this Feature tracks upstream, not a devc-tools release"
 check "install.sh names no DEVC_TOOLS_RELEASE" bash -c "! grep -q DEVC_TOOLS_RELEASE '$INSTALL'"
 
-echo "case 15: no installsAfter — nothing else to order behind"
+echo "case 13: no installsAfter — nothing else to order behind"
 check "the manifest declares no installsAfter" bash -c "! grep -q installsAfter '$MANIFEST'"
 
-echo "case 16: the manifest, install.sh and post-create.sh agree on the fixed paths"
+echo "case 14: the manifest, install.sh and post-create.sh agree on the fixed paths"
 SHARE_DEFAULT=/usr/local/share/devc-features/godot
 check "install.sh defaults SHARE_DIR to the Feature namespace" \
   grep -qF "SHARE_DIR:-$SHARE_DEFAULT" "$INSTALL"
 check "the manifest's postCreateCommand names where install.sh puts it" \
   grep -qF "$SHARE_DEFAULT/post-create.sh" "$MANIFEST"
-check "the manifest declares the .godot volume at the workspace root" \
-  grep -qF '"target": "${containerWorkspaceFolder}/.godot"' "$MANIFEST"
-check "keyed on \${devcontainerId}, not the workspace basename" \
-  grep -qF '"source": "devc-${devcontainerId}-godot-project-cache"' "$MANIFEST"
-check "post-create.sh warns when projectDir moves the project off that target" \
-  grep -qF 'declares cannot follow it' "$FEATURE_DIR/post-create.sh"
+check "the manifest declares no mounts — a .godot volume is the consumer's to declare" \
+  bash -c "! grep -q '\"mounts\"' '$MANIFEST'"
+check "and has no projectDir option" bash -c "! grep -q projectDir '$MANIFEST'"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

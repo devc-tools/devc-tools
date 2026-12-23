@@ -8,7 +8,7 @@
 # headless claim: the same binary that "latest" resolved at build time runs with no display
 # server anywhere in the image.
 #
-# The pinned-version and projectDir scenarios in scenarios.json cover the rest.
+# The pinned_version and user_mounts scenarios in scenarios.json cover the rest.
 set -e
 
 source dev-container-features-test-lib
@@ -24,11 +24,9 @@ check "and is a symlink to the installed binary" bash -c \
 check "create-time script is installed" test -f "$SHARE/post-create.sh"
 check "and is executable" test -x "$SHARE/post-create.sh"
 
-# The options cross into the create-time script at build time — the manifest's
-# postCreateCommand takes no arguments — so "did the bake happen" is a real property. These are
-# the defaults, since this scenario passes no options.
-check "projectDir baked empty — the workspace root" \
-  grep -qx 'PROJECT_DIR=""' "$SHARE/post-create.sh"
+# The option crosses into the create-time script at build time — the manifest's
+# postCreateCommand takes no arguments — so "did the bake happen" is a real property. This is
+# the default, since this scenario passes no options.
 check "fixGodotDirOwnership baked true" \
   grep -qx 'FIX_GODOT_DIR_OWNERSHIP="true"' "$SHARE/post-create.sh"
 
@@ -44,11 +42,9 @@ check "both report the same version string" bash -c \
 # headless import/export on this base image.
 check "fontconfig is installed" bash -c 'dpkg -s fontconfig > /dev/null 2>&1'
 
-# --- the declared .godot volume ---------------------------------------------------------------
+# --- no mount of its own -----------------------------------------------------------------------
 
-check "the .godot volume is mounted at the workspace root" mountpoint -q "$PWD/.godot"
-check "and is owned by the remote user (the create-time chown ran)" bash -c \
-  "[ \"\$(stat -c '%U' $PWD/.godot)\" = \"\$(id -un)\" ]"
-check "and is writable by them" test -w "$PWD/.godot"
+check "the Feature mounts nothing at the workspace's .godot" \
+  bash -c "! mountpoint -q '$PWD/.godot' 2> /dev/null"
 
 reportResults
