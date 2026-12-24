@@ -44,6 +44,25 @@ unless an installed one is current. `~/.config/devc-sbx/config.jsonc` is "the co
       the printed commands run on the host make it work without a rebuild
 - [ ] The same, answering `y`: the keys are written and `git worktree add` works in the sandbox
 
+## `appPort` (devc-sbx-app-port)
+
+A server for these: `python3 -m http.server 5184 --bind 0.0.0.0` in the sandbox.
+
+- [ ] `"appPort": 5184` in `devc.jsonc`, `up`: `http://localhost:5184` loads on the host; another
+      device on the network cannot reach it
+- [ ] The same with Vite (`vite --host 0.0.0.0 --port 5184`): hot reload works
+- [ ] `"0.0.0.0:5184:5184"`: another device on the network reaches it
+- [ ] Change the port and run `up`: the sandbox container's id is unchanged and a program running
+      in it survives; no `needs build:`
+- [ ] From the sandbox, no way out is added: `curl --noproxy '*' https://example.com` fails, and so
+      does connecting to either of the forwarder's addresses (`docker inspect
+      devc-sbx-<name>-forward`), on ports 5184 and 20000
+- [ ] Another sandbox cannot reach the port directly
+- [ ] The host port already in use: a warning, exit 0, no `-forward` container left; free it, `up`:
+      the port is open
+- [ ] `down` leaves neither the `-int` nor the `-host` network
+- [ ] Podman as Docker: the first and last of these
+
 ## Credentials and `services`
 
 - [ ] GitHub with no `credential`: `gh auth token` is used (pushes to a listed repo work)

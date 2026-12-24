@@ -14,6 +14,8 @@ export const LABEL_FOLDER = 'devc-sbx.folder';
 export const LABEL_PROFILE = 'devc-sbx.profile';
 /** The sandbox home it was made from. */
 export const LABEL_HOME = 'devc-sbx.home';
+/** On a forwarder: the ports it opens, as ports.ts's `appPortsText`. */
+export const LABEL_PORTS = 'devc-sbx.ports';
 /**
  * On a proxy started for the GitHub API capture pass ({@link CAPTURE_ENV}): `github-api`. Absent
  * otherwise.
@@ -57,6 +59,9 @@ export interface ResourceNames {
   network: string;
   proxy: string;
   sandbox: string;
+  /** The `appPort` forwarder, and the network Docker publishes its ports on. */
+  forward: string;
+  hostNetwork: string;
 }
 
 export function resourceNames(name: string): ResourceNames {
@@ -64,6 +69,8 @@ export function resourceNames(name: string): ResourceNames {
     network: `devc-sbx-${name}-int`,
     proxy: `devc-sbx-${name}-proxy`,
     sandbox: `devc-sbx-${name}-sandbox`,
+    forward: `devc-sbx-${name}-forward`,
+    hostNetwork: `devc-sbx-${name}-host`,
   };
 }
 
@@ -80,7 +87,7 @@ export function herdrVolumeName(name: string): string {
 /** Where the herdr-core state volume is mounted: the remote user's core state directory. */
 export const HERDR_STATE_TARGET = '/home/vscode/.local/state/herdr-core';
 
-export type Role = 'proxy' | 'sandbox';
+export type Role = 'proxy' | 'sandbox' | 'forward';
 
 /** The labels every container of a sandbox carries. */
 export function containerLabels(

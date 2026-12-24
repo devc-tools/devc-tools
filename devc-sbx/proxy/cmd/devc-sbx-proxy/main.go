@@ -5,6 +5,7 @@
 //	  [--service-credentials-dir <dir>] [--capture-github-api]
 //	devc-sbx-proxy ca-cert --state-dir <dir>
 //	devc-sbx-proxy rules (--policy <file> | --policy-json <document>) [--allow-missing-params]
+//	devc-sbx-proxy forward --listen-net <cidr>[,<cidr>…] --to <host> LISTEN:TARGET...
 //	devc-sbx-proxy version
 package main
 
@@ -58,6 +59,8 @@ func run(args []string) int {
 			return caCert(args[1:])
 		case "rules":
 			return rules(args[1:], os.Stdout, os.Stderr)
+		case "forward":
+			return forward(args[1:], os.Stderr)
 		}
 	}
 	return serve(args)

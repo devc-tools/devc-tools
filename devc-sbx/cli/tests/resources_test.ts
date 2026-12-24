@@ -14,6 +14,8 @@ Deno.test('names are keyed by the sandbox name and never start with devc- alone'
     network: 'devc-sbx-acme-int',
     proxy: 'devc-sbx-acme-proxy',
     sandbox: 'devc-sbx-acme-sandbox',
+    forward: 'devc-sbx-acme-forward',
+    hostNetwork: 'devc-sbx-acme-host',
   });
   for (const v of Object.values(n)) assertMatch(v, /^devc-sbx-/);
 });

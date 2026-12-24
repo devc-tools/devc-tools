@@ -1,6 +1,13 @@
 // The commands: up, build, down, rm, status, ls, service, exec, init. Every host effect goes through
 // `Deps`, so tests drive them with a fake runner and a temp home.
 
+import {
+  type AppPort,
+  appPortLine,
+  appPortsText,
+  forwardArgs,
+  parseAppPorts,
+} from './ports.ts';
 import { PROG } from './prog.ts';
 import { basename, fromFileUrl, resolve } from '@std/path';
 import {
@@ -46,6 +53,7 @@ import {
   type FolderNow,
   liveChanges,
   readApplied,
+  sameDevc,
   serviceBuildItems,
   serviceNames,
   writeApplied,
@@ -147,6 +155,7 @@ import {
   herdrVolumeName,
   LABEL_CAPTURE,
   LABEL_NAME,
+  LABEL_PORTS,
   LABEL_ROLE,
   labelArgs,
   PROXY_ALIAS,
@@ -690,6 +699,105 @@ function byRole(rows: ContainerRow[], role: string): ContainerRow | undefined {
   );
 }
 
+/**
+ * Brings a sandbox's forwarder in line with `ports` (the user files' `appPort`): created when
+ * missing, replaced alone when it is not running, opens other ports or runs another proxy image,
+ * removed with its network when there are none. Returns the lines to print, none when nothing
+ * changed. The sandbox works without it, so a failure (a port in use) is a warning, and nothing
+ * half-made is left for the next `up`.
+ */
+async function ensureForwarder(
+  deps: Deps,
+  docker: Docker,
+  record: SandboxRecord,
+  ports: readonly AppPort[],
+  existing: ContainerRow | undefined,
+): Promise<string[]> {
+  const name = record.name;
+  const names = resourceNames(name);
+  const wanted = appPortsText(ports);
+  try {
+    if (ports.length === 0) {
+      if (existing === undefined) return [];
+      await docker.removeContainers([existing.id]);
+      await docker.removeNetwork(names.hostNetwork);
+      return ['ports closed'];
+    }
+    if (
+      existing?.state === 'running' &&
+      await docker.containerLabel(existing.id, LABEL_PORTS) === wanted &&
+      await proxyImageDrift(deps, docker, existing.id) === null
+    ) {
+      return [];
+    }
+    const image = (await ensureProxyImage(deps, docker)).ref;
+    if (existing !== undefined) await docker.removeContainers([existing.id]);
+    await docker.ensureBridgeNetwork(names.hostNetwork, { [LABEL_NAME]: name });
+    const subnets = await docker.networkSubnets(names.hostNetwork);
+    const { publish, pairs } = forwardArgs(ports);
+    await docker.must(
+      [
+        'create',
+        '--name',
+        names.forward,
+        ...labelArgs({
+          ...containerLabels(
+            name,
+            'forward',
+            record.mode,
+            record.folder,
+            DEFAULT_PROFILE,
+            record.home,
+          ),
+          [LABEL_PORTS]: wanted,
+        }),
+        '--network',
+        names.hostNetwork,
+        ...publish,
+        // It spans two networks: it pipes connections and must never route between them.
+        '--sysctl',
+        'net.ipv4.ip_forward=0',
+        '--cap-drop',
+        'ALL',
+        '--security-opt',
+        'no-new-privileges',
+        '--read-only',
+        image,
+        'forward',
+        // Only on the network Docker publishes from: the sandbox cannot connect to it.
+        '--listen-net',
+        subnets.join(','),
+        '--to',
+        names.sandbox,
+        ...pairs,
+      ],
+      'creating the port forwarder',
+    );
+    await docker.must(
+      ['network', 'connect', names.network, names.forward],
+      'connecting the port forwarder to the sandbox',
+    );
+    await docker.must(['start', names.forward], 'starting the port forwarder');
+    return ports.map(appPortLine);
+  } catch (err) {
+    if (!(err instanceof SandboxError)) throw err;
+    try {
+      await docker.removeIfExists(names.forward);
+      await docker.removeNetwork(names.hostNetwork);
+    } catch {
+      // The warning below names the first problem; the next `up` tries again.
+    }
+    deps.err(
+      warning(
+        `appPort: no port is open (${err.message}); fix it and run "${
+          commandFor('up', name, null)
+        }"`,
+      ),
+    );
+    return [];
+  }
+}
+
 /** `--user` for the proxy on a Linux engine, where it must read the 0600 credential file. */
 async function proxyUser(deps: Deps, docker: Docker): Promise<string | null> {
   if (deps.platform !== 'linux' || deps.uid === null || deps.gid === null) {
@@ -1144,6 +1252,10 @@ export async function up(
     paths.devcontainerDir,
   );
   const devc = await devcFiles(userFile.files);
+  const ports = parseAppPorts(
+    userFile.layer.appPort,
+    userFile.path ?? 'devc.jsonc',
+  );
   // Printed under the heading: where the config comes from, and what of it is not applied.
   const headLines: string[] = [
     homeLine(sandboxHome, record.mode, configFiles, deps.home),
@@ -1261,6 +1373,8 @@ export async function up(
       paths,
       docker,
       proxy: proxyRow,
+      ports,
+      forwarder: byRole(existing, 'forward'),
     });
   }
   if (planError !== null) throw planError;
@@ -1282,6 +1396,7 @@ export async function up(
     paths,
     docker,
     existing,
+    ports,
     capture,
   });
 }
@@ -1312,6 +1427,8 @@ interface StartContext {
   docker: Docker;
   /** The sandbox's containers, removed before the new ones start. */
   existing: ContainerRow[];
+  /** The user files' `appPort`. */
+  ports: AppPort[];
 }
 
 /** Starts a new or stopped sandbox (or replaces a running one, for `build`). */
@@ -1743,6 +1860,19 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     await writeApplied(paths.applied, started);
   }
 
+  // `up` removed the old forwarder with the other containers; without ports, its network goes too.
+  const hadForwarder = byRole(ctx.existing, 'forward') !== undefined;
+  if (ctx.ports.length === 0 && hadForwarder) {
+    await docker.removeNetwork(names.hostNetwork);
+  }
+  const portLines = await ensureForwarder(
+    deps,
+    docker,
+    record,
+    ctx.ports,
+    undefined,
+  );
+
   const fromCwd = await cwdName(deps);
   const replaced = ctx.rebuild && ctx.existing.length > 0;
   deps.out(`${replaced ? HEADING.rebuilt : HEADING.up} ${name}`);
@@ -1759,6 +1889,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
   for (const m of ctx.userMounts) deps.out(`  ${userMountLine(m, deps.home)}`);
   deps.out(`  services: ${servicesSummary(config)}`);
   for (const l of ctx.profileLines) deps.out(`  ${l}`);
+  for (const l of portLines) deps.out(`  ${l}`);
   if (ctx.capture) {
     deps.out(
       '  capture: GitHub API, log-only (every API request forwarded with your token)',
@@ -1862,6 +1993,9 @@ interface ConvergeContext {
   paths: StatePaths;
   docker: Docker;
   proxy: ContainerRow;
+  /** The user files' `appPort`, and the forwarder there is for it. */
+  ports: AppPort[];
+  forwarder: ContainerRow | undefined;
 }
 
 /**
@@ -2067,6 +2201,18 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
     lines.push('  agent note updated (new agent sessions read it)');
   }
 
+  for (
+    const l of await ensureForwarder(
+      deps,
+      docker,
+      record,
+      ctx.ports,
+      ctx.forwarder,
+    )
+  ) {
+    lines.push(`  ${l}`);
+  }
+
   // The running sandbox's gitconfig is the one it was built with.
   await relativeWorktreesAtUp(
     deps,
@@ -2102,6 +2248,9 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
   for (const l of hintLines(hints)) deps.out(l);
   const after = appliedAfterLive(applied, config);
   if (loggedIn) delete after.jiraLoginPending;
+  // A record from before `appPort` was read takes the settings' hash while the files are the ones
+  // it was built with, so a later `appPort` is no build item.
+  if (sameDevc(applied.devc, ctx.devc)) after.devc = ctx.devc;
   await writeApplied(paths.applied, after);
   return EXIT.ok;
 }
@@ -2294,6 +2443,7 @@ export async function down(
   await knownSandbox(deps, docker, name);
   const rows = await docker.containers(name);
   await docker.removeContainers(rows.map((r) => r.id));
+  await docker.removeNetwork(names.hostNetwork);
   const removedNetwork = await docker.removeNetwork(names.network);
   if (rows.length === 0 && !removedNetwork) {
     deps.out(`${HEADING.notRunning} ${name}`);
@@ -3044,6 +3194,8 @@ export async function status(
   let userRisks: Risk[] = [];
   let userPath: string | null = null;
   let devc: DevcFile | null = null;
+  /** What `appPort` asks for; null when the files cannot be read. */
+  let ports: AppPort[] | null = null;
   const userLines: string[] = [];
   if (config !== null) {
     try {
@@ -3055,6 +3207,7 @@ export async function status(
       );
       userPath = user.path;
       devc = await devcFiles(user.files);
+      ports = parseAppPorts(user.layer.appPort, user.path ?? 'devc.jsonc');
       userLines.push(`  devc.jsonc: ${user.path ?? 'none'}`);
       if (user.path !== null) {
         const localFolder = sandboxHome!;
@@ -3096,6 +3249,15 @@ export async function status(
     userLines.push(`  config: ${configError}`);
   }
   for (const l of [...wsOut, ...userLines]) deps.out(l);
+  const forwarder = byRole(rows, 'forward');
+  const opened = forwarder === undefined
+    ? ''
+    : await docker.containerLabel(forwarder.id, LABEL_PORTS) ?? '';
+  if (forwarder !== undefined) {
+    const open = parseAppPorts(opened.split(',').filter(Boolean), LABEL_PORTS);
+    deps.out(`  ports: ${forwarder.state} (${forwarder.name})`);
+    for (const p of open) deps.out(`    ${appPortLine(p)}`);
+  }
   printWarnings(deps, (await savedRisks(paths)) ?? userRisks, userPath);
 
   const policy = await readPolicy(paths.policy);
@@ -3125,6 +3287,18 @@ export async function status(
   } else {
     const applied = await readApplied(paths.applied);
     let changes: string[] = [];
+    // Applied by `up`, as the policy is, but no policy change.
+    const portChanges: string[] = [];
+    if (ports !== null) {
+      const wanted = appPortsText(ports);
+      if (wanted !== opened) {
+        portChanges.push(
+          `appPort is ${wanted || 'none'}; open now: ${opened || 'none'}`,
+        );
+      } else if (forwarder !== undefined && forwarder.state !== 'running') {
+        portChanges.push('the port forwarder is not running');
+      }
+    }
     let items: string[] = [];
     if (config !== null && applied !== null) {
       changes = liveChanges(applied, config);
@@ -3141,9 +3315,9 @@ export async function status(
       if (swap.item !== undefined) items.push(swap.item);
       else changes.push(swap.change);
     }
-    if (changes.length > 0) {
+    if (changes.length + portChanges.length > 0) {
       deps.out('  config changed:');
-      for (const c of changes) deps.out(`    ${c}`);
+      for (const c of [...changes, ...portChanges]) deps.out(`    ${c}`);
     }
     if (items.length > 0) {
       deps.out('  needs build:');
@@ -3157,6 +3331,7 @@ export async function status(
           : 'apply the policy changes',
       );
     }
+    if (portChanges.length > 0) notes.push('update the open ports');
     if (herdrMissing && config !== null && config.herdr !== 'off') {
       notes.push('add it to Herdr');
     }
@@ -3307,6 +3482,7 @@ export async function rm(
   const record = await knownSandbox(deps, docker, name, 'allow');
   const rows = await docker.containers(name);
   const network = await docker.networkExists(names.network);
+  const hostNetwork = await docker.networkExists(names.hostNetwork);
   const volumes = await docker.volumes(name);
   const machine = herdrMachineName(name);
   const herdr = (await herdrListed(deps.runner, name)) === true;
@@ -3325,6 +3501,7 @@ export async function rm(
       deps.out(rmRow('container', `${r.name} (${r.state})`));
     }
     if (network) deps.out(rmRow('network', names.network));
+    if (hostNetwork) deps.out(rmRow('network', names.hostNetwork));
     // The workspace volume first, with what would be lost.
     const ordered = [
       ...volumes.filter((v) => v === workspaceVolume),
@@ -3365,6 +3542,7 @@ export async function rm(
 
   await docker.removeContainers(rows.map((r) => r.id));
   await docker.removeNetwork(names.network);
+  if (hostNetwork) await docker.removeNetwork(names.hostNetwork);
   await docker.removeVolumes(volumes);
   if (herdr) {
     const why = await runHc(deps.runner, ['machine', 'rm', machine]);

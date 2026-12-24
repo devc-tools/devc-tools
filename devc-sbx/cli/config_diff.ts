@@ -6,6 +6,7 @@ import { CONFIG_FILE, type SandboxConfig } from './config.ts';
 import { type ClaudeKind, KIND_NAME } from './claude.ts';
 import type { FolderPlan } from './folder.ts';
 import { checkoutCounts } from './output.ts';
+import { loadUserDevcontainer } from './user_devcontainer.ts';
 
 /** `applied.json`: no secrets. */
 export interface Applied {
@@ -60,26 +61,66 @@ export async function devcFiles(
   const joined = new TextEncoder().encode(
     each.map((f) => `${f!.path}\0${f!.sha256}`).join('\n'),
   );
-  const sum = await crypto.subtle.digest('SHA-256', joined);
-  const hex = [...new Uint8Array(sum)]
-    .map((b) => b.toString(16).padStart(2, '0')).join('');
-  return { path: paths.join(' + '), sha256: hex };
+  const settings = each.map((f) => f!.settings);
+  return {
+    path: paths.join(' + '),
+    sha256: await sha256Hex(joined),
+    ...(settings.includes(undefined)
+      ? {}
+      : { settings: settings.filter((s) => s !== '').join(' + ') }),
+  };
 }
 
 /** A user devcontainer file by its path and content. */
 export interface DevcFile {
   path: string;
   sha256: string;
+  /**
+   * The file's path and a hash of its parsed settings but `appPort`, which `up` applies to a
+   * running sandbox; empty when it holds no other. Missing: recorded before `appPort` was read,
+   * or not a file that parses.
+   */
+  settings?: string;
+}
+
+async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const sum = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(sum)]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** {@link DevcFile.settings} of the file at `path`. */
+async function settingsOf(path: string): Promise<string | undefined> {
+  let layer: Record<string, unknown>;
+  try {
+    layer = { ...await loadUserDevcontainer(path) };
+  } catch {
+    return undefined;
+  }
+  delete layer.appPort;
+  if (Object.keys(layer).length === 0) return '';
+  const text = new TextEncoder().encode(JSON.stringify(layer));
+  return `${path}:${await sha256Hex(text)}`;
+}
+
+/** Whether two records of the user's files give a container the same settings. */
+export function sameDevc(a: DevcFile | null, b: DevcFile | null): boolean {
+  const sa = a === null ? '' : a.settings;
+  const sb = b === null ? '' : b.settings;
+  if (sa !== undefined && sb !== undefined) return sa === sb;
+  return a?.path === b?.path && a?.sha256 === b?.sha256;
 }
 
 /** The user devcontainer file at `path` (null: none), by content. */
 export async function devcFile(path: string | null): Promise<DevcFile | null> {
   if (path === null) return null;
   const bytes = await Deno.readFile(path);
-  const sum = await crypto.subtle.digest('SHA-256', bytes);
-  const hex = [...new Uint8Array(sum)]
-    .map((b) => b.toString(16).padStart(2, '0')).join('');
-  return { path, sha256: hex };
+  const settings = await settingsOf(path);
+  return {
+    path,
+    sha256: await sha256Hex(bytes),
+    ...(settings === undefined ? {} : { settings }),
+  };
 }
 
 /** A bind sandbox's checkouts, as `applied.json` keeps them. */
@@ -365,7 +406,7 @@ export function buildItems(
       }; the sandbox has ${KIND_NAME[applied.claudeKind]}`,
     );
   }
-  if (!same(applied.devc, now.devc)) {
+  if (!sameDevc(applied.devc, now.devc)) {
     items.push('devc.jsonc changed since the sandbox was built');
   }
   if (applied.homeMount !== true) items.push('home mounted at /sbx-home');

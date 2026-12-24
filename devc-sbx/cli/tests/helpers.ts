@@ -87,6 +87,13 @@ export class FakeRunner implements Runner {
         return Promise.resolve({ code: 0, stdout: '', stderr: '', ...a });
       }
     }
+    // No sandbox has a port forwarder's network, unless a rule says otherwise.
+    if (
+      cmd === 'docker' && args[0] === 'network' &&
+      /^devc-sbx-.*-host$/.test(args[args.length - 1])
+    ) {
+      return Promise.resolve({ code: 1, stdout: '', stderr: '' });
+    }
     // A host git new enough for relative worktrees, unless a rule says otherwise.
     const stdout = cmd === 'git' && args[0] === '--version'
       ? `git version ${HOST_GIT}\n`

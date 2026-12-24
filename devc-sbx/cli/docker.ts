@@ -230,6 +230,18 @@ export class Docker {
     );
   }
 
+  /** Creates an ordinary bridge network (ports can be published on it) unless it exists. */
+  async ensureBridgeNetwork(
+    name: string,
+    labels: Record<string, string>,
+  ): Promise<void> {
+    if (await this.networkExists(name)) return;
+    await this.must(
+      ['network', 'create', ...labelArgs(labels), name],
+      `creating network ${name}`,
+    );
+  }
+
   /** The network's subnets (CIDRs), from its IPAM config. */
   async networkSubnets(name: string): Promise<string[]> {
     const out = await this.must(

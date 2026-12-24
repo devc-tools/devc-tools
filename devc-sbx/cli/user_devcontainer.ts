@@ -268,8 +268,10 @@ const VALUE_FLAGS = new Set([
   '--cgroupns',
   '--volumes-from',
   '--security-opt',
+  '-p',
+  '--publish',
 ]);
-const SHORT_VALUE_FLAGS = new Set(['-l', '-e', '-v']);
+const SHORT_VALUE_FLAGS = new Set(['-l', '-e', '-v', '-p']);
 
 interface Flag {
   name: string;
@@ -902,6 +904,13 @@ export async function guardUserLayer(
   }
   for (const f of flags) {
     const s = `runArgs ${f.written}`;
+    // `-dp 3000:3000` too: short flags written together.
+    if (/^(-[dit]*[pP].*|--publish(-all)?)$/.test(f.name)) {
+      r.refuse(
+        s,
+        'Docker does not publish ports on the sandbox\'s network; use "appPort"',
+      );
+    }
     switch (f.name) {
       case '--network':
       case '--net':
@@ -1319,5 +1328,9 @@ export const STARTER_HOME_DEVCONTAINER =
 
   // A local Feature: a folder in .devcontainer/ with its devcontainer-feature.json.
   // "features": { "./my-feature": {} }
+
+  // Open a server in the sandbox (listening on 0.0.0.0) at http://localhost:3000 on this
+  // computer. "0.0.0.0:3000:3000" opens it to your network too.
+  // "appPort": [3000]
 }
 `;

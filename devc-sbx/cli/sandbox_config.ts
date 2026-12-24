@@ -300,7 +300,10 @@ export function buildDevcontainerConfig(spec: SandboxSpec): ConfigObject {
       ...Object.entries(spec.labels).map(([k, v]) => `--label=${k}=${v}`),
     ],
   };
-  return mergeConfigs([defaults, spec.userLayer ?? {}, sandbox]);
+  const merged = mergeConfigs([defaults, spec.userLayer ?? {}, sandbox]);
+  // The forwarder opens these (ports.ts); Docker publishes nothing on the internal network.
+  delete merged.appPort;
+  return merged;
 }
 
 /**

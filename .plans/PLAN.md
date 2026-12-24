@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (137 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (146 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -18,7 +18,6 @@ Designed, and every plan in `depends_on` is done.
 - [core-git-files-split](core-git-files-split.md) — git-as-data helpers out of devc-core's bridge module (6 open)
 - [devc-feature-lockfile](devc-feature-lockfile.md) — devc Feature lockfile — `devc lock` on demand; project-mode starts honor an existing lock (19 open)
 - [devc-port-forwarding](devc-port-forwarding.md) (14 open)
-- [devc-sbx-app-port](devc-sbx-app-port.md) — `appPort` in a sandbox, through a forwarder container per sandbox (10 open)
 - [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
 - [devc-sbx-git-dir-freezes](devc-sbx-git-dir-freezes.md) — freeze `commondir`, `config.worktree` and worktree admin folders, so a frozen repo cannot be pointed at a config the agent wrote (23 open)
@@ -166,6 +165,7 @@ How to run them: [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md#v
 
 ## Recently done
 
+- 2026-12-23 [devc-sbx-app-port](archived/devc-sbx-app-port.md) — `appPort` in a sandbox, through a forwarder container per sandbox
 - 2026-12-22 [devc-sbx-gcloud-artifacts](archived/devc-sbx-gcloud-artifacts.md) — read-only Maven packages from Google Artifact Registry through `services.gcloud`
 - 2026-12-22 [devc-sbx-jira-rest](archived/devc-sbx-jira-rest.md) — Jira's REST API in every `allow` group, not only acli's paths
 - 2026-12-21 [devc-sbx-gcloud](archived/devc-sbx-gcloud.md) — a Google Cloud built-in: read-only logs of the listed projects
@@ -180,5 +180,4 @@ How to run them: [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md#v
 - 2026-12-16 [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md) — `up` replaces only the proxy of a running sandbox when its image is out of date
 - 2026-12-15 [devc-sbx-config-env](archived/devc-sbx-config-env.md) — `${localEnv:NAME}` in `services.github.repos` keys, from `.env` files
 - 2026-12-15 [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home`
-- 2026-12-12 [bridge-task-add](archived/bridge-task-add.md) — agents add tasks to devc web's task list
-- All 213 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 214 done plans: [archived/INDEX.md](archived/INDEX.md)

@@ -2017,7 +2017,7 @@ Deno.test('up on a running sandbox: a changed devc.jsonc is a needs-build item',
   await withTemp(async (t) => {
     const { home, folder } = await setup(t);
     await up(fakeDeps(home, healthyRunner()), folder);
-    await writeUser(home, '{}');
+    await writeUser(home, '{ "remoteUser": "vscode" }');
     const runner = runningRunner();
     const deps = fakeDeps(home, runner);
     assertEquals(await up(deps, folder), 0);

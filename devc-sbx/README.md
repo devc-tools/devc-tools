@@ -976,6 +976,33 @@ own settings, which always win.
 - Changes to this file take `devc-sbx build`: `up` on a running sandbox lists
   `devc.jsonc changed since the sandbox was built` under `needs build:`.
 
+### Opening ports: `appPort`
+
+To open a server running in the sandbox in your computer's browser, list its port in `devc.jsonc`
+(the global one or a home's) and run `devc-sbx up`:
+
+```jsonc
+{ "appPort": [5184, "8080:3000"] } // http://localhost:5184, and http://localhost:8080 → 3000
+```
+
+- **An entry** is `PORT`, `"HOST_PORT:PORT"` or `"IP:HOST_PORT:PORT"`. Without an address the port
+  opens on `127.0.0.1` only. `"0.0.0.0:5184:5184"` opens it on every interface, so other devices on
+  your network can reach it. Port ranges and UDP are refused.
+- **The server must listen on `0.0.0.0`** in the sandbox, not on `localhost`
+  (`vite --host 0.0.0.0`).
+- **`up` applies a change to a running sandbox** without rebuilding it; programs in the sandbox
+  keep running, and open connections through the ports drop. `status` shows what is open.
+- **A port already in use** on your computer is a warning: the sandbox works, but none of its ports
+  is open until the next `up` succeeds. Two sandboxes need different host ports.
+
+Docker publishes nothing on the sandbox's own network, so a small forwarder container does it. It
+passes connections in, never out, and holds no credential, policy or mount.
+
+**What it costs.** A page the sandbox serves runs in your browser, **outside the proxy**: its
+scripts can send data to any site and make requests to your private network, whatever `egress`
+says. `localhost` cookies are shared by every port. Open only the ports you need, prefer
+`127.0.0.1`, and consider a separate browser profile for these pages.
+
 ### Claude home
 
 Where Claude Code keeps its login, settings and sessions (`~/.claude` in the sandbox) is up to
@@ -1037,6 +1064,8 @@ that declared it) and the setting. None can be lifted. They are checked in your 
 the devcontainer CLI's merged configuration, which adds what Features and the image declare.
 
 - `runArgs` `--network` / `--net` (any form);
+- `runArgs` `-p`, `--publish`, `-P` and `--publish-all`: they would do nothing; use
+  [`appPort`](#opening-ports-appport);
 - `runArgs` `--privileged`; `"privileged": true`;
 - `--cap-add` / `capAdd` with `SYS_ADMIN` or `ALL`;
 - a mount of the Docker or Podman socket, or of `/`, `/var`, `/var/run` or `/run`;
@@ -1289,11 +1318,13 @@ it changed:
   removed leaves it running. Not replaced, and listed under `needs build:` instead: a proxy
   started for the GitHub API capture pass, and a new image whose CA certificate differs from the
   one the sandbox trusts.
+- **[`appPort`](#opening-ports-appport)**: the port forwarder is started, replaced or removed. One
+  that stopped, or runs another proxy image, is replaced.
 - **A missing Herdr machine** is added again (see [Herdr](#herdr)).
 - **Changes that need a new container** are listed under `needs build:`, with
   `devc-sbx build` as the hint: `agents`, `git`, `image`, `workspace.target`, a service added or
   removed, a service's `credential.target` changed, the Claude credential switched between a
-  setup token and an API key, `devc.jsonc`, and repos or worktrees added to or removed from a
+  setup token and an API key, `devc.jsonc` (but `appPort`), and repos or worktrees added to or removed from a
   mounted folder. Until then the running proxy keeps that service as it was.
 
 `build` is `up` that replaces a running sandbox: it reads your tokens first, then removes the
@@ -1551,8 +1582,8 @@ in both modes), so a relative path in `initializeCommand` means what it says.
 - **What is refused in it:** `.devcontainer` as a link or a file, a link anywhere under it, a
   file with another hard link, or more than 1000 entries: devc-sbx reads it and your computer
   may run files from it.
-- Edits show in the sandbox at once (it is a bind mount); a changed `devc.jsonc` is a
-  `needs build:` item, as is a sandbox built before `/sbx-home` existed
+- Edits show in the sandbox at once (it is a bind mount); a changed setting in
+  `devc.jsonc`, but `appPort`, is a `needs build:` item, as is a sandbox built before `/sbx-home` existed
   (`home mounted at /sbx-home`).
 
 ## What is where
@@ -1579,9 +1610,10 @@ in both modes), so a relative path in `initializeCommand` means what it says.
   this network, not on the default one it uses to reach the internet), volumes
   `devc-sbx-proxy-cache` (the proxy's certificate and its own copies of your repos, used to
   check pushes), in volume mode `devc-sbx-<name>-workspace`, and
-  `devc-sbx-<name>-herdr-core` (Herdr's state). Each carries the label `devc-sbx.name=<name>`
-  (containers also `devc-sbx.mode`, `devc-sbx.folder` (the home's `mount/`) and `devc-sbx.home`). `down` removes containers and the
-  network, never volumes; `devc-sbx rm` also removes the sandbox's labelled volumes and state.
+  `devc-sbx-<name>-herdr-core` (Herdr's state). With `appPort`, also the container
+  `devc-sbx-<name>-forward` and the network `devc-sbx-<name>-host`, which only it is on. Each carries the label `devc-sbx.name=<name>`
+  (containers also `devc-sbx.mode`, `devc-sbx.folder` (the home's `mount/`) and `devc-sbx.home`). `down` removes containers and
+  networks, never volumes; `devc-sbx rm` also removes the sandbox's labelled volumes and state.
 
 ## Developing
 

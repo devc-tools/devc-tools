@@ -22,8 +22,15 @@ when the config's `egress.public` holds `"*"` (else `"allowlist"`, with `"*"` le
 devc-sbx-proxy --policy <file> --state-dir <dir> [--listen :3128] [--listen-net <cidr>[,<cidr>…]]
                [--credential-file <file>] [--service-credentials-dir <dir>] [--capture-github-api]
 devc-sbx-proxy ca-cert --state-dir <dir>   # print the CA's public PEM, creating the CA if missing
+devc-sbx-proxy forward --listen-net <cidr>[,<cidr>…] --to <host> LISTEN:TARGET...
 devc-sbx-proxy version
 ```
+
+`forward` is a sandbox's port forwarder (`appPort`), run in a container of its own: it pipes raw TCP
+from each `LISTEN` port, on its own addresses in `--listen-net` only, to `<host>:TARGET`. There
+`--listen-net` is the network Docker publishes the ports on, not the sandbox's internal one, so the
+sandbox cannot connect to it. The host is resolved for every connection. It reads no policy,
+credential, CA or state directory. The options below are the proxy's.
 
 - `--policy`: the resolved policy (`policy.json`), shape in
   [../schema/policy.schema.json](../schema/policy.schema.json). Unknown keys are an error. A bad

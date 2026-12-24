@@ -1,5 +1,6 @@
 ---
-status: ready
+status: done
+completed: 2026-12-23
 ---
 
 # devc-sbx-app-port — `appPort` in a sandbox, through a forwarder container per sandbox
@@ -32,18 +33,18 @@ the ports change.
 5. **An address is kept as written** (`0.0.0.0:5184:5184` listens on every host interface); without
    one the host side is `127.0.0.1`. This differs from Docker's default for `"3000:3000"`.
 6. **Servers must listen on `0.0.0.0` in the sandbox**, as with `appPort` anywhere. Reaching
-   loopback-only servers is [devc-port-forwarding](devc-port-forwarding.md)'s `docker exec` route,
+   loopback-only servers is [devc-port-forwarding](../devc-port-forwarding.md)'s `docker exec` route,
    not this one.
 
 ## Checklist
 
-- [ ] Step 1: `appPort` parsing and guards (§ Step 1)
-- [ ] Step 2: `devc-sbx-proxy forward` (§ Step 2)
-- [ ] Step 3: forwarder container and network lifecycle (§ Step 3)
-- [ ] Step 4: change detection and `status` (§ Step 4)
-- [ ] Step 5: docs (§ Step 5)
-- [ ] Tests (§ Tests)
-- [ ] Host checks added to `devc-sbx-host-tests.md` (§ Host checks)
+- [x] Step 1: `appPort` parsing and guards (§ Step 1)
+- [x] Step 2: `devc-sbx-proxy forward` (§ Step 2)
+- [x] Step 3: forwarder container and network lifecycle (§ Step 3)
+- [x] Step 4: change detection and `status` (§ Step 4)
+- [x] Step 5: docs (§ Step 5)
+- [x] Tests (§ Tests)
+- [x] Host checks added to `devc-sbx-host-tests.md` (§ Host checks)
 
 ## Existing touchpoints
 
@@ -188,7 +189,7 @@ once the sandbox is running.
 - **`--listen-net`** on the proxy names the _internal_ network; on `forward` it names the _host_
   one.
 - **`ports`** as a devcontainer key does not exist; Compose's `ports` belongs to
-  [devc-sbx-compose](devc-sbx-compose.md).
+  [devc-sbx-compose](../devc-sbx-compose.md).
 
 ## .gitignore
 
@@ -208,13 +209,13 @@ Nothing.
 
 ## Validation
 
-- [ ] `deno task check && deno task test` in `devc-sbx/cli`
-- [ ] `go vet ./... && go test ./...` in `devc-sbx/proxy`
-- [ ] `plans check`
+- [x] `deno task check && deno task test` in `devc-sbx/cli`
+- [x] `go vet ./... && go test ./...` in `devc-sbx/proxy`
+- [x] `plans check`
 
 ## Host checks
 
-Add these to [devc-sbx-host-tests](devc-sbx-host-tests.md) as the work lands:
+Add these to [devc-sbx-host-tests](../devc-sbx-host-tests.md) as the work lands:
 
 - `"appPort": 5184`, a server on `0.0.0.0:5184` in the sandbox: `http://localhost:5184` loads on
   the host, and Vite's hot reload works; another device cannot reach it.
@@ -225,3 +226,26 @@ Add these to [devc-sbx-host-tests](devc-sbx-host-tests.md) as the work lands:
   forwarder; another sandbox cannot reach the port through its own network.
 - A host port in use: a warning, exit 0, no container left; freeing it and `up` opens the port.
 - `down` leaves neither network. The same basics on Podman.
+
+## Outcome
+
+Built as designed: `devc-sbx/cli/ports.ts`, `ensureForwarder` in `commands.ts`,
+`devc-sbx-proxy forward` (`forward.go`), change detection by `DevcFile.settings`.
+
+Differences from the text above:
+
+- The publish flags are refused in the user files only. `runArgs` cannot come from a Feature or the
+  image, so there is nothing to check in the merged configuration.
+- `DevcFile.settings` hashes the parsed settings, so a comment-only edit of `devc.jsonc`, or a new
+  file with no settings, is no longer a `needs build:` item either.
+- A record from before this has only the byte hash. `up` adds the settings hash while the files are
+  unchanged; when the first `up` after upgrading already sees an edited `appPort`, it opens the port
+  and also lists `devc.jsonc` under `needs build:` until the next build.
+- `status` prints one `ports:` line for the forwarder, then a line per port.
+
+Tests: `devc-sbx/cli` 378 passed, 5 ignored (the gated e2e), with check, fmt and lint clean;
+`devc-sbx/proxy` vet and tests pass. The built `forward` binary was run by hand: it piped an HTTP
+request and refused a connection on an address outside `--listen-net`.
+
+Not run: anything with Docker (there is none where this was built). The host checks are in
+[devc-sbx-host-tests](../devc-sbx-host-tests.md) § `appPort`.
