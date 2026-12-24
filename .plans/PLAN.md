@@ -18,6 +18,7 @@ Designed, and every plan in `depends_on` is done.
 - [core-git-files-split](core-git-files-split.md) — git-as-data helpers out of devc-core's bridge module (6 open)
 - [devc-feature-lockfile](devc-feature-lockfile.md) — devc Feature lockfile — `devc lock` on demand; project-mode starts honor an existing lock (19 open)
 - [devc-port-forwarding](devc-port-forwarding.md) (14 open)
+- [devc-sbx-app-port](devc-sbx-app-port.md) — `appPort` in a sandbox, through a forwarder container per sandbox (10 open)
 - [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (5 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
 - [devc-sbx-git-dir-freezes](devc-sbx-git-dir-freezes.md) — freeze `commondir`, `config.worktree` and worktree admin folders, so a frozen repo cannot be pointed at a config the agent wrote (23 open)
