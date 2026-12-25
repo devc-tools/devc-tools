@@ -22,6 +22,7 @@ import {
   gitRollup,
   inUseRuns,
   isSidebarScope,
+  repoCardIdle,
   repoCardKey,
   repoNeedsGit,
   repoSubruns,
@@ -130,7 +131,6 @@ import {
   setInUseClosed,
   setStoredScope,
   sidebarState,
-  statusRollup,
 } from './cards.js';
 import { mountContainers } from './containers.js';
 import { mountOutlineZone } from './outline.js';
@@ -685,9 +685,10 @@ function renderTree() {
  * primary repo with its linked worktrees, whatever their containers; not grouped,
  * every card shares one box in that order. Either way each card names its container; by repo,
  * a card leaves out its repo's name, which its box's heading shows.
- * By container, a click on a box's name folds it to that name, its agents' statuses and its
- * repos' git mark (`setInUseClosed`), but not in a sidebar scoped to the focused tile, whose one
- * box is all it shows. Folded, it opens while the filter matches one of its cards.
+ * By container, a click on the name of a box with idle cards (`repoCardIdle`: pinned ones, say)
+ * hides or shows those (`setInUseClosed`); the cards with something running always show, as does
+ * a card the filter matches. Folded, the name has how many are hidden and their git mark. Not in
+ * a sidebar scoped to the focused tile, whose one box is all it shows.
  * A status change renders the
  * sidebar again, so cards move as their agents' statuses change. With `only` (a scoped sidebar),
  * the cards it takes instead, active or not, and `empty` the note when it takes none.
@@ -761,10 +762,13 @@ function inUseRows(cards, only, empty = 'Nothing open') {
     const container = run.key.startsWith('container\n')
       ? run.cards[0].localFolder
       : null;
+    // With no idle card there is nothing to fold: a box folded before hides one as it goes idle.
     const foldable = group === 'container' && container !== null &&
-      !followsFocus();
-    const folded = foldable && sidebarState.inUseClosed.has(container) &&
-      !run.cards.some(cardMatchesFilter);
+      !followsFocus() && run.cards.some(repoCardIdle);
+    const hidden = foldable && sidebarState.inUseClosed.has(container)
+      ? run.cards.filter((c) => repoCardIdle(c) && !cardMatchesFilter(c))
+      : [];
+    const folded = hidden.length > 0;
     // Not by container: each card names its container itself.
     rows.push(
       run.name === null ? h('div', { class: 'in-use-run flat' }) : h(
@@ -797,24 +801,31 @@ function inUseRows(cards, only, empty = 'Nothing open') {
           },
           foldable ? chevron() : '',
           h('span', { class: 'label' }, run.name),
-          // Open, each card's own marks are right below.
+          // What the hidden cards would say; the others' marks are right below.
           folded
             ? rowTrail(
               gitMark(
-                gitRollup(run.cards.flatMap((c) => c.repo ? [c.repo] : [])),
+                gitRollup(hidden.flatMap((c) => c.repo ? [c.repo] : [])),
               ),
-              statusRollup(run.cards.flatMap(cardPanes)),
+              h(
+                'span',
+                {
+                  class: 'section-count',
+                  title: LABELS.cardsHidden(hidden.length),
+                },
+                `+${hidden.length}`,
+              ),
             )
             : '',
         ),
       ),
     );
-    if (folded) continue;
     const box = rows[rows.length - 1];
     if (group === 'container') {
       // By container, a container's cards by repo: each repo's (its worktrees' too) under its
       // name, which its cards then leave out; those outside every repo as they are.
-      for (const sub of repoSubruns(run.cards, repoKey)) {
+      const shown = run.cards.filter((c) => !hidden.includes(c));
+      for (const sub of repoSubruns(shown, repoKey)) {
         if (sub.key === null) {
           box.append(...sub.cards.map((card) => repoCard(card, inUseSide)));
           continue;
@@ -991,19 +1002,24 @@ function tellInUse() {
 
 /**
  * Scrolls In use to the card with key `key`, focuses its header and briefly flashes the card,
- * first opening its container's box if it is folded.
+ * first showing its container's idle cards if they are hidden and it is one.
  */
 function revealInUse(key) {
-  const folder = [...sidebarState.inUseClosed].find((f) =>
-    key.startsWith(repoCardKey(f, null))
-  );
-  if (folder !== undefined && shownInUse.has(key)) {
-    setInUseClosed(folder, false);
-    renderTree();
+  const find = () =>
+    [...$zoneInUse.querySelectorAll('.repo-card')].find((e) =>
+      /** @type {HTMLElement} */ (e).dataset.cardKey === key
+    );
+  let el = find();
+  if (!el && shownInUse.has(key)) {
+    const folder = [...sidebarState.inUseClosed].find((f) =>
+      key.startsWith(repoCardKey(f, null))
+    );
+    if (folder !== undefined) {
+      setInUseClosed(folder, false);
+      renderTree();
+      el = find();
+    }
   }
-  const el = [...$zoneInUse.querySelectorAll('.repo-card')].find((e) =>
-    /** @type {HTMLElement} */ (e).dataset.cardKey === key
-  );
   if (!el) return;
   el.scrollIntoView({ block: 'nearest' });
   /** @type {HTMLElement | null} */ (el.querySelector('.repo-card-head'))

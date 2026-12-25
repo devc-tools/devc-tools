@@ -331,6 +331,8 @@ export const LABELS = {
     pink: 'Pink',
   },
   showCommits: 'Show commits and uncommitted changes',
+  cardsHidden: (/** @type {number} */ n) =>
+    `${n} ${n === 1 ? 'card' : 'cards'} with nothing running hidden`,
   worktreesHidden: (n) => `${n} worktree${n === 1 ? '' : 's'} hidden`,
   copySessionId: 'Copy session id',
   pullRequest: 'Pull request',

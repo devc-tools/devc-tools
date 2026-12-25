@@ -677,10 +677,13 @@ environment, its repo, its title), so the Herdr app can group them.
   show no tag chip, and name their container). **Repo** (a branch): a box per
   repo under its name, holding its card and its linked worktrees' cards,
   whatever container each is in (a card outside every repo goes in its
-  container's box). By container, a click on a box's name folds the box or opens
-  it again; folded, it shows its repos' git marks and its agents' statuses, and
-  opens while the filter matches one of its cards. (Scoped to **container** or
-  **repo**, the box never folds.) A container's box name has the container's right-click
+  container's box). By container, a click on a box's name hides its cards
+  with nothing running in them (no tile, terminal or agent: pinned ones, say),
+  or shows them again; the rest always show, by the same rule as a card's color.
+  The name then has how many are hidden (`+2`) and their git marks, and a hidden
+  card shows while the filter matches it. A box with no such card has no
+  chevron, and scoped to **container** or **repo** the box never folds. A
+  container's box name has the container's right-click
   menu, as its Containers row does: **Open terminal here**, **Open Host
   Terminal…**, **Open in Code**, **Reveal in Finder**, **New task here…**,
   **Copy path** and **Stop**, for the folder it mounts as its workspace. Kept

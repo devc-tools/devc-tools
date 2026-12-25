@@ -32,6 +32,7 @@ import {
   projectActions,
   repoAt,
   repoCardActive,
+  repoCardIdle,
   repoCardKey,
   repoGitItems,
   savedCardTags,
@@ -39,7 +40,6 @@ import {
   savedInUseGroup,
   savedScope,
   splitRepoName,
-  statusCounts,
 } from './lib/sidebar.js';
 import { AGENT_IDS } from './lib/agent_icons.js';
 import { mediaKind } from './lib/media.js';
@@ -573,7 +573,7 @@ function loadSidebarState() {
         ? saved.collapsed.filter((f) => typeof f === 'string')
         : [],
     ),
-    /** Containers (by local folder) whose box is folded in In use by container; new ones are open. */
+    /** Containers (by local folder) whose box in In use by container hides its idle cards; new ones don't. */
     inUseClosed: new Set(
       Array.isArray(saved?.inUseClosed)
         ? saved.inUseClosed.filter((f) => typeof f === 'string')
@@ -826,7 +826,7 @@ export function saveSidebarState() {
 /** Whether this page folded or opened an In use box since it loaded (see {@link setInUseClosed}). */
 let inUseClosedEdited = false;
 
-/** Folds or opens a container's box in In use (by container), and saves it. */
+/** Hides or shows the idle cards of a container's box in In use (by container), and saves it. */
 export function setInUseClosed(
   /** @type {string} */ localFolder,
   /** @type {boolean} */ closed,
@@ -1458,7 +1458,7 @@ export function repoCard(
       },
     )
     : '';
-  const idle = card.tiles.length === 0 && card.panes.length === 0;
+  const idle = repoCardIdle(card);
   const head = treeRow(
     key,
     0,
@@ -1880,27 +1880,6 @@ export function hostTerminalRows(view) {
       ),
     ),
   ];
-}
-
-/**
- * A container's agents (its row's, a folded In use box's), a colored dot and count per status (most in need of attention
- * first), shown whichever view is open. Every agent is in the tooltip.
- */
-export function statusRollup(panes) {
-  const counts = statusCounts(panes);
-  if (counts.length === 0) return '';
-  return h(
-    'span',
-    {
-      class: 'status-rollup',
-      title: panes.filter((p) => p.agent).map((p) =>
-        `${paneTitle(p)}: ${p.agent} ${agentStatus(p)}`
-      ).join('\n'),
-    },
-    ...counts.map(({ status, count }) =>
-      h('span', { class: 'badge', 'data-status': status }, String(count))
-    ),
-  );
 }
 
 /** Marks the focused tile's rows in In use and its pane's rows in Containers. */

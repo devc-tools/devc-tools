@@ -29,6 +29,7 @@ import {
   projectActions,
   repoAt,
   repoCardActive,
+  repoCardIdle,
   repoCardKey,
   repoGitItems,
   repoNeedsGit,
@@ -1160,6 +1161,12 @@ Deno.test('savedCardTokens keeps known tokens, every one when none was saved', (
     'branch',
     'tag',
   ]);
+});
+
+Deno.test('repoCardIdle: no tile and no terminal listed', () => {
+  assertEquals(repoCardIdle({ tiles: [], panes: [] }), true);
+  assertEquals(repoCardIdle({ tiles: [{}], panes: [] }), false);
+  assertEquals(repoCardIdle({ tiles: [], panes: [{}] }), false);
 });
 
 Deno.test('repoSubruns groups a box by repo, in order of each first card', () => {

@@ -1404,11 +1404,12 @@ body.resizing-zones {
   transform: translateY(-75%) rotate(45deg);
 }
 
-/* A folded container box is just its name; its click opens it, so hovering lights it. */
-.in-use-run:has(> .in-use-run-name[aria-expanded='false']) {
+/* A folded container box with every card hidden is just its name. */
+.in-use-run:has(> .in-use-run-name:only-child) {
   padding-bottom: 0;
 }
 
+/* Its name's click hides or shows its idle cards, so hovering lights it. */
 .in-use-run:has(> .in-use-run-name[aria-expanded]:hover) {
   --box-bg: var(--row-hover);
 }

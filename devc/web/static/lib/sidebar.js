@@ -284,6 +284,17 @@ export function repoCardActive({ tiles, agents, pinned = false }) {
 }
 
 /**
+ * Whether nothing runs in a repo card: no tile, and no terminal or agent listed in it. Its color
+ * doesn't show then (`repo-colors.js` `repoCardColor`), its name is muted, and folding its
+ * container's box in In use hides it.
+ *
+ * @param {{tiles: unknown[], panes: unknown[]}} card
+ */
+export function repoCardIdle({ tiles, panes }) {
+  return tiles.length === 0 && panes.length === 0;
+}
+
+/**
  * How In use groups its repo cards: a box per container (as at first), a box per tag (see
  * {@link cardTag}), a box per repo (a primary with its linked worktrees, whatever container
  * each is in), or one box for every card.
