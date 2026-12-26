@@ -1484,13 +1484,17 @@ async function readProxyCa(
   image: string,
   userArgs: string[],
 ): Promise<string> {
+  // Docker gives an empty volume the image directory's owner at every mount, not only the first,
+  // which would undo `start`'s chown to the host user; `nocopy` keeps it. This run writes the CA,
+  // so the volume is not empty for the mounts after it.
+  const nocopy = userArgs.length > 0 ? ':nocopy' : '';
   const pem = await docker.must(
     [
       'run',
       '--rm',
       ...userArgs,
       '-v',
-      `${PROXY_CACHE_VOLUME}:${PROXY_STATE_DIR}`,
+      `${PROXY_CACHE_VOLUME}:${PROXY_STATE_DIR}${nocopy}`,
       image,
       'ca-cert',
       '--state-dir',

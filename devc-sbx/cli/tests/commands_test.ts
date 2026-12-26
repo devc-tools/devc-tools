@@ -384,6 +384,12 @@ Deno.test('up on Linux (not Docker Desktop) runs the proxy as the host user', as
     const chown = runner.calls.filter((c) => c.args.includes('chown'));
     assertEquals(chown.length, 1);
     assert(chown[0].args.includes('1000:1000'));
+    // Without nocopy, mounting the still empty volume resets its owner to the image's.
+    const ca = runner.calls.filter((c) => c.args.includes('ca-cert'));
+    assertEquals(ca.length, 1);
+    assert(
+      ca[0].args.includes('devc-sbx-proxy-cache:/var/lib/devc-sbx:nocopy'),
+    );
     assert(argsOf(runner.find('docker', 'run', '-d')).includes('1000:1000'));
   });
 });
