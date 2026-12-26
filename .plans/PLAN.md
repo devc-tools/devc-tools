@@ -25,6 +25,7 @@ Designed, and every plan in `depends_on` is done.
 - [devc-show](devc-show.md) — agents show you a file or a PR diff in devc web (25 open)
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) (6 open)
 - [devc-web-lsp-python](devc-web-lsp-python.md) — devc web language servers — Python: `python-lsp` Feature (basedpyright, nearest-project root) (30 open)
+- [devc-web-remote-sandboxes](devc-web-remote-sandboxes.md) — devc web shows and drives devc-sbx sandboxes on another machine, over SSH (19 open)
 - [git-protect-live-check](git-protect-live-check.md) — git-protect live check — `devc status` and the bridge read the container's mountinfo (6 open)
 
 ## Blocked
