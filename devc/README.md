@@ -1465,12 +1465,16 @@ has to write them down. [`scripts/devc-usage-tap`](../scripts/devc-usage-tap)
 `${CLAUDE_CONFIG_DIR:-~/.claude}/devc-usage.json`; it never prints, never fails,
 and skips inputs without `rate_limits` (early in a session, or API-key auth).
 `devc web` watches that file in the Claude home devc mounts into every container
-(`~/.config/devc/.claude`) and in the host's own (`$CLAUDE_CONFIG_DIR`, default
-`~/.claude`); the newer observation wins. To wire it up, copy the script next to
+(`~/.config/devc/.claude`), in the one sandboxes share if you mount it
+(`~/.config/devc-sbx/claude`) and in the host's own (`$CLAUDE_CONFIG_DIR`,
+default `~/.claude`). It reads the same three on every connected sandbox host
+(`sandboxHosts`), over ssh, every 30 seconds. The newest observation wins, so
+all of them should be on one Claude account. To wire it up, copy the script next to
 your `statusline.sh` in each Claude home whose sessions should report:
 
 ```sh
 cp scripts/devc-usage-tap ~/.config/devc/.claude/   # every devc container
+cp scripts/devc-usage-tap ~/.config/devc-sbx/claude/ # sandboxes that share this home
 cp scripts/devc-usage-tap ~/.claude/                # sessions on the host
 ```
 

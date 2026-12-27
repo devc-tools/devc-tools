@@ -1268,6 +1268,11 @@ export class SandboxSource implements EnvironmentSource {
     return this.opts.host?.name ?? null;
   }
 
+  /** Runs commands on the other machine; null for this one. */
+  get sshHost(): SshHost | null {
+    return this.opts.host ?? null;
+  }
+
   /** The other machine's state; null for this one's sandboxes. */
   get status(): HostStatus | null {
     const host = this.host;

@@ -3,6 +3,7 @@ import { fromFileUrl } from 'jsr:@std/path';
 import {
   mergeUsageSources,
   parseUsageFile,
+  readHostUsage,
   readUsage,
   usageFiles,
   type UsageSource,
@@ -57,17 +58,95 @@ async function writeAtomic(path: string, json: unknown) {
 Deno.test("usageFiles: devc containers' Claude home, then the host's", () => {
   assertEquals(usageFiles(env({}), '/home/u', '/home/u/.config/devc/.claude'), [
     '/home/u/.config/devc/.claude/devc-usage.json',
+    '/home/u/.config/devc-sbx/claude/devc-usage.json',
     '/home/u/.claude/devc-usage.json',
   ]);
   assertEquals(
     usageFiles(env({ CLAUDE_CONFIG_DIR: '/c' }), '/home/u', '/d'),
-    ['/d/devc-usage.json', '/c/devc-usage.json'],
+    [
+      '/d/devc-usage.json',
+      '/home/u/.config/devc-sbx/claude/devc-usage.json',
+      '/c/devc-usage.json',
+    ],
   );
   // The same dir twice is watched once.
   assertEquals(
     usageFiles(env({ CLAUDE_CONFIG_DIR: '/d' }), '/home/u', '/d'),
-    ['/d/devc-usage.json'],
+    ['/d/devc-usage.json', '/home/u/.config/devc-sbx/claude/devc-usage.json'],
   );
+});
+
+Deno.test("readHostUsage: the newest of a sandbox host's files, bad and missing ones skipped", async () => {
+  const home = await Deno.makeTempDir();
+  // Runs the argv here with `home` as its $HOME, as ssh would there.
+  const host = {
+    async text(argv: readonly string[]) {
+      const out = await new Deno.Command(argv[0], {
+        args: argv.slice(1),
+        env: { HOME: home, CLAUDE_CONFIG_DIR: '' },
+      }).output();
+      const dec = new TextDecoder();
+      return {
+        code: out.code,
+        stdout: dec.decode(out.stdout),
+        stderr: dec.decode(out.stderr),
+      };
+    },
+  };
+  try {
+    assertEquals(await readHostUsage(host), []);
+    await Deno.mkdir(`${home}/.config/devc-sbx/claude`, { recursive: true });
+    await Deno.mkdir(`${home}/.config/devc/.claude`, { recursive: true });
+    await Deno.mkdir(`${home}/.claude`);
+    await writeAtomic(`${home}/.claude/devc-usage.json`, file(100, 10));
+    await writeAtomic(
+      `${home}/.config/devc-sbx/claude/devc-usage.json`,
+      file(200, 20),
+    );
+    await Deno.writeTextFile(
+      `${home}/.config/devc/.claude/devc-usage.json`,
+      '{not json',
+    );
+    assertEquals(await readHostUsage(host), [source(200, 20)]);
+  } finally {
+    await Deno.remove(home, { recursive: true });
+  }
+});
+
+Deno.test('watchUsage: a remote is merged in, and keeps its last sources while unreachable', async () => {
+  const root = await Deno.makeTempDir();
+  const path = `${root}/devc-usage.json`;
+  await writeAtomic(path, file(100, 0));
+  let remote: () => Promise<UsageSource[] | null> = () => Promise.resolve(null);
+  const feed = sourcesFeed();
+  const first = feed.next();
+  const w = watchUsage([path], (s) => feed.onChange(s), {
+    debounceMs: 20,
+    remotes: [() => remote()],
+  });
+  try {
+    assertEquals(await first, [source(100, 0)]);
+
+    let next = feed.next();
+    remote = () => Promise.resolve([source(200, 13)]);
+    w.refreshRemotes();
+    assertEquals(await next, [source(200, 13)]);
+
+    // Unreachable: an older report here does not replace what it gave.
+    remote = () => Promise.reject(new Error('cannot reach m16'));
+    w.refreshRemotes();
+    await writeAtomic(path, file(150, 5));
+    await new Promise((r) => setTimeout(r, 150));
+    assertEquals(feed.seen.length, 2);
+
+    // A newer one here does.
+    next = feed.next();
+    await writeAtomic(path, file(300, 30));
+    assertEquals(await next, [source(300, 30)]);
+  } finally {
+    w.stop();
+    await Deno.remove(root, { recursive: true });
+  }
 });
 
 Deno.test('parseUsageFile accepts the contract and keeps window order', () => {

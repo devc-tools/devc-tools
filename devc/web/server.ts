@@ -311,7 +311,12 @@ import {
   type BridgeStatus,
   watchBridgeStatus,
 } from './bridge_status.ts';
-import { usageFiles, type UsageSource, watchUsage } from './usage.ts';
+import {
+  readHostUsage,
+  usageFiles,
+  type UsageSource,
+  watchUsage,
+} from './usage.ts';
 import {
   HostKeepawake,
   KEEPAWAKE_PATH,
@@ -1315,6 +1320,7 @@ export async function startWeb(
   // status-line reporters write. `null` until the first read, which the watch reports straight
   // away.
   let usageSources: UsageSource[] | null = null;
+  let usageWatch: ReturnType<typeof watchUsage> | null = null;
   const usageMessage = (sources: UsageSource[]) => ({
     type: 'usage',
     sources,
@@ -2038,6 +2044,8 @@ export async function startWeb(
     onError: (m: string) => console.error(`devc web: ${m}`),
     onHostStatus: () => {
       broadcastProjects();
+      // A host just connected has usage to read now rather than at the next poll.
+      usageWatch?.refreshRemotes();
     },
     onListed: () => {
       if (sourcesListed.has(source)) return;
@@ -5996,11 +6004,19 @@ export async function startWeb(
     () => void reloadKeepawake(),
   );
   void reloadKeepawake();
-  const usageWatch = watchUsage(
+  usageWatch = watchUsage(
     usageFiles(Deno.env, Deno.env.get('HOME') ?? '.'),
     (sources) => {
       usageSources = sources;
       broadcast(usageMessage(sources));
+    },
+    {
+      remotes: remoteSources.map((source) => async () => {
+        const host = source.sshHost;
+        return host !== null && source.status?.state === 'connected'
+          ? await readHostUsage(host)
+          : null;
+      }),
     },
   );
 
@@ -6021,7 +6037,7 @@ export async function startWeb(
       globalConfigWatch.stop();
       bridgeWatch.stop();
       keepawakeWatch.stop();
-      usageWatch.stop();
+      usageWatch?.stop();
       runsQueues = false;
       clearInterval(rollupTimer);
       for (const c of clients) {

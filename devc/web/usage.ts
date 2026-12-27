@@ -5,7 +5,8 @@
 // The numbers are account-wide, so every session's report is an observation of the same thing at
 // a different time: the newest one is the truth. Each reporter replaces its file atomically
 // (temp file, then rename), and when several files belong to one agent (the shared devc
-// containers' Claude home and the host's own), the one observed last wins.
+// containers' Claude home, the sandboxes' and the host's own, here or on a sandbox host), the one
+// observed last wins.
 //
 // "usage" here is rate-limit usage (`rate_limits.*.used_percentage`), not the per-session context
 // window, nor the token counts an API response calls `usage`. This module only reads, and never
@@ -13,6 +14,7 @@
 
 import { basename, dirname, join } from 'jsr:@std/path';
 import { CLAUDE_HOME_HOST_DIR } from '@devc-tools/core/default_config.ts';
+import type { SshHost } from './ssh_host.ts';
 
 export interface UsageWindow {
   /** The source's key, e.g. `five_hour`. Never used to pick a rendering. */
@@ -37,9 +39,16 @@ export interface UsageSource {
 export const USAGE_FILE_NAME = 'devc-usage.json';
 
 /**
+ * The Claude home devc-sbx's README has all sandboxes share, under `$HOME`. A sandbox with a home
+ * of its own (a volume, or another folder) is not read.
+ */
+const SBX_CLAUDE_HOME = '.config/devc-sbx/claude';
+
+/**
  * The usage files `devc web` watches on this host, for v1 Claude's: the Claude home devc
- * bind-mounts into every container (`~/.config/devc/.claude`), then the host's own
- * (`$CLAUDE_CONFIG_DIR`, default `~/.claude`). The list is the extension point for other agents.
+ * bind-mounts into every container (`~/.config/devc/.claude`), the one sandboxes share
+ * (`~/.config/devc-sbx/claude`), then the host's own (`$CLAUDE_CONFIG_DIR`, default `~/.claude`).
+ * {@link readHostUsage} reads the same ones on a sandbox host. The list is the extension point for other agents.
  */
 export function usageFiles(
   env: { get(k: string): string | undefined },
@@ -48,6 +57,7 @@ export function usageFiles(
 ): string[] {
   const files = [
     join(devcClaudeHome, USAGE_FILE_NAME),
+    join(home, SBX_CLAUDE_HOME, USAGE_FILE_NAME),
     join(
       env.get('CLAUDE_CONFIG_DIR') || join(home, '.claude'),
       USAGE_FILE_NAME,
@@ -125,6 +135,37 @@ export async function readUsage(files: string[]): Promise<UsageSource[]> {
   return mergeUsageSources(await Promise.all(files.map(readUsageFile)));
 }
 
+/** Prints {@link usageFiles}' files on the machine it runs on, each ended by a NUL. */
+const HOST_USAGE_SCRIPT =
+  `for d in "$HOME/.config/devc/.claude" "$HOME/${SBX_CLAUDE_HOME}" ` +
+  `"\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; do ` +
+  `head -c 65536 "$d/${USAGE_FILE_NAME}" 2>/dev/null; printf '\\0'; done`;
+
+const HOST_USAGE_TIMEOUT_MS = 15_000;
+
+/** The sources from another machine's usage files. Throws when it can't be asked. */
+export async function readHostUsage(
+  host: Pick<SshHost, 'text'>,
+): Promise<UsageSource[]> {
+  const out = await host.text(
+    ['sh', '-c', HOST_USAGE_SCRIPT],
+    HOST_USAGE_TIMEOUT_MS,
+  );
+  if (out.code !== 0) throw new Error(`usage files: exit ${out.code}`);
+  return mergeUsageSources(
+    out.stdout.split('\0').map((text) => {
+      try {
+        return parseUsageFile(JSON.parse(text));
+      } catch {
+        return null;
+      }
+    }),
+  );
+}
+
+/** Reads another machine's sources; null when it can't be reached now. May throw. */
+export type RemoteUsage = () => Promise<UsageSource[] | null>;
+
 /** How long a watched dir must be quiet before the files are re-read. */
 const DEBOUNCE_MS = 200;
 /**
@@ -139,12 +180,15 @@ export const USAGE_POLL_MS = 30_000;
  * and on a slow re-read. Only sources that differ from the last ones reported are passed on; the
  * first read is always reported. Never throws, and never creates a directory: one that is missing
  * is retried on the slow timer. Malformed or missing files are simply absent from the sources.
+ *
+ * `remotes` are read on the slow timer and on `refreshRemotes()`, never holding up the files here.
+ * One that can't be read keeps what it last gave, which the page dims as it ages.
  */
 export function watchUsage(
   files: string[],
   onChange: (sources: UsageSource[]) => void,
-  opts: { debounceMs?: number; pollMs?: number } = {},
-): { stop(): void } {
+  opts: { debounceMs?: number; pollMs?: number; remotes?: RemoteUsage[] } = {},
+): { stop(): void; refreshRemotes(): void } {
   const debounceMs = opts.debounceMs ?? DEBOUNCE_MS;
   const pollMs = opts.pollMs ?? USAGE_POLL_MS;
   let stopped = false;
@@ -152,6 +196,11 @@ export function watchUsage(
   let debounce: ReturnType<typeof setTimeout> | undefined;
   let reading = false;
   let again = false;
+  const remotes = (opts.remotes ?? []).map((read) => ({
+    read,
+    sources: [] as UsageSource[],
+    reading: false,
+  }));
 
   const refresh = async () => {
     if (reading) {
@@ -162,7 +211,11 @@ export function watchUsage(
     try {
       do {
         again = false;
-        const sources = await readUsage(files);
+        const here = await readUsage(files);
+        const sources = mergeUsageSources([
+          ...here,
+          ...remotes.flatMap((r) => r.sources),
+        ]);
         if (stopped) return;
         const key = JSON.stringify(sources);
         if (key !== last) {
@@ -174,6 +227,24 @@ export function watchUsage(
       } while (again && !stopped);
     } finally {
       reading = false;
+    }
+  };
+  const refreshRemotes = () => {
+    for (const r of remotes) {
+      if (stopped || r.reading) continue;
+      r.reading = true;
+      (async () => {
+        try {
+          const sources = await r.read();
+          if (sources === null || stopped) return;
+          r.sources = sources;
+          await refresh();
+        } catch {
+          /* unreachable: read again on the next poll */
+        } finally {
+          r.reading = false;
+        }
+      })();
     }
   };
   const schedule = () => {
@@ -216,14 +287,17 @@ export function watchUsage(
 
   watchAll();
   void refresh();
+  refreshRemotes();
   // Retry any dir not yet watched, and re-read: one that just became watchable may have changed
   // while it was not.
   const poll = setInterval(() => {
     watchAll();
     void refresh();
+    refreshRemotes();
   }, pollMs);
 
   return {
+    refreshRemotes,
     stop() {
       stopped = true;
       clearTimeout(debounce);
