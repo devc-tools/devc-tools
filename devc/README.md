@@ -1259,7 +1259,8 @@ the token the desktop token; a connection never has both. The server's first
 message, `hello`, carries `protocol`, the version of the messages the
 Containers section uses (`web/static/lib/protocol_version.js`): devc-desktop's
 bundled copy draws nothing but a "Rebuild devc-desktop" note when it differs.
-There is no remote access by design. Routes under `/desktop/` are
+There is no remote access by default; [`webHost`](#the-phone-page) lets in one
+more name, with a token of its own. Routes under `/desktop/` are
 for devc-desktop's main process: they need `Authorization: Bearer <token>`
 (never `?token=`) and refuse any request that has an `Origin`.
 `GET /desktop/active-folder`, the host folder behind the terminal pane a page
@@ -1411,6 +1412,40 @@ already accepted: run `ssh <host>` once). Name it in the
   `devc-sbx init` and the first `devc-sbx up` there), installing or updating
   `devc-sbx` there, `appPort` ports (they open on that machine), and language
   servers.
+
+#### The phone page
+
+`/phone` is a small page for driving agents from a phone: each repo's agents and
+terminals, the ones that need you first; starting or resuming an agent in any
+repo; a terminal with a message box, photos and the keys a phone lacks; and
+commit, push and pull. It shows what runs on the machine `devc web` runs on,
+and that machine's `sandboxHosts`.
+
+`devc web` listens on 127.0.0.1 only, so something has to bring the phone to it
+over HTTPS. With [Tailscale](https://tailscale.com) on both, on the machine:
+
+1. Name the machine in the [global config](#the-global-config), as
+   `tailscale status` and the admin console do:
+
+   ```json
+   { "webHost": "mybox.tail1234.ts.net" }
+   ```
+
+2. `tailscale serve --bg 48228` (once: it stays across restarts; the first time,
+   it may give a link for turning on HTTPS).
+3. `devc web --no-open`, and open the `devc web: phone …` link it prints on the
+   phone. Add it to the home screen to keep it.
+
+Unlike the page's own token, new every run, the one in that link lasts: it is in
+`~/.config/devc/web-remote-token`, which only you can read. It gives whoever has
+it a shell, as the page does. Delete the file and restart `devc web` for a new
+one.
+
+Requests for `webHost` are held to the same rules as the page's own, with that
+name as the `Host` and an `Origin` of `https://` and that name, always present.
+They need this token, never the run's own, and devc-desktop's routes and role
+are refused there. Use `tailscale serve`, not `tailscale funnel`, which puts the
+machine on the internet.
 
 #### The host status strip and usage limits
 
@@ -3092,7 +3127,8 @@ devc's own settings — the roots above, and `mirrorCodeRoots`
 `bridgeDefaultAllow`,
 `bridgeRepoAllow`, `webSource`, `jira` (devc web's
 [Open in Jira](#devc-web-browser-ui-for-devcontainer-terminals)), `sandboxHosts`
-([sandboxes on another machine](#sandboxes-on-another-machine)), devc-desktop's
+([sandboxes on another machine](#sandboxes-on-another-machine)), `webHost`
+([the phone page](#the-phone-page)), devc-desktop's
 `desktopWebArgs` and `desktopDevc` — live in one host-only file that no container mounts:
 `~/.config/devc/config.json`, which the first run creates, or
 **`~/.config/devc/config.jsonc`**. Rename it to `config.jsonc` to keep comments

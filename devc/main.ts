@@ -77,6 +77,7 @@ import {
 import { COMMAND_HELP, COMMANDS, helpRequested, topLevelHelp } from './help.ts';
 import { versionLine } from './version_info.ts';
 import {
+  loadRemoteAccess,
   mintToken,
   startWeb,
   stopCapped,
@@ -88,7 +89,9 @@ import { superviseWeb } from './web/supervisor.ts';
 import {
   desktopLine,
   LEGACY_TOKEN_PATH,
+  phoneUrl,
   readTokenLine,
+  type RemoteAccess,
   tokenWellFormed,
 } from './web/token.ts';
 import { openBrowser, openPath } from './web/browser.ts';
@@ -508,6 +511,10 @@ if (subcommand === 'web') {
       throw new WebStartError(e instanceof Error ? e.message : String(e));
     }
   };
+  /** The phone page's link, when the config names a `webHost`. devc-desktop has no use for it. */
+  const printPhoneUrl = (remote: RemoteAccess | null) => {
+    if (remote !== null) console.log(`devc web: phone ${phoneUrl(remote)}`);
+  };
   const runUntilSignal = async (handle: WebHandle): Promise<never> => {
     for (const sig of ['SIGINT', 'SIGTERM'] as const) {
       try {
@@ -573,6 +580,9 @@ if (subcommand === 'web') {
       : resolvePath(Deno.cwd(), source);
     // --live-yolo: the checkout's server code too, under a supervisor. Full trust.
     if (dir !== undefined && webArgs.liveServer) {
+      if (!webArgs.desktopChannel) {
+        printPhoneUrl(await loadRemoteAccess(await loadGlobalConfig()));
+      }
       Deno.exit(
         await superviseWeb({
           ...webArgs,
@@ -606,7 +616,7 @@ if (subcommand === 'web') {
     console.log(`devc web: http://127.0.0.1:${webArgs.port}/#token=${token}`);
     if (desktopToken !== undefined) {
       console.log(desktopLine(desktopToken));
-    }
+    } else printPhoneUrl(handle.remote);
     if (openNonce !== undefined) {
       openBrowser(`http://127.0.0.1:${webArgs.port}${openPath(openNonce)}`);
     }

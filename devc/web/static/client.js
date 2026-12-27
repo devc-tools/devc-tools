@@ -197,7 +197,7 @@ const token = new URLSearchParams(location.hash.slice(1)).get('token') ?? '';
  */
 let endpoint = {
   origin: location.origin,
-  ws: `ws://${location.host}/ws`,
+  ws: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
   query: token ? `token=${encodeURIComponent(token)}` : '',
 };
 /**
@@ -413,19 +413,43 @@ export function connect() {
   };
   ws.onclose = () => {
     if (socket !== ws) return;
-    socket = null;
-    // The server dropped every controller this connection had; reopen on reconnect.
-    for (const p of pendingShells.values()) p.reject(new Error('disconnected'));
-    pendingShells.clear();
-    // Unsettled: the trees waiting on these list again on the next `hello`.
-    pendingCalls.clear();
-    containers.clear();
-    snapshots.clear();
-    projects.clear();
-    hostTileFacts.clear();
-    connectionChanged('closed');
-    setTimeout(connect, RECONNECT_MS);
+    dropped();
+    reconnectTimer = setTimeout(connect, RECONNECT_MS);
   };
+}
+
+/** The wait before connecting again after a drop. */
+let reconnectTimer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (
+  undefined
+);
+
+/** Forgets the connection and what it told. */
+function dropped() {
+  socket = null;
+  // The server dropped every controller this connection had; reopen on reconnect.
+  for (const p of pendingShells.values()) p.reject(new Error('disconnected'));
+  pendingShells.clear();
+  // Unsettled: the trees waiting on these list again on the next `hello`.
+  pendingCalls.clear();
+  containers.clear();
+  snapshots.clear();
+  projects.clear();
+  hostTileFacts.clear();
+  connectionChanged('closed');
+}
+
+/**
+ * Connects again now, without waiting for the old connection to be known dead: a phone that slept
+ * keeps a socket that looks open and carries nothing.
+ */
+export function reconnect() {
+  clearTimeout(reconnectTimer);
+  const old = socket;
+  if (old) {
+    dropped();
+    old.close();
+  }
+  connect();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -672,7 +696,11 @@ function onMessage(msg) {
   applyMessage(msg);
   for (const fn of [...serverListeners]) fn(msg);
   if (msg.type === 'containers' && !booted) {
-    if (!SAFE_MODE && bundled === null && bootGeneration !== null) {
+    // The phone's page (`phone.js`) booting says nothing of whether the others do.
+    if (
+      !SAFE_MODE && bundled === null && bootGeneration !== null &&
+      location.pathname !== '/phone'
+    ) {
       send({ type: 'client_ready', generation: bootGeneration });
     }
     markBooted();

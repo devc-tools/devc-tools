@@ -41,6 +41,11 @@ export const SCROLLBACK = 1000;
  * @property {() => void} dispose
  * @property {() => {left: number, top: number, cellWidth: number, cellHeight: number, cols: number, rows: number} | null} metrics
  *   The screen's client rect origin and cell size, for pixel→cell conversion.
+ * @property {(lines: number, x: number, y: number) => void} scroll
+ *   Scrolls down (up when negative), as a wheel over that point of the window would: the
+ *   scrollback, or the program's own scrolling when it asked for the mouse or fills the screen.
+ * @property {() => boolean} appCursorKeys
+ *   The program asked for application cursor keys: arrows are `ESC O A`, not `ESC [ A`.
  * @property {() => string} selection  The current selection's text ('' for none).
  * @property {() => void} clearSelection
  * @property {(cell: {column: number, row: number}) => import('./lib/links.js').Link | null} linkAt
@@ -397,6 +402,32 @@ export function createRenderer(
         cols: term.cols,
         rows: term.rows,
       };
+    },
+    scroll(lines, clientX, clientY) {
+      if (
+        term.modes.mouseTrackingMode === 'none' &&
+        term.buffer.active.type === 'normal'
+      ) {
+        term.scrollLines(lines);
+        return;
+      }
+      // Wheel events only here: xterm.js's scrollback reads `wheelDeltaY`, 0 on one made in script.
+      const target = element.querySelector('.xterm-screen') ?? element;
+      for (let i = 0; i < Math.abs(lines); i++) {
+        target.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: Math.sign(lines),
+            deltaMode: WheelEvent.DOM_DELTA_LINE,
+            clientX,
+            clientY,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }
+    },
+    appCursorKeys() {
+      return term.modes.applicationCursorKeysMode;
     },
     selection() {
       return term.hasSelection() ? term.getSelection() : '';

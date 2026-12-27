@@ -5,6 +5,46 @@
 
 import { CONFIG_DIR } from '@devc-tools/core/default_config.ts';
 
+/**
+ * The token of the page at `webHost` (the phone's), which outlives a run so that its bookmark
+ * keeps working. Good only for requests to that name, never localhost's. Only this user can read
+ * it, and no container mounts it; deleting it makes the next run mint another.
+ */
+export const REMOTE_TOKEN_PATH = `${CONFIG_DIR}/web-remote-token`;
+
+/** What devc web answers to besides localhost: `webHost`, and the token it takes there. */
+export interface RemoteAccess {
+  /** `box.tail1234.ts.net`, with `:port` when not 443. */
+  host: string;
+  token: string;
+}
+
+/** The token kept at `path`, minted and written (0600) when there is none or it is malformed. */
+export async function remoteToken(
+  mint: () => string,
+  path = REMOTE_TOKEN_PATH,
+): Promise<string> {
+  const kept = await Deno.readTextFile(path).then((t) => t.trim(), (e) => {
+    if (e instanceof Deno.errors.NotFound) return undefined;
+    throw e;
+  });
+  if (tokenWellFormed(kept)) {
+    await Deno.chmod(path, 0o600);
+    return kept;
+  }
+  const token = mint();
+  // Written aside and renamed: it is never readable by others, nor half written.
+  const tmp = `${path}.${crypto.randomUUID()}`;
+  await Deno.writeTextFile(tmp, `${token}\n`, { mode: 0o600, createNew: true });
+  await Deno.rename(tmp, path);
+  return token;
+}
+
+/** The link that opens the phone page, to be bookmarked there. */
+export function phoneUrl(remote: RemoteAccess): string {
+  return `https://${remote.host}/phone#token=${remote.token}`;
+}
+
 /** Where earlier versions kept the token; removed on start, never read. */
 export const LEGACY_TOKEN_PATH = `${CONFIG_DIR}/web-token`;
 

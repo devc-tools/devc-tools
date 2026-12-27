@@ -16,6 +16,7 @@ import {
   fromFileUrl,
   toFileUrl,
 } from 'jsr:@std/path';
+import { type RemoteAccess, remoteToken } from './token.ts';
 import { ContainerSource, probeDocker } from './containers.ts';
 import {
   sandboxCreateWorktree,
@@ -81,10 +82,12 @@ import { withHostPaths } from './container_files.ts';
 import { attachImage } from './images.ts';
 import {
   GLOBAL_CONFIG_PATHS,
+  type GlobalConfig,
   type JiraConfig,
   jiraFromConfig,
   loadGlobalConfig,
   sandboxHostsFromConfig,
+  webHostFromConfig,
 } from '@devc-tools/core/config.ts';
 import {
   containerToHostPath,
@@ -394,7 +397,11 @@ export function authorize(
   port: number,
   token: string,
   desktopToken: string | null = null,
+  remote: RemoteAccess | null = null,
 ): 401 | 403 | null {
+  if (remote !== null && headers.get('host') === remote.host) {
+    return authorizeRemote(headers, url, remote);
+  }
   if (!hostAllowed(headers.get('host'), port)) return 403;
   if (url.pathname.startsWith(DESKTOP_PREFIX)) {
     if (headers.get('origin') !== null) return 403;
@@ -420,6 +427,25 @@ export function authorize(
   if (!originAllowed(headers.get('origin'), port)) return 403;
   if (!tokenMatches(url.searchParams.get('token'), token)) return 401;
   return null;
+}
+
+/**
+ * {@link authorize} for a request to `webHost`, which an HTTPS proxy on this machine passes on. It
+ * takes that name's own token and no other. Its page always sends its Origin, so a missing one is
+ * refused too; devc-desktop's routes and role are for this machine only.
+ */
+function authorizeRemote(
+  headers: Headers,
+  url: URL,
+  remote: RemoteAccess,
+): 401 | 403 | null {
+  if (url.pathname.startsWith(DESKTOP_PREFIX)) return 403;
+  if (url.pathname !== '/ws') return null;
+  if (
+    wsRole(url) === 'desktop' ||
+    headers.get('origin') !== `https://${remote.host}`
+  ) return 403;
+  return tokenMatches(url.searchParams.get('token'), remote.token) ? null : 401;
 }
 
 /**
@@ -668,6 +694,7 @@ const FRAMABLE_ROUTES = new Set(['/sidebar', '/main', '/containers']);
 function securityHeaders(
   port: number,
   framable = false,
+  remoteHost: string | null = null,
 ): Record<string, string> {
   return {
     'Cache-Control': 'no-store',
@@ -679,7 +706,9 @@ function securityHeaders(
       // Rendered Markdown draws each Mermaid diagram as an image of a blob it made: an SVG shown
       // as an image runs no script and reaches nothing of the page.
       "img-src 'self' blob:",
-      `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}`,
+      `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}${
+        remoteHost === null ? '' : ` wss://${remoteHost}`
+      }`,
       `frame-ancestors ${framable ? WEBVIEW_ANCESTORS : "'none'"}`,
     ].join('; '),
   };
@@ -695,7 +724,8 @@ export const STATIC_ROOT = new URL('./static/', import.meta.url);
 /**
  * The page routes: `/` is the whole page; `/sidebar` and `/main` its halves, as pages of their
  * own, `/containers` the sidebar's Containers section alone, and `/host-status` the host status
- * strip alone (devc-desktop draws it across the foot of its window).
+ * strip alone (devc-desktop draws it across the foot of its window). `/phone` is a page of its own
+ * for a phone (`phone.js`).
  */
 const PAGE_ROUTES: Record<string, string> = {
   '/': '/index.html',
@@ -703,6 +733,7 @@ const PAGE_ROUTES: Record<string, string> = {
   '/main': '/main.html',
   '/containers': '/containers.html',
   '/host-status': '/host-status.html',
+  '/phone': '/phone.html',
 };
 
 /** Serves `pathname` (a page route, see {@link PAGE_ROUTES}, or a file) from the directory `root`. */
@@ -710,6 +741,7 @@ export async function serveStatic(
   root: URL,
   pathname: string,
   port: number,
+  remoteHost: string | null = null,
 ): Promise<Response> {
   const path = PAGE_ROUTES[pathname] ?? pathname;
   const type = CONTENT_TYPES[extname(path)];
@@ -721,7 +753,7 @@ export async function serveStatic(
     return new Response(body, {
       headers: {
         'Content-Type': type,
-        ...securityHeaders(port, FRAMABLE_ROUTES.has(pathname)),
+        ...securityHeaders(port, FRAMABLE_ROUTES.has(pathname), remoteHost),
       },
     });
   } catch {
@@ -738,8 +770,11 @@ export function routeStatic(
   port: number,
   root: URL,
   safeRoot: URL | null,
+  remoteHost: string | null = null,
 ): Promise<Response> {
-  if (!pathname.startsWith('/safe/')) return serveStatic(root, pathname, port);
+  if (!pathname.startsWith('/safe/')) {
+    return serveStatic(root, pathname, port, remoteHost);
+  }
   if (safeRoot === null) {
     return Promise.resolve(
       new Response('no last-good snapshot yet', {
@@ -748,7 +783,12 @@ export function routeStatic(
       }),
     );
   }
-  return serveStatic(safeRoot, pathname.slice('/safe'.length), port);
+  return serveStatic(
+    safeRoot,
+    pathname.slice('/safe'.length),
+    port,
+    remoteHost,
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -853,6 +893,20 @@ export interface WebHandle {
   stop(): Promise<void>;
   /** Resolves when the HTTP server has finished. */
   finished: Promise<void>;
+  /** `webHost` and its token, when the config names one: the phone page's link. */
+  remote: RemoteAccess | null;
+}
+
+/** `webHost` with its lasting token; null when the config names none. */
+export async function loadRemoteAccess(
+  config: GlobalConfig,
+): Promise<RemoteAccess | null> {
+  try {
+    const host = webHostFromConfig(config);
+    return host === null ? null : { host, token: await remoteToken(mintToken) };
+  } catch (e) {
+    throw new WebStartError(errorText(e));
+  }
 }
 
 /**
@@ -900,10 +954,10 @@ export async function startWeb(
   const projectStarts = opts.projectStarts ?? true;
   const hasDocker = await dockerAvailable();
   // Other machines' sandboxes (`sandboxHosts`), read once: they need no Docker here.
-  const { hosts: sandboxHosts, problems } = sandboxHostsFromConfig(
-    await loadGlobalConfig(),
-  );
+  const config = await loadGlobalConfig();
+  const { hosts: sandboxHosts, problems } = sandboxHostsFromConfig(config);
   for (const p of problems) console.error(`devc web: ${p}`);
+  const remote = await loadRemoteAccess(config);
   // A page agents can write (`--live`) never gets a host shell: no projects on this machine.
   if (!hasDocker && !projectStarts && sandboxHosts.length === 0) {
     throw new WebStartError('docker not found on PATH');
@@ -5793,6 +5847,7 @@ export async function startWeb(
         opts.port,
         token,
         desktopToken,
+        remote,
       );
       if (refused !== null) {
         return new Response(refused === 401 ? 'unauthorized' : 'forbidden', {
@@ -5820,7 +5875,13 @@ export async function startWeb(
       const opened = openLink(url.pathname);
       if (opened !== null) return opened;
       if (!liveStatic) {
-        return routeStatic(url.pathname, opts.port, staticRoot, staticRoot);
+        return routeStatic(
+          url.pathname,
+          opts.port,
+          staticRoot,
+          staticRoot,
+          remote?.host,
+        );
       }
       const snapshotDir = lastGoodDir();
       return snapshotGeneration(snapshotDir).then((snap) =>
@@ -5829,6 +5890,7 @@ export async function startWeb(
           opts.port,
           staticRoot,
           snap === null ? null : toFileUrl(`${snapshotDir}/`),
+          remote?.host,
         )
       );
     });
@@ -5991,7 +6053,7 @@ export async function startWeb(
     return stopping;
   };
 
-  return { stop, finished: server.finished };
+  return { stop, finished: server.finished, remote };
 }
 
 /** How often at most a container is probed for its live Claude sessions (`pane_sessions`). */

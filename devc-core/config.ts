@@ -539,6 +539,33 @@ export function sandboxHostsFromConfig(
   return { hosts, problems };
 }
 
+/**
+ * `webHost`: the one name besides localhost that devc web answers to, for its phone page behind an
+ * HTTPS proxy on this machine (`tailscale serve`): `box.tail1234.ts.net`, with `:port` when it is
+ * not 443. Null when absent or empty; throws when it is not a host name. Kept in `extra`, so every
+ * save preserves it.
+ */
+export function webHostFromConfig(cfg: GlobalConfig): string | null {
+  const raw = cfg.extra.webHost;
+  if (raw === undefined || raw === null || raw === '') return null;
+  const host = typeof raw === 'string'
+    ? raw.toLowerCase().replace(/:443$/, '')
+    : '';
+  const label = '[a-z0-9]([a-z0-9-]*[a-z0-9])?';
+  if (
+    !new RegExp(`^${label}(\\.${label})+(:[0-9]{1,5})?$`).test(host) ||
+    // An address has no certificate for the HTTPS this needs.
+    /^[0-9.]+(:|$)/.test(host)
+  ) {
+    throw new Error(
+      `${
+        displayPath(cfg.path)
+      }: "webHost" must be a host name such as "box.tail1234.ts.net", with no https:// or path`,
+    );
+  }
+  return host;
+}
+
 /** Construct a config value from explicit lists (used by tests and the wizard save path). */
 export function makeGlobalConfig(
   codeRoots: string[],

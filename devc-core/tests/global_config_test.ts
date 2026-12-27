@@ -17,6 +17,7 @@ import {
   resolveGlobalConfigPath,
   sandboxHostsFromConfig,
   saveGlobalConfig,
+  webHostFromConfig,
   webSourceFromConfig,
 } from '../config.ts';
 import { parseJsonc } from '../jsonc_edit.ts';
@@ -664,4 +665,26 @@ Deno.test('sandboxHosts: defaults filled in, a bad entry skipped, the key kept b
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+Deno.test('webHostFromConfig takes a host name, with a port when not 443', () => {
+  const of = (webHost: unknown) =>
+    webHostFromConfig(makeGlobalConfig([], [], undefined, { webHost }));
+  assertEquals(of(undefined), null);
+  assertEquals(of(''), null);
+  assertEquals(of('Box.tail1.ts.net'), 'box.tail1.ts.net');
+  assertEquals(of('box.tail1.ts.net:443'), 'box.tail1.ts.net');
+  assertEquals(of('box.tail1.ts.net:8443'), 'box.tail1.ts.net:8443');
+  for (
+    const bad of [
+      'https://box.ts.net',
+      'box.ts.net/phone',
+      'box',
+      '100.64.0.1',
+      '100.64.0.1:8443',
+      'a b.net',
+      'box.ts.net; script-src *',
+      5,
+    ]
+  ) assertThrows(() => of(bad), Error, 'webHost', String(bad));
 });

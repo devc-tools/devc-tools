@@ -1,0 +1,1327 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Phone page mockup</title>
+    <meta name="claude:search"
+      content="A clickable phone mockup for driving coding agents. Repo cards list their agent sessions and terminals, most urgent first. Open one to see its terminal and reply, start or resume an agent or terminal in any repo, and review, commit and push changes. Slate-coloured app screens with sample data; nothing is connected.">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#eff2f6,#0e1218);
+      --panel: light-dark(#fff,#181e27);
+      --panel2: light-dark(#dfe4ec,#222c3a);
+      --line: light-dark(#c9d1dd,#2b3442);
+      --ink: light-dark(#1d2735,#dbe3ee);
+      --muted: light-dark(#526685,#93a5bf);
+      --accent: light-dark(#1657b6,#83aff0);
+      --on: light-dark(#fff,#0d0f14);
+      --term: light-dark(#fcfcfd,#11131a);
+      --blocked: light-dark(#9a5b00,#e9b87e);
+      --working: light-dark(#087399,#6cc7e8);
+      --done: light-dark(#1f7a45,#8bd6ae);
+      --idle: light-dark(#5d6b7e,#9aa9bd);
+      --danger: light-dark(#c42b2b,#ff7b7b);
+      --add: light-dark(#dff3e4,#17331f);
+      --del: light-dark(#fbe3e4,#3a1a1d);
+      --wait: light-dark(#fff1da,#2b241b);
+    }
+    :root[data-theme=light] {
+      color-scheme: light;
+    }
+    :root[data-theme=dark] {
+      color-scheme: dark;
+    }
+    * {
+      box-sizing: border-box;
+      min-width: 0;
+    }
+    [hidden] {
+      display: none!important;
+    }
+    html,
+    body {
+      height: 100%;
+      margin: 0;
+    }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font: 16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;
+      overflow: hidden;
+    }
+    button,
+    input,
+    textarea {
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      background: none;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      text-align: start;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    button:active {
+      opacity: .65;
+    }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+    svg {
+      display: block;
+      flex: none;
+    }
+    #app {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    @media (min-width:600px) {
+      body {
+        display: grid;
+        place-items: center;
+        background: var(--panel2);
+      }
+      #app {
+        width: 400px;
+        height: min(844px,96%);
+        border-radius: 36px;
+        box-shadow: 0 0 0 9px #07090d,0 24px 60px #0006;
+      }
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 8px 8px 8px 16px;
+      min-height: 60px;
+      flex: none;
+    }
+    header.sub {
+      padding-left: 4px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+    }
+    h1 {
+      font-size: 28px;
+      line-height: 1.1;
+      margin: 0;
+      flex: 1;
+      letter-spacing: -.02em;
+    }
+    .ttl {
+      flex: 1;
+    }
+    .ttl b,
+    .ttl span {
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ttl b {
+      font-weight: 650;
+    }
+    .ttl span {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .ib {
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      flex: none;
+    }
+    .scroll {
+      flex: 1;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+    .card {
+      margin: 0 12px 12px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .card .row {
+      min-height: 52px;
+      padding: 8px 14px;
+      border-top: 1px solid var(--line);
+    }
+    .card .row::before {
+      display: none;
+    }
+    .card .row .ttl b {
+      font-weight: 500;
+    }
+    .card .row.wait .ttl b {
+      font-weight: 650;
+    }
+    .ch {
+      display: flex;
+      align-items: center;
+      min-height: 56px;
+      padding-left: 14px;
+    }
+    .ch b {
+      font-size: 17px;
+    }
+    .quiet .ch + .ch {
+      border-top: 1px solid var(--line);
+    }
+    .quiet .ch b {
+      font-weight: 500;
+    }
+    .git {
+      flex: none;
+      min-width: 44px;
+      height: 44px;
+      padding: 0 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .git + .ib,
+    .ch .ib {
+      color: var(--muted);
+    }
+    .ch .ib.add {
+      color: var(--accent);
+      margin-left: -4px;
+    }
+    .git.count {
+      color: var(--blocked);
+    }
+    .git.up {
+      color: var(--accent);
+    }
+    .git.down {
+      color: var(--working);
+    }
+    .pad {
+      padding: 8px 20px 0;
+    }
+    #shade ul {
+      margin: 0;
+      padding: 4px 20px 12px 38px;
+    }
+    #shade li {
+      padding: 3px 0;
+    }
+    #shade button.go {
+      justify-content: center;
+      border-radius: 14px;
+    }
+    .add {
+      color: var(--accent);
+    }
+    h2 {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--muted);
+      margin: 0;
+      padding: 16px 16px 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    h2 span {
+      flex: 1;
+    }
+    h2 .ib {
+      margin: -12px -10px -12px 0;
+      color: var(--accent);
+    }
+    h2 b {
+      color: var(--ink);
+      font-size: 16px;
+    }
+    .list {
+      background: var(--panel);
+      border-block: 1px solid var(--line);
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      min-height: 64px;
+      padding: 10px 16px;
+      position: relative;
+    }
+    .row + .row::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 56px;
+      right: 0;
+      border-top: 1px solid var(--line);
+    }
+    .row .mark {
+      width: 28px;
+      color: var(--muted);
+    }
+    .row .end {
+      font-size: 13px;
+      color: var(--muted);
+      flex: none;
+      text-align: end;
+    }
+    .wait {
+      background: var(--wait);
+    }
+    .wait .mark,
+    .s-blocked {
+      color: var(--blocked)!important;
+    }
+    .s-working {
+      color: var(--working)!important;
+    }
+    .s-done {
+      color: var(--done)!important;
+    }
+    .s-idle {
+      color: var(--idle)!important;
+    }
+    .wait .ttl b {
+      white-space: normal;
+    }
+    .foot {
+      flex: none;
+      padding: 10px 16px 16px;
+      background: var(--bg);
+    }
+    .go {
+      width: 100%;
+      min-height: 52px;
+      border-radius: 14px;
+      background: var(--accent);
+      color: var(--on);
+      font-weight: 650;
+      text-align: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .go:disabled {
+      opacity: .4;
+    }
+    .go.alt {
+      background: var(--panel2);
+      color: var(--ink);
+    }
+    .note {
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
+      padding: 16px;
+    }
+    #term {
+      flex: 1;
+      overflow: auto;
+      background: var(--term);
+      padding: 12px;
+      font: 13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+      overscroll-behavior: contain;
+      cursor: text;
+    }
+    #term div {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      min-height: 1.5em;
+    }
+    #term.wide div {
+      white-space: pre;
+      overflow-wrap: normal;
+      width: max-content;
+    }
+    #term .u {
+      background: var(--panel2);
+      padding: 4px 8px;
+      margin: 6px 0;
+      border-radius: 4px;
+    }
+    #term .d {
+      color: var(--muted);
+    }
+    #term .g {
+      color: var(--done);
+    }
+    #term .b {
+      color: var(--blocked);
+    }
+    #term .w {
+      color: var(--working);
+    }
+    #term .sel {
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .cur {
+      display: inline-block;
+      width: .6em;
+      height: 1.1em;
+      background: var(--ink);
+      vertical-align: text-bottom;
+    }
+    .keys {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 8px 8px 0;
+      background: var(--panel);
+      border-top: 1px solid var(--line);
+      scrollbar-width: none;
+      flex: none;
+    }
+    .keys::-webkit-scrollbar {
+      display: none;
+    }
+    .keys button {
+      flex: none;
+      min-width: 46px;
+      height: 42px;
+      padding: 0 11px;
+      border-radius: 9px;
+      background: var(--panel2);
+      text-align: center;
+      font-size: 15px;
+    }
+    .comp {
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      padding: 8px 8px 14px;
+      background: var(--panel);
+      flex: none;
+    }
+    textarea,
+    input[type=text] {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--bg);
+      padding: 10px 14px;
+      resize: none;
+      font-size: 16px;
+      line-height: 1.4;
+    }
+    .comp textarea {
+      flex: 1;
+      min-height: 44px;
+      max-height: 132px;
+    }
+    .send {
+      background: var(--accent);
+      color: var(--on);
+      border-radius: 50%;
+    }
+    .send:disabled {
+      background: var(--panel2);
+      color: var(--muted);
+    }
+    .next {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 44px;
+      padding: 6px 16px;
+      background: var(--wait);
+      color: var(--blocked);
+      font-size: 14px;
+      font-weight: 600;
+      flex: none;
+    }
+    .next span {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .count {
+      color: var(--blocked);
+      font-weight: 600;
+    }
+    .cb {
+      width: 44px;
+      height: 44px;
+      margin: -6px -8px -6px -10px;
+      display: grid;
+      place-items: center;
+      flex: none;
+    }
+    .cb i {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      border: 2px solid var(--muted);
+      display: grid;
+      place-items: center;
+      color: var(--on);
+    }
+    .cb[aria-checked=true] i {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .fil {
+      flex: 1;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .diff {
+      font: 13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;
+      background: var(--term);
+      padding-block: 8px;
+    }
+    .diff div {
+      padding: 0 12px 0 8px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .diff .p {
+      background: var(--add);
+    }
+    .diff .m {
+      background: var(--del);
+    }
+    .diff .h {
+      color: var(--muted);
+      padding-block: 6px;
+    }
+    .two {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    #shade {
+      position: absolute;
+      inset: 0;
+      background: #0007;
+      display: flex;
+      align-items: flex-end;
+      z-index: 5;
+    }
+    #shade > div {
+      width: 100%;
+      background: var(--panel);
+      border-radius: 20px 20px 0 0;
+      padding: 8px 0 20px;
+    }
+    #shade p {
+      margin: 0;
+      padding: 10px 20px 8px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    #shade small {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    #shade svg {
+      color: var(--muted);
+    }
+    #shade button {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      min-height: 52px;
+      padding: 0 20px;
+    }
+    #toast {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 150px;
+      background: var(--ink);
+      color: var(--bg);
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-size: 15px;
+      z-index: 6;
+    }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <main id="view" style="display:contents"></main>
+      <div id="shade" hidden></div>
+      <div id="toast" role="status" hidden></div>
+    </div>
+    <script>
+    {
+      const $ = (i) => document.getElementById(i),
+        esc = (s) =>
+          String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt() + ';');
+      const line = (d, s = 24) =>
+        `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+      const I = {
+        past: 'M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.5',
+        back: 'M15 5l-7 7 7 7',
+        plus: 'M12 5v14M5 12h14',
+        more: 'M5 12h.01M12 12h.01M19 12h.01',
+        send: 'M12 19V5M6 11l6-6 6 6',
+        tick: 'M5 12.5l4.5 4.5L19 7.5',
+        next: 'M9 5l7 7-7 7',
+        img: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01',
+        diff: 'M12 4v10M7 9h10M7 19h10',
+        shell: 'M5 7l5 5-5 5M12 17h7',
+      };
+      const M = {
+        claude:
+          'M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z',
+        pi:
+          'M1 1h16.5v11H12v5.5H6.5V23H1V1zm5.5 5.5V12H12V6.5H6.5zM17.5 12H23v11h-5.5V12z',
+        copilot:
+          'M19.245 5.364c1.322 1.36 1.877 3.216 2.11 5.817.622 0 1.2.135 1.592.654l.73.964c.21.278.323.61.323.955v2.62c0 .339-.173.669-.453.868C20.239 19.602 16.157 21.5 12 21.5c-4.6 0-9.205-2.583-11.547-4.258-.28-.2-.452-.53-.453-.868v-2.62c0-.345.113-.679.321-.956l.73-.963c.392-.517.974-.654 1.593-.654l.029-.297c.25-2.446.81-4.213 2.082-5.52 2.461-2.54 5.71-2.851 7.146-2.864h.198c1.436.013 4.685.323 7.146 2.864zm-7.244 4.328c-.284 0-.613.016-.962.05-.123.447-.305.85-.57 1.108-1.05 1.023-2.316 1.18-2.994 1.18-.638 0-1.306-.13-1.851-.464-.516.165-1.012.403-1.044.996a65.882 65.882 0 00-.063 2.884l-.002.48c-.002.563-.005 1.126-.013 1.69.002.326.204.63.51.765 2.482 1.102 4.83 1.657 6.99 1.657 2.156 0 4.504-.555 6.985-1.657a.854.854 0 00.51-.766c.03-1.682.006-3.372-.076-5.053-.031-.596-.528-.83-1.046-.996-.546.333-1.212.464-1.85.464-.677 0-1.942-.157-2.993-1.18-.266-.258-.447-.661-.57-1.108-.32-.032-.64-.049-.96-.05zm-2.525 4.013c.539 0 .976.426.976.95v1.753c0 .525-.437.95-.976.95a.964.964 0 01-.976-.95v-1.752c0-.525.437-.951.976-.951zm5 0c.539 0 .976.426.976.95v1.753c0 .525-.437.95-.976.95a.964.964 0 01-.976-.95v-1.752c0-.525.437-.951.976-.951zM7.635 5.087c-1.05.102-1.935.438-2.385.906-.975 1.037-.765 3.668-.21 4.224.405.394 1.17.657 1.995.657h.09c.649-.013 1.785-.176 2.73-1.11.435-.41.705-1.433.675-2.47-.03-.834-.27-1.52-.63-1.813-.39-.336-1.275-.482-2.265-.394zm6.465.394c-.36.292-.6.98-.63 1.813-.03 1.037.24 2.06.675 2.47.968.957 2.136 1.104 2.776 1.11h.044c.825 0 1.59-.263 1.995-.657.555-.556.765-3.187-.21-4.224-.45-.468-1.335-.804-2.385-.906-.99-.088-1.875.058-2.265.394zM12 7.615c-.24 0-.525.015-.84.044.03.16.045.336.06.526l-.001.159a2.94 2.94 0 01-.014.25c.225-.022.425-.027.612-.028h.366c.187 0 .387.006.612.028-.015-.146-.015-.277-.015-.409.015-.19.03-.365.06-.526a9.29 9.29 0 00-.84-.044z',
+        opencode: 'M16 6H8v12h8V6zm4 16H4V2h16v20z',
+      };
+      const N = {
+        claude: 'Claude',
+        copilot: 'Copilot',
+        pi: 'Pi',
+        opencode: 'OpenCode',
+        shell: 'Shell',
+      };
+      const mark = (k, s = 24) =>
+        k === 'shell'
+          ? line(I.shell, s)
+          : `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="${
+            M[k]
+          }"/></svg>`;
+      const ST = {
+        blocked: 'Needs you',
+        done: 'Done',
+        working: 'Working',
+        idle: 'Idle',
+      };
+
+      let S = {
+        wide: false,
+        n: 9,
+        drafts: {},
+        repos: {
+          'devc-tools': {
+            box: 'games-sbx',
+            branch: 'main',
+            up: [],
+            down: [],
+            files: [
+              {
+                p: 'devc/web/server.ts',
+                on: true,
+                d: [
+                  'h@@ authorize',
+                  ' const url = new URL(req.url);',
+                  'mif (!hostAllowed(host, port)) {',
+                  'pif (!hostAllowed(host, port, opts.publicHost)) {',
+                  '   return 403;',
+                  ' }',
+                ],
+              },
+              {
+                p: 'devc/args.ts',
+                on: true,
+                d: [
+                  'h@@ parseWebArgs',
+                  'p/** The extra name the page answers to. */',
+                  'ppublicHost?: string;',
+                ],
+              },
+              {
+                p: 'devc/README.md',
+                on: false,
+                d: [
+                  'h@@ Security',
+                  'mThere is no remote access by design.',
+                  'pRemote access is off unless `webHost` is set.',
+                ],
+              },
+            ],
+          },
+          'pixel-garden': {
+            box: 'games-sbx',
+            branch: 'feat/seasons',
+            up: ['Add a season to the calendar', 'Tint the grass by season'],
+            down: [],
+            files: [
+              {
+                p: 'src/world/season.gd',
+                on: true,
+                d: [
+                  'h@@ func _advance_day()',
+                  'mday += 1',
+                  'pday = (day + 1) % DAYS_PER_YEAR',
+                  'pseason_changed.emit(current_season())',
+                ],
+              },
+            ],
+          },
+          'synth-lab': {
+            box: 'games-sbx',
+            branch: 'main',
+            up: [],
+            down: [],
+            files: [],
+          },
+          'recipes': {
+            box: 'work-sbx',
+            branch: 'main',
+            up: [],
+            down: [],
+            files: [],
+          },
+          'docs-site': {
+            box: 'work-sbx',
+            branch: 'main',
+            up: [],
+            down: ['Fix a broken link on the start page'],
+            files: [],
+          },
+        },
+        agents: [
+          {
+            id: 1,
+            k: 'claude',
+            repo: 'devc-tools',
+            t: 'Allow the page on a second address',
+            s: 'blocked',
+            w: '2m',
+            choice: 0,
+            l: [
+              ['u', '> Let devc web answer to one extra host name from the config'],
+              [
+                '',
+                '● I added `webHost` to the config and passed it to the Host and Origin checks.',
+              ],
+              ['', ''],
+              ['', '● Update(devc/web/server.ts)'],
+              ['d', '  ⎿  Added 3 lines, removed 1 line'],
+              ['', ''],
+              ['b', 'Run this command?'],
+              ['', '  deno task test tests/web_server_test.ts'],
+              ['', ''],
+            ],
+          },
+          {
+            id: 2,
+            k: 'claude',
+            repo: 'pixel-garden',
+            t: 'Seasons change the crops',
+            s: 'blocked',
+            w: '6m',
+            choice: 0,
+            l: [
+              ['u', '> Make crops wilt when their season ends'],
+              ['', '● Crops now listen for season_changed.'],
+              ['', ''],
+              ['b', 'Make this edit to src/world/crop.gd?'],
+              ['', ''],
+            ],
+          },
+          {
+            id: 3,
+            k: 'pi',
+            repo: 'synth-lab',
+            t: 'Fix clicks when a note stops',
+            s: 'working',
+            w: 'now',
+            l: [
+              ['u', '> Notes click when they are released, find out why'],
+              [
+                '',
+                'The envelope drops to zero in one sample. I am adding a 5 ms release ramp.',
+              ],
+              ['d', '  read  src/voice.ts'],
+              ['d', '  edit  src/envelope.ts'],
+              ['w', '⠹ Working…'],
+            ],
+          },
+          {
+            id: 4,
+            k: 'claude',
+            repo: 'docs-site',
+            t: 'Rewrite the install page',
+            s: 'done',
+            w: '18m',
+            l: [
+              ['u', '> Shorten the install page, keep both commands'],
+              [
+                '',
+                '● Done. The page is about half as long and both install commands are at the top.',
+              ],
+              ['', ''],
+              ['g', '✓ Links checked: 24 of 24 work'],
+            ],
+          },
+          {
+            id: 6,
+            k: 'claude',
+            repo: 'devc-tools',
+            t: 'Speed up the file index',
+            s: 'working',
+            w: 'now',
+            l: [
+              ['u', '> Opening a big repo is slow, profile the file index'],
+              ['', '● Measuring the first listing.'],
+              ['w', '⠹ Working…'],
+            ],
+          },
+          {
+            id: 5,
+            k: 'shell',
+            repo: 'devc-tools',
+            t: 'bash',
+            s: 'idle',
+            w: '1h',
+            l: [
+              ['', '$ git status --short'],
+              ['', ' M devc/args.ts'],
+              ['', ' M devc/web/server.ts'],
+              ['', '$ '],
+            ],
+          },
+        ],
+        past: [{
+          k: 'claude',
+          repo: 'pixel-garden',
+          t: 'Watering can animation',
+          w: 'Yesterday',
+        }, {
+          k: 'claude',
+          repo: 'devc-tools',
+          t: 'Copy changes to the host',
+          w: 'Yesterday',
+        }, { k: 'pi', repo: 'synth-lab', t: 'Add a low-pass filter', w: 'Friday' }],
+      };
+
+      let route = 'home', stick = true;
+      const OPT = [
+        '1. Yes',
+        "2. Yes, and don't ask again",
+        '3. No, tell it what to do instead',
+      ];
+      const ag = (id) => S.agents.find((a) => a.id === +id);
+      const go = (h) => {
+        location.hash = h;
+      };
+      const toast = (m) => {
+        $('toast').textContent = m;
+        $('toast').hidden = false;
+        clearTimeout(toast.t);
+        toast.t = setTimeout(() => $('toast').hidden = true, 2200);
+      };
+      const back = (h, l) =>
+        `<button class="ib" data-go="${h}" aria-label="${l}">${
+          line(I.back)
+        }</button>`;
+
+      const RANK = ['blocked', 'done', 'working', 'idle'];
+      /* As devc web's cards: agents by urgency, shells last; a card by its most urgent agent. */
+      const rank = (a) => a.k === 'shell' ? 9 : RANK.indexOf(a.s);
+      const row = (a) =>
+        `<button class="row ${
+          a.s === 'blocked' ? 'wait' : ''
+        }" data-go="agent-${a.id}"><span class="mark">${
+          mark(a.k, 22)
+        }</span><span class="ttl"><b>${esc(a.t)}</b></span><span class="end">${
+          a.k === 'shell' ? '' : `<span class="s-${a.s}">${ST[a.s]}</span> · `
+        }${a.w}</span></button>`;
+      const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+      /* One mark, one job: ● opens the changes to commit, ↑ pushes, ↓ pulls. */
+      const git = (r, o, sync) =>
+        (o.files.length && !sync
+          ? `<button class="git count" data-go="changes-${r}" aria-label="${
+            pl(o.files.length, 'file')
+          } to commit in ${r}">●&thinsp;${o.files.length}</button>`
+          : '') +
+        (o.up.length
+          ? `<button class="git up" data-sync="push" data-in="${r}" aria-label="Push ${
+            pl(o.up.length, 'commit')
+          } in ${r}">↑${o.up.length}</button>`
+          : '') +
+        (o.down.length
+          ? `<button class="git down" data-sync="pull" data-in="${r}" aria-label="Pull ${
+            pl(o.down.length, 'commit')
+          } in ${r}">↓${o.down.length}</button>`
+          : '');
+      const syncMenu = (r, k) => {
+        const o = S.repos[r],
+          L = k === 'push' ? o.up : o.down,
+          V = k === 'push' ? 'Push' : 'Pull';
+        sheet(
+          `${r}: ${o.branch} ${k === 'push' ? '→' : '←'} origin/${o.branch}`,
+          `<ul>${
+            L.map((c) => `<li>${esc(c)}</li>`).join('')
+          }</ul><div class="pad"><button class="go" data-do="${k}" data-in="${r}">${V} ${
+            pl(L.length, 'commit')
+          }</button></div>`,
+        );
+      };
+      function home() {
+        const used = [], rest = [];
+        for (const [r, o] of Object.entries(S.repos)) {
+          const L = S.agents.filter((a) => a.repo === r).sort((a, b) =>
+            rank(a) - rank(b)
+          );
+          (L.length ? used : rest).push({ r, o, L });
+        }
+        used.sort((a, b) => rank(a.L[0]) - rank(b.L[0]));
+        const head = ({ r, o }) =>
+          `<div class="ch"><div class="ttl"><b>${r}</b><span>${o.branch}</span></div>${
+            git(r, o)
+          }${
+            S.past.some((x) => x.repo === r)
+              ? `<button class="ib" data-hist="${r}" aria-label="Past sessions in ${r}">${
+                line(I.past, 20)
+              }</button>`
+              : ''
+          }<button class="ib add" data-new="${r}" aria-label="Add a terminal or agent in ${r}">${
+            line(I.plus)
+          }</button></div>`;
+        return `<header><h1>Repos</h1></header><div class="scroll">${
+          used.map((c) =>
+            `<section class="card">${head(c)}${c.L.map(row).join('')}</section>`
+          ).join('')
+        }
+     ${
+          rest.length
+            ? `<h2>Nothing running</h2><section class="card quiet">${
+              rest.map(head).join('')
+            }</section>`
+            : ''
+        }
+     <p class="note">Mockup with sample data. Nothing here is connected.</p></div>`;
+      }
+
+      function lines(a) {
+        let h = a.l.map(([c, t], i) =>
+          `<div class="${c}">${esc(t)}${
+            i === a.l.length - 1 && a.k === 'shell' ? '<i class="cur"></i>' : ''
+          }</div>`
+        ).join('');
+        if (a.choice != null) {
+          h += OPT.map((o, i) =>
+            `<div class="${i === a.choice ? 'sel' : ''}">${
+              i === a.choice ? '❯ ' : '  '
+            }${esc(o)}</div>`
+          ).join('');
+        }
+        return h;
+      }
+      const KEYS = [
+        ['Esc', 'esc'],
+        ['↑', 'up'],
+        ['↓', 'down'],
+        ['Enter', 'enter'],
+        ['Tab', 'tab'],
+        ['⇧Tab', 'stab'],
+        ['Ctrl+C', 'int'],
+        ['←', 'left'],
+        ['→', 'right'],
+        ['/', 'slash'],
+      ];
+      function agent(a) {
+        const o = S.repos[a.repo],
+          w = S.agents.find((x) => x.s === 'blocked' && x !== a);
+        return `<header class="sub">${
+          back('home', 'Back to repos')
+        }<div class="ttl"><b>${esc(a.t)}</b><span>${
+          a.k === 'shell'
+            ? ''
+            : `<span class="s-${a.s}" id="st" style="display:inline">${
+              ST[a.s]
+            }</span> · `
+        }${a.repo} · ${o.branch}</span></div>${
+          git(a.repo, o)
+        }<button class="ib" data-menu="${a.id}" aria-label="More">${
+          line(I.more)
+        }</button></header>
+     ${
+          w
+            ? `<button class="next" data-go="agent-${w.id}"><span>Also waiting: ${
+              esc(w.t)
+            }</span>${line(I.next, 18)}</button>`
+            : ''
+        }
+     <div id="term" class="${
+          S.wide ? 'wide' : ''
+        }" tabindex="0" aria-label="Terminal">${lines(a)}</div>
+     <div class="keys">${
+          KEYS.map(([l, k]) => `<button data-key="${k}">${l}</button>`).join('')
+        }</div>
+     <div class="comp"><button class="ib" data-img aria-label="Add a photo or screenshot">${
+          line(I.img)
+        }</button><textarea id="msg" rows="1" aria-label="Message" placeholder="${
+          a.k === 'shell' ? 'Type a command' : `Message ${N[a.k]}`
+        }">${
+          esc(S.drafts[a.id] || '')
+        }</textarea><button class="ib send" id="send" aria-label="Send">${
+          line(I.send)
+        }</button></div>`;
+      }
+
+      /* The + menu, item for item devc web's; and a repo's past sessions, to resume. */
+      const sheet = (t, rows) => {
+        $('toast').hidden = true;
+        $('shade').innerHTML = `<div role="menu"><p>${t}</p>${rows}</div>`;
+        $('shade').hidden = false;
+      };
+      const addMenu = (r) =>
+        sheet(
+          r,
+          ['shell', 'claude', 'copilot', 'pi', 'opencode'].map((k) =>
+            `<button role="menuitem" data-start="${k}" data-in="${r}">${
+              mark(k, 22)
+            }${k === 'shell' ? 'Terminal' : N[k]}</button>`
+          ).join(''),
+        );
+      const pastMenu = (r) =>
+        sheet(
+          'Past sessions in ' + r,
+          S.past.map((x, i) =>
+            x.repo !== r
+              ? ''
+              : `<button role="menuitem" data-past="${i}">${
+                mark(x.k, 22)
+              }<span class="ttl">${esc(x.t)}</span><small>${x.w}</small></button>`
+          ).join(''),
+        );
+
+      function changes(r) {
+        const o = S.repos[r], F = o.files, n = F.filter((f) => f.on).length;
+        return `<header class="sub">${
+          back('@', 'Back')
+        }<div class="ttl"><b>Commit</b><span>${r} · ${o.branch}</span></div>${
+          git(r, o, 1)
+        }</header><div class="scroll">${
+          F.length
+            ? `<h2>${n} of ${pl(F.length, 'file')} selected</h2><div class="list">${
+              F.map((f, i) => {
+                const s = f.p.split('/'), b = s.pop();
+                return `<div class="row"><button class="cb" role="checkbox" aria-checked="${f.on}" aria-label="Include ${
+                  esc(f.p)
+                }" data-tick="${i}"><i>${
+                  f.on ? line(I.tick, 16) : ''
+                }</i></button><button class="fil" data-go="diff-${r}--${i}"><span class="ttl"><b>${
+                  esc(b)
+                }</b><span>${
+                  esc(s.join('/'))
+                }</span></span><span class="end"><span class="s-done">+${
+                  f.d.filter((x) => x[0] === 'p').length
+                }</span> <span style="color:var(--danger)">−${
+                  f.d.filter((x) => x[0] === 'm').length
+                }</span></span></button></div>`;
+              }).join('')
+            }</div>`
+            : `<p class="note" style="padding-top:80px;font-size:16px">Nothing to commit.</p>`
+        }</div>
+     <div class="foot">${
+          F.length
+            ? `<textarea id="cm" rows="2" aria-label="Commit message" placeholder="Commit message">${
+              esc(S.drafts['c-' + r] || '')
+            }</textarea><button class="go" style="margin-top:8px" data-commit>Commit${
+              n ? ` ${pl(n, 'file')}` : ''
+            }</button>`
+            : o.up.length
+            ? `<button class="go" data-sync="push" data-in="${r}">Push ${
+              pl(o.up.length, 'commit')
+            }…</button>`
+            : ''
+        }</div>`;
+      }
+      function diff(r, i) {
+        const F = S.repos[r].files, f = F[i];
+        if (!f) return changes(r);
+        return `<header class="sub">${
+          back('changes-' + r, 'Back to changes')
+        }<div class="ttl"><b>${esc(f.p.split('/').pop())}</b><span>${
+          +i + 1
+        } of ${F.length} · ${
+          esc(f.p)
+        }</span></div></header><div class="scroll" style="background:var(--term)"><div class="diff">${
+          f.d.map((x) =>
+            `<div class="${x[0]}">${
+              x[0] === 'p' ? '+ ' : x[0] === 'm' ? '− ' : x[0] === 'h' ? '' : '  '
+            }${esc(x.slice(1))}</div>`
+          ).join('')
+        }</div></div>${
+          F.length > 1
+            ? `<div class="foot two" style="margin:0"><button class="go alt" data-go="diff-${r}--${
+              (+i + F.length - 1) % F.length
+            }">Previous</button><button class="go alt" data-go="diff-${r}--${
+              (+i + 1) % F.length
+            }">Next file</button></div>`
+            : ''
+        }`;
+      }
+
+      let from = 'home';
+      function draw(keep) {
+        const t = $('term'),
+          y = keep && document.querySelector('.scroll')?.scrollTop,
+          m = /^(agent|changes|diff)-(.+)$/.exec(route);
+        let h;
+        if (m?.[1] === 'agent' && ag(m[2])) h = agent(ag(m[2]));
+        else if (m?.[1] === 'changes' && S.repos[m[2]]) h = changes(m[2]);
+        else if (m?.[1] === 'diff') {
+          const [r, i] = m[2].split('--');
+          h = S.repos[r] ? diff(r, i) : home();
+        } else h = home();
+        $('view').innerHTML = h;
+        if (y) document.querySelector('.scroll').scrollTop = y;
+        const T = $('term');
+        if (T) {
+          T.scrollTop = T.scrollHeight;
+          grow();
+        }
+      }
+      const cur = () => route.startsWith('agent-') ? ag(route.slice(6)) : null;
+      /* Redraw only the terminal and status, so the message box keeps its focus and keyboard. */
+      function live(a) {
+        if (cur() !== a) {
+          if (route === 'home') draw(true);
+          return;
+        }
+        const T = $('term');
+        T.innerHTML = lines(a);
+        T.scrollTop = T.scrollHeight;
+        const s = $('st');
+        if (s) {
+          s.textContent = ST[a.s];
+          s.className = 's-' + a.s;
+        }
+      }
+      function grow() {
+        const m = $('msg');
+        if (!m) return;
+        m.style.height = 'auto';
+        m.style.height = Math.min(m.scrollHeight + 2, 132) + 'px';
+        $('send').disabled = !m.value.trim();
+      }
+      const run = (a, ms, fn) =>
+        setTimeout(() => {
+          fn();
+          live(a);
+        }, ms);
+      const spin = (a) => {
+        a.s = 'working';
+        a.w = 'now';
+        a.l.push(['w', '⠹ Working…']);
+        live(a);
+      };
+      const unspin = (a) => {
+        if (a.l.at(-1)?.[1].startsWith('⠹')) a.l.pop();
+      };
+      function answer(a, i) {
+        a.l.push(['d', '  ⎿  ' + OPT[i].slice(3)], ['', '']);
+        delete a.choice;
+        if (i === 2) {
+          a.s = 'idle';
+          live(a);
+          return;
+        }
+        spin(a);
+        run(a, 2200, () => {
+          unspin(a);
+          a.l.push(['g', a.id === 1 ? '✓ 48 passed' : '✓ Edited crop.gd'], [
+            '',
+            '● Done. Have a look at the changes when you can.',
+          ]);
+          a.s = 'done';
+        });
+      }
+      function say(a, t) {
+        if (a.choice != null && /^[123]$/.test(t)) return answer(a, t - 1);
+        if (a.k === 'shell') {
+          a.l[a.l.length - 1] = ['', '$ ' + t];
+          a.l.push([
+            'd',
+            t === 'ls'
+              ? 'README.md  deno.json  devc  devc-core  docs'
+              : '(sample shell: no command was run)',
+          ], ['', '$ ']);
+          return live(a);
+        }
+        delete a.choice;
+        unspin(a);
+        a.l.push(['u', '> ' + t]);
+        spin(a);
+        run(a, 2600, () => {
+          unspin(a);
+          a.l.push([
+            '',
+            "● This is a mockup, so nothing ran. Here the agent's real reply would stream in.",
+          ]);
+          a.s = 'done';
+        });
+      }
+      function key(a, k) {
+        if (a.choice != null) {
+          if (k === 'up') a.choice = (a.choice + 2) % 3;
+          else if (k === 'down') a.choice = (a.choice + 1) % 3;
+          else if (k === 'enter') return answer(a, a.choice);
+          else if (k === 'esc' || k === 'int') return answer(a, 2);
+          return live(a);
+        }
+        if ((k === 'esc' || k === 'int') && a.s === 'working') {
+          unspin(a);
+          a.l.push(['b', 'Interrupted']);
+          a.s = 'idle';
+          return live(a);
+        }
+        toast('Sent ' + KEYS.find((x) => x[1] === k)[0]);
+      }
+      function start(k, repo, t, resumed) {
+        const a = {
+          id: S.n++,
+          k,
+          repo,
+          t: k === 'shell' ? 'bash' : t || N[k],
+          s: 'idle',
+          w: 'now',
+          l: k === 'shell'
+            ? [['', '$ ']]
+            : [['d', `${N[k]} in /workspaces/${repo}`], ['', '']],
+        };
+        if (resumed) a.l.push(['d', 'Resumed: ' + t]);
+        S.agents.push(a);
+        $('shade').hidden = true;
+        go('agent-' + a.id);
+      }
+
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if ($('shade').contains(e.target) && !b) {
+          $('shade').hidden = true;
+          return;
+        }
+        if (!b) return;
+        const d = b.dataset, a = cur(), r = route.replace(/^\w+-/, '');
+        if (d.go) go(d.go === '@' ? from : d.go);
+        else if (d.new) addMenu(d.new);
+        else if (d.hist) pastMenu(d.hist);
+        else if (d.start) start(d.start, d.in);
+        else if (d.past) {
+          const x = S.past.splice(+d.past, 1)[0];
+          start(x.k, x.repo, x.t, true);
+        } else if (d.key) key(a, d.key);
+        else if (b.id === 'send') {
+          const m = $('msg'), t = m.value.trim();
+          if (!t) return;
+          m.value = '';
+          S.drafts[a.id] = '';
+          grow();
+          m.focus();
+          say(a, t);
+        } else if ('img' in d) toast('Opens your camera or photos');
+        else if (d.menu) {
+          $('shade').innerHTML = `<div><button data-wide>${
+            S.wide ? 'Fit text to phone' : 'Show at computer width'
+          }</button><button data-kill style="color:var(--danger)">Close ${
+            a.k === 'shell' ? 'shell' : 'session'
+          }</button><button data-x>Cancel</button></div>`;
+          $('shade').hidden = false;
+        } else if ('wide' in d) {
+          S.wide = !S.wide;
+          $('shade').hidden = true;
+          $('term').classList.toggle('wide', S.wide);
+        } else if ('kill' in d) {
+          S.agents.splice(S.agents.indexOf(a), 1);
+          $('shade').hidden = true;
+          go('home');
+          toast('Closed');
+        } else if ('x' in d) $('shade').hidden = true;
+        else if (d.tick) {
+          const f = S.repos[r].files[d.tick];
+          f.on = !f.on;
+          draw(true);
+        } else if ('commit' in d) {
+          const o = S.repos[r], t = $('cm').value.trim();
+          if (!o.files.some((f) => f.on)) return toast('Select at least one file');
+          if (!t) {
+            $('cm').focus();
+            return toast('Write a commit message first');
+          }
+          o.files = o.files.filter((f) => !f.on);
+          S.drafts['c-' + r] = '';
+          o.up.unshift(t);
+          draw();
+          toast('Committed, not pushed');
+        } else if (d.sync) syncMenu(d.in, d.sync);
+        else if (d.do) {
+          const o = S.repos[d.in],
+            L = d.do === 'push' ? o.up : o.down,
+            n = L.length;
+          L.length = 0;
+          $('shade').hidden = true;
+          draw(true);
+          toast(`${d.do === 'push' ? 'Pushed' : 'Pulled'} ${pl(n, 'commit')}`);
+        }
+      });
+      document.addEventListener('input', (e) => {
+        const t = e.target;
+        if (t.id === 'msg') {
+          S.drafts[cur().id] = t.value;
+          grow();
+        } else if (t.id === 'cm') S.drafts['c-' + route.slice(8)] = t.value;
+      });
+      /* Keys keep the phone keyboard up: don't take focus from the message box. */
+      document.addEventListener('mousedown', (e) => {
+        if (e.target.closest('.keys button,#send')) e.preventDefault();
+      });
+      /* A physical or on-screen keyboard while the terminal has focus. */
+      document.addEventListener('keydown', (e) => {
+        const a = cur();
+        if (!a || document.activeElement !== $('term')) return;
+        const k = {
+          ArrowUp: 'up',
+          ArrowDown: 'down',
+          Enter: 'enter',
+          Escape: 'esc',
+        }[e.key];
+        if (k) {
+          e.preventDefault();
+          key(a, k);
+        } else if (a.choice != null && /^[123]$/.test(e.key)) answer(a, e.key - 1);
+      });
+      addEventListener('hashchange', () => {
+        const old = route;
+        route = location.hash.slice(1) || 'home';
+        if (route.startsWith('changes-') && !old.startsWith('diff-')) from = old;
+        $('shade').hidden = true;
+        draw();
+      });
+      const boot = (d) => {
+        if (d?.S) S = d.S;
+        route = location.hash.slice(1) || 'home';
+        draw();
+      };
+      const hot = window.claude?.hot;
+      hot?.snapshot?.(() => ({ S }));
+      hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});
+    }
+    </script>
+  </body>
+</html>

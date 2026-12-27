@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    >
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="devc">
+    <meta
+      name="theme-color"
+      content="#eff2f6"
+      media="(prefers-color-scheme: light)"
+    >
+    <meta
+      name="theme-color"
+      content="#0e1218"
+      media="(prefers-color-scheme: dark)"
+    >
+    <title>devc</title>
+    <link rel="stylesheet" href="./vendor/xterm/xterm.css">
+    <link rel="stylesheet" href="./phone.css">
+  </head>
+  <body>
+    <div id="app">
+      <main id="view"></main>
+      <div class="sheet" id="sheet" hidden></div>
+      <div id="toasts" aria-live="polite"></div>
+    </div>
+    <div id="menu" hidden></div>
+    <script type="module" src="./phone.js"></script>
+  </body>
+</html>

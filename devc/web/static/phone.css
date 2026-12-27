@@ -1,0 +1,700 @@
+/* The phone page (`phone.js`). Its own small stylesheet, in `style.css`'s Slate colors: that one is
+   laid out for tiles and a mouse. */
+
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#eff2f6, #0e1218);
+  --panel: light-dark(#ffffff, #181e27);
+  --panel-2: light-dark(#dfe4ec, #222c3a);
+  --line: light-dark(#c9d1dd, #2b3442);
+  --text: light-dark(#1d2735, #dbe3ee);
+  --muted: light-dark(#526685, #93a5bf);
+  --accent: light-dark(#1657b6, #83aff0);
+  --on-accent: light-dark(#ffffff, #0d0f14);
+  --term-bg: light-dark(#fcfcfd, #11131a);
+  --blocked: light-dark(#9a5b00, #e9b87e);
+  --blocked-bg: light-dark(#fff1da, #2b241b);
+  --working: light-dark(#087399, #6cc7e8);
+  --done: light-dark(#1f7a45, #8bd6ae);
+  --idle: light-dark(#5d6b7e, #9aa9bd);
+  --unknown: light-dark(#7048c4, #b59cf0);
+  --danger: light-dark(#c42b2b, #ff7b7b);
+  --diff-add: light-dark(#dff3e4, #17331f);
+  --diff-del: light-dark(#fbe3e4, #3a1a1d);
+  /* Read by `renderer.js`. */
+  --code-font-size: 12px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+button,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:active {
+  opacity: 0.6;
+}
+
+button:disabled {
+  opacity: 0.45;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+svg {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+svg.stroke {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+svg.mark {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  fill-rule: evenodd;
+}
+
+/* As tall as what the on-screen keyboard leaves (`phone.js` sets the height and top). */
+#app {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+#view {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0
+    env(safe-area-inset-left);
+}
+
+header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: 4px 4px 4px 16px;
+}
+
+header.sub {
+  padding-left: 0;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  margin: 0;
+  padding: 12px 16px 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.offline {
+  padding-right: 12px;
+  font-size: 14px;
+  color: var(--blocked);
+}
+
+.title {
+  flex: 1;
+}
+
+.title > * {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.title > b {
+  font-weight: 650;
+}
+
+.title > span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+
+.scroll {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+}
+
+.note {
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* Repo cards. */
+
+.card {
+  margin: 0 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding-left: 14px;
+}
+
+.card-head .title > b {
+  font-size: 17px;
+}
+
+.card-head .icon {
+  color: var(--muted);
+}
+
+.card-head .icon.add {
+  color: var(--accent);
+}
+
+.card-head + .card-head {
+  border-top: 1px solid var(--line);
+}
+
+.quiet .title > b {
+  font-weight: 500;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.row > svg {
+  color: var(--muted);
+}
+
+.row .label {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row .end {
+  flex: none;
+  font-size: 13px;
+}
+
+.row.blocked {
+  background: var(--blocked-bg);
+}
+
+.row.blocked > svg {
+  color: var(--blocked);
+}
+
+.row.blocked .label {
+  font-weight: 650;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.s-blocked {
+  color: var(--blocked) !important;
+}
+
+.s-working {
+  color: var(--working) !important;
+}
+
+.s-done {
+  color: var(--done) !important;
+}
+
+.s-idle {
+  color: var(--idle) !important;
+}
+
+.s-unknown {
+  color: var(--unknown) !important;
+}
+
+/* A repo's git marks: ● to commit, ↑ to push, ↓ to pull. */
+
+.git {
+  flex: none;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 4px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.git.changes {
+  color: var(--blocked);
+}
+
+.git.conflicted {
+  color: var(--danger);
+}
+
+.git.ahead {
+  color: var(--accent);
+}
+
+.git.behind,
+.git.unfetched {
+  color: var(--working);
+}
+
+.git.unfetched {
+  opacity: 0.6;
+}
+
+/* A terminal. */
+
+.next {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px 6px 16px;
+  background: var(--blocked-bg);
+  color: var(--blocked);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.next .label {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.term-area {
+  flex: 1;
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--term-bg);
+  padding: 6px 0 0 6px;
+}
+
+/* Up and down are `phone.js`'s; sideways is the browser's own. */
+.term {
+  height: 100%;
+  touch-action: pan-x;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.term-note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--term-bg) 80%, transparent);
+}
+
+.keys {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 8px 0;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  scrollbar-width: none;
+}
+
+.keys::-webkit-scrollbar {
+  display: none;
+}
+
+.keys button {
+  flex: none;
+  min-width: 46px;
+  height: 42px;
+  padding: 0 11px;
+  border-radius: 9px;
+  background: var(--panel-2);
+  text-align: center;
+  font-size: 15px;
+}
+
+.compose {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+  background: var(--panel);
+}
+
+/* The keyboard covers the home bar. */
+.typing .compose {
+  padding-bottom: 8px;
+}
+
+textarea {
+  display: block;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+  resize: none;
+  /* Under 16px, an iPhone zooms the page in on focus. */
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.compose textarea {
+  flex: 1;
+  min-height: 44px;
+  max-height: 132px;
+}
+
+.send {
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Committing. */
+
+.foot {
+  flex: none;
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
+}
+
+.go {
+  display: block;
+  width: 100%;
+  min-height: 50px;
+  margin-top: 8px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--on-accent);
+  text-align: center;
+  font-weight: 650;
+}
+
+.go.danger {
+  background: var(--danger);
+}
+
+.error {
+  max-height: 30vh;
+  margin: 8px 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.45 var(--mono);
+  color: var(--danger);
+}
+
+.file {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.file:first-child {
+  border-top: 1px solid var(--line);
+}
+
+.tick {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+}
+
+.tick > span {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--muted);
+  border-radius: 6px;
+  color: var(--on-accent);
+}
+
+.tick svg {
+  width: 16px;
+  height: 16px;
+}
+
+.tick:is([aria-checked='true'], [aria-checked='mixed']) > span {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.open {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding-right: 16px;
+}
+
+.stat {
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.adds {
+  color: var(--done);
+}
+
+.dels {
+  color: var(--danger);
+}
+
+.diff {
+  min-height: 100%;
+  padding: 8px 0;
+  background: var(--term-bg);
+  font: 12px/1.55 var(--mono);
+}
+
+.diff > div {
+  padding: 0 12px 0 calc(8px + 2ch);
+  text-indent: -2ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+.diff > .hunk {
+  padding-block: 6px;
+  color: var(--muted);
+}
+
+.diff > .add {
+  background: var(--diff-add);
+}
+
+.diff > .del {
+  background: var(--diff-del);
+}
+
+/* Sheets and toasts. */
+
+.sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: flex-end;
+  background: #0007;
+}
+
+.sheet > div {
+  width: 100%;
+  max-height: 80%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 0 calc(16px + env(safe-area-inset-bottom));
+  border-radius: 20px 20px 0 0;
+  background: var(--panel);
+}
+
+.sheet p {
+  margin: 0;
+  padding: 8px 20px;
+  overflow-wrap: anywhere;
+}
+
+.sheet p.head {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.sheet p.warn {
+  color: var(--blocked);
+}
+
+.sheet .item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 20px;
+}
+
+.sheet .item > svg,
+.sheet small {
+  color: var(--muted);
+}
+
+.sheet .item .label {
+  flex: 1;
+}
+
+.sheet ul {
+  margin: 0;
+  padding: 0 20px 4px 38px;
+}
+
+.sheet li {
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+
+.sheet .go {
+  width: calc(100% - 40px);
+  margin: 12px 20px 0;
+}
+
+.danger-text {
+  color: var(--danger);
+}
+
+#toasts {
+  position: absolute;
+  top: calc(64px + env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  z-index: 6;
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  padding: 4px 4px 4px 16px;
+  border-radius: 12px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+/* Only the newest shows, and all but its close button lets taps through: it covers the first card. */
+.toast:not(:last-child) {
+  display: none;
+}
+
+.toast.error {
+  max-height: none;
+  margin: 0;
+  background: var(--danger);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: 15px;
+}
+
+.toast-text {
+  flex: 1;
+}
+
+.toast-close {
+  pointer-events: auto;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+}
+
+.toast-close svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
