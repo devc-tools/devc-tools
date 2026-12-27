@@ -44,7 +44,8 @@ export function phoneCards(containers, panesOf, reposOf) {
     for (const repo of [...repos, null]) {
       const panes = byFolder.get(repo?.folder ?? '') ?? [];
       const isRepo = !!repo && (!!repo.git || !!repo.gitProblem);
-      if (!isRepo && panes.length === 0) continue;
+      // This machine's own card is there without a terminal: it opens one.
+      if (!isRepo && panes.length === 0 && !c.thisMachine) continue;
       panes.sort((a, b) => paneRank(a) - paneRank(b));
       const ch = repo?.changes;
       cards.push({

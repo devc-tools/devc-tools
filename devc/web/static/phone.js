@@ -303,6 +303,16 @@ function gitButtons(localFolder, repo, not = []) {
   );
 }
 
+/** A new terminal on the machine devc web runs on, in its default herdr-core session. */
+async function openOnThisMachine(container) {
+  try {
+    const r = await call({ type: 'new_shell', container });
+    go({ v: 'term', container, pane_id: r.pane_id });
+  } catch (e) {
+    errorToast(`Could not start it: ${message(e)}`);
+  }
+}
+
 /** The + menu: devc web's, item for item. */
 function addSheet(card) {
   const open = async (agent) => {
@@ -372,6 +382,19 @@ function pastSheet(card) {
 function cardHead(card, many) {
   const { container: c, repo } = card;
   const name = displayName(c);
+  if (c.thisMachine) {
+    return h(
+      'div',
+      { class: 'card-head' },
+      title(name, LABELS.hostTerminals),
+      iconButton(
+        'plus',
+        `New terminal on ${name}`,
+        () => void openOnThisMachine(c.id),
+        'icon add',
+      ),
+    );
+  }
   const where = !repo || (many && name !== repoName(repo)) ? name : '';
   return h(
     'div',
@@ -1465,6 +1488,7 @@ onServerMessage((msg) => {
     case 'hello':
       containersTold = false;
       projectsTold = false;
+      send({ type: 'watch_this_machine' });
       break;
     case 'containers':
       if (!containersTold) {
@@ -1478,7 +1502,10 @@ onServerMessage((msg) => {
       projectsTold = true;
       break;
     case 'snapshot':
-      if (!pastSessions.has(msg.container)) {
+      if (
+        !containers.get(msg.container)?.thisMachine &&
+        !pastSessions.has(msg.container)
+      ) {
         pastSessions.set(msg.container, []);
         void loadPast(msg.container);
       }

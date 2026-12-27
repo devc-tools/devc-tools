@@ -202,6 +202,9 @@ function folderHash(localFolder: string): string {
   return createHash('sha256').update(localFolder, 'utf8').digest('hex');
 }
 
+/** This machine's own terminals' environment id: those of the default herdr-core session. */
+export const THIS_MACHINE_ID = 'this-machine';
+
 /** A host project's environment id: `host-` and 16 hex chars of its folder's hash. */
 export function hostEnvironmentId(localFolder: string): string {
   return `host-${folderHash(localFolder).slice(0, 16)}`;

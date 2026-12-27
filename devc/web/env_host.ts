@@ -475,10 +475,16 @@ export class HostEnvironment implements Environment {
   constructor(
     readonly localFolder: string,
     private shell: HostShell,
-    opts: { home?: string; builtins?: () => Promise<string> } = {},
+    opts: {
+      home?: string;
+      builtins?: () => Promise<string>;
+      /** Its id and terminals when it is no project: this machine's own (`THIS_MACHINE_ID`). */
+      place?: { id: string; hc: HcPlace };
+    } = {},
   ) {
-    this.id = hostEnvironmentId(localFolder);
-    this.hc = { session: hcHostSession(localFolder), machine: null };
+    this.id = opts.place?.id ?? hostEnvironmentId(localFolder);
+    this.hc = opts.place?.hc ??
+      { session: hcHostSession(localFolder), machine: null };
     const home = opts.home ?? Deno.env.get('HOME') ?? '.';
     this.pr = hostPrBackend({
       env: this,

@@ -24,7 +24,12 @@ import {
   sandboxWorktreeOptions,
   type SandboxWorktreeTarget,
 } from './git_worktree_env.ts';
-import { HostShell, HostSource, NO_HC_MESSAGE } from './env_host.ts';
+import {
+  HostEnvironment,
+  HostShell,
+  HostSource,
+  NO_HC_MESSAGE,
+} from './env_host.ts';
 import {
   envPathUnder,
   findDevcSbx,
@@ -76,6 +81,7 @@ import {
   ENVIRONMENT_KINDS,
   type EnvironmentKind,
   type EnvironmentSource,
+  THIS_MACHINE_ID,
 } from './environment.ts';
 import type { ContainerMount } from '@devc-tools/core/container.ts';
 import { withHostPaths } from './container_files.ts';
@@ -504,6 +510,29 @@ export function desktopTokenPath(pathname: string): boolean {
     pathname === `${DESKTOP_PREFIX}host-tiles`;
 }
 
+/** What a page may ask of this machine's own terminals: they belong to no project. */
+const THIS_MACHINE_MESSAGES: ReadonlySet<ClientMessage['type']> = new Set([
+  'retry',
+  'open',
+  'close',
+  'input',
+  'input_auto',
+  'resize',
+  'focus',
+  'new_shell',
+  'request',
+  'attach_image',
+]);
+
+/** This machine's name, without its domain. */
+function machineName(): string {
+  try {
+    return Deno.hostname().split('.')[0] || 'This machine';
+  } catch {
+    return 'This machine';
+  }
+}
+
 /** How often one repo may be fetched (`fetch_repo`). */
 const FETCH_INTERVAL_MS = 10_000;
 
@@ -808,6 +837,8 @@ interface Client extends Subscriber {
   activityId: string;
   /** Which repos it last said it shows (`visible_repos`); absent until it says. */
   visibleRepos?: VisibleReport;
+  /** It asked for this machine's own terminals (`watch_this_machine`). */
+  thisMachine?: boolean;
 }
 
 /** Thrown by {@link startWeb} for a startup failure worth a one-line message. */
@@ -2026,6 +2057,62 @@ export async function startWeb(
       shell: hostShell,
     })
     : null;
+  // This machine's own terminals, the default core's: for the pages that ask (the phone's). No
+  // project, so apart from `sessions`. Made on the first ask: it starts the core when stopped.
+  let thisMachine: EnvTerminals | null = null;
+  const thisMachineMessage = (s: EnvTerminals) => ({
+    type: 'this_machine',
+    container: {
+      id: THIS_MACHINE_ID,
+      kind: 'host',
+      localFolder: '',
+      name: machineName(),
+      state: s.state,
+      ...(s.error !== undefined ? { error: s.error } : {}),
+      thisMachine: true,
+    },
+  });
+  const thisMachineSnapshot = (snapshot: DevcSnapshot) => ({
+    type: 'snapshot',
+    container: THIS_MACHINE_ID,
+    // A shell on a remote sandbox's host is listed with that sandbox.
+    snapshot: { panes: snapshot.panes.filter((p) => p.ssh_host === undefined) },
+  });
+  const watchThisMachine = (c: Client) => {
+    // A page agents can write (`--live`) never gets a host shell.
+    if (!projectStarts) return;
+    c.thisMachine = true;
+    const tell = (msg: Record<string, unknown>) => {
+      const text = JSON.stringify(msg);
+      for (const w of clients) if (w.thisMachine) w.send(text);
+    };
+    if (thisMachine === null) {
+      const at = { container: THIS_MACHINE_ID };
+      const env = new HostEnvironment(Deno.env.get('HOME') ?? '/', hostShell, {
+        place: {
+          id: THIS_MACHINE_ID,
+          hc: { session: defaultSession, machine: null },
+        },
+      });
+      const session = new EnvTerminals(env, hub, {
+        onState: () => tell(thisMachineMessage(session)),
+        onSnapshot: (snapshot) => tell(thisMachineSnapshot(snapshot)),
+        onPaneUpdated: (pane) => tell({ type: 'pane_updated', ...at, pane }),
+        onAgentStatus: (pane_id, agent, agent_status) =>
+          tell({ type: 'agent_status', ...at, pane_id, agent, agent_status }),
+        onPaneClosed: (pane_id, reason) =>
+          tell({ type: 'pane_closed', ...at, pane_id, reason }),
+        onTeardown: (reason) => streams.closeContainer(THIS_MACHINE_ID, reason),
+      });
+      thisMachine = session;
+      void session.run();
+    }
+    c.send(JSON.stringify(thisMachineMessage(thisMachine)));
+    if (thisMachine.snapshot !== null) {
+      c.send(JSON.stringify(thisMachineSnapshot(thisMachine.snapshot)));
+    }
+  };
+
   const sourceHooks = (source: EnvironmentSource) => ({
     onAdd: addContainer,
     onRemove: removeContainer,
@@ -5230,6 +5317,10 @@ export async function startWeb(
         deliver(views.inUseIntent(c, msg.view, msg.name, msg.args));
         return;
     }
+    if (msg.type === 'watch_this_machine') {
+      watchThisMachine(c);
+      return;
+    }
     if (msg.type === 'active_pane') {
       activePane = 'container' in msg
         ? { container: msg.container, pane_id: msg.pane_id }
@@ -5428,7 +5519,12 @@ export async function startWeb(
       await handleProject(c, msg);
       return;
     }
-    const session = sessions.get(msg.container);
+    const onThisMachine = msg.container === THIS_MACHINE_ID;
+    const session = !onThisMachine
+      ? sessions.get(msg.container)
+      : c.thisMachine && THIS_MACHINE_MESSAGES.has(msg.type)
+      ? thisMachine
+      : null;
     const id = 'id' in msg ? msg.id : undefined;
     if (!session) {
       if (
@@ -5538,7 +5634,7 @@ export async function startWeb(
         return;
       case 'input':
       case 'input_auto': {
-        if (msg.type === 'input') {
+        if (msg.type === 'input' && !onThisMachine) {
           activity.input(c.activityId, session.record.localFolder, msg.pane_id);
         }
         let bytes: Uint8Array;
@@ -6092,6 +6188,7 @@ export async function startWeb(
       await lsp.shutdown();
       for (const id of sessions.keys()) dropPaneSessions(id);
       for (const s of sessions.values()) s.dispose();
+      thisMachine?.dispose();
       hub.closeAll();
       await Promise.all(liveProcs().map((p) => closeGracefully(p, 1000)));
       await server.shutdown().catch(() => {});

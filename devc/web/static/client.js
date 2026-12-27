@@ -78,12 +78,17 @@ const LIVE_PAUSE_KEY = 'devc-web-live-paused-v1';
 /**
  * @typedef {{id: string, kind?: 'container' | 'host', localFolder: string, name: string,
  *   state: string, error?: string, home?: string, host?: string,
- *   hostShell?: boolean}} ContainerInfo  `host`: the other machine a sandbox is on; `hostShell`:
+ *   hostShell?: boolean, thisMachine?: boolean}} ContainerInfo  `host`: the other machine a sandbox is on; `hostShell`:
  *   whether a terminal can be opened there
  */
 
 /** @type {Map<string, ContainerInfo>} by container id */
 export const containers = new Map();
+/**
+ * This machine's own terminals (`watch_this_machine`), listed among {@link containers} for the
+ * page that asked. @type {ContainerInfo | null}
+ */
+let thisMachine = null;
 /** @type {Map<string, any>} Herdr snapshots, by container id */
 export const snapshots = new Map();
 /**
@@ -724,6 +729,7 @@ function applyMessage(msg) {
     case 'containers': {
       containers.clear();
       for (const c of msg.containers) containers.set(c.id, c);
+      if (thisMachine) containers.set(thisMachine.id, thisMachine);
       for (const id of [...snapshots.keys()]) {
         const c = containers.get(id);
         if (!c || c.state !== 'connected') snapshots.delete(id);
@@ -734,6 +740,11 @@ function applyMessage(msg) {
       }
       break;
     }
+    case 'this_machine':
+      thisMachine = /** @type {ContainerInfo} */ (msg.container);
+      containers.set(thisMachine.id, thisMachine);
+      if (thisMachine.state !== 'connected') snapshots.delete(thisMachine.id);
+      break;
     case 'projects':
       projectsTold = true;
       projects.clear();
@@ -919,7 +930,7 @@ export function fileHostPath(file) {
 
 /** A container's name, told apart from any other container with the same name. */
 export function displayName(c) {
-  return containerLabel(c, containers.values());
+  return c.thisMachine ? c.name : containerLabel(c, containers.values());
 }
 
 /** The container and pane a ref points at, when they are known. */

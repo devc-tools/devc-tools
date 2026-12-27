@@ -73,6 +73,11 @@ export type ClientMessage =
   }
   /** A shell on the other machine (`sandboxHosts`) remote sandbox `container` is on, over ssh. */
   | { type: 'new_host_shell'; id: string; container: string }
+  /**
+   * Shows the terminals of this machine's default herdr-core session (the phone page), as
+   * container {@link THIS_MACHINE_ID}: `this_machine`, then a container's own messages.
+   */
+  | { type: 'watch_this_machine' }
   /** The page's focused terminal pane, or none: devc-desktop's host terminal `cd`s to its folder. */
   | { type: 'active_pane'; container: string; pane_id: string }
   | { type: 'active_pane' }
@@ -1152,6 +1157,8 @@ function parseFields(m: Obj): ClientMessage {
         container: str(m, 'container'),
         ...(m.cwd !== undefined ? { cwd: str(m, 'cwd') } : {}),
       };
+    case 'watch_this_machine':
+      return { type: 'watch_this_machine' };
     case 'new_host_shell':
       return {
         type: 'new_host_shell',

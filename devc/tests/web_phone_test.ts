@@ -190,6 +190,14 @@ Deno.test('phoneCards: terminals outside repos, folders that are none, the orche
   );
 });
 
+Deno.test('phoneCards: this machine has a card with no terminals too', () => {
+  const machine = { ...box, localFolder: '', thisMachine: true };
+  assertEquals(cardsOf([], [], [machine]), [[null, []]]);
+  assertEquals(cardsOf([pane('t1', '/home/me')], [], [machine]), [
+    [null, ['t1']],
+  ]);
+});
+
 Deno.test('holdOrder keeps the shown order, new cards after it', () => {
   // deno-lint-ignore no-explicit-any
   const c = (key: string) => ({ key }) as any;

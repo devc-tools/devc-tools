@@ -1432,6 +1432,11 @@ repo; a terminal with a message box, photos and the keys a phone lacks; and
 commit, push and pull. It shows what runs on the machine `devc web` runs on,
 and that machine's `sandboxHosts`.
 
+A card with the machine's name has its host terminals: those of its default
+herdr-core session, the ones its Herdr app shows. Its **+** opens a new one there,
+your login shell in your home folder, with all your access to the machine. Not
+under `--live`, whose page agents can write.
+
 `devc web` listens on 127.0.0.1 only, so something has to bring the phone to it
 over HTTPS. With [Tailscale](https://tailscale.com) on both, on the machine:
 
