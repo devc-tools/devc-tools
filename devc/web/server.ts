@@ -29,7 +29,10 @@ import {
   findDevcSbx,
   listEnvRepoFiles,
   onlyInSandbox,
+  parseRemoteFolder,
   probeSandboxes,
+  remoteDeps,
+  remoteSbxCli,
   sandboxFileOps,
   sandboxFolderPath,
   SandboxSource,
@@ -57,7 +60,8 @@ import {
   MachineBackoff,
   runMachineAction,
 } from '../hc_machines.ts';
-import { hcViaCommand } from '../hc_via.ts';
+import { viaCommand } from '../hc_via.ts';
+import { HostUnreachable, SshHost } from './ssh_host.ts';
 import { currentRuntime } from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
 import {
   ASKED,
@@ -80,6 +84,7 @@ import {
   type JiraConfig,
   jiraFromConfig,
   loadGlobalConfig,
+  sandboxHostsFromConfig,
 } from '@devc-tools/core/config.ts';
 import {
   containerToHostPath,
@@ -892,8 +897,13 @@ export async function startWeb(
     : toFileUrl(`${opts.staticDir.replace(/\/+$/, '')}/`);
   const projectStarts = opts.projectStarts ?? true;
   const hasDocker = await dockerAvailable();
+  // Other machines' sandboxes (`sandboxHosts`), read once: they need no Docker here.
+  const { hosts: sandboxHosts, problems } = sandboxHostsFromConfig(
+    await loadGlobalConfig(),
+  );
+  for (const p of problems) console.error(`devc web: ${p}`);
   // A page agents can write (`--live`) never gets a host shell: no projects on this machine.
-  if (!hasDocker && !projectStarts) {
+  if (!hasDocker && !projectStarts && sandboxHosts.length === 0) {
     throw new WebStartError('docker not found on PATH');
   }
   if (!hasDocker) {
@@ -974,6 +984,7 @@ export async function startWeb(
       .map((s) => ({
         id: s.record.id,
         kind: s.env.kind,
+        ...(s.env.sandboxHost !== undefined ? { host: s.env.sandboxHost } : {}),
         localFolder: s.record.localFolder,
         name: basename(s.record.localFolder) || s.record.id.slice(0, 12),
         state: s.state,
@@ -987,19 +998,32 @@ export async function startWeb(
   // the page is one agents can write (`--live`). Set up below, once the hooks exist.
   let containerSource: ContainerSource | null = null;
   let sandboxSource: SandboxSource | null = null;
+  /** One per host of `sandboxHosts`: the sandboxes on other machines. */
+  let remoteSources: SandboxSource[] = [];
   let hostSource: HostSource | null = null;
   const sources = (): EnvironmentSource[] =>
-    [containerSource, sandboxSource, hostSource].filter((s) => s !== null);
+    [containerSource, sandboxSource, ...remoteSources, hostSource]
+      .filter((s) => s !== null);
   const available: EnvironmentKind[] = ENVIRONMENT_KINDS.filter((k) =>
     k === 'container'
       ? hasDocker
       : k === 'sandbox'
-      ? sandboxCli !== null
+      ? sandboxCli !== null || sandboxHosts.length > 0
       : projectStarts
   );
-  /** The devc-sbx sandboxes' homes, running or stopped: they run in their sandboxes. */
+  /**
+   * This machine's sandboxes' homes, running or stopped: folders of this machine's, unlike a
+   * remote sandbox's, which only stands for one ({@link isSandboxHome}).
+   */
   const sandboxHomes = (): ReadonlySet<string> =>
     sandboxSource?.homes() ?? new Set();
+  /**
+   * Whether `folder` is a sandbox's home, here or on another machine: its project runs in its
+   * sandbox. A folder on another machine is one even when the machine has not answered yet.
+   */
+  const isSandboxHome = (folder: string) =>
+    sandboxHomes().has(folder) || parseRemoteFolder(folder) !== null;
+  const sandboxFacts = { has: isSandboxHome };
   /** Every source's stopped environments. */
   const allStopped = () =>
     sources().flatMap((src) =>
@@ -1017,13 +1041,12 @@ export async function startWeb(
   /** The listed folders that run on this machine: the host source's candidates. */
   const hostCandidates = () => {
     const containers = containerFolders();
-    const homes = sandboxHomes();
     return projectEntries.filter((e) =>
       effectiveEnvironment(
         e,
         containers.has(e.localFolder),
         available,
-        homes.has(e.localFolder),
+        isSandboxHome(e.localFolder),
       ) === 'host'
     ).map((e) => e.localFolder);
   };
@@ -1054,6 +1077,7 @@ export async function startWeb(
   const projectsMessage = () => ({
     type: 'projects',
     environments: available,
+    sandboxHosts: remoteSources.map((s) => s.status).filter((s) => s !== null),
     projects: buildProjects(
       projectEntries,
       [...sessions.values()].map((s) => s.record.localFolder),
@@ -1061,7 +1085,7 @@ export async function startWeb(
       startingProjects,
       reposByFolder(),
       gitWatch.statuses,
-      { containers: containerFolders(), available, sandboxes: sandboxHomes() },
+      { containers: containerFolders(), available, sandboxes: sandboxFacts },
       changesByFolder(),
       pushRouteMap,
       reposLoading,
@@ -1248,8 +1272,13 @@ export async function startWeb(
   // The sources that have listed their environments once (or failed to): until all have, any
   // project may yet turn out to run in one whose repos are not read.
   const sourcesListed = new Set<EnvironmentSource>();
+  // Another machine's sandboxes hold up only their own projects.
   const reposLoading = (localFolder: string) =>
-    sources().some((src) => !sourcesListed.has(src)) ||
+    sources().some((src) =>
+      !sourcesListed.has(src) &&
+      (!(src instanceof SandboxSource) || src.host === null ||
+        src.host === parseRemoteFolder(localFolder)?.host)
+    ) ||
     [...reposPending.values()].includes(localFolder);
   const reposByFolder = () => {
     const byFolder = new Map<string, MountedRepo[]>();
@@ -1286,6 +1315,7 @@ export async function startWeb(
     if (sandboxHomes().has(folder) || onlyInSandbox(folder)) {
       return 'none';
     }
+    // A remote sandbox's repos are all `onlyInSandbox`.
     for (const id of sandboxSource?.stopped().keys() ?? []) {
       if (containerRepos.get(id)?.some((r) => r.folder === folder)) {
         return 'none';
@@ -1294,13 +1324,11 @@ export async function startWeb(
     return null;
   };
   /**
-   * {@link sandboxRepo} for a repo's files: null for a sandbox's home too, which is an ordinary
-   * host folder (its `mount/` is what the sandbox has).
+   * {@link sandboxRepo} for a repo's files: null for a local sandbox's home too, which is an
+   * ordinary host folder (its `mount/` is what the sandbox has).
    */
   const sandboxFiles = (root: string) =>
     sandboxHomes().has(root) ? null : sandboxRepo(root);
-  // An SSH environment would need `mountedRepos`' reads to go through `env.run`: they read
-  // the host's FS.
   // `reload` reads them again over the ones listed (a worktree made or removed), which stay
   // listed meanwhile.
   const loadRepos = async (
@@ -1854,19 +1882,19 @@ export async function startWeb(
     },
     defaultSession,
     leading: () => leader.leading(),
-    ensureMachine: async (folder, machines, trigger) => {
+    ensureMachine: async (target, machines, trigger) => {
       const probe = await hostShell.current();
       if (probe.hcPath === '') return NO_HC_MESSAGE;
-      const action = machineAction(machines, folder, trigger);
-      const held = machineBackoff.held(folder, action, trigger);
+      const action = machineAction(machines, target, trigger);
+      const held = machineBackoff.held(target.name, action, trigger);
       if (held !== null) return held.error;
       const err = await runMachineAction(
         hcCliAt(probe.hcPath, hostShell.hcEnv(probe)),
         action,
-        folder,
-        hcViaCommand(selfArgv(currentRuntime()), folder),
+        target.name,
+        viaCommand(selfArgv(currentRuntime()), target.tail),
       );
-      machineBackoff.record(folder, action, err);
+      machineBackoff.record(target.name, action, err);
       return err;
     },
   });
@@ -1877,6 +1905,15 @@ export async function startWeb(
   sandboxSource = sandboxCli !== null
     ? new SandboxSource(defaultSession, { cli: sandboxCli, hostShell })
     : null;
+  remoteSources = sandboxHosts.map((config) => {
+    const host = new SshHost(config);
+    return new SandboxSource(defaultSession, {
+      cli: remoteSbxCli(host),
+      deps: remoteDeps(host),
+      host,
+      hostShell,
+    });
+  });
   hostSource = projectStarts
     ? new HostSource({
       candidates: hostCandidates,
@@ -1902,6 +1939,9 @@ export async function startWeb(
       }
     },
     onError: (m: string) => console.error(`devc web: ${m}`),
+    onHostStatus: () => {
+      broadcastProjects();
+    },
     onListed: () => {
       if (sourcesListed.has(source)) return;
       sourcesListed.add(source);
@@ -1909,14 +1949,23 @@ export async function startWeb(
     },
   });
   /** The source that runs project `folder`: its effective environment's, if this server has it. */
-  const projectSource = (folder: string) => {
+  const projectSource = (
+    folder: string,
+  ): { kind: EnvironmentKind; source: EnvironmentSource | null } => {
+    const remote = parseRemoteFolder(folder);
+    if (remote !== null) {
+      return {
+        kind: 'sandbox',
+        source: remoteSources.find((s) => s.host === remote.host) ?? null,
+      };
+    }
     const kind =
       projectsMessage().projects.find((p) => p.localFolder === folder)
         ?.environment ?? effectiveEnvironment(
           undefined,
           containerFolders().has(folder),
           available,
-          sandboxHomes().has(folder),
+          isSandboxHome(folder),
         );
     return {
       kind,
@@ -2005,6 +2054,18 @@ export async function startWeb(
       // A sandbox repo's files are read in the sandbox (its workspace may have no host path); its
       // home is an ordinary host folder.
       const inSandbox = sandboxFiles(msg.root);
+      const home = parseRemoteFolder(msg.root);
+      if (
+        inSandbox === 'none' && home !== null && msg.root === msg.localFolder
+      ) {
+        fail(
+          c,
+          msg.id,
+          'not_mounted',
+          `the sandbox's home is on ${home.host}: only its repos show here`,
+        );
+        return;
+      }
       if (inSandbox !== null) {
         await sandboxListing(c, msg, inSandbox);
         return;
@@ -2644,9 +2705,10 @@ export async function startWeb(
   const reloadReposMapping = async (paths: string[]) => {
     await Promise.all(
       [...sessions.values()].map(async (s) => {
-        const mounts = (await mountsOf(s.record.id)).filter((m) =>
-          m.type === 'bind'
-        );
+        // One that can't be asked (its machine is away) holds up none of the others.
+        const mounts = (await mountsOf(s.record.id).catch(() => [])).filter((
+          m,
+        ) => m.type === 'bind');
         if (paths.some((p) => hostToContainerPath(p, mounts) !== null)) {
           await loadRepos(s.env, true);
         }
@@ -4787,9 +4849,12 @@ export async function startWeb(
       );
     }
     if (source === null) {
+      const remote = parseRemoteFolder(folder);
       throw new ProjectActionError(
         'bad_request',
-        'this server cannot start it',
+        remote === null
+          ? 'this server cannot start it'
+          : `${remote.host} is not in "sandboxHosts" in devc's config`,
       );
     }
     startingProjects.add(folder);
@@ -5073,9 +5138,19 @@ export async function startWeb(
       await liveStatic?.clientReady(msg.generation);
       return;
     }
+    if (msg.type === 'retry_sandbox_host') {
+      remoteSources.find((s) => s.host === msg.host)?.retryHost();
+      return;
+    }
     if (msg.type === 'refresh_containers') {
       try {
-        await Promise.all(sources().map((s) => s.refresh()));
+        // Another machine is asked again on its own: one that is slow or away holds up nothing.
+        for (const s of remoteSources) s.retryHost();
+        await Promise.all(
+          sources().filter((s) =>
+            !(s instanceof SandboxSource) || s.host === null
+          ).map((s) => s.refresh()),
+        );
         await reloadProjects();
         reply(c, { id: msg.id, ok: true, result: {} });
       } catch (e) {
@@ -5243,6 +5318,8 @@ export async function startWeb(
     }
     switch (msg.type) {
       case 'retry':
+        remoteSources.find((s) => s.host === session.env.sandboxHost)
+          ?.retryHost();
         void session.retry();
         return;
       case 'open_tab':
@@ -5467,9 +5544,13 @@ export async function startWeb(
         reject(client, parsed.rejection);
         return;
       }
-      handle(client, parsed.msg).catch((e) =>
-        console.error(`devc web: ${e instanceof Error ? e.message : e}`)
-      );
+      handle(client, parsed.msg).catch((e) => {
+        console.error(`devc web: ${e instanceof Error ? e.message : e}`);
+        // Another machine went away while it was asked: the page is told, not left waiting.
+        if (e instanceof HostUnreachable && 'id' in parsed.msg) {
+          fail(client, String(parsed.msg.id), 'unreachable', e);
+        }
+      });
     };
     socket.onclose = () => {
       clients.delete(client);

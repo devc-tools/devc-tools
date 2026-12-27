@@ -77,7 +77,7 @@ const LIVE_PAUSE_KEY = 'devc-web-live-paused-v1';
 
 /**
  * @typedef {{id: string, kind?: 'container' | 'host', localFolder: string, name: string,
- *   state: string, error?: string, home?: string}} ContainerInfo
+ *   state: string, error?: string, home?: string, host?: string}} ContainerInfo
  */
 
 /** @type {Map<string, ContainerInfo>} by container id */
@@ -95,7 +95,8 @@ export const paneSessions = new Map();
 /**
  * @typedef {{localFolder: string, name: string,
  *   container: 'running' | 'stopped' | 'missing', starting: boolean,
- *   environment?: 'container' | 'host', reposLoaded?: boolean}} ProjectInfo
+ *   environment?: 'container' | 'sandbox' | 'host', host?: string,
+ *   reposLoaded?: boolean}} ProjectInfo
  */
 /** @type {Map<string, ProjectInfo>} devc's projects (the `projects` message), by local folder */
 export const projects = new Map();
@@ -132,6 +133,14 @@ export let desktopChannel = false;
  * @type {('container' | 'host')[]}
  */
 export let environments = ['container'];
+/**
+ * The other machines whose sandboxes the server shows (the `projects` message's `sandboxHosts`),
+ * by name: each project's `host` is one.
+ *
+ * @type {Map<string, {name: string, state: 'connecting' | 'connected' | 'unreachable',
+ *   error?: string}>}
+ */
+export const sandboxHosts = new Map();
 /** The host's OS (`hello`'s `hostOs`), which names the reveal item. */
 export let hostOs = '';
 /**
@@ -700,6 +709,8 @@ function applyMessage(msg) {
       projects.clear();
       for (const p of msg.projects) projects.set(p.localFolder, p);
       if (Array.isArray(msg.environments)) environments = msg.environments;
+      sandboxHosts.clear();
+      for (const s of msg.sandboxHosts ?? []) sandboxHosts.set(s.name, s);
       break;
     case 'project_output':
       onProjectOutput(msg);

@@ -2,8 +2,16 @@
 
 # Deferred checks
 
-Every `[~]` item, newest plan first: 329 in 97 plans. Run them, then tick
+Every `[~]` item, newest plan first: 332 in 98 plans. Run them, then tick
 `[x]` in the plan, or waive with `[-] … — waived: reason`.
+
+### [devc-web-remote-sandboxes](archived/devc-web-remote-sandboxes.md) — 2026-12-26
+
+How to run them: [devc-web-remote-sandboxes](archived/devc-web-remote-sandboxes.md#validation).
+
+- Sleep the Mac, and separately drop the network, during `docker events`: record how long
+- A PR review, and a Push to GitHub, in a remote sandbox whose policy allows the repo
+- A logged-in agent in a remote sandbox: working, done and blocked show on its card, and a file
 
 ### [devc-sbx-gcloud-artifacts](archived/devc-sbx-gcloud-artifacts.md) — 2026-12-22
 

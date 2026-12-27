@@ -411,3 +411,14 @@ server (`--live-yolo`, or an updated `devc`):
       Code still work
 - [ ] Removing `issue.edit` from `allow` and running `devc-sbx up`: `jira.txt` shows `issue.edit`
       unmarked, without a rebuild
+
+## devc web: sandboxes on another machine ([devc-web-remote-sandboxes](archived/devc-web-remote-sandboxes.md))
+
+With `sandboxHosts` naming the machine in `~/.config/devc/config.jsonc`, and `devc web` restarted:
+
+- [ ] Sleep the Mac for a few minutes, wake it: the machine shows as unreachable, then its sandboxes
+      and terminals come back with no action; the same with the network dropped
+- [ ] After that, `pgrep -af "docker events"` on the machine lists one process, not one per drop
+- [ ] In a repo its policy allows: a PR review (files, a thread, a reply) and a Push
+- [ ] A logged-in agent there: working, done and blocked show on its card, and an open file follows
+      its edit

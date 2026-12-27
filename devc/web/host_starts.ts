@@ -156,12 +156,33 @@ export async function runCommandLines(
     pump(child.stderr, true),
   ]);
   if (!status.success) {
-    throw new Error(lastErr || `${argv[0]} exited ${status.code}`);
+    throw new CommandFailed(
+      lastErr || `${argv[0]} exited ${status.code}`,
+      status.code,
+      lastErr,
+    );
+  }
+}
+
+/** A start given as a command that failed: its exit code and last stderr line. */
+export class CommandFailed extends Error {
+  constructor(
+    message: string,
+    readonly code: number,
+    readonly stderr: string,
+  ) {
+    super(message);
   }
 }
 
 /** What `result.json` holds; null while there is none (or it is malformed). */
-export type StartResult = { ok: true } | { ok: false; error: string };
+export type StartResult = { ok: true } | {
+  ok: false;
+  error: string;
+  /** A command's exit code and last stderr line ({@link CommandFailed}). */
+  code?: number;
+  stderr?: string;
+};
 
 export function parseResult(text: string): StartResult | null {
   let data: unknown;
@@ -173,7 +194,14 @@ export function parseResult(text: string): StartResult | null {
   const r = data as { ok?: unknown; error?: unknown } | null;
   if (r?.ok === true) return { ok: true };
   if (r?.ok === false) {
-    return { ok: false, error: typeof r.error === 'string' ? r.error : '' };
+    const { code, stderr } = data as { code?: unknown; stderr?: unknown };
+    return {
+      ok: false,
+      error: typeof r.error === 'string' ? r.error : '',
+      ...(typeof code === 'number'
+        ? { code, stderr: typeof stderr === 'string' ? stderr : '' }
+        : {}),
+    };
   }
   return null;
 }
@@ -225,7 +253,11 @@ export async function runWebStartBody(args: string[]): Promise<never> {
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     console.error(error);
-    result = { ok: false, error };
+    result = {
+      ok: false,
+      error,
+      ...(e instanceof CommandFailed ? { code: e.code, stderr: e.stderr } : {}),
+    };
   }
   clearInterval(timer);
   log.close();
@@ -340,7 +372,10 @@ export async function followStart(
     await drain(result !== null);
     if (result !== null) {
       if (result.ok) return;
-      throw new Error(result.error || 'the start failed');
+      const error = result.error || 'the start failed';
+      throw result.code === undefined
+        ? new Error(error)
+        : new CommandFailed(error, result.code, result.stderr ?? '');
     }
     const beat = await Deno.stat(join(runDir, HEARTBEAT_FILE))
       .then((s) => s.mtime?.getTime() ?? null, () => null);
@@ -385,6 +420,8 @@ export async function startInDevcd(opts: {
   runtime?: SelfExecRuntime;
   /** The start as a command (a sandbox's `devc-sbx up`); absent: the container's start. */
   command?: readonly string[];
+  /** Where it runs; default `localFolder`, which a sandbox's on another machine is not here. */
+  cwd?: string;
 }): Promise<boolean> {
   const { shell, home, localFolder, onLine } = opts;
   const runDir = startRunDir(home, localFolder);
@@ -422,7 +459,7 @@ export async function startInDevcd(opts: {
         runtime.execPath,
         ...webStartArgv(localFolder, runDir, runtime, opts.command),
       ],
-      cwd: localFolder,
+      cwd: opts.cwd ?? localFolder,
       name: startTerminalName(localFolder),
       labels: { [START_LABEL]: localFolder },
       no_parent: true,

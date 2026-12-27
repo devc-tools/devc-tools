@@ -4,6 +4,7 @@
 
 import { basename } from 'jsr:@std/path';
 import type { ProjectEntry } from '../projects.ts';
+import { parseRemoteFolder } from './env_sbx.ts';
 import type { EnvironmentKind } from './environment.ts';
 import type { MountedRepo } from './git_repo.ts';
 import type { ChangesReading, GitChanges } from './git_changes.ts';
@@ -20,6 +21,8 @@ export interface ProjectView {
   starting: boolean;
   /** Where it runs: see {@link effectiveEnvironment}. */
   environment: EnvironmentKind;
+  /** The other machine its sandbox is on (`sandboxHosts`); absent: this one. */
+  host?: string;
   /**
    * Its repos, the folder itself first: with a container, every repo that container mounts and
    * the worktrees beside them; without one, just the folder. The rest go by `name`, each
@@ -85,7 +88,7 @@ export interface EnvironmentFacts {
   /** The folders a devcontainer, running or stopped, carries. */
   containers: ReadonlySet<string>;
   /** The homes of devc-sbx sandboxes, running or stopped. Absent: none. */
-  sandboxes?: ReadonlySet<string>;
+  sandboxes?: Pick<ReadonlySet<string>, 'has'>;
   /** The kinds this server can run. */
   available: readonly EnvironmentKind[];
 }
@@ -136,6 +139,7 @@ export function buildProjects(
       ? 'stopped' as const
       : 'missing' as const,
     starting: starting.has(e.localFolder),
+    ...hostField(e.localFolder),
     environment: effectiveEnvironment(
       e,
       facts.containers.has(e.localFolder),
@@ -164,6 +168,12 @@ export function buildProjects(
   })).sort((a, b) =>
     a.name.localeCompare(b.name) || a.localFolder.localeCompare(b.localFolder)
   );
+}
+
+/** A project's `host`: the other machine its sandbox is on; absent on this one. */
+function hostField(localFolder: string): Pick<ProjectView, 'host'> {
+  const at = parseRemoteFolder(localFolder);
+  return at === null ? {} : { host: at.host };
 }
 
 /**

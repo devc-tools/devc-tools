@@ -29,6 +29,7 @@ import {
 import {
   type ByteProc,
   type LineProc,
+  runBytes,
   runCapped,
   runText,
   spawnBytes,
@@ -213,6 +214,25 @@ export interface ContainerHooks {
 
 const EVENTS_RESTART_MS = 2000;
 
+/** `docker`'s arguments for the start, die and destroy of containers labelled `label`. */
+export function dockerEventsArgs(label: string): string[] {
+  return [
+    'events',
+    '--filter',
+    'type=container',
+    '--filter',
+    `label=${label}`,
+    '--filter',
+    'event=start',
+    '--filter',
+    'event=die',
+    '--filter',
+    'event=destroy',
+    '--format',
+    '{{json .}}',
+  ];
+}
+
 /**
  * A `docker events` stream of the start, die and destroy of containers labelled `label`, for a
  * discovery's lifetime: each line to `onLine`, and `reconcile` (a full listing) run as each
@@ -248,21 +268,7 @@ export class DockerEvents {
 
   async #run(): Promise<void> {
     if (this.#stopped) return;
-    const args = [
-      'events',
-      '--filter',
-      'type=container',
-      '--filter',
-      `label=${this.opts.label}`,
-      '--filter',
-      'event=start',
-      '--filter',
-      'event=die',
-      '--filter',
-      'event=destroy',
-      '--format',
-      '{{json .}}',
-    ];
+    const args = dockerEventsArgs(this.opts.label);
     const proc = this.opts.spawn?.(args) ?? spawnLines('docker', args);
     this.#events = proc;
     // Nothing is ever written: `docker events` reads no stdin.
@@ -398,45 +404,15 @@ export type DockerRunInput = (
 ) => Promise<ExecOutput>;
 
 /** How long one one-shot exec (a listing, a read, a write) may take before it is given up on. */
-const EXEC_TIMEOUT_MS = 15_000;
+export const EXEC_TIMEOUT_MS = 15_000;
 
 /** `docker args…` to completion, killed after {@link EXEC_TIMEOUT_MS}. */
-export const runDocker: DockerRun = async (args) => {
-  const out = await new Deno.Command('docker', {
-    args,
-    stdin: 'null',
-    stdout: 'piped',
-    stderr: 'piped',
-    signal: AbortSignal.timeout(EXEC_TIMEOUT_MS),
-  }).output();
-  return {
-    code: out.code,
-    stdout: out.stdout,
-    stderr: new TextDecoder().decode(out.stderr),
-  };
-};
+export const runDocker: DockerRun = (args) =>
+  runBytes('docker', args, EXEC_TIMEOUT_MS);
 
 /** `docker args…` to completion with `input` piped to stdin, killed after the same timeout. */
-export const runDockerInput: DockerRunInput = async (args, input) => {
-  const child = new Deno.Command('docker', {
-    args,
-    stdin: 'piped',
-    stdout: 'piped',
-    stderr: 'piped',
-    signal: AbortSignal.timeout(EXEC_TIMEOUT_MS),
-  }).spawn();
-  const writer = child.stdin.getWriter();
-  try {
-    await writer.write(input);
-    await writer.close();
-  } catch { /* the child exited first: its status says why */ }
-  const out = await child.output();
-  return {
-    code: out.code,
-    stdout: out.stdout,
-    stderr: new TextDecoder().decode(out.stderr),
-  };
-};
+export const runDockerInput: DockerRunInput = (args, input) =>
+  runBytes('docker', args, EXEC_TIMEOUT_MS, input);
 
 /** `docker exec …` argv for `x` in the container `info` reaches. */
 export function containerExecArgv(

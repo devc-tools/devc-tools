@@ -246,6 +246,39 @@ export function liveProcs(): TrackedProc[] {
   return [...live];
 }
 
+/**
+ * `cmd args…` to completion, stdout as bytes, with `input` piped to stdin when given; killed after
+ * `timeoutMs`.
+ */
+export async function runBytes(
+  cmd: string,
+  args: string[],
+  timeoutMs: number,
+  input?: Uint8Array,
+): Promise<{ code: number; stdout: Uint8Array; stderr: string }> {
+  const child = new Deno.Command(cmd, {
+    args,
+    stdin: input === undefined ? 'null' : 'piped',
+    stdout: 'piped',
+    stderr: 'piped',
+    signal: AbortSignal.timeout(timeoutMs),
+  }).spawn();
+  const write = async () => {
+    if (input === undefined) return;
+    const writer = child.stdin.getWriter();
+    try {
+      await writer.write(input);
+      await writer.close();
+    } catch { /* the child exited first: its status says why */ }
+  };
+  const [out] = await Promise.all([child.output(), write()]);
+  return {
+    code: out.code,
+    stdout: out.stdout,
+    stderr: new TextDecoder().decode(out.stderr),
+  };
+}
+
 /** Runs `cmd args…` to completion and returns its exit code, stdout and stderr as text. */
 export async function runText(
   cmd: string,

@@ -42,27 +42,38 @@ export const DIFFERENT_CORE = 'a different core answers there';
  */
 export const NOT_INSTALLED = 'hc is not installed on';
 
-/** Whether `m` is the machine devc adds for `localFolder` (a `--via` through `__hc-via`). */
-export function isProjectMachine(m: HcMachine, localFolder: string): boolean {
+/** A machine devc adds: its name, and what its `--via` ends with whoever's devc binary it names. */
+export interface MachineTarget {
+  name: string;
+  tail: string;
+}
+
+/** The machine of the devc container of `localFolder` (a `--via` through `__hc-via`). */
+export function projectMachine(localFolder: string): MachineTarget {
+  return { name: hcMachineName(localFolder), tail: hcViaTail(localFolder) };
+}
+
+/** Whether `m` is the machine devc adds as `target`. */
+export function isTargetMachine(m: HcMachine, target: MachineTarget): boolean {
   return m.via === true && typeof m.target === 'string' &&
-    m.target.endsWith(hcViaTail(localFolder));
+    m.target.endsWith(target.tail);
 }
 
 /**
- * What to do about `localFolder`'s machine, given the core's machines and what prompted the look.
+ * What to do about machine `target`, given the core's machines and what prompted the look.
  * Pure. See the table in C4.
  */
 export function machineAction(
   machines: readonly HcMachine[],
-  localFolder: string,
+  target: MachineTarget,
   trigger: MachineTrigger,
 ): MachineAction {
-  const name = hcMachineName(localFolder);
+  const { name } = target;
   const m = machines.find((x) => x.name === name);
   if (m === undefined) {
     return trigger === 'listing' ? { kind: 'none' } : { kind: 'add' };
   }
-  if (!isProjectMachine(m, localFolder)) {
+  if (!isTargetMachine(m, target)) {
     return {
       kind: 'conflict',
       message:
@@ -118,16 +129,15 @@ function why(res: { code: number; stdout: string; stderr: string }): string {
 }
 
 /**
- * Carries out `action` for `localFolder`'s machine through the CLI: null when done (or nothing to
- * do), else why it failed (or the conflict). `via` is the `--via` command (`hcViaCommand`).
+ * Carries out `action` for machine `name` through the CLI: null when done (or nothing to
+ * do), else why it failed (or the conflict). `via` is the `--via` command (`viaCommand`).
  */
 export async function runMachineAction(
   cli: HcCli,
   action: MachineAction,
-  localFolder: string,
+  name: string,
   via: string,
 ): Promise<string | null> {
-  const name = hcMachineName(localFolder);
   const add = async () => {
     const res = await cli([
       'machine',
@@ -167,7 +177,7 @@ export const MACHINE_BACKOFF_MS = 60_000;
  * poll, so without it an `update` that keeps failing (no network, say) would run every few
  * seconds, and so would one that worked: herdr-core keeps the old `unreachable` until its next
  * connect attempt, and each `hc machine update` restarts hc there. A discovery or start (the
- * Retry button is a discovery) is never held. Per project folder.
+ * Retry button is a discovery) is never held. Per machine name.
  */
 export class MachineBackoff {
   readonly #ran = new Map<string, { at: number; error: string | null }>();
@@ -183,21 +193,21 @@ export class MachineBackoff {
    * again in its place).
    */
   held(
-    folder: string,
+    name: string,
     action: MachineAction,
     trigger: MachineTrigger,
   ): { error: string | null } | null {
     if (!runs(action) || trigger !== 'listing') return null;
-    const r = this.#ran.get(folder);
+    const r = this.#ran.get(name);
     return r !== undefined && this.#now() - r.at < this.#ms
       ? { error: r.error }
       : null;
   }
 
   /** What running `action` gave; the hold starts now. */
-  record(folder: string, action: MachineAction, error: string | null): void {
+  record(name: string, action: MachineAction, error: string | null): void {
     if (!runs(action)) return;
-    this.#ran.set(folder, { at: this.#now(), error });
+    this.#ran.set(name, { at: this.#now(), error });
   }
 }
 

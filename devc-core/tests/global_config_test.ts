@@ -15,6 +15,7 @@ import {
   makeGlobalConfig,
   mirrorCodeRootsFromConfig,
   resolveGlobalConfigPath,
+  sandboxHostsFromConfig,
   saveGlobalConfig,
   webSourceFromConfig,
 } from '../config.ts';
@@ -624,4 +625,43 @@ Deno.test('mirrorCodeRootsFromConfig: only literal true is on, preserved on save
     );
     assertEquals(mirrorCodeRootsFromConfig(await loadGlobalConfig(path)), true);
   });
+});
+
+Deno.test('sandboxHosts: defaults filled in, a bad entry skipped, the key kept by a save', async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const path = `${dir}/config.json`;
+    const raw = [
+      { name: 'm16' },
+      { name: 'box', ssh: 'me@10.0.0.7', devcSbx: ['/opt/devc-sbx'] },
+      { name: 'Upper' },
+      { name: 'm16', ssh: 'other' },
+      { name: 'opt', ssh: '-oProxyCommand=x' },
+      { name: 'space', ssh: 'a b' },
+      { name: 'argv', devcSbx: [] },
+      { name: 'a'.repeat(21) },
+      'm18',
+    ];
+    await Deno.writeTextFile(path, JSON.stringify({ sandboxHosts: raw }));
+    const cfg = await loadGlobalConfig(path);
+    const { hosts, problems } = sandboxHostsFromConfig(cfg);
+    assertEquals(hosts, [
+      { name: 'm16', ssh: 'm16', devcSbx: ['devc-sbx'] },
+      { name: 'box', ssh: 'me@10.0.0.7', devcSbx: ['/opt/devc-sbx'] },
+    ]);
+    assertEquals(problems.length, 7);
+    await saveGlobalConfig(
+      makeGlobalConfig(['~/code'], [], path, cfg.extra, cfg.recentSkills),
+    );
+    assertEquals(
+      sandboxHostsFromConfig(await loadGlobalConfig(path)).hosts,
+      hosts,
+    );
+    assertEquals(sandboxHostsFromConfig(makeGlobalConfig([], [])), {
+      hosts: [],
+      problems: [],
+    });
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
 });

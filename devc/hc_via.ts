@@ -22,7 +22,12 @@ export const HC_VIA_SUBCOMMAND = '__hc-via';
  * `host_starts.ts`'s `selfArgv` makes it), the subcommand, and the folder, shell-quoted.
  */
 export function hcViaCommand(self: string[], localFolder: string): string {
-  return self.map(shellQuote).join(' ') + hcViaTail(localFolder);
+  return viaCommand(self, hcViaTail(localFolder));
+}
+
+/** The `--via` command that runs this devc (`self`) with `tail`, a hidden subcommand's words. */
+export function viaCommand(self: string[], tail: string): string {
+  return self.map(shellQuote).join(' ') + tail;
 }
 
 /** The tail every devc machine's `target` ends with, whoever's devc binary it names. */

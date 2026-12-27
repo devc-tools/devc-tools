@@ -8,7 +8,11 @@ import { assertEquals } from 'jsr:@std/assert@^1';
 import { fromFileUrl, join, relative } from 'jsr:@std/path';
 
 const ROOT = fromFileUrl(new URL('../../', import.meta.url));
-const ALLOWED = new Set(['devc-core/container.ts']);
+const ALLOWED = new Set([
+  'devc-core/container.ts',
+  // `devc-sbx exec`, not docker's: devc-sbx builds that one itself.
+  'devc/sbx_via.ts',
+]);
 // An array element: first on its line, or right after `[`.
 const EXEC_ELEMENT = /(^\s*|\[\s*)['"]exec['"]\s*,/;
 
@@ -16,7 +20,11 @@ async function* sources(dir: string): AsyncGenerator<string> {
   for await (const entry of Deno.readDir(dir)) {
     const path = join(dir, entry.name);
     if (entry.isDirectory) {
-      if (['tests', 'node_modules', 'vendor', 'static'].includes(entry.name)) {
+      if (
+        ['tests', 'node_modules', 'vendor', 'static', 'dist'].includes(
+          entry.name,
+        )
+      ) {
         continue;
       }
       yield* sources(path);

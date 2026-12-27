@@ -485,14 +485,20 @@ export function byName(a, b) {
 /**
  * A container's name in the sidebar and tile headers, `all` being every container listed.
  * Containers sharing a name (two `feature1` worktrees, say) get their parent folder appended,
- * and the full folder when even that is shared.
+ * and the full folder when even that is shared. A sandbox on another machine gets the machine's
+ * name instead, and the full folder when two there share the name.
  */
 export function containerLabel(c, all) {
   const twins = [...all].filter((o) => o.name === c.name);
   if (twins.length < 2) return c.name;
+  if (c.host) {
+    const shared = twins.filter((o) => o.host === c.host).length > 1;
+    return `${c.name} · ${shared ? c.localFolder : c.host}`;
+  }
   const parent = basename(dirname(c.localFolder));
   const parentShared =
-    twins.filter((o) => basename(dirname(o.localFolder)) === parent).length >
+    twins.filter((o) => !o.host && basename(dirname(o.localFolder)) === parent)
+      .length >
       1;
   return `${c.name} · ${parentShared || !parent ? c.localFolder : parent}`;
 }

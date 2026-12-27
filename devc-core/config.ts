@@ -473,6 +473,72 @@ export function mirrorCodeRootsFromConfig(cfg: GlobalConfig): boolean {
   return false;
 }
 
+/** `sandboxHosts`: another machine whose devc-sbx sandboxes devc web shows, reached with `ssh`. */
+export interface SandboxHost {
+  /** Its name on the page and in ids: `[a-z0-9-]`, at most 20, unique. */
+  name: string;
+  /** What `ssh` takes: a `Host` from `~/.ssh/config`, or `user@host`. */
+  ssh: string;
+  /** The argv prefix that runs devc-sbx there. */
+  devcSbx: string[];
+}
+
+/**
+ * `sandboxHosts`, validated entry by entry: the good ones, and one line per bad one (naming the
+ * file), which is skipped. `ssh` defaults to the name and `devcSbx` to `["devc-sbx"]`. Kept in
+ * `extra`, so every save preserves it.
+ */
+export function sandboxHostsFromConfig(
+  cfg: GlobalConfig,
+): { hosts: SandboxHost[]; problems: string[] } {
+  const raw = cfg.extra.sandboxHosts;
+  const hosts: SandboxHost[] = [];
+  const problems: string[] = [];
+  if (raw === undefined || raw === null) return { hosts, problems };
+  const file = displayPath(cfg.path);
+  if (!Array.isArray(raw)) {
+    return { hosts, problems: [`${file}: "sandboxHosts" must be an array`] };
+  }
+  raw.forEach((entry: unknown, i) => {
+    const bad = (why: string) => {
+      problems.push(`${file}: sandboxHosts[${i}] ${why}; skipped`);
+    };
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      return bad('must be an object');
+    }
+    const { name, ssh = name, devcSbx = ['devc-sbx'] } = entry as Record<
+      string,
+      unknown
+    >;
+    if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,19}$/.test(name)) {
+      return bad(
+        '"name" must be 1 to 20 of a-z, 0-9 and -, starting with a letter or digit',
+      );
+    }
+    if (hosts.some((h) => h.name === name)) {
+      return bad(`"name" ${JSON.stringify(name)} is already used`);
+    }
+    // One starting with `-` would be read as an ssh option.
+    if (
+      // deno-lint-ignore no-control-regex
+      typeof ssh !== 'string' ||
+      !/^[^-\s\x00-\x1f\x7f][^\s\x00-\x1f\x7f]*$/.test(ssh)
+    ) {
+      return bad('"ssh" must be a host as ssh takes it, not an option');
+    }
+    if (
+      !Array.isArray(devcSbx) || devcSbx.length === 0 ||
+      !devcSbx.every((w) =>
+        typeof w === 'string' && w !== '' && !w.includes('\0')
+      )
+    ) {
+      return bad('"devcSbx" must be a non-empty array of strings');
+    }
+    hosts.push({ name, ssh, devcSbx: [...devcSbx] });
+  });
+  return { hosts, problems };
+}
+
 /** Construct a config value from explicit lists (used by tests and the wizard save path). */
 export function makeGlobalConfig(
   codeRoots: string[],

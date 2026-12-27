@@ -9,6 +9,9 @@
 //
 // Discovery is `docker events` on the sandbox containers' label (`containers.ts`'s
 // {@link DockerEvents}, shared with the devcontainers'): each event lists the sandboxes again.
+// The sandboxes of another machine (`sandboxHosts`) are a {@link SandboxSource} of their own, every
+// command of theirs through `ssh` (`ssh_host.ts`); their folders are {@link remoteFolder}s.
+//
 // The proxy container is never an environment. Every command runs through `docker exec`, its argv
 // from devc-core's `dockerExecArgv` over `devc-sbx connection`'s fields: the same path
 // `devc-sbx exec` takes. Terminals are on the default herdr-core's machine `devc-sbx-<name>`,
@@ -46,12 +49,16 @@ import {
   containerToHostPath,
   hostToContainerPath,
 } from '@devc-tools/core/mount_paths.ts';
+import { createHash } from 'node:crypto';
 import { join } from 'jsr:@std/path';
+import { sbxViaTail } from '../sbx_via.ts';
 import {
   containerExecArgv,
   DockerEvents,
+  dockerEventsArgs,
   type DockerRun,
   type DockerRunInput,
+  EXEC_TIMEOUT_MS,
   inspectMounts,
   runDocker,
   runDockerInput,
@@ -71,9 +78,9 @@ import type {
   RunningSession,
 } from './environment.ts';
 import type { FileStamp, FileWatchOps } from './file_watch.ts';
+import { FilesError } from './files.ts';
 import type { MountedRepo } from './git_repo.ts';
 import type { HostShell } from './env_host.ts';
-import { startInDevcd } from './host_starts.ts';
 import { HOST_PR_GRANTS, hostBuiltins, hostPrKey } from './pr_host.ts';
 import {
   type ByteProc,
@@ -84,7 +91,15 @@ import {
   spawnLines,
 } from './proc.ts';
 import { parseRunningOutput, RUNNING_SCRIPT } from './sessions.ts';
-import { runCommandLines } from './host_starts.ts';
+import { CommandFailed, runCommandLines, startInDevcd } from './host_starts.ts';
+import {
+  HostRefused,
+  type HostStatus,
+  HostUnreachable,
+  HostWatch,
+  sshFailure,
+  type SshHost,
+} from './ssh_host.ts';
 
 /** The JSON contract version this module reads (devc-sbx README, "For programs"). */
 export const SBX_JSON_VERSION = 1;
@@ -233,7 +248,41 @@ export function sandboxVolumeFolder(name: string): string {
 /** What every {@link sandboxVolumeFolder} starts with. */
 export const SANDBOX_VOLUME_ROOT = '/.devc-sbx/';
 
-/** Whether host folder `folder` is one only a sandbox has (in a volume): the host can't read it. */
+/**
+ * The folder that stands here for `path` on sandbox host `host`: `/.devc-sbx/@<host><path>`, which
+ * exists nowhere on this machine. No sandbox is named `@…`, so it is never another's volume folder.
+ */
+export function remoteFolder(host: string, path: string): string {
+  return `${SANDBOX_VOLUME_ROOT}@${host}${path}`;
+}
+
+/**
+ * The host and the path there that a {@link remoteFolder} stands for; null for any other folder.
+ * What is sent to a host goes through this: the folder itself means nothing there.
+ */
+export function parseRemoteFolder(
+  folder: string,
+): { host: string; path: string } | null {
+  const m = /^\/\.devc-sbx\/@([a-z0-9-]+)(\/.*)$/s.exec(folder);
+  return m ? { host: m[1], path: m[2] } : null;
+}
+
+/** A remote sandbox's environment id: `sbx-<name>@<host>`. */
+export function remoteEnvironmentId(host: string, name: string): string {
+  return `${sandboxEnvironmentId(name)}@${host}`;
+}
+
+/**
+ * A remote sandbox's machine on this machine's herdr-core: at most 32 characters, its limit. The
+ * hash tells apart the same name on two hosts, and names cut to the same 20 characters.
+ */
+export function remoteMachineName(host: string, name: string): string {
+  const hex = createHash('sha256').update(`${host}\0${name}`, 'utf8')
+    .digest('hex').slice(0, 6);
+  return `sbxr-${name.slice(0, 20)}-${hex}`;
+}
+
+/** Whether host folder `folder` is one only a sandbox has (in a volume, or on another machine). */
 export function onlyInSandbox(folder: string): boolean {
   return folder.startsWith(SANDBOX_VOLUME_ROOT);
 }
@@ -280,6 +329,8 @@ export interface SbxCli {
   readonly argv: readonly string[];
   /** The PATH devc-sbx runs with (the login shell's), when known. */
   path?(): string | undefined;
+  /** The local argv that runs devc-sbx with `args`, when it is not `argv` and then `args`. */
+  command?(args: readonly string[]): string[];
   run(
     args: string[],
   ): Promise<{ code: number; stdout: string; stderr: string }>;
@@ -318,6 +369,16 @@ export function sbxCli(
         };
       }
     },
+  };
+}
+
+/** An {@link SbxCli} for the devc-sbx on `host`. Its `run` throws {@link HostUnreachable}. */
+export function remoteSbxCli(host: SshHost): SbxCli {
+  const argv = host.config.devcSbx;
+  return {
+    argv,
+    command: (args) => host.argv([...argv, ...args]),
+    run: (args) => host.text([...argv, ...args], SBX_TIMEOUT_MS),
   };
 }
 
@@ -406,7 +467,8 @@ export interface SandboxEnvDeps {
   runText: typeof runText;
   spawn: (args: string[]) => LineProc;
   spawnBytes: (args: string[]) => ByteProc;
-  docker: string;
+  /** `docker args…` under limits. */
+  runLimited: (args: string[], limits: RunLimits) => Promise<BridgeRun>;
   /** Whether container `id` runs. */
   running: (id: string) => Promise<boolean>;
   /** The host folder holding the `gh-pr-*` recipes (`pr_host.ts`'s `hostBuiltins`). */
@@ -414,14 +476,33 @@ export interface SandboxEnvDeps {
 }
 
 /** Whether container `id` is running. */
-async function dockerRunning(id: string): Promise<boolean> {
-  const out = await runText('docker', [
+async function dockerRunning(
+  id: string,
+  run: typeof runText = runText,
+): Promise<boolean> {
+  const out = await run('docker', [
     'inspect',
     '-f',
     '{{.State.Running}}',
     id,
   ]).catch(() => null);
   return out !== null && out.code === 0 && out.stdout.trim() === 'true';
+}
+
+/** {@link SandboxEnvDeps} that run `docker` on `host`. */
+export function remoteDeps(host: SshHost): Partial<SandboxEnvDeps> {
+  const text: typeof runText = (cmd, args) =>
+    host.text([cmd, ...args], EXEC_TIMEOUT_MS);
+  return {
+    run: (args) => host.run(['docker', ...args], EXEC_TIMEOUT_MS),
+    runInput: (args, input) =>
+      host.run(['docker', ...args], EXEC_TIMEOUT_MS, input),
+    runText: text,
+    spawn: (args) => host.spawn(['docker', ...args]),
+    spawnBytes: (args) => host.spawnBytes(['docker', ...args]),
+    runLimited: (args, limits) => host.capped(['docker', ...args], limits),
+    running: (id) => dockerRunning(id, text),
+  };
 }
 
 /** Run in the sandbox as `sh -c FIND_REPOS_SCRIPT repos <root>…`: one `<dir>\t<common dir>` per repo. */
@@ -530,6 +611,10 @@ export class SandboxEnvironment implements Environment {
   readonly localFolder: string;
   readonly name: string;
   readonly mode: 'host' | 'volume';
+  /** The host it is on; absent: this machine. */
+  readonly sandboxHost?: string;
+  /** Its home as devc-sbx names it: a path on its host, where `localFolder` stands for it here. */
+  readonly sbxHome: string;
   readonly containerId: string | null;
   readonly hc: HcPlace;
   /** `down` is `devc-sbx rm`, which asks and lists unpushed work: it stays in a terminal. */
@@ -547,22 +632,35 @@ export class SandboxEnvironment implements Environment {
     listed: SbxListed,
     hcSession: string,
     deps: Partial<SandboxEnvDeps> & { cli: SbxCli },
+    host?: string,
   ) {
-    this.id = sandboxEnvironmentId(listed.name);
+    this.id = host === undefined
+      ? sandboxEnvironmentId(listed.name)
+      : remoteEnvironmentId(host, listed.name);
     this.name = listed.name;
     this.mode = listed.mode;
-    this.localFolder = listed.home;
+    this.sandboxHost = host;
+    this.sbxHome = listed.home;
+    this.localFolder = host === undefined
+      ? listed.home
+      : remoteFolder(host, listed.home);
     this.containerId = listed.containerId;
     this.#listedRunning = listed.state === 'running' &&
       listed.containerId !== null;
-    this.hc = { session: hcSession, machine: sandboxMachineName(listed.name) };
+    this.hc = host === undefined
+      ? { session: hcSession, machine: sandboxMachineName(listed.name) }
+      : {
+        session: hcSession,
+        machine: remoteMachineName(host, listed.name),
+        via: sbxViaTail(host, listed.name),
+      };
     this.#deps = {
       run: runDocker,
       runInput: runDockerInput,
       runText,
       spawn: (args) => spawnLines('docker', args),
       spawnBytes: (args) => spawnBytes('docker', args),
-      docker: 'docker',
+      runLimited: (args, limits) => runCapped('docker', args, limits),
       running: dockerRunning,
       builtins: hostBuiltins(Deno.env.get('HOME') ?? '.'),
       ...deps,
@@ -591,8 +689,8 @@ export class SandboxEnvironment implements Environment {
   }
 
   async prepare(): Promise<void> {
-    this.#mounts = null;
     this.#resolved = await this.#resolve();
+    this.#mounts = null;
   }
 
   #now(): SbxConnection {
@@ -621,8 +719,7 @@ export class SandboxEnvironment implements Environment {
   }
 
   async runLimited(x: EnvExec, limits: RunLimits): Promise<BridgeRun> {
-    return runCapped(
-      this.#deps.docker,
+    return this.#deps.runLimited(
       containerExecArgv(await this.connection(), x),
       limits,
     );
@@ -644,12 +741,17 @@ export class SandboxEnvironment implements Environment {
     const conn = await this.connection();
     const raw = await inspectMounts(conn.containerId, this.#deps.runText);
     if (raw.length === 0) return [];
-    this.#mounts = sandboxMounts(
+    const mounts = sandboxMounts(
       raw,
       this.name,
       this.mode,
       conn.remoteWorkspaceFolder,
     );
+    const host = this.sandboxHost;
+    this.#mounts = host === undefined ? mounts : mounts.map((m) => ({
+      ...m,
+      source: remoteFolder(host, m.source),
+    }));
     return this.#mounts;
   }
 
@@ -794,7 +896,10 @@ export function sandboxFileOps(
   host: FileWatchOps,
   inSandbox: (
     root: string,
-  ) => { env: Pick<Environment, 'runLimited' | 'files'>; path: string } | null,
+  ) => {
+    env: Pick<Environment, 'runLimited' | 'files' | 'sandboxHost'>;
+    path: string;
+  } | null,
 ): FileWatchOps {
   /** The sandbox and path a `real` names, while its sandbox still has `root`. */
   const parse = (real: string) => {
@@ -803,6 +908,11 @@ export function sandboxFileOps(
     const at = inSandbox(rest.slice(0, nul));
     return at === null ? null : { env: at.env, path: rest.slice(nul + 1) };
   };
+  /**
+   * Each file's last stamp. One on another machine keeps it when it can't be asked for: that is a
+   * lost connection (a command times out well before ssh gives up), not a file gone.
+   */
+  const last = new Map<string, FileStamp | null>();
   return {
     resolve(root, path) {
       const at = inSandbox(root);
@@ -817,9 +927,11 @@ export function sandboxFileOps(
       const at = parse(real);
       if (at === null) return null;
       try {
-        return await statInSandbox(at.env, at.path);
+        const stamp = await statInSandbox(at.env, at.path);
+        if (at.env.sandboxHost !== undefined) last.set(real, stamp);
+        return stamp;
       } catch {
-        return null;
+        return at.env.sandboxHost !== undefined ? last.get(real) ?? null : null;
       }
     },
     async hash(root, path) {
@@ -829,7 +941,11 @@ export function sandboxFileOps(
       if (p === null) return null;
       try {
         return (await at.env.files.read(p)).hash;
-      } catch {
+      } catch (e) {
+        // As `stat`: only the file's own refusal says it can't be read.
+        if (at.env.sandboxHost !== undefined && !(e instanceof FilesError)) {
+          throw e;
+        }
         return null;
       }
     },
@@ -1056,6 +1172,7 @@ export class SandboxSource implements EnvironmentSource {
   readonly kind = 'sandbox' as const;
   #hooks: DiscoveryHooks | null = null;
   #events: { start(): void; stop(): void } | null = null;
+  #watch: HostWatch | null = null;
   #known = new Map<string, SandboxEnvironment>();
   #stopped = new Map<string, SbxListed>();
   #listed: SbxListed[] = [];
@@ -1072,6 +1189,8 @@ export class SandboxSource implements EnvironmentSource {
     private opts: {
       cli: SbxCli;
       deps?: Partial<SandboxEnvDeps>;
+      /** The other machine these sandboxes are on; `cli` and `deps` reach it. */
+      host?: SshHost;
       /** This machine's login shell: with it, a start runs in herdr-core session `devcd`. */
       hostShell?: HostShell | null;
       /** Replaces the `docker events` stream (tests). */
@@ -1079,6 +1198,8 @@ export class SandboxSource implements EnvironmentSource {
         onLine: (line: string) => void,
         reconcile: () => Promise<void>,
       ) => { start(): void; stop(): void };
+      /** The first wait before a host is tried again (tests). */
+      hostRetryMs?: number;
       /** The first wait before listing again for a sandbox still starting (tests). */
       retryMs?: number;
     },
@@ -1104,7 +1225,33 @@ export class SandboxSource implements EnvironmentSource {
         void reconcile();
       }, 300);
     };
-    this.#events = this.opts.events?.(onLine, reconcile) ??
+    const host = this.opts.host;
+    if (host !== undefined) {
+      this.#watch = new HostWatch({
+        host,
+        events: ['docker', ...dockerEventsArgs(SANDBOX_LABEL)],
+        onLine,
+        list: async () => {
+          try {
+            await this.refresh();
+          } catch (e) {
+            // A version this module does not read: only an update there mends it.
+            throw e instanceof SbxError && e.version
+              ? new HostRefused(e.message)
+              : e;
+          }
+        },
+        onStatus: (s) => {
+          if (s.state === 'unreachable') {
+            hooks.onError(`${s.name}: ${s.error}`);
+          }
+          hooks.onHostStatus?.();
+        },
+        onTried: () => hooks.onListed?.(),
+        minDelayMs: this.opts.hostRetryMs,
+      });
+    }
+    this.#events = this.#watch ?? this.opts.events?.(onLine, reconcile) ??
       new DockerEvents({ label: SANDBOX_LABEL, onLine, reconcile });
     this.#events.start();
   }
@@ -1116,15 +1263,47 @@ export class SandboxSource implements EnvironmentSource {
     this.#retry = undefined;
   }
 
+  /** The other machine these sandboxes are on; null: this one. */
+  get host(): string | null {
+    return this.opts.host?.name ?? null;
+  }
+
+  /** The other machine's state; null for this one's sandboxes. */
+  get status(): HostStatus | null {
+    const host = this.host;
+    if (host === null) return null;
+    return this.#watch?.status ?? { name: host, state: 'connecting' };
+  }
+
+  /** Tries the other machine again now, and lists its sandboxes. */
+  retryHost(): void {
+    this.#off = false;
+    this.#watch?.retry();
+    if (this.status?.state === 'connected') this.refresh().catch(() => {});
+  }
+
+  #id(name: string): string {
+    const host = this.host;
+    return host === null
+      ? sandboxEnvironmentId(name)
+      : remoteEnvironmentId(host, name);
+  }
+
+  /** The folder here for `path`, where the sandboxes are. */
+  #folder(path: string): string {
+    const host = this.host;
+    return host === null ? path : remoteFolder(host, path);
+  }
+
   /** Every sandbox's home, running or stopped: their projects are sandbox projects. */
   homes(): Set<string> {
-    return new Set(this.#listed.map((s) => s.home));
+    return new Set(this.#listed.map((s) => this.#folder(s.home)));
   }
 
   stopped(): ReadonlyMap<string, { id: string; localFolder: string }> {
     const out = new Map<string, { id: string; localFolder: string }>();
     for (const [id, s] of this.#stopped) {
-      out.set(id, { id, localFolder: s.home });
+      out.set(id, { id, localFolder: this.#folder(s.home) });
     }
     return out;
   }
@@ -1132,21 +1311,21 @@ export class SandboxSource implements EnvironmentSource {
   environment(record: { id: string; localFolder: string }): SandboxEnvironment {
     const listed = this.#stopped.get(record.id) ??
       this.#known.get(record.id) ??
-      this.#listed.find((s) => sandboxEnvironmentId(s.name) === record.id);
+      this.#listed.find((s) => this.#id(s.name) === record.id);
     const s: SbxListed = listed instanceof SandboxEnvironment
       ? {
         name: listed.name,
         mode: listed.mode,
-        home: listed.localFolder,
-        folder: listed.localFolder,
+        home: listed.sbxHome,
+        folder: listed.sbxHome,
         state: 'stopped',
         containerId: null,
       }
       : listed ?? {
-        name: record.id.replace(/^sbx-/, ''),
+        name: record.id.replace(/^sbx-/, '').replace(/@.*$/, ''),
         mode: 'host',
-        home: record.localFolder,
-        folder: record.localFolder,
+        home: this.#pathThere(record.localFolder),
+        folder: this.#pathThere(record.localFolder),
         state: 'stopped',
         containerId: null,
       };
@@ -1154,7 +1333,18 @@ export class SandboxSource implements EnvironmentSource {
       { ...s, state: 'stopped' },
       this.session,
       { ...this.opts.deps, cli: this.opts.cli },
+      this.opts.host?.name,
     );
+  }
+
+  /** The path project folder `localFolder` has where its sandbox is. */
+  #pathThere(localFolder: string): string {
+    if (this.host === null) return localFolder;
+    const at = parseRemoteFolder(localFolder);
+    if (at === null || at.host !== this.host) {
+      throw new SbxError(`${localFolder} is not on ${this.host}`);
+    }
+    return at.path;
   }
 
   /** Lists again, one listing at a time. Throws when devc-sbx fails. */
@@ -1191,13 +1381,13 @@ export class SandboxSource implements EnvironmentSource {
     const out = new Map<string, SandboxEnvironment>();
     const starting = new Map<string, number>();
     await Promise.all(listed.map(async (s) => {
-      const id = sandboxEnvironmentId(s.name);
+      const id = this.#id(s.name);
       if (s.state !== 'running' || s.containerId === null) return;
       if (this.#known.get(id)?.containerId === s.containerId) return;
       const env = new SandboxEnvironment(s, this.session, {
         ...this.opts.deps,
         cli: this.opts.cli,
-      });
+      }, this.opts.host?.name);
       try {
         await env.connection();
         out.set(id, env);
@@ -1235,7 +1425,7 @@ export class SandboxSource implements EnvironmentSource {
     const running = new Map<string, SbxListed>();
     const stopped = new Map<string, SbxListed>();
     for (const s of listed) {
-      const id = sandboxEnvironmentId(s.name);
+      const id = this.#id(s.name);
       const known = this.#known.get(id)?.containerId === s.containerId;
       if (
         s.state === 'running' && s.containerId !== null &&
@@ -1273,16 +1463,43 @@ export class SandboxSource implements EnvironmentSource {
     localFolder: string,
     onLine: (line: string) => void,
   ): Promise<void> {
-    const command = [...this.opts.cli.argv, 'up', '--path', localFolder];
+    const { cli, host } = this.opts;
+    if (host !== undefined && host.down !== null) {
+      throw new HostUnreachable(host.name, host.down);
+    }
+    const path = this.#pathThere(localFolder);
+    const args = ['up', '--path', path];
+    const command = cli.command?.(args) ?? [...cli.argv, ...args];
     const home = Deno.env.get('HOME');
     const shell = this.opts.hostShell ?? null;
-    if (
-      shell === null || home === undefined ||
-      !await startInDevcd({ shell, home, localFolder, onLine, command })
-    ) {
-      onLine(`devc-sbx up --path ${localFolder}`);
-      const path = this.opts.cli.path?.();
-      await runCommandLines(command, onLine, path ? { PATH: path } : undefined);
+    try {
+      if (
+        shell === null || home === undefined ||
+        !await startInDevcd({
+          shell,
+          home,
+          localFolder,
+          onLine,
+          command,
+          ...(host !== undefined ? { cwd: home } : {}),
+        })
+      ) {
+        onLine(`devc-sbx up --path ${path}`);
+        const PATH = cli.path?.();
+        await runCommandLines(command, onLine, PATH ? { PATH } : undefined);
+      }
+    } catch (e) {
+      // ssh's own failure, not the `up`'s: its last line would read as why the start failed.
+      const lost = host !== undefined && e instanceof CommandFailed &&
+        e.code === 255;
+      if (!lost) throw e;
+      host.onTrouble();
+      const why = sshFailure(e.code, e.stderr);
+      throw new SbxError(
+        `lost the connection to ${host.name}${
+          why === null ? '' : ` (${why})`
+        }: the start there may not have finished`,
+      );
     }
     await this.refresh().catch(() => {});
   }

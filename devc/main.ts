@@ -95,6 +95,7 @@ import { openBrowser, openPath } from './web/browser.ts';
 import { parseTimeArgs, runTime } from './time.ts';
 import { gitPush, parseGitArgs, pushPlan } from './git_push.ts';
 import { runWebStartBody, WEB_START_SUBCOMMAND } from './web/host_starts.ts';
+import { runSbxVia, SBX_VIA_SUBCOMMAND } from './sbx_via.ts';
 import { defaultHcViaDeps, HC_VIA_SUBCOMMAND, runHcVia } from './hc_via.ts';
 import { pruneHcState } from './hc_machines.ts';
 import { listContainerFolders } from '@devc-tools/core/container.ts';
@@ -134,6 +135,12 @@ if (subcommand === HC_VIA_SUBCOMMAND) {
       defaultHcViaDeps((f, id) => connectionFor(f, id)),
     ),
   );
+}
+
+// The same for a devc-sbx sandbox on another machine, over ssh (see `sbx_via.ts`). Never returns.
+if (subcommand === SBX_VIA_SUBCOMMAND) {
+  setLogger((_level, message) => console.error(message));
+  Deno.exit(await runSbxVia(Deno.args.slice(1)));
 }
 
 /**

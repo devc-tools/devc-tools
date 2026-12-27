@@ -1365,6 +1365,45 @@ prints one `devc web:` line and shows none.
   in the sandbox. Those in a volume workspace have no **Copy path**, **Open in
   Code**, reveal or **Open Host Terminal…** item: they are not on the host.
 
+##### Sandboxes on another machine
+
+devc web can also show and drive the sandboxes of another machine, over your own
+`ssh`: terminals, files, git, pull requests, Push, start and stop. Nothing of
+devc's runs or listens there. The machine needs Docker, `devc-sbx`, and an SSH
+login that asks for nothing (a key in your agent or keychain, its host key
+already accepted: run `ssh <host>` once). Name it in the
+[global config](#the-global-config), then restart `devc web`:
+
+```jsonc
+"sandboxHosts": [
+  // "name": 1 to 20 of a-z, 0-9 and -; shown on the page.
+  // "ssh": what ssh takes, a Host from ~/.ssh/config or user@host. Default: the name.
+  // "devcSbx": how to run devc-sbx there. Default: ["devc-sbx"].
+  { "name": "m16", "devcSbx": ["/home/me/.local/bin/devc-sbx"] }
+]
+```
+
+- Give `devcSbx` the full path (no `~`) when `ssh <host> devc-sbx version` does
+  not find it: a command over ssh runs without your login shell's `PATH`.
+- Each sandbox shows the machine's name beside its cube. Same-named sandboxes on
+  two machines are two projects. Docker need not run, or be installed, on this
+  machine.
+- Terminals are on machines `sbxr-<name>-<hash>`, which devc web adds to this
+  machine's herdr-core itself. After removing a sandbox or a host for good,
+  `hc machine rm` removes its.
+- A machine that can't be reached (asleep, off the network) is **unreachable**,
+  with the reason in the row's tooltip: its sandboxes stay listed, and what you
+  ask of them fails with `cannot reach <host>: …`. devc web tries again after
+  2 s, then ever longer up to a minute, or at once with **Retry** or
+  **Refresh**. A connection that is silently lost takes up to a minute to
+  notice.
+- Commands share one connection, kept for a minute after the last one, through a
+  socket in `~/.cache/devc/ssh`.
+- Not supported: plain devcontainers there, making a sandbox (run
+  `devc-sbx init` and the first `devc-sbx up` there), installing or updating
+  `devc-sbx` there, `appPort` ports (they open on that machine), language
+  servers, and the files of a sandbox's home outside its workspace.
+
 #### The host status strip and usage limits
 
 The sidebar's foot is a one-line strip of host-level indicators: the
@@ -3044,7 +3083,8 @@ devc's own settings — the roots above, and `mirrorCodeRoots`
 ([mirroring code roots](#mirroring-code-roots-in-the-workspace-path)),
 `bridgeDefaultAllow`,
 `bridgeRepoAllow`, `webSource`, `jira` (devc web's
-[Open in Jira](#devc-web-browser-ui-for-devcontainer-terminals)), devc-desktop's
+[Open in Jira](#devc-web-browser-ui-for-devcontainer-terminals)), `sandboxHosts`
+([sandboxes on another machine](#sandboxes-on-another-machine)), devc-desktop's
 `desktopWebArgs` and `desktopDevc` — live in one host-only file that no container mounts:
 `~/.config/devc/config.json`, which the first run creates, or
 **`~/.config/devc/config.jsonc`**. Rename it to `config.jsonc` to keep comments

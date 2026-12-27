@@ -54,6 +54,7 @@ import {
   projects,
   projectStarts,
   reportVisibleRepos,
+  sandboxHosts,
   send,
   snapshots,
   socket,
@@ -264,6 +265,7 @@ function sectionRows(cards) {
     );
   }
   if (open) {
+    rows.push(...sandboxHostRows());
     const inUse = link.inUseKeys();
     for (const c of containers.values()) {
       rows.push(...containerRows(c, cards, inUse));
@@ -466,11 +468,15 @@ function containerRows(c, cards, inUse) {
     !shown.some(cardMatchesFilter);
   // A Stop or Remove in flight shows on the row, with a spinner, in its state's place.
   const pending = busyState(projectBusyKey(c.localFolder));
+  // Its machine away is not the sandbox stopped: it stays listed, and says so.
+  const away = hostProblem(c.host);
+  const state = away === null ? c.state : 'unreachable';
+  const problem = away ?? c.error;
   const stateText = h(
     'span',
-    { class: 'state', 'data-state': pending === null ? c.state : 'busy' },
+    { class: 'state', 'data-state': pending === null ? state : 'busy' },
     pending === null
-      ? STATE_TEXT[c.state] ?? c.state
+      ? STATE_TEXT[state] ?? state
       : h('span', { class: 'spinner', 'aria-hidden': 'true' }),
     pending ?? '',
   );
@@ -481,7 +487,7 @@ function containerRows(c, cards, inUse) {
     {
       class: 'row container',
       style: '--depth: 0',
-      title: c.error ? `${c.localFolder}\n${c.error}` : c.localFolder,
+      title: problem ? `${c.localFolder}\n${problem}` : c.localFolder,
       'aria-expanded': String(!collapsed),
       onclick: () => toggleContainer(c),
       oncontextmenu: (e) => openMenu(e, containerMenuItems(c.localFolder)),
@@ -491,11 +497,11 @@ function containerRows(c, cards, inUse) {
       { class: 'label' },
       chevron(),
       displayName(c),
-      envKindMark(c.kind),
+      envKindMark(c.kind, c.host),
       // Expanded, each repo card's own marks are right below.
       collapsed ? gitMark(gitRollup(projectRepos(c.localFolder))) : '',
     ),
-    INACTIVE_STATES.has(c.state)
+    INACTIVE_STATES.has(state)
       ? h(
         'span',
         { class: 'row-actions' },
@@ -505,7 +511,7 @@ function containerRows(c, cards, inUse) {
       : pending !== null
       ? rowTrail(stateText)
       : rowTrail(
-        c.state !== 'connected' ? stateText : statusRollup(panes),
+        state !== 'connected' ? stateText : statusRollup(panes),
         hoverActions(
           // A new terminal at the project folder, starting Herdr first if it has no session.
           iconButton('plus', LABELS.newTerminal, () => {
@@ -720,7 +726,7 @@ function downButton(c) {
  * Where a project or environment runs, after its name: a laptop on this machine, else a cube (a
  * container's, or a devc-sbx sandbox's).
  */
-function envKindMark(kind) {
+function envKindMark(kind, sandboxHost) {
   const host = kind === 'host';
   const sandbox = kind === 'sandbox';
   const mark = h('span', {
@@ -729,11 +735,63 @@ function envKindMark(kind) {
     title: host
       ? 'Runs on this machine'
       : sandbox
-      ? 'Runs in a devc-sbx sandbox'
+      ? `Runs in a devc-sbx sandbox${sandboxHost ? ` on ${sandboxHost}` : ''}`
       : 'Runs in a container',
   });
   mark.append(svgIcon(host ? 'machine' : 'project'));
-  return mark;
+  if (!sandboxHost) return mark;
+  // Another machine's: its name beside the mark.
+  return h(
+    'span',
+    { class: 'env-host' },
+    mark,
+    h('span', { class: 'env-host-name' }, sandboxHost),
+  );
+}
+
+/** Why the machine a project's sandbox is on can't be reached, or null: it can, or it is this one. */
+function hostProblem(host) {
+  const s = host ? sandboxHosts.get(host) : undefined;
+  return s?.state === 'unreachable'
+    ? `cannot reach ${s.name}: ${s.error ?? 'no answer'}`
+    : null;
+}
+
+/**
+ * A row for each other machine (`sandboxHosts`) that is not connected: its name, its state, why,
+ * and Retry. A connected one needs none: its sandboxes carry its name.
+ */
+function sandboxHostRows() {
+  return [...sandboxHosts.values()].filter((s) => s.state !== 'connected')
+    .map((s) =>
+      h(
+        'div',
+        {
+          class: 'row sandbox-host',
+          style: '--depth: 0',
+          'data-host': s.name,
+          title: hostProblem(s.name) ?? `Connecting to ${s.name} with ssh`,
+        },
+        h('span', { class: 'label' }, s.name),
+        h(
+          'span',
+          { class: 'row-actions' },
+          h(
+            'span',
+            { class: 'state', 'data-state': s.state },
+            STATE_TEXT[s.state] ?? s.state,
+          ),
+          s.state === 'unreachable'
+            ? hoverActions(
+              h('button', {
+                onclick: () =>
+                  send({ type: 'retry_sandbox_host', host: s.name }),
+              }, 'Retry'),
+            )
+            : '',
+        ),
+      )
+    );
 }
 
 /** An unreachable environment's hover buttons: Remove, Stop and Retry. */
@@ -775,7 +833,8 @@ function inactiveRows(idle) {
   if (!open) return [containerCard(rows, false)];
   for (const p of idle) {
     rows.push(projectRow(p));
-    if (sidebarState.projectsOpen.has(p.localFolder)) {
+    // A home on another machine can't be listed here.
+    if (sidebarState.projectsOpen.has(p.localFolder) && !p.host) {
       // Just its own folder: its files go straight under the project row.
       const fr = { localFolder: p.localFolder, root: p.localFolder };
       const tree = fileTree(fr);
@@ -849,6 +908,7 @@ function projectRow(p) {
   const state = p.starting ? 'starting' : p.container;
   // A Stop or Remove still finishing once the container is gone.
   const pending = busyState(projectBusyKey(p.localFolder));
+  const away = hostProblem(p.host);
   return h(
     'div',
     {
@@ -856,7 +916,8 @@ function projectRow(p) {
       style: '--depth: 1',
       'data-project': p.localFolder,
       'aria-expanded': String(sidebarState.projectsOpen.has(p.localFolder)),
-      title: [p.localFolder, output.at(-1) ?? ''].filter((s) => s).join('\n'),
+      title: [p.localFolder, away ?? '', output.at(-1) ?? '']
+        .filter((s) => s).join('\n'),
       onclick: () => toggleProject(p.localFolder),
       oncontextmenu: (e) => openMenu(e, containerMenuItems(p.localFolder)),
     },
@@ -865,7 +926,7 @@ function projectRow(p) {
       { class: 'label' },
       chevron(),
       containerLabel(p, projects.values()),
-      envKindMark(p.environment),
+      envKindMark(p.environment, p.host),
       gitMark(gitRollup(list(p.repos))),
     ),
     h(
@@ -877,7 +938,10 @@ function projectRow(p) {
         p.starting || pending !== null
           ? h('span', { class: 'spinner', 'aria-hidden': 'true' })
           : '',
-        pending ?? PROJECT_STATE_TEXT[state] ?? state,
+        pending ??
+          (away !== null && !p.starting
+            ? STATE_TEXT.unreachable
+            : PROJECT_STATE_TEXT[state] ?? state),
       ),
       p.starting || pending !== null || !canStartProjects() ? '' : hoverActions(
         iconButton(

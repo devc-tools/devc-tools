@@ -21,6 +21,7 @@ import {
   shellAtFolder,
   stripTitle,
 } from '../web/hc_terminals.ts';
+import type { MachineTarget } from '../hc_machines.ts';
 import type { Environment } from '../web/environment.ts';
 import { StreamManager } from '../web/streams.ts';
 
@@ -217,14 +218,14 @@ function fakeCore(): { core: FakeCore; deps: HcHubDeps & { added: string[] } } {
     leading: () => true,
     // As `machineAction`: a listing never adds a missing machine.
     ensureMachine: (
-      folder: string,
+      target: MachineTarget,
       machines: readonly HcMachine[],
       trigger: string,
     ) => {
       if (
         trigger !== 'listing' && !machines.some((m) => m.name === 'devc-app-1')
       ) {
-        added.push(folder);
+        added.push(target.tail);
         core.machines.push({
           name: 'devc-app-1',
           target: 'x',
@@ -338,7 +339,7 @@ Deno.test('a container: the leader adds its machine, terminals start on it', asy
   const { hooks } = recorder();
   const env = new EnvTerminals(fakeEnv('devc-app-1'), hub, hooks);
   await env.run();
-  assertEquals(deps.added, ['/src/app']);
+  assertEquals(deps.added, [" __hc-via '/src/app'"]);
   assertEquals(env.state, 'connected');
   assertEquals(env.snapshot?.panes.map((p) => p.pane_id), ['devc-app-1/t1']);
 

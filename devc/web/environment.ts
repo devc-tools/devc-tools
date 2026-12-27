@@ -68,6 +68,11 @@ export interface RunningSession {
 export interface HcPlace {
   session: string;
   machine: string | null;
+  /**
+   * The tail of the `--via` devc web adds the machine with, for one that is not a container's: a
+   * sandbox's on another machine (`sbx_via.ts`). Absent on a local sandbox: devc-sbx adds it.
+   */
+  via?: string;
 }
 
 /**
@@ -121,6 +126,8 @@ export interface Environment {
   readonly id: string;
   readonly kind: EnvironmentKind;
   readonly localFolder: string;
+  /** The name of the other machine a sandbox is on (`sandboxHosts`); absent: this one. */
+  readonly sandboxHost?: string;
   /** Where its terminals live. */
   readonly hc: HcPlace;
   /** Resolves how to reach it; again on Retry and before a server start. */
@@ -167,6 +174,8 @@ export interface DiscoveryHooks {
   onError(message: string): void;
   /** A listing finished, or failed: the running and stopped sets reflect it. */
   onListed?(): void;
+  /** A sandbox host's state changed (`SandboxSource.status`). */
+  onHostStatus?(): void;
 }
 
 export interface EnvironmentSource {

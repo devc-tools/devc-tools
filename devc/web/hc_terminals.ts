@@ -23,7 +23,11 @@ import {
   type HcSubscription,
   type HcTerminal,
 } from '@devc-tools/core/hc.ts';
-import type { MachineTrigger } from '../hc_machines.ts';
+import {
+  type MachineTarget,
+  type MachineTrigger,
+  projectMachine,
+} from '../hc_machines.ts';
 import type { Environment, RunningSession } from './environment.ts';
 import { AGENT_COMMANDS, type AgentId } from './agents.ts';
 
@@ -193,9 +197,9 @@ export interface HcHubDeps {
   defaultSession: string;
   /** Whether this server adds and updates machines (D1: the leader). */
   leading(): boolean;
-  /** C4 for `localFolder`'s machine given the core's `machines`: an error message, or null. */
+  /** C4 for machine `target` given the core's `machines`: an error message, or null. */
   ensureMachine(
-    localFolder: string,
+    target: MachineTarget,
     machines: readonly HcMachine[],
     trigger: MachineTrigger,
   ): Promise<string | null>;
@@ -559,10 +563,13 @@ export class EnvTerminals {
   }
 
   async #runC4(trigger: MachineTrigger): Promise<void> {
-    const folder = this.env.localFolder;
-    if (!this.hub.deps.leading()) return;
-    // A sandbox's machine (`devc-sbx-<name>`) is devc-sbx's: its `up` adds and updates it.
-    if (this.env.kind === 'sandbox') return;
+    const { machine, via } = this.env.hc;
+    if (!this.hub.deps.leading() || machine === null) return;
+    // A local sandbox's machine (`devc-sbx-<name>`) is devc-sbx's: its `up` adds and updates it.
+    if (this.env.kind === 'sandbox' && via === undefined) return;
+    const target = via === undefined
+      ? projectMachine(this.env.localFolder)
+      : { name: machine, tail: via };
     // One in flight: a listing's is enough for another listing, but a listing never adds a
     // missing machine, so a discovery or start waits for it and then runs its own.
     while (this.#c4 !== null) {
@@ -571,7 +578,7 @@ export class EnvTerminals {
     }
     this.#c4 = (async () => {
       const err = await this.hub.deps.ensureMachine(
-        folder,
+        target,
         this.#link.machines,
         trigger,
       );

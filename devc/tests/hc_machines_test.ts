@@ -12,11 +12,13 @@ import {
   machineAction,
   MachineBackoff,
   machineFolder,
+  projectMachine,
   runMachineAction,
 } from '../hc_machines.ts';
 import { hcViaCommand } from '../hc_via.ts';
 
 const FOLDER = '/Users/me/code/proj';
+const TARGET = projectMachine(FOLDER);
 const NAME = hcMachineName(FOLDER);
 const VIA = hcViaCommand(['/usr/local/bin/devc'], FOLDER);
 
@@ -25,31 +27,31 @@ function machine(over: Partial<HcMachine> = {}): HcMachine {
 }
 
 Deno.test('absent: added on discovery and start, not on a listing', () => {
-  assertEquals(machineAction([], FOLDER, 'discovered'), { kind: 'add' });
-  assertEquals(machineAction([], FOLDER, 'started'), { kind: 'add' });
-  assertEquals(machineAction([], FOLDER, 'listing'), { kind: 'none' });
+  assertEquals(machineAction([], TARGET, 'discovered'), { kind: 'add' });
+  assertEquals(machineAction([], TARGET, 'started'), { kind: 'add' });
+  assertEquals(machineAction([], TARGET, 'listing'), { kind: 'none' });
 });
 
 Deno.test('present: updated after a start, left alone otherwise', () => {
-  assertEquals(machineAction([machine()], FOLDER, 'started'), {
+  assertEquals(machineAction([machine()], TARGET, 'started'), {
     kind: 'update',
   });
-  assertEquals(machineAction([machine()], FOLDER, 'discovered'), {
+  assertEquals(machineAction([machine()], TARGET, 'discovered'), {
     kind: 'none',
   });
-  assertEquals(machineAction([machine()], FOLDER, 'listing'), {
+  assertEquals(machineAction([machine()], TARGET, 'listing'), {
     kind: 'none',
   });
 });
 
 Deno.test('a moved devc binary still matches: the target is matched by its tail', () => {
   const moved = machine({ target: hcViaCommand(['/opt/devc'], FOLDER) });
-  assertEquals(machineAction([moved], FOLDER, 'listing'), { kind: 'none' });
+  assertEquals(machineAction([moved], TARGET, 'listing'), { kind: 'none' });
 });
 
 Deno.test('needs_update: updated on any listing', () => {
   assertEquals(
-    machineAction([machine({ state: 'needs_update' })], FOLDER, 'listing'),
+    machineAction([machine({ state: 'needs_update' })], TARGET, 'listing'),
     { kind: 'update' },
   );
 });
@@ -59,12 +61,12 @@ Deno.test('unreachable because a different core answers: rm then add', () => {
     state: 'unreachable',
     why: 'a different core answers there ("abc")',
   });
-  assertEquals(machineAction([m], FOLDER, 'listing'), { kind: 'readd' });
+  assertEquals(machineAction([m], TARGET, 'listing'), { kind: 'readd' });
   // Merely unreachable (stopped container): nothing.
   assertEquals(
     machineAction(
       [machine({ state: 'unreachable', why: 'container is not running' })],
-      FOLDER,
+      TARGET,
       'listing',
     ),
     { kind: 'none' },
@@ -77,7 +79,7 @@ Deno.test('unreachable because hc is gone (a rebuilt container): updated on any 
     why: `hc is not installed on ${VIA}`,
   });
   for (const trigger of ['discovered', 'started', 'listing'] as const) {
-    assertEquals(machineAction([m], FOLDER, trigger), { kind: 'update' });
+    assertEquals(machineAction([m], TARGET, trigger), { kind: 'update' });
   }
 });
 
@@ -117,7 +119,7 @@ Deno.test('the name taken by another target: a conflict, no action', () => {
       machine({ target: hcViaCommand(['/devc'], '/elsewhere/proj') }),
     ]
   ) {
-    const action = machineAction([other], FOLDER, 'discovered');
+    const action = machineAction([other], TARGET, 'discovered');
     assertEquals(action.kind, 'conflict');
   }
 });
@@ -139,7 +141,7 @@ function fakeCli(codes: Record<string, number> = {}) {
 Deno.test('runMachineAction: the CLI calls for each action', async () => {
   let f = fakeCli();
   assertEquals(
-    await runMachineAction(f.cli, { kind: 'add' }, FOLDER, VIA),
+    await runMachineAction(f.cli, { kind: 'add' }, TARGET.name, VIA),
     null,
   );
   assertEquals(f.calls, [[
@@ -152,24 +154,24 @@ Deno.test('runMachineAction: the CLI calls for each action', async () => {
     VIA,
   ]]);
   f = fakeCli();
-  await runMachineAction(f.cli, { kind: 'update' }, FOLDER, VIA);
+  await runMachineAction(f.cli, { kind: 'update' }, TARGET.name, VIA);
   assertEquals(f.calls, [['machine', 'update', NAME]]);
   f = fakeCli();
-  await runMachineAction(f.cli, { kind: 'readd' }, FOLDER, VIA);
+  await runMachineAction(f.cli, { kind: 'readd' }, TARGET.name, VIA);
   assertEquals(f.calls.map((c) => c[1]), ['rm', 'add']);
   f = fakeCli();
   assertEquals(
-    await runMachineAction(f.cli, { kind: 'none' }, FOLDER, VIA),
+    await runMachineAction(f.cli, { kind: 'none' }, TARGET.name, VIA),
     null,
   );
   assertEquals(f.calls, []);
   f = fakeCli({ update: 1 });
   assertEquals(
-    await runMachineAction(f.cli, { kind: 'update' }, FOLDER, VIA),
+    await runMachineAction(f.cli, { kind: 'update' }, TARGET.name, VIA),
     `hc machine update ${NAME}: boom`,
   );
   f = fakeCli({ rm: 1 });
-  await runMachineAction(f.cli, { kind: 'readd' }, FOLDER, VIA);
+  await runMachineAction(f.cli, { kind: 'readd' }, TARGET.name, VIA);
   assertEquals(f.calls.map((c) => c[1]), ['rm']);
 });
 

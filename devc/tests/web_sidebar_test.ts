@@ -74,6 +74,22 @@ Deno.test('containerLabel falls back to the full folder when the parent is share
   assertEquals(containerLabel(a, [a, b]), 'app · /Users/me/one/x/app');
 });
 
+Deno.test('containerLabel tells a sandbox on another machine apart by the machine', () => {
+  const here = container('games', '/Users/me/sbx/games');
+  const there = {
+    ...container('games', '/.devc-sbx/@m16/home/me/sbx/games'),
+    host: 'm16',
+  };
+  assertEquals(containerLabel(there, [there]), 'games');
+  assertEquals(containerLabel(there, [here, there]), 'games · m16');
+  assertEquals(containerLabel(here, [here, there]), 'games · sbx');
+  const twin = { ...there, localFolder: '/.devc-sbx/@m16/home/me/other/games' };
+  assertEquals(
+    containerLabel(there, [there, twin]),
+    'games · /.devc-sbx/@m16/home/me/sbx/games',
+  );
+});
+
 Deno.test('paneLabel names a shell after its folder alone', () => {
   assertEquals(
     paneLabel({

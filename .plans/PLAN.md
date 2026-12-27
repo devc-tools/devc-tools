@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (146 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (150 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -25,7 +25,6 @@ Designed, and every plan in `depends_on` is done.
 - [devc-show](devc-show.md) — agents show you a file or a PR diff in devc web (25 open)
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) (6 open)
 - [devc-web-lsp-python](devc-web-lsp-python.md) — devc web language servers — Python: `python-lsp` Feature (basedpyright, nearest-project root) (30 open)
-- [devc-web-remote-sandboxes](devc-web-remote-sandboxes.md) — devc web shows and drives devc-sbx sandboxes on another machine, over SSH (19 open)
 - [git-protect-live-check](git-protect-live-check.md) — git-protect live check — `devc status` and the bridge read the container's mountinfo (6 open)
 
 ## Blocked
@@ -116,9 +115,17 @@ mount, and no string mount).
 
 ## Deferred checks
 
-Items marked `[~]` — done for now, still outstanding: 329 in 97 plans.
+Items marked `[~]` — done for now, still outstanding: 332 in 98 plans.
 Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newest
 5 plans are listed item by item; all are in [DEFERRED.md](DEFERRED.md).
+
+### [devc-web-remote-sandboxes](archived/devc-web-remote-sandboxes.md) — 2026-12-26
+
+How to run them: [devc-web-remote-sandboxes](archived/devc-web-remote-sandboxes.md#validation).
+
+- Sleep the Mac, and separately drop the network, during `docker events`: record how long
+- A PR review, and a Push to GitHub, in a remote sandbox whose policy allows the repo
+- A logged-in agent in a remote sandbox: working, done and blocked show on its card, and a file
 
 ### [devc-sbx-gcloud-artifacts](archived/devc-sbx-gcloud-artifacts.md) — 2026-12-22
 
@@ -144,14 +151,9 @@ How to run them: [devc-sbx-egress-public-private](archived/devc-sbx-egress-publi
 
 - the user's own sandbox configs: find every config with an `egress` key at implementation
 
-### [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md) — 2026-12-17
-
-How to run them: [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md#validation).
-
-- Host check (in devc-sbx-host-tests.md; the user runs it): with
-
 ### Older
 
+- [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md): 1 deferred (2026-12-17)
 - [devc-sbx-access-file](archived/devc-sbx-access-file.md): 1 deferred (2026-12-16)
 - [devc-sbx-install-pull](archived/devc-sbx-install-pull.md): 1 deferred (2026-12-16)
 - [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md): 2 deferred (2026-12-16)
@@ -161,11 +163,11 @@ How to run them: [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md#v
 - [devc-desktop-containers-column](archived/devc-desktop-containers-column.md): 2 deferred (2026-12-12)
 - [devc-desktop-host-actions](archived/devc-desktop-host-actions.md): 4 deferred (2026-12-12)
 - [devc-web-git-pull](archived/devc-web-git-pull.md): 7 deferred (2026-12-12)
-- [devc-web-granted-push](archived/devc-web-granted-push.md): 7 deferred (2026-12-12)
-- 82 older plans with 293 deferred: [DEFERRED.md](DEFERRED.md)
+- 83 older plans with 300 deferred: [DEFERRED.md](DEFERRED.md)
 
 ## Recently done
 
+- 2026-12-26 [devc-web-remote-sandboxes](archived/devc-web-remote-sandboxes.md) — devc web shows and drives devc-sbx sandboxes on another machine, over SSH
 - 2026-12-23 [devc-sbx-app-port](archived/devc-sbx-app-port.md) — `appPort` in a sandbox, through a forwarder container per sandbox
 - 2026-12-22 [devc-sbx-gcloud-artifacts](archived/devc-sbx-gcloud-artifacts.md) — read-only Maven packages from Google Artifact Registry through `services.gcloud`
 - 2026-12-22 [devc-sbx-jira-rest](archived/devc-sbx-jira-rest.md) — Jira's REST API in every `allow` group, not only acli's paths
@@ -180,5 +182,4 @@ How to run them: [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md#v
 - 2026-12-16 [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md) — the released proxy image is tagged by its source, so a release that leaves the proxy alone pulls nothing
 - 2026-12-16 [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md) — `up` replaces only the proxy of a running sandbox when its image is out of date
 - 2026-12-15 [devc-sbx-config-env](archived/devc-sbx-config-env.md) — `${localEnv:NAME}` in `services.github.repos` keys, from `.env` files
-- 2026-12-15 [devc-sbx-home-devcontainer](archived/devc-sbx-home-devcontainer.md) — a home's container settings in `.devcontainer/`, the home as the CLI's workspace folder, mounted read-only at `/sbx-home`
-- All 214 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 215 done plans: [archived/INDEX.md](archived/INDEX.md)

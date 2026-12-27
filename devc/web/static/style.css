@@ -1703,6 +1703,13 @@ body.resizing-zones {
   vertical-align: middle;
 }
 
+/* The other machine a sandbox is on, after its cube. */
+.env-host-name {
+  margin-left: 3px;
+  color: var(--muted);
+  font-weight: normal;
+}
+
 .pin-mark svg,
 .env-mark svg {
   display: block;

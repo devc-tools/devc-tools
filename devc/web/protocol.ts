@@ -541,6 +541,8 @@ export type ClientMessage =
   /** A repo's pull request, through its container's devc-bridge (see `pr_review.ts`). */
   | PrMessage & { id: string }
   | { type: 'retry'; container: string }
+  /** Tries the sandbox host `host` (`sandboxHosts`) again now. */
+  | { type: 'retry_sandbox_host'; host: string }
   | { type: 'client_ready'; generation: string }
   /**
    * Joins a view as its sidebar, its tiling area or its Containers section (`/sidebar`, `/main`,
@@ -1811,6 +1813,8 @@ function parseFields(m: Obj): ClientMessage {
       };
     case 'retry':
       return { type: 'retry', container: str(m, 'container') };
+    case 'retry_sandbox_host':
+      return { type: 'retry_sandbox_host', host: str(m, 'host') };
     case 'client_ready':
       return { type: 'client_ready', generation: str(m, 'generation') };
     case 'view_join': {
