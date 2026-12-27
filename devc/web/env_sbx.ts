@@ -79,6 +79,7 @@ import type {
 } from './environment.ts';
 import type { FileStamp, FileWatchOps } from './file_watch.ts';
 import { FilesError } from './files.ts';
+import { SANDBOX_HOME_PATH } from './git_changes.ts';
 import type { MountedRepo } from './git_repo.ts';
 import type { HostShell } from './env_host.ts';
 import { HOST_PR_GRANTS, hostBuiltins, hostPrKey } from './pr_host.ts';
@@ -753,6 +754,16 @@ export class SandboxEnvironment implements Environment {
       source: remoteFolder(host, m.source),
     }));
     return this.#mounts;
+  }
+
+  /** By its path map, once read (`envRepos` reads it). */
+  get homePath(): string | null {
+    return this.#mounts?.some((m) =>
+        m.type === 'bind' && m.source === this.localFolder &&
+        m.destination === SANDBOX_HOME_PATH
+      )
+      ? SANDBOX_HOME_PATH
+      : null;
   }
 
   /** None: its repos are found in it ({@link envRepos}). */

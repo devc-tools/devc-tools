@@ -126,6 +126,8 @@ export interface Environment {
   readonly id: string;
   readonly kind: EnvironmentKind;
   readonly localFolder: string;
+  /** A sandbox's own home, read-only in it: its path there; null when it is not mounted. */
+  readonly homePath?: string | null;
   /** The name of the other machine a sandbox is on (`sandboxHosts`); absent: this one. */
   readonly sandboxHost?: string;
   /** Where its terminals live. */

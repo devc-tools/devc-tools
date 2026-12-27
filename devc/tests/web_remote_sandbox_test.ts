@@ -2,6 +2,8 @@
 // `sbx_via.ts`): a fake `ssh` runs its last argument with `sh -c`, as sshd's login shell would, so
 // the quoting is really exercised; fake `docker` and `devc-sbx` are "on the host".
 
+import { readChanges } from '../web/git_changes.ts';
+import { readUncommittedFiles } from '../web/git_uncommitted.ts';
 import { parseClientMessage } from '../web/protocol.ts';
 import { assert, assertEquals, assertRejects } from 'jsr:@std/assert';
 import { join } from 'jsr:@std/path';
@@ -105,6 +107,7 @@ async function fakeHost() {
   await write('mounts.json', [
     { Type: 'volume', Name: 'v', Source: '/x', Destination: '/workspaces' },
     { Type: 'bind', Source: `${HOME}/mount`, Destination: '/host', RW: true },
+    { Type: 'bind', Source: HOME, Destination: '/sbx-home', RW: false },
   ]);
   const host = new SshHost(M16, join(dir, 'ssh'));
   return {
@@ -356,7 +359,9 @@ Deno.test('a remote source: listed over ssh, away and back with nothing removed'
     assertEquals((await t.added[0].mounts()).map((m) => m.source), [
       '/.devc-sbx/@m16/.devc-sbx/acme/workspace',
       `/.devc-sbx/@m16${HOME}/mount`,
+      folder,
     ]);
+    assertEquals(t.added[0].homePath, '/sbx-home');
 
     await h.down('ssh: connect to host m16 port 22: No route to host\n');
     await assertRejects(
@@ -544,4 +549,54 @@ Deno.test('parseClientMessage: retry_sandbox_host names a host', () => {
   assertEquals(parseClientMessage(JSON.stringify(msg)), { ok: true, msg });
   const bad = parseClientMessage('{"type":"retry_sandbox_host"}');
   assertEquals(bad.ok, false);
+});
+
+Deno.test('a sandbox home: the folders its sandbox covers are no deleted files', async () => {
+  const dir = await Deno.makeTempDir();
+  // As in the sandbox: git runs at the home's path there, here in `dir`.
+  const run = async (cmd: string[]) => {
+    const o = await new Deno.Command(cmd[0], { args: cmd.slice(1), cwd: dir })
+      .output();
+    const text = (b: Uint8Array) => new TextDecoder().decode(b);
+    return {
+      kind: 'exit' as const,
+      code: o.code,
+      stdout: text(o.stdout),
+      stderr: text(o.stderr),
+    };
+  };
+  const env = {
+    kind: 'sandbox' as const,
+    files: {} as Environment['files'],
+    // macOS has no `timeout`: git alone.
+    runLimited: ({ cmd }: { cmd: string[] }) =>
+      run(cmd.slice(cmd.indexOf('git'))),
+  };
+  try {
+    await Deno.mkdir(join(dir, '.devc-sbx'));
+    await Deno.writeTextFile(join(dir, '.devc-sbx/config.jsonc'), '{}\n');
+    await Deno.writeTextFile(join(dir, 'devc.jsonc'), '{}\n');
+    await run(['git', 'init', '-q']);
+    await run(['git', 'add', '.']);
+    const id = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
+    const c = await run(['git', ...id, 'commit', '-qm', 'one']);
+    assertEquals(c.code, 0, c.stderr);
+    await Deno.remove(join(dir, '.devc-sbx/config.jsonc'));
+    await Deno.writeTextFile(join(dir, 'devc.jsonc'), '{"a":1}\n');
+
+    const at = async (path: string) => {
+      const files = await readUncommittedFiles(env, path);
+      const changes = await readChanges(env, path);
+      assert(!('problem' in files) && !('problem' in changes));
+      return [files.unstaged.map((f) => f.path), changes.unstaged];
+    };
+    assertEquals(await at('/sbx-home'), [['devc.jsonc'], 1]);
+    // Any other repo's own deleted file is one.
+    assertEquals(await at('/workspaces/x'), [
+      ['.devc-sbx/config.jsonc', 'devc.jsonc'],
+      2,
+    ]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
 });

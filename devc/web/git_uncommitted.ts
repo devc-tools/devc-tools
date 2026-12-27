@@ -10,6 +10,7 @@
 // from the page is never passed to git: it is found in a fresh listing first.
 // See `.plans/devc-web-uncommitted-files.md` and `.plans/devc-web-stage-commit.md`.
 
+import { pathspecAt } from './git_changes.ts';
 import {
   type CommitFile,
   type CommitFileAt,
@@ -160,11 +161,12 @@ async function listChanges(
       '--raw',
       '--numstat',
       ...DIFF_FLAGS,
+      ...pathspecAt(cwd),
     ], listOpts),
     git(
       env,
       cwd,
-      ['ls-files', '--others', '--exclude-standard', '-z'],
+      ['ls-files', '--others', '--exclude-standard', '-z', ...pathspecAt(cwd)],
       listOpts,
     ),
     git(env, cwd, ['diff', '--name-only', '-z', '--diff-filter=U'], listOpts),
@@ -207,14 +209,14 @@ export async function listSplit(
   const base = await readBase(env, cwd);
   if (isGitProblem(base)) return base;
   const listOpts = { maxOutput: LIST_MAX_OUTPUT, tooLarge: TOO_MANY };
-  const raw = ['-z', '--raw', '--numstat', ...DIFF_FLAGS];
+  const raw = ['-z', '--raw', '--numstat', ...DIFF_FLAGS, ...pathspecAt(cwd)];
   const results = await Promise.all([
     git(env, cwd, ['diff', '--cached', base.tree, '-M', ...raw], listOpts),
     git(env, cwd, ['diff', ...raw], listOpts),
     git(
       env,
       cwd,
-      ['ls-files', '--others', '--exclude-standard', '-z'],
+      ['ls-files', '--others', '--exclude-standard', '-z', ...pathspecAt(cwd)],
       listOpts,
     ),
     git(env, cwd, ['diff', '--name-only', '-z', '--diff-filter=U'], listOpts),

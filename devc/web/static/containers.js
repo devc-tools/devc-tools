@@ -497,7 +497,7 @@ function containerRows(c, cards, inUse) {
       { class: 'label' },
       chevron(),
       displayName(c),
-      envKindMark(c.kind, c.host),
+      envKindMark(c.kind, c.host, displayName(c)),
       // Expanded, each repo card's own marks are right below.
       collapsed ? gitMark(gitRollup(projectRepos(c.localFolder))) : '',
     ),
@@ -724,9 +724,10 @@ function downButton(c) {
 
 /**
  * Where a project or environment runs, after its name: a laptop on this machine, else a cube (a
- * container's, or a devc-sbx sandbox's).
+ * container's, or a devc-sbx sandbox's), with the name of the machine a remote sandbox is on
+ * unless `label`, the name before it, ends with it already.
  */
-function envKindMark(kind, sandboxHost) {
+function envKindMark(kind, sandboxHost, label) {
   const host = kind === 'host';
   const sandbox = kind === 'sandbox';
   const mark = h('span', {
@@ -739,7 +740,7 @@ function envKindMark(kind, sandboxHost) {
       : 'Runs in a container',
   });
   mark.append(svgIcon(host ? 'machine' : 'project'));
-  if (!sandboxHost) return mark;
+  if (!sandboxHost || label.endsWith(` · ${sandboxHost}`)) return mark;
   // Another machine's: its name beside the mark.
   return h(
     'span',
@@ -926,7 +927,11 @@ function projectRow(p) {
       { class: 'label' },
       chevron(),
       containerLabel(p, projects.values()),
-      envKindMark(p.environment, p.host),
+      envKindMark(
+        p.environment,
+        p.host,
+        containerLabel(p, projects.values()),
+      ),
       gitMark(gitRollup(list(p.repos))),
     ),
     h(

@@ -232,7 +232,12 @@ import {
   recordPushed,
   refreshRemote,
 } from './git_status.ts';
-import { type ChangesReading, GitChangesWatch } from './git_changes.ts';
+import {
+  type ChangesReading,
+  GitChangesWatch,
+  SANDBOX_HOME_COVERED,
+  SANDBOX_HOME_PATH,
+} from './git_changes.ts';
 import {
   isVisible,
   revealed,
@@ -1324,11 +1329,27 @@ export async function startWeb(
     return null;
   };
   /**
-   * {@link sandboxRepo} for a repo's files: null for a local sandbox's home too, which is an
-   * ordinary host folder (its `mount/` is what the sandbox has).
+   * {@link sandboxRepo}, and a running sandbox's home at its path there: for reading only, as the
+   * home is read-only in its sandbox.
+   */
+  const sandboxRead = (folder: string): ReturnType<typeof sandboxRepo> => {
+    const at = sandboxRepo(folder);
+    if (at !== 'none') return at;
+    for (const { env } of sessions.values()) {
+      if (
+        env.kind === 'sandbox' && env.localFolder === folder && env.homePath
+      ) {
+        return { env, path: env.homePath };
+      }
+    }
+    return at;
+  };
+  /**
+   * {@link sandboxRead} for a repo's files: null for a local sandbox's home, which is an ordinary
+   * host folder (its `mount/` is what the sandbox has).
    */
   const sandboxFiles = (root: string) =>
-    sandboxHomes().has(root) ? null : sandboxRepo(root);
+    sandboxHomes().has(root) ? null : sandboxRead(root);
   // `reload` reads them again over the ones listed (a worktree made or removed), which stay
   // listed meanwhile.
   const loadRepos = async (
@@ -1400,7 +1421,7 @@ export async function startWeb(
   const fileWatch = new FileWatch<Client>({
     ops: sandboxFileOps(hostFileOps, (root) => {
       if (!onlyInSandbox(root)) return null;
-      const at = sandboxRepo(root);
+      const at = sandboxRead(root);
       return at === null || at === 'none' ? null : at;
     }),
     send: (c, msg) => c.send(JSON.stringify(msg)),
@@ -2051,21 +2072,9 @@ export async function startWeb(
         reject(c, { id: msg.id, code: 'bad_request', message: 'unknown repo' });
         return;
       }
-      // A sandbox repo's files are read in the sandbox (its workspace may have no host path); its
-      // home is an ordinary host folder.
+      // A sandbox repo's files are read in the sandbox (its workspace may have no host path); a
+      // local one's home is an ordinary host folder.
       const inSandbox = sandboxFiles(msg.root);
-      const home = parseRemoteFolder(msg.root);
-      if (
-        inSandbox === 'none' && home !== null && msg.root === msg.localFolder
-      ) {
-        fail(
-          c,
-          msg.id,
-          'not_mounted',
-          `the sandbox's home is on ${home.host}: only its repos show here`,
-        );
-        return;
-      }
       if (inSandbox !== null) {
         await sandboxListing(c, msg, inSandbox);
         return;
@@ -2160,6 +2169,10 @@ export async function startWeb(
       return;
     }
     const { env } = at;
+    // In a sandbox's home, folders shown empty that are not.
+    const covered = (rel: string) =>
+      at.path === SANDBOX_HOME_PATH &&
+      SANDBOX_HOME_COVERED.includes(rel.split('/')[0]);
     const rel = msg.type === 'find_files' ? '' : msg.path;
     const path = envPathUnder(at.path, rel);
     if (path === null) {
@@ -2173,8 +2186,9 @@ export async function startWeb(
     }
     try {
       if (msg.type === 'find_files') {
-        const result = await listEnvRepoFiles(env, at.path, MAX_FIND_FILES);
-        reply(c, { id: msg.id, ok: true, result });
+        const found = await listEnvRepoFiles(env, at.path, MAX_FIND_FILES);
+        const files = found.files.filter((f) => !covered(f));
+        reply(c, { id: msg.id, ok: true, result: { ...found, files } });
       } else if (msg.type === 'read_file') {
         const r = await env.files.read(path);
         reply(c, { id: msg.id, ok: true, result: { ...r, mtimeMs: 0 } });
@@ -2208,7 +2222,13 @@ export async function startWeb(
         reply(c, {
           id: msg.id,
           ok: true,
-          result: { ...listing, containerPath: path },
+          result: {
+            ...listing,
+            entries: listing.entries.filter((e) =>
+              rel !== '' || !covered(e.name)
+            ),
+            containerPath: path,
+          },
         });
       }
     } catch (e) {
@@ -2294,7 +2314,7 @@ export async function startWeb(
       return;
     }
     // A sandbox's repo: read by its own git, while it runs (`git_env.ts`).
-    const inSandbox = sandboxRepo(msg.folder);
+    const inSandbox = sandboxRead(msg.folder);
     if (inSandbox !== null) {
       const history = inSandbox === 'none'
         ? { problem: 'start the sandbox to see its commits' }
@@ -2337,7 +2357,7 @@ export async function startWeb(
       return;
     }
     // A sandbox's repo: read by its own git, while it runs (the host has no mirror of it).
-    const inSandbox = sandboxRepo(msg.root);
+    const inSandbox = sandboxRead(msg.root);
     const answer = inSandbox === 'none'
       ? { problem: 'start the sandbox to see its commits' }
       : inSandbox !== null

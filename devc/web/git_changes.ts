@@ -25,6 +25,18 @@ export interface GitChanges {
 }
 
 /** What a read of one repo gives: its changes, or why there are none. */
+/** Where every devc-sbx sandbox has its home, read-only (devc-sbx's `SANDBOX_HOME_TARGET`). */
+export const SANDBOX_HOME_PATH = '/sbx-home';
+/** The home's folders an empty one covers in its sandbox: git there takes their files as deleted. */
+export const SANDBOX_HOME_COVERED = ['.devc-sbx', 'mount'];
+
+/** The pathspec for git at `cwd`: in a sandbox's home, all but the covered folders; else none. */
+export function pathspecAt(cwd: string): string[] {
+  return cwd === SANDBOX_HOME_PATH
+    ? ['--', '.', ...SANDBOX_HOME_COVERED.map((d) => `:(exclude)${d}`)]
+    : [];
+}
+
 export type ChangesReading = GitChanges | { problem: string };
 
 // `core.checkStat=minimal` compares whole-second mtime, size and mode only. Through Docker
@@ -108,7 +120,10 @@ export async function readChanges(
   const container = env.kind === 'container' || env.kind === 'sandbox';
   try {
     const r = await env.runLimited({
-      cmd: container ? CHANGES_CONTAINER_ARGV : CHANGES_ARGV,
+      cmd: [
+        ...(container ? CHANGES_CONTAINER_ARGV : CHANGES_ARGV),
+        ...(container ? pathspecAt(path) : []),
+      ],
       cwd: path,
     }, {
       timeoutMs: container ? CHANGES_CONTAINER_TIMEOUT_MS : CHANGES_TIMEOUT_MS,

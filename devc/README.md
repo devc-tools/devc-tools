@@ -1402,7 +1402,10 @@ already accepted: run `ssh <host>` once). Name it in the
 - Not supported: plain devcontainers there, making a sandbox (run
   `devc-sbx init` and the first `devc-sbx up` there), installing or updating
   `devc-sbx` there, `appPort` ports (they open on that machine), language
-  servers, and the files of a sandbox's home outside its workspace.
+  servers, and changing a sandbox's home: it is read-only in the sandbox, so its
+  card shows its files, changes and commits, but staging and committing them is
+  done on that machine. Its `.devc-sbx/` and `mount/` are left out: the sandbox
+  can't see into them.
 
 #### The host status strip and usage limits
 
