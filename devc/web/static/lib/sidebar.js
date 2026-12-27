@@ -482,6 +482,11 @@ export function byName(a, b) {
     a.localFolder.localeCompare(b.localFolder);
 }
 
+/** `path` as shown: another machine's (`/.devc-sbx/@m16/home/me/x` here) as `m16:/home/me/x`. */
+export function shownPath(path) {
+  return path.replace(/^\/\.devc-sbx\/@([^/]+)(?=\/)/, '$1:');
+}
+
 /**
  * A container's name in the sidebar and tile headers, `all` being every container listed.
  * Containers sharing a name (two `feature1` worktrees, say) get their parent folder appended,
@@ -493,7 +498,7 @@ export function containerLabel(c, all) {
   if (twins.length < 2) return c.name;
   if (c.host) {
     const shared = twins.filter((o) => o.host === c.host).length > 1;
-    return `${c.name} · ${shared ? c.localFolder : c.host}`;
+    return `${c.name} · ${shared ? shownPath(c.localFolder) : c.host}`;
   }
   const parent = basename(dirname(c.localFolder));
   const parentShared =

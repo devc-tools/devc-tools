@@ -40,6 +40,7 @@ import {
   savedScope,
   savedZen,
   settleZones,
+  shownPath,
   SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_MIN_WIDTH,
   splitRepoName,
@@ -86,7 +87,19 @@ Deno.test('containerLabel tells a sandbox on another machine apart by the machin
   const twin = { ...there, localFolder: '/.devc-sbx/@m16/home/me/other/games' };
   assertEquals(
     containerLabel(there, [there, twin]),
-    'games · /.devc-sbx/@m16/home/me/sbx/games',
+    'games · m16:/home/me/sbx/games',
+  );
+});
+
+Deno.test("shownPath: another machine's folder by its name, any other as it is", () => {
+  assertEquals(shownPath('/.devc-sbx/@m16/home/me/x'), 'm16:/home/me/x');
+  assertEquals(
+    shownPath('/Users/me/.devc-sbx/@m/x'),
+    '/Users/me/.devc-sbx/@m/x',
+  );
+  assertEquals(
+    shownPath('/.devc-sbx/acme/workspace/x'),
+    '/.devc-sbx/acme/workspace/x',
   );
 });
 

@@ -25,16 +25,9 @@ export interface GitChanges {
 }
 
 /** What a read of one repo gives: its changes, or why there are none. */
-/** Where every devc-sbx sandbox has its home, read-only (devc-sbx's `SANDBOX_HOME_TARGET`). */
-export const SANDBOX_HOME_PATH = '/sbx-home';
-/** The home's folders an empty one covers in its sandbox: git there takes their files as deleted. */
-export const SANDBOX_HOME_COVERED = ['.devc-sbx', 'mount'];
-
-/** The pathspec for git at `cwd`: in a sandbox's home, all but the covered folders; else none. */
-export function pathspecAt(cwd: string): string[] {
-  return cwd === SANDBOX_HOME_PATH
-    ? ['--', '.', ...SANDBOX_HOME_COVERED.map((d) => `:(exclude)${d}`)]
-    : [];
+/** Pathspecs that keep `env`'s git out of what it must not look at (`sbx_home.ts`), as arguments. */
+export function pathspecOf(env: { exclude?: readonly string[] }): string[] {
+  return env.exclude?.length ? ['--', ':/', ...env.exclude] : [];
 }
 
 export type ChangesReading = GitChanges | { problem: string };
@@ -113,7 +106,10 @@ export function parseChanges(stdout: Uint8Array): GitChanges {
  * backstop. Never throws.
  */
 export async function readChanges(
-  env: Pick<Environment, 'runLimited'> & { kind?: Environment['kind'] },
+  env: Pick<Environment, 'runLimited'> & {
+    kind?: Environment['kind'];
+    exclude?: readonly string[];
+  },
   path: string,
 ): Promise<GitChanges | { problem: string }> {
   // A sandbox is a container too: its git runs under the same `timeout`.
@@ -122,7 +118,7 @@ export async function readChanges(
     const r = await env.runLimited({
       cmd: [
         ...(container ? CHANGES_CONTAINER_ARGV : CHANGES_ARGV),
-        ...(container ? pathspecAt(path) : []),
+        ...pathspecOf(env),
       ],
       cwd: path,
     }, {
@@ -154,6 +150,7 @@ export async function readChanges(
 export interface ChangesTarget {
   env: Pick<Environment, 'id' | 'mounts' | 'runLimited'> & {
     kind?: Environment['kind'];
+    exclude?: readonly string[];
   };
   folders: readonly string[];
 }

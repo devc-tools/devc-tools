@@ -79,7 +79,6 @@ import type {
 } from './environment.ts';
 import type { FileStamp, FileWatchOps } from './file_watch.ts';
 import { FilesError } from './files.ts';
-import { SANDBOX_HOME_PATH } from './git_changes.ts';
 import type { MountedRepo } from './git_repo.ts';
 import type { HostShell } from './env_host.ts';
 import { HOST_PR_GRANTS, hostBuiltins, hostPrKey } from './pr_host.ts';
@@ -756,16 +755,6 @@ export class SandboxEnvironment implements Environment {
     return this.#mounts;
   }
 
-  /** By its path map, once read (`envRepos` reads it). */
-  get homePath(): string | null {
-    return this.#mounts?.some((m) =>
-        m.type === 'bind' && m.source === this.localFolder &&
-        m.destination === SANDBOX_HOME_PATH
-      )
-      ? SANDBOX_HOME_PATH
-      : null;
-  }
-
   /** None: its repos are found in it ({@link envRepos}). */
   repoSources(): Promise<string[]> {
     return Promise.resolve([]);
@@ -1307,6 +1296,11 @@ export class SandboxSource implements EnvironmentSource {
   }
 
   /** Every sandbox's home, running or stopped: their projects are sandbox projects. */
+  /** Runs commands on the other machine; undefined for this one's. */
+  get ssh(): SshHost | undefined {
+    return this.opts.host;
+  }
+
   homes(): Set<string> {
     return new Set(this.#listed.map((s) => this.#folder(s.home)));
   }

@@ -10,7 +10,7 @@
 // from the page is never passed to git: it is found in a fresh listing first.
 // See `.plans/devc-web-uncommitted-files.md` and `.plans/devc-web-stage-commit.md`.
 
-import { pathspecAt } from './git_changes.ts';
+import { pathspecOf } from './git_changes.ts';
 import {
   type CommitFile,
   type CommitFileAt,
@@ -49,7 +49,10 @@ export interface UncommittedDiff {
 }
 
 /** What these reads use of an environment. */
-export type UncommittedEnv = Pick<Environment, 'runLimited' | 'files'>;
+export type UncommittedEnv = Pick<Environment, 'runLimited' | 'files'> & {
+  /** Pathspecs git is always given (`sbx_home.ts`). */
+  exclude?: readonly string[];
+};
 
 // `core.checkStat=minimal`: see `CHANGES_ARGV` in `git_changes.ts` (a file share's stat noise).
 const GIT = [
@@ -161,15 +164,21 @@ async function listChanges(
       '--raw',
       '--numstat',
       ...DIFF_FLAGS,
-      ...pathspecAt(cwd),
+      ...pathspecOf(env),
     ], listOpts),
     git(
       env,
       cwd,
-      ['ls-files', '--others', '--exclude-standard', '-z', ...pathspecAt(cwd)],
+      ['ls-files', '--others', '--exclude-standard', '-z', ...pathspecOf(env)],
       listOpts,
     ),
-    git(env, cwd, ['diff', '--name-only', '-z', '--diff-filter=U'], listOpts),
+    git(env, cwd, [
+      'diff',
+      '--name-only',
+      '-z',
+      '--diff-filter=U',
+      ...pathspecOf(env),
+    ], listOpts),
   ]);
   for (const r of [tracked, others, unmerged]) {
     if (r === 'too_large') return { problem: TOO_MANY };
@@ -209,17 +218,23 @@ export async function listSplit(
   const base = await readBase(env, cwd);
   if (isGitProblem(base)) return base;
   const listOpts = { maxOutput: LIST_MAX_OUTPUT, tooLarge: TOO_MANY };
-  const raw = ['-z', '--raw', '--numstat', ...DIFF_FLAGS, ...pathspecAt(cwd)];
+  const raw = ['-z', '--raw', '--numstat', ...DIFF_FLAGS, ...pathspecOf(env)];
   const results = await Promise.all([
     git(env, cwd, ['diff', '--cached', base.tree, '-M', ...raw], listOpts),
     git(env, cwd, ['diff', ...raw], listOpts),
     git(
       env,
       cwd,
-      ['ls-files', '--others', '--exclude-standard', '-z', ...pathspecAt(cwd)],
+      ['ls-files', '--others', '--exclude-standard', '-z', ...pathspecOf(env)],
       listOpts,
     ),
-    git(env, cwd, ['diff', '--name-only', '-z', '--diff-filter=U'], listOpts),
+    git(env, cwd, [
+      'diff',
+      '--name-only',
+      '-z',
+      '--diff-filter=U',
+      ...pathspecOf(env),
+    ], listOpts),
   ]);
   for (const r of results) {
     if (r === 'too_large') return { problem: TOO_MANY };

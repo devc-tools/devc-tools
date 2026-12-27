@@ -74,7 +74,9 @@ export async function stageFiles(
   cwd: string,
   paths: string[] | null,
 ): Promise<Record<never, never> | GitProblem> {
-  if (paths === null) return await run(env, cwd, ['add', '-A', '--', ':/']);
+  if (paths === null) {
+    return await run(env, cwd, ['add', '-A', '--', ':/', ...env.exclude ?? []]);
+  }
   const listed = await listSplit(env, cwd);
   if (isGitProblem(listed)) return listed;
   const files = pick(listed.unstaged, paths, 'unstaged');
@@ -96,7 +98,15 @@ export async function unstageFiles(
   cwd: string,
   paths: string[] | null,
 ): Promise<Record<never, never> | GitProblem> {
-  if (paths === null) return await run(env, cwd, ['reset', '-q', '--', ':/']);
+  if (paths === null) {
+    return await run(env, cwd, [
+      'reset',
+      '-q',
+      '--',
+      ':/',
+      ...env.exclude ?? [],
+    ]);
+  }
   const listed = await listSplit(env, cwd);
   if (isGitProblem(listed)) return listed;
   const files = pick(listed.staged, paths, 'staged');

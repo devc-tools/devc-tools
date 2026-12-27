@@ -4,7 +4,7 @@
 // folder's **New task here** (`cards.js`), wherever the card is drawn. It reaches the page only
 // through what `setTaskContext` was given.
 
-import { byName, containerLabel } from './lib/sidebar.js';
+import { byName, containerLabel, shownPath } from './lib/sidebar.js';
 import {
   parseTaskDefault,
   savedTaskAgent,
@@ -340,7 +340,11 @@ function fillTaskRepos(root) {
     ...repos.map((r) =>
       h(
         'option',
-        { value: r.folder, title: r.folder, selected: r.folder === root },
+        {
+          value: r.folder,
+          title: shownPath(r.folder),
+          selected: r.folder === root,
+        },
         r.name ?? basename(r.folder),
       )
     ),

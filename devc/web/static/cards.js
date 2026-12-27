@@ -39,6 +39,7 @@ import {
   savedCardTokens,
   savedInUseGroup,
   savedScope,
+  shownPath,
   splitRepoName,
 } from './lib/sidebar.js';
 import { AGENT_IDS } from './lib/agent_icons.js';
@@ -1473,8 +1474,8 @@ export function repoCard(
       ].filter((k) => k).join(' '),
       // Its path in the container, then where that is mounted from on the host.
       title: [
-        repo?.containerFolder ?? repo?.folder ?? localFolder,
-        repo?.containerFolder ? `Host: ${repo.folder}` : '',
+        shownPath(repo?.containerFolder ?? repo?.folder ?? localFolder),
+        repo?.containerFolder ? `Host: ${shownPath(repo.folder)}` : '',
         branch ? `Branch: ${branch}` : '',
         worktreesHidden ? LABELS.worktreesHidden(worktrees) : '',
       ].filter((t) => t).join('\n'),
@@ -1761,7 +1762,7 @@ function layoutFileTileRow(tile, active, depth) {
       style: `--depth: ${depth}`,
       'data-tile': tile.id,
       title: [
-        tile.file ? fileHostPath(tile.file) : '',
+        tile.file ? shownPath(fileHostPath(tile.file)) : '',
         active ? '' : 'Background tab',
       ].filter((s) => s).join('\n') || undefined,
       onclick: () => tileArea.reveal(tile.id),

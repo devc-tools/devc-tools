@@ -232,12 +232,7 @@ import {
   recordPushed,
   refreshRemote,
 } from './git_status.ts';
-import {
-  type ChangesReading,
-  GitChangesWatch,
-  SANDBOX_HOME_COVERED,
-  SANDBOX_HOME_PATH,
-} from './git_changes.ts';
+import { type ChangesReading, GitChangesWatch } from './git_changes.ts';
 import {
   isVisible,
   revealed,
@@ -248,7 +243,9 @@ import {
   readUncommittedDiff,
   readUncommittedFileAt,
   readUncommittedFiles,
+  type UncommittedEnv,
 } from './git_uncommitted.ts';
+import { localHome, remoteHome, type SandboxHome } from './sbx_home.ts';
 import {
   BUSY,
   claimRepo,
@@ -1328,26 +1325,37 @@ export async function startWeb(
     }
     return null;
   };
+  const homes = new Map<string, SandboxHome>();
   /**
-   * {@link sandboxRepo}, and a running sandbox's home at its path there: for reading only, as the
-   * home is read-only in its sandbox.
+   * A sandbox's home, running or stopped, as the host folder it is (`sbx_home.ts`): read and
+   * committed to on its own machine. Null for any other folder.
    */
-  const sandboxRead = (folder: string): ReturnType<typeof sandboxRepo> => {
-    const at = sandboxRepo(folder);
-    if (at !== 'none') return at;
-    for (const { env } of sessions.values()) {
-      if (
-        env.kind === 'sandbox' && env.localFolder === folder && env.homePath
-      ) {
-        return { env, path: env.homePath };
-      }
+  const homeOf = (folder: string): SandboxHome | null => {
+    const remote = parseRemoteFolder(folder);
+    const source = remote === null
+      ? sandboxSource
+      : remoteSources.find((s) => s.host === remote.host);
+    if (!source?.homes().has(folder)) return null;
+    let home = homes.get(folder);
+    if (home === undefined) {
+      home = remote === null
+        ? localHome(folder, hostShell)
+        : remoteHome(folder, remote.path, source.ssh!);
+      homes.set(folder, home);
     }
-    return at;
+    return home;
   };
-  /**
-   * {@link sandboxRead} for a repo's files: null for a local sandbox's home, which is an ordinary
-   * host folder (its `mount/` is what the sandbox has).
-   */
+  /** Where a sandbox project's folder is read: its home on the home's machine, a repo as {@link sandboxRepo}. */
+  const sandboxRead = (
+    folder: string,
+  ):
+    | { env: Pick<Environment, 'runLimited' | 'files'>; path: string }
+    | 'none'
+    | null => {
+    const home = homeOf(folder);
+    return home === null ? sandboxRepo(folder) : { env: home, path: home.path };
+  };
+  /** {@link sandboxRead} for a repo's files: null for a home on this machine, an ordinary folder. */
   const sandboxFiles = (root: string) =>
     sandboxHomes().has(root) ? null : sandboxRead(root);
   // `reload` reads them again over the ones listed (a worktree made or removed), which stay
@@ -1407,11 +1415,17 @@ export async function startWeb(
   // one may have changed (a file event, an agent idle or done, devc's own git action, a sweep),
   // and only while a page or devc-desktop is connected.
   const changesWatch: GitChangesWatch = new GitChangesWatch({
-    targets: () =>
-      [...sessions.values()].map((s) => ({
+    targets: () => [
+      ...[...sessions.values()].map((s) => ({
         env: s.env,
-        folders: (containerRepos.get(s.record.id) ?? []).map((r) => r.folder),
+        folders: (containerRepos.get(s.record.id) ?? [])
+          .map((r) => r.folder).filter((f) => homeOf(f) === null),
       })),
+      // A sandbox's home: on its own machine, whether the sandbox runs or not.
+      ...[sandboxSource, ...remoteSources].flatMap((s) => [
+        ...s?.homes() ?? [],
+      ]).map((folder) => ({ env: homeOf(folder)!, folders: [folder] })),
+    ],
     onChange: () => broadcastProjects(),
     clientsConnected: () => clients.size > 0,
     visible: (folder) => isVisible(visible, folder),
@@ -1432,6 +1446,14 @@ export async function startWeb(
     for (const [id, s] of sessions) {
       const readings = changesWatch.readings.get(id);
       if (readings) byFolder.set(s.record.localFolder, readings);
+    }
+    for (const home of homes.values()) {
+      const readings = changesWatch.readings.get(home.id);
+      if (!readings) continue;
+      byFolder.set(
+        home.localFolder,
+        new Map([...byFolder.get(home.localFolder) ?? [], ...readings]),
+      );
     }
     return byFolder;
   };
@@ -2117,13 +2139,7 @@ export async function startWeb(
       }
       try {
         const { path, ...listing } = await listProjectDir(msg.root, msg.path);
-        // Where the directory is in its running container, for new shells and copied paths.
-        const session = [...sessions.values()].find((s) =>
-          s.record.localFolder === msg.localFolder
-        );
-        const containerPath = session
-          ? hostToContainerPath(path, await mountsOf(session.record.id))
-          : null;
+        const containerPath = await pathInEnv(msg.localFolder, path);
         reply(c, {
           id: msg.id,
           ok: true,
@@ -2155,6 +2171,16 @@ export async function startWeb(
     }
   };
 
+  /** Host folder `path` in `localFolder`'s running environment, for new shells and copied paths. */
+  const pathInEnv = async (localFolder: string, path: string) => {
+    const session = [...sessions.values()].find((s) =>
+      s.record.localFolder === localFolder
+    );
+    return session
+      ? hostToContainerPath(path, await mountsOf(session.record.id))
+      : null;
+  };
+
   /** {@link handleListing}'s project messages for a sandbox repo: through its `EnvFiles`. */
   const sandboxListing = async (
     c: Client,
@@ -2162,17 +2188,15 @@ export async function startWeb(
       ClientMessage,
       { type: 'list_dir' | 'find_files' | 'read_file' | 'preview_file' }
     >,
-    at: { env: Environment; path: string } | 'none',
+    at:
+      | { env: Pick<Environment, 'runLimited' | 'files'>; path: string }
+      | 'none',
   ) => {
     if (at === 'none') {
       fail(c, msg.id, 'not_running', 'start the sandbox to see its files');
       return;
     }
     const { env } = at;
-    // In a sandbox's home, folders shown empty that are not.
-    const covered = (rel: string) =>
-      at.path === SANDBOX_HOME_PATH &&
-      SANDBOX_HOME_COVERED.includes(rel.split('/')[0]);
     const rel = msg.type === 'find_files' ? '' : msg.path;
     const path = envPathUnder(at.path, rel);
     if (path === null) {
@@ -2186,9 +2210,8 @@ export async function startWeb(
     }
     try {
       if (msg.type === 'find_files') {
-        const found = await listEnvRepoFiles(env, at.path, MAX_FIND_FILES);
-        const files = found.files.filter((f) => !covered(f));
-        reply(c, { id: msg.id, ok: true, result: { ...found, files } });
+        const result = await listEnvRepoFiles(env, at.path, MAX_FIND_FILES);
+        reply(c, { id: msg.id, ok: true, result });
       } else if (msg.type === 'read_file') {
         const r = await env.files.read(path);
         reply(c, { id: msg.id, ok: true, result: { ...r, mtimeMs: 0 } });
@@ -2219,16 +2242,16 @@ export async function startWeb(
         });
       } else {
         const listing = await env.files.list(path);
+        // A home is listed on its machine: in the sandbox it is somewhere else.
+        const home = homeOf(msg.root);
+        const containerPath = home === null ? path : await pathInEnv(
+          msg.localFolder,
+          envPathUnder(home.localFolder, rel)!,
+        );
         reply(c, {
           id: msg.id,
           ok: true,
-          result: {
-            ...listing,
-            entries: listing.entries.filter((e) =>
-              rel !== '' || !covered(e.name)
-            ),
-            containerPath: path,
-          },
+          result: { ...listing, ...(containerPath ? { containerPath } : {}) },
         });
       }
     } catch (e) {
@@ -2388,6 +2411,23 @@ export async function startWeb(
     reply(c, { id: msg.id, ok: true, result: answer });
   };
 
+  /** Where a repo's changes are read and committed: a sandbox's home on its machine, else {@link repoTarget}. */
+  const changesTarget = async (
+    msg: { localFolder: string; root: string },
+  ): Promise<
+    { id: string; env: UncommittedEnv; path: string } | GitProblem
+  > => {
+    const home = homeOf(msg.root);
+    if (home !== null) return { id: home.id, env: home, path: home.path };
+    const at = await repoTarget({
+      localFolder: msg.localFolder,
+      folder: msg.root,
+    });
+    return isGitProblem(at)
+      ? at
+      : { id: at.session.record.id, env: at.session.env, path: at.path };
+  };
+
   /**
    * A repo's uncommitted files, a file's diff against `HEAD`, and its working-tree text
    * (`git_uncommitted.ts`), read by git in the project's running environment, never on the host.
@@ -2405,10 +2445,7 @@ export async function startWeb(
       reject(c, { id: msg.id, code: 'bad_request', message: 'unknown repo' });
       return;
     }
-    const target = await repoTarget({
-      localFolder: msg.localFolder,
-      folder: msg.root,
-    });
+    const target = await changesTarget(msg);
     const answer = isGitProblem(target)
       ? {
         problem: target.problem === 'not running'
@@ -2416,16 +2453,16 @@ export async function startWeb(
           : target.problem,
       }
       : msg.type === 'uncommitted_files'
-      ? await readUncommittedFiles(target.session.env, target.path)
+      ? await readUncommittedFiles(target.env, target.path)
       : msg.type === 'uncommitted_diff'
       ? await readUncommittedDiff(
-        target.session.env,
+        target.env,
         target.path,
         msg.path,
         msg.stage,
       )
       : await readUncommittedFileAt(
-        target.session.env,
+        target.env,
         target.path,
         msg.path,
         msg.stage,
@@ -2433,6 +2470,11 @@ export async function startWeb(
     if (isGitProblem(answer)) {
       fail(c, msg.id, 'git_uncommitted_failed', new Error(answer.problem));
       return;
+    }
+    // No file events come from another machine: its count follows what the page just listed.
+    if (msg.type === 'uncommitted_files' && parseRemoteFolder(msg.root)) {
+      const home = homeOf(msg.root);
+      if (home !== null) void changesWatch.refreshEnvironment(home.id);
     }
     reply(c, { id: msg.id, ok: true, result: answer });
   };
@@ -2442,7 +2484,7 @@ export async function startWeb(
 
   /**
    * Stages, unstages or commits a repo's changes (`git_stage.ts`) by git in the project's running
-   * environment, never on the host. Allowed under `--live` and `--live-yolo`: it does only what
+   * environment, never on the host (a sandbox's home excepted: `sbx_home.ts`). Allowed under `--live` and `--live-yolo`: it does only what
    * the container's own agents can do there, and `--live` has no host projects. One at a time per
    * repo; then the repo's changes to commit (and, after a commit, ↑N) are read again.
    */
@@ -2460,10 +2502,17 @@ export async function startWeb(
     const code = msg.type === 'commit_staged'
       ? 'git_commit_failed'
       : 'git_stage_failed';
-    const target = await repoTarget({
-      localFolder: msg.localFolder,
-      folder: msg.root,
-    });
+    // Git there runs on the host, with the repo's hooks: not for a page from a checkout agents edit.
+    if (c.role === 'page' && opts.live && homeOf(msg.root) !== null) {
+      fail(
+        c,
+        msg.id,
+        code,
+        new Error("a sandbox's home is on the host: not with --live"),
+      );
+      return;
+    }
+    const target = await changesTarget(msg);
     if (isGitProblem(target)) {
       fail(
         c,
@@ -2482,7 +2531,7 @@ export async function startWeb(
       fail(c, msg.id, code, new Error(BUSY));
       return;
     }
-    const env = target.session.env;
+    const env = target.env;
     let answer;
     try {
       answer = msg.type === 'commit_staged'
@@ -2493,7 +2542,7 @@ export async function startWeb(
     } finally {
       release();
     }
-    void changesWatch.refreshFolder(target.session.record.id, msg.root);
+    void changesWatch.refreshFolder(target.id, msg.root);
     if (msg.type === 'commit_staged') void gitWatch.refresh(msg.root);
     if (isGitProblem(answer)) {
       fail(c, msg.id, code, new Error(answer.problem));

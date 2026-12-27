@@ -97,6 +97,7 @@ import {
   paneLabel,
   projectActions,
   savedZen,
+  shownPath,
   windowTitle,
 } from './lib/sidebar.js';
 import { resolvePath } from './lib/links.js';
@@ -720,7 +721,7 @@ function mountFileTile(tile) {
       ? LABELS.preview
       : '';
     tile.setTitle(fileViewTitle(tile, fileViews.get(tile.id)?.dirty), muted);
-    if (file) tile.setTooltip(fileHostPath(file));
+    if (file) tile.setTooltip(shownPath(fileHostPath(file)));
     if (file && !muted) tile.setActions(askButton(tile));
   });
   /** @type {FileView} */

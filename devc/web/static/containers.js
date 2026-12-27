@@ -16,6 +16,7 @@ import {
   paneTitle,
   projectActions,
   repoCardKey,
+  shownPath,
   statusCounts,
 } from './lib/sidebar.js';
 import {
@@ -487,7 +488,9 @@ function containerRows(c, cards, inUse) {
     {
       class: 'row container',
       style: '--depth: 0',
-      title: problem ? `${c.localFolder}\n${problem}` : c.localFolder,
+      title: problem
+        ? `${shownPath(c.localFolder)}\n${problem}`
+        : shownPath(c.localFolder),
       'aria-expanded': String(!collapsed),
       onclick: () => toggleContainer(c),
       oncontextmenu: (e) => openMenu(e, containerMenuItems(c.localFolder)),
@@ -917,7 +920,7 @@ function projectRow(p) {
       style: '--depth: 1',
       'data-project': p.localFolder,
       'aria-expanded': String(sidebarState.projectsOpen.has(p.localFolder)),
-      title: [p.localFolder, away ?? '', output.at(-1) ?? '']
+      title: [shownPath(p.localFolder), away ?? '', output.at(-1) ?? '']
         .filter((s) => s).join('\n'),
       onclick: () => toggleProject(p.localFolder),
       oncontextmenu: (e) => openMenu(e, containerMenuItems(p.localFolder)),
@@ -968,7 +971,7 @@ function showProjectOutput(localFolder, line) {
   for (const row of $root.querySelectorAll('[data-project]')) {
     const el = /** @type {HTMLElement} */ (row);
     if (el.dataset.project === localFolder) {
-      el.title = `${localFolder}\n${line}`;
+      el.title = `${shownPath(localFolder)}\n${line}`;
     }
   }
   followOutput(localFolder);

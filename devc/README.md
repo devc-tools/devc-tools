@@ -1354,6 +1354,13 @@ prints one `devc web:` line and shows none.
   git. A new worktree goes to `<repo>.worktrees/<name>` in the sandbox (made on
   the first one), offered when that is on the workspace mount. A volume workspace has no host path: its repos show
   under `/.devc-sbx/<name>/workspace`, a path that exists only in devc web.
+- The **home's own card** is the exception: it is the host folder, on the machine
+  it is on, so its Files, changes and commits are read there by that machine's
+  git, and staging and committing work there too, whether the sandbox runs or
+  not (not under `--live`: the repo's hooks run on the host). The sandbox has the
+  home read-only, with `.devc-sbx/` and `mount/` hidden, so it can't do either;
+  terminals opened from the card are still in the sandbox. Git there leaves out
+  `mount/`, which agents can write.
 - GitHub only through the sandbox's proxy: the pull request runs the same
   recipes (`gh api` calls) in the sandbox with its `gh`, the New worktree
   dialog's PRs and branches come from its `gh` and `git ls-remote`, and **Push**
@@ -1399,13 +1406,11 @@ already accepted: run `ssh <host>` once). Name it in the
   notice.
 - Commands share one connection, kept for a minute after the last one, through a
   socket in `~/.cache/devc/ssh`.
+- Folders there are shown as `m16:/home/me/…`.
 - Not supported: plain devcontainers there, making a sandbox (run
   `devc-sbx init` and the first `devc-sbx up` there), installing or updating
-  `devc-sbx` there, `appPort` ports (they open on that machine), language
-  servers, and changing a sandbox's home: it is read-only in the sandbox, so its
-  card shows its files, changes and commits, but staging and committing them is
-  done on that machine. Its `.devc-sbx/` and `mount/` are left out: the sandbox
-  can't see into them.
+  `devc-sbx` there, `appPort` ports (they open on that machine), and language
+  servers.
 
 #### The host status strip and usage limits
 
