@@ -28,6 +28,7 @@ import {
   sshArgv,
   sshFailure,
   SshHost,
+  sshTerminalArgv,
   withoutSshNoise,
 } from '../web/ssh_host.ts';
 import { machineAction } from '../hc_machines.ts';
@@ -185,6 +186,42 @@ Deno.test('sshArgv: words survive the remote shell as they are', async () => {
       new TextEncoder().encode('in'),
     );
     assertEquals(new TextDecoder().decode(fed.stdout), 'in');
+  } finally {
+    await h.done();
+  }
+});
+
+Deno.test('sshTerminalArgv: a login shell in the folder there; a failed ssh waits for Enter', async () => {
+  const h = await fakeHost();
+  try {
+    const dir = `${h.dir}/it's here`;
+    await Deno.mkdir(dir);
+    const shell = join(h.dir, 'bin', 'shell');
+    await Deno.writeTextFile(shell, '#!/bin/sh\necho "$1 $PWD"; exit 3\n');
+    await Deno.chmod(shell, 0o755);
+    const run = async (folder: string) => {
+      const [cmd, ...args] = sshTerminalArgv(M16, folder);
+      const child = new Deno.Command(cmd, {
+        args,
+        cwd: h.dir,
+        env: { PATH: `${h.dir}:${Deno.env.get('PATH')}`, SHELL: shell },
+        stdin: 'piped',
+        stdout: 'piped',
+        stderr: 'piped',
+      }).spawn();
+      const w = child.stdin.getWriter();
+      await w.write(new TextEncoder().encode('\n')).catch(() => {});
+      await w.close().catch(() => {});
+      const out = await child.output();
+      return [out.code, new TextDecoder().decode(out.stdout)];
+    };
+    assertEquals(await run(dir), [3, `-l ${dir}\n`]);
+    // A folder that is gone: where ssh lands.
+    assertEquals(await run(`${h.dir}/gone`), [3, `-l ${h.dir}\n`]);
+    await h.down('ssh: connect to host m16 port 22: No route to host\n');
+    const [code, said] = await run(dir);
+    assertEquals(code, 255);
+    assert(String(said).includes('Press Enter'));
   } finally {
     await h.done();
   }
@@ -546,4 +583,16 @@ Deno.test('parseClientMessage: retry_sandbox_host names a host', () => {
   assertEquals(parseClientMessage(JSON.stringify(msg)), { ok: true, msg });
   const bad = parseClientMessage('{"type":"retry_sandbox_host"}');
   assertEquals(bad.ok, false);
+});
+
+Deno.test('parseClientMessage: new_host_shell names a container, and nothing to run', () => {
+  const msg = { type: 'new_host_shell', id: '1', container: 'c' } as const;
+  assertEquals(
+    parseClientMessage(JSON.stringify({ ...msg, host: 'x', cwd: '/' })),
+    { ok: true, msg },
+  );
+  assertEquals(
+    parseClientMessage('{"type":"new_host_shell","id":"1"}').ok,
+    false,
+  );
 });

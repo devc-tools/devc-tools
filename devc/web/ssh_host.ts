@@ -87,6 +87,39 @@ function sshScriptArgv(host: SandboxHost, script: string): string[] {
   ];
 }
 
+/** Runs its arguments (ssh); its failure to connect, or a lost connection, stays readable. */
+const SSH_TERMINAL_SCRIPT =
+  '"$@"; code=$?; [ "$code" -eq 255 ] || exit "$code"; ' +
+  `printf '\\nssh exited 255. Press Enter to close. '; read -r _; exit 255`;
+
+/**
+ * The local argv of a terminal on `host`: the user's login shell there, in `dir` when it exists.
+ * Its own connection, not the shared one: it may ask for a passphrase, takes none of the
+ * connection's sessions, and nothing else ends with it.
+ */
+export function sshTerminalArgv(host: SandboxHost, dir: string): string[] {
+  // In `sh`: the login shell may be any.
+  const there = `cd ${shellQuote(dir)} 2>/dev/null; ` +
+    'exec "${SHELL:-/bin/sh}" -l';
+  return [
+    '/bin/sh',
+    '-c',
+    SSH_TERMINAL_SCRIPT,
+    'sh',
+    'ssh',
+    '-t',
+    '-o',
+    'ConnectTimeout=10',
+    '-o',
+    'ServerAliveInterval=15',
+    '-o',
+    'ServerAliveCountMax=3',
+    '--',
+    host.ssh,
+    `exec sh -c ${shellQuote(there)}`,
+  ];
+}
+
 /** What ssh prints when a shared connection is full or not up yet, before using its own. */
 const SHARING_NOISE =
   /^(mux_client_request_session: session request failed|ControlSocket .* already exists, disabling multiplexing)/;

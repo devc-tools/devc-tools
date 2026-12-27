@@ -320,9 +320,21 @@ function addSheet(card) {
       errorToast(`Could not start it: ${message(e)}`);
     }
   };
+  const { id: container, host, hostShell } = card.container;
+  const openOnHost = async () => {
+    try {
+      const r = await call({ type: 'new_host_shell', container });
+      go({ v: 'term', container, pane_id: r.pane_id });
+    } catch (e) {
+      errorToast(`Could not start it: ${message(e)}`);
+    }
+  };
   openSheet(
     h('p', { class: 'head' }, repoName(card.repo)),
     item(mark(null), LABELS.plainTerminal, () => void open(null)),
+    ...(host && hostShell
+      ? [item(mark(null), LABELS.openSshHostTerminal, () => void openOnHost())]
+      : []),
     ...AGENT_IDS.map((id) =>
       item(mark(id), LABELS.agents[id], () => void open(id))
     ),
@@ -738,6 +750,11 @@ function termScreen({ container, pane_id }) {
     const paths = [];
     const files = [...$file.files ?? []];
     $file.value = '';
+    const sshHost = findPane(container, target.pane_id)?.ssh_host;
+    if (sshHost) {
+      errorToast(`Can't attach images to a terminal on ${sshHost}`);
+      return;
+    }
     if (files.length > 0) toast('Adding…');
     for (const f of files) {
       if (f.size > MAX_IMAGE_BYTES) {

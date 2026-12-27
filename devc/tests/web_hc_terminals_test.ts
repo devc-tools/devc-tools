@@ -488,3 +488,72 @@ Deno.test('StreamManager: output as base64, closes reported, focus and input pas
   await assertRejects(() => streams.open(sub, env, 'm/t1', 80, 24), HcError);
   env.dispose();
 });
+
+Deno.test('a remote sandbox: shells on its host are its own, by the labels of a core terminal', async () => {
+  const onHost = (address: string, env = 'env1', host = 'm16') =>
+    term(address, { labels: { 'devc.env': env, 'devc.ssh_host': host } });
+  const setup = async (sshTerminals: boolean) => {
+    const { core, deps } = fakeCore();
+    core.terminals = [
+      term('devc-app-1/t1'),
+      // An agent can label its own terminals: still one in the sandbox.
+      onHost('devc-app-1/t2'),
+      onHost('t3'),
+      onHost('t4', 'env2'),
+      onHost('t5', 'env1', 'other'),
+      term('t6', { labels: { 'devc.env': 'env1' } }),
+    ];
+    const { log, hooks } = recorder();
+    const env = new EnvTerminals(
+      { ...fakeEnv('devc-app-1'), sandboxHost: 'm16' } as Environment,
+      new HcHub({ ...deps, sshTerminals }),
+      hooks,
+    );
+    await env.run();
+    return { core, env, log };
+  };
+
+  const { core, env, log } = await setup(true);
+  assertEquals(
+    env.snapshot?.panes.map((p) => [p.pane_id, p.ssh_host, p.cwd]),
+    [
+      ['devc-app-1/t1', undefined, '/w'],
+      ['devc-app-1/t2', undefined, '/w'],
+      ['t3', 'm16', ''],
+    ],
+  );
+  for (const id of ['t4', 't5', 't6']) assert(!env.has(id));
+
+  core.answer = (_method, params) =>
+    term('t7', { labels: params.labels as Record<string, string> });
+  assertEquals(await env.startOnHost(['ssh', 'm16'], '/home/me'), 't7');
+  assertEquals(core.calls.at(-1), {
+    method: 'terminal.run',
+    params: {
+      argv: ['ssh', 'm16'],
+      cwd: '/home/me',
+      labels: {
+        'devc.env': 'env1',
+        'devc.ssh_host': 'm16',
+        'devc.start_title': 'm16',
+      },
+      no_parent: true,
+    },
+  });
+  assert(env.has('t7'));
+  await tick();
+  log.length = 0;
+  core.emit({ type: 'removed', terminal: 't7', data: {} });
+  core.emit({ type: 'removed', terminal: 't4', data: {} });
+  assertEquals(log, [['closed', 't7', 'removed']]);
+  env.dispose();
+
+  // Under `--live` they are neither seen nor started.
+  const live = await setup(false);
+  assertEquals(live.env.snapshot?.panes.length, 2);
+  assert(!live.env.has('t3'));
+  const calls = live.core.calls.length;
+  await assertRejects(() => live.env.startOnHost(['ssh'], '/'), HcError);
+  assertEquals(live.core.calls.length, calls);
+  live.env.dispose();
+});

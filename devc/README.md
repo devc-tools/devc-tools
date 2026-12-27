@@ -528,7 +528,8 @@ environment, its repo, its title), so the Herdr app can group them.
   same one again meanwhile does nothing.
 - **Menus:** every right-click menu puts its items in the same groups, in the
   same order, a divider between them: **Preview**; every **Open …** (in this
-  page, then a terminal: **Open terminal here**, **Open Host Terminal…**, then
+  page, then a terminal: **Open terminal here**, **Open Host Terminal…** (for a
+  [remote sandbox](#sandboxes-on-another-machine), on its machine), then
   **Open in Code**, **Reveal in Finder**, **Open in browser**, **Open on
   GitHub**, **Open KEY in Jira**); what acts on the thing (**Save**,
   **Reload**, **Stage**, **Push**, **Start**/**Stop**, **Ask agent…**); a
@@ -1399,6 +1400,16 @@ already accepted: run `ssh <host>` once). Name it in the
 - Terminals are on machines `sbxr-<name>-<hash>`, which devc web adds to this
   machine's herdr-core itself. After removing a sandbox or a host for good,
   `hc machine rm` removes its.
+- **Open Host Terminal** gives you a terminal on the machine itself, in
+  the sandbox's home folder: in a sandbox's **+** menu, its row's and its repo
+  cards' menus, any of its terminals' menus, and the phone page's **+**. It is
+  your login shell there, over an `ssh` of its own, with all your access to that
+  machine: nothing of the sandbox's limits applies. It is listed with the
+  sandbox's terminals, outside any repo, and runs on in this machine's
+  herdr-core when its tile is closed; while the sandbox is stopped or
+  unreachable it isn't shown. Splitting it opens another one there. Its file
+  links don't open, and it takes no images. Not under `--live`, whose page
+  agents can write.
 - A machine that can't be reached (asleep, off the network) is **unreachable**,
   with the reason in the row's tooltip: its sandboxes stay listed, and what you
   ask of them fails with `cannot reach <host>: …`. devc web tries again after

@@ -145,6 +145,7 @@ import {
   hasAppActions,
   hostOpenItems,
   hostPathOf,
+  hostShellItems,
   jiraItems,
   keepOpen,
   killPane,
@@ -4291,7 +4292,8 @@ function folderTerminalButton(row, fr, path) {
 
 /**
  * The + menu: a shell or one of the agents, each in a new terminal at folder `path` (`open_tab`,
- * which starts Herdr first when the container has no session).
+ * which starts Herdr first when the container has no session); for a remote sandbox, a shell on
+ * its machine too.
  */
 export function newTerminalMenuItems(fr, path) {
   return [
@@ -4301,6 +4303,8 @@ export function newTerminalMenuItems(fr, path) {
       false,
       rowIcon({}),
     ],
+    ...hostShellItems(containerByFolder(fr.localFolder))
+      .map(([label, run]) => [label, run, false, rowIcon({})]),
     ...AGENT_IDS.map((id) => [
       LABELS.agents[id],
       () => openHerdrTab(fr, path, false, id),
@@ -4337,7 +4341,8 @@ export function dirMenuItems(fr, path) {
 
 /**
  * {@link dirMenuItems}' groups (see `menuOf`). With `hostTerminal` (a repo card's root),
- * **Open Host Terminal…** follows **Open terminal here** where devc-desktop can open one.
+ * **Open Host Terminal** (a remote sandbox's, on its machine) or **Open Host Terminal…** (where
+ * devc-desktop can open one) follows **Open terminal here**.
  *
  * @param {FileRoot} fr @param {string} path @param {{hostTerminal?: boolean}} [opts]
  */
@@ -4347,6 +4352,9 @@ export function dirMenuGroups(fr, path, opts = {}) {
       fr.container
         ? [LABELS.openHere, () => newShellIn(fr, path)]
         : [LABELS.openHere, () => openHerdrTab(fr, path, true)],
+      ...(opts.hostTerminal && !fr.container
+        ? hostShellItems(containerByFolder(fr.localFolder))
+        : []),
       // devc-desktop opens it, once the user confirms it there; never in a browser.
       ...(opts.hostTerminal && !fr.container && canAskTerminal(fr.root)
         ? [[

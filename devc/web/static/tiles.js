@@ -6712,6 +6712,12 @@ async function attachImages(view, target, images, source) {
     errorToast("The terminal isn't connected");
     return;
   }
+  const sshHost = findPane(t.container, t.pane_id)?.ssh_host;
+  if (sshHost) {
+    // The image would be written in the sandbox, where this shell can't read it.
+    errorToast(`Can't attach images to a terminal on ${sshHost}`);
+    return;
+  }
   keepTileOpen(view.tile);
   const chip = h(
     'div',
@@ -6863,6 +6869,10 @@ async function openLink(t, link) {
     return;
   }
   const pane = findPane(t.container, t.pane_id);
+  if (pane?.ssh_host) {
+    errorToast(`Can't open ${link.path}: it is on ${pane.ssh_host}`);
+    return;
+  }
   const path = resolvePath(pane?.foreground_cwd || pane?.cwd || '', link.path);
   if (!path) {
     errorToast(`Can't open ${link.path}: the terminal's folder is unknown`);

@@ -254,6 +254,38 @@ export function placePane(localFolder, result, placement = {}) {
   });
 }
 
+/**
+ * Opens a terminal on the machine remote sandbox `c` is on (`new_host_shell`), beside the
+ * sandbox rather than in it. @param {ContainerInfo} c @param {Placement} [placement]
+ */
+export function newHostShell(c, placement = {}) {
+  return createPane(
+    c,
+    { type: 'new_host_shell' },
+    placement,
+    LABELS.openSshHostTerminal,
+  );
+}
+
+/**
+ * **Open Host Terminal** for a remote sandbox's menus; none for anything else, or where
+ * the server gives no host shells (`--live`).
+ *
+ * @param {ContainerInfo | null | undefined} c @returns {MenuItem[]}
+ */
+export function hostShellItems(c) {
+  return c?.hostShell && c.host && c.state === 'connected'
+    ? [[LABELS.openSshHostTerminal, () => void newHostShell(c)]]
+    : [];
+}
+
+/** A new shell beside `pane`: on its machine when it is one on the sandbox's host. */
+function newShellNear(c, pane, placement) {
+  return pane?.ssh_host
+    ? newHostShell(c, placement)
+    : newShell(c, shellOptsNear(pane), placement);
+}
+
 /** `new_shell` options for a shell next to `pane`: its current folder. */
 function shellOptsNear(pane) {
   const cwd = pane?.foreground_cwd || pane?.cwd;
@@ -320,7 +352,8 @@ export function renamePaneItem(c, pane) {
 
 /**
  * A terminal's "Open" items outside this page, by the repo it is in (`folder`, a host folder, or
- * null outside every repo) and that repo's branch: **Open Host Terminal…** (devc-desktop only),
+ * null outside every repo) and that repo's branch: **Open Host Terminal** (a remote
+ * sandbox's, on its machine) or **Open Host Terminal…** (devc-desktop only),
  * **Open in Code**, then **Open `<KEY>` in Jira**.
  *
  * @param {ContainerInfo} c @param {string | null | undefined} folder
@@ -329,7 +362,7 @@ export function renamePaneItem(c, pane) {
  */
 export function paneOpenItems(c, folder, branch) {
   /** @type {MenuItem[]} */
-  const items = [];
+  const items = [...hostShellItems(c)];
   if (folder) {
     // devc-desktop opens it in the repo the pane is in, once the user confirms it there.
     if (canAskTerminal(folder)) {
@@ -395,20 +428,19 @@ function tileMenuGroups(tile) {
     close: [],
   };
   if (c && c.state === 'connected') {
-    const opts = shellOptsNear(pane);
     g.create.push(
       [
         LABELS.splitRight,
-        () => newShell(c, opts, { at: tile.id, where: 'right' }),
+        () => newShellNear(c, pane, { at: tile.id, where: 'right' }),
       ],
       [
         LABELS.splitBelow,
-        () => newShell(c, opts, { at: tile.id, where: 'below' }),
+        () => newShellNear(c, pane, { at: tile.id, where: 'below' }),
       ],
     );
     g.open.push([
       LABELS.newInStack,
-      () => newShell(c, opts, { at: tile.id, where: 'stack' }),
+      () => newShellNear(c, pane, { at: tile.id, where: 'stack' }),
     ]);
   }
   if (c && pane) {
@@ -545,10 +577,10 @@ function nodeMenuGroups(node, tiles) {
   /** @type {MenuItem[]} */
   const create = [];
   if (origin) {
-    const opts = shellOptsNear(origin.pane);
     (node.kind === 'stack' ? open : create).push([
       node.kind === 'stack' ? LABELS.newInStack : LABELS.newAtEnd,
-      () => newShell(origin.c, opts, { at: node.id, where: 'stack' }),
+      () =>
+        newShellNear(origin.c, origin.pane, { at: node.id, where: 'stack' }),
     ]);
   }
   create.push(newDraftItem());

@@ -60,6 +60,11 @@ export type DevcPane = {
   agent_status: string;
   state: 'live' | 'finished';
   exit_code: number | null;
+  /**
+   * The other machine (`sandboxHosts`) it is a shell on, beside the sandbox there rather than in
+   * it. Its folders are unknown (`cwd` and `foreground_cwd` are '').
+   */
+  ssh_host?: string;
 };
 
 /** An environment's live panes, as the `snapshot` message carries them (finished ones left out). */
@@ -84,6 +89,8 @@ export const STATUS_APPS: Readonly<Record<string, AgentId>> = {
 /** devc's labels on the terminals it starts. */
 export const LABEL_ENV = 'devc.env';
 export const LABEL_REPO = 'devc.repo';
+/** On a terminal that is a shell on a sandbox's host: the host's name ({@link sshHostOf}). */
+export const LABEL_SSH_HOST = 'devc.ssh_host';
 /** The title the user gave it (**Rename…**): shown over the terminal's own title. */
 export const LABEL_TITLE = 'devc.title';
 /**
@@ -114,13 +121,23 @@ export function paneAgent(t: HcTerminal): string {
   return '';
 }
 
+/**
+ * The host `t` is a shell on ({@link LABEL_SSH_HOST}), or null. Only for the core's own terminals:
+ * an agent can label those on its sandbox's machine.
+ */
+export function sshHostOf(t: HcTerminal): string | null {
+  return inPlace(t.address, null) ? t.labels?.[LABEL_SSH_HOST] || null : null;
+}
+
 /** `t` in devc's pane shape. */
 export function devcPane(t: HcTerminal): DevcPane {
   const title = typeof t.title === 'string' ? t.title : '';
+  const sshHost = sshHostOf(t);
   return {
     pane_id: t.address,
-    cwd: t.cwd ?? '',
-    foreground_cwd: t.foreground?.cwd || t.cwd || '',
+    // Of an ssh here, its folders are this machine's: they say nothing of the shell's there.
+    cwd: sshHost !== null ? '' : t.cwd ?? '',
+    foreground_cwd: sshHost !== null ? '' : t.foreground?.cwd || t.cwd || '',
     label: t.labels?.[LABEL_TITLE] ?? '',
     start_title: t.labels?.[LABEL_START_TITLE] ?? '',
     terminal_title: title,
@@ -129,6 +146,7 @@ export function devcPane(t: HcTerminal): DevcPane {
     agent_status: typeof t.status?.state === 'string' ? t.status.state : '',
     state: t.state === 'finished' ? 'finished' : 'live',
     exit_code: typeof t.exit_code === 'number' ? t.exit_code : null,
+    ...(sshHost !== null ? { ssh_host: sshHost } : {}),
   };
 }
 
@@ -195,6 +213,11 @@ export interface HcHubDeps {
   start(session: string): Promise<void>;
   /** The default core session: where containers' machines are. */
   defaultSession: string;
+  /**
+   * Whether pages may have shells on the sandboxes' hosts: not one agents can write (`--live`),
+   * which then neither starts nor sees them.
+   */
+  sshTerminals?: boolean;
   /** Whether this server adds and updates machines (D1: the leader). */
   leading(): boolean;
   /** C4 for machine `target` given the core's `machines`: an error message, or null. */
@@ -339,7 +362,7 @@ export class CoreLink {
     const after = applyHcEvent(this.terminals, ev);
     if (after === undefined) return;
     for (const m of this.members) {
-      if (inPlace(address, m.env.hc.machine)) {
+      if (m.owns(address, after ?? before)) {
         m.linkChanged(address, before, after);
       }
     }
@@ -732,9 +755,8 @@ export class EnvTerminals {
   /** The environment's records as a snapshot, told to the server. */
   #publish(): void {
     if (this.#disposed) return;
-    const machine = this.env.hc.machine;
     const records = [...this.#link.terminals.values()]
-      .filter((t) => t.state === 'live' && inPlace(t.address, machine))
+      .filter((t) => t.state === 'live' && this.owns(t.address, t))
       .sort((a, b) => (a.created_ms ?? 0) - (b.created_ms ?? 0));
     const old = this.#panes;
     this.#panes = new Map(records.map((t) => [t.address, devcPane(t)]));
@@ -752,10 +774,23 @@ export class EnvTerminals {
 
   // --- for the server ----------------------------------------------------------------------
 
+  /**
+   * Whether terminal `t` at `address` is this environment's: in its place, or a shell devc web
+   * started for it on its host ({@link startOnHost}), which is the core's own.
+   */
+  owns(address: string, t: HcTerminal | undefined): boolean {
+    if (inPlace(address, this.env.hc.machine)) return true;
+    return this.hub.deps.sshTerminals === true && t !== undefined &&
+      this.env.sandboxHost !== undefined &&
+      sshHostOf(t) === this.env.sandboxHost &&
+      t.labels?.[LABEL_ENV] === this.env.id;
+  }
+
   /** Whether `paneId` is one of this environment's terminals. */
   has(paneId: unknown): paneId is string {
-    return typeof paneId === 'string' && inPlace(paneId, this.env.hc.machine) &&
-      this.#link.terminals.has(paneId);
+    if (typeof paneId !== 'string') return false;
+    const t = this.#link.terminals.get(paneId);
+    return t !== undefined && this.owns(paneId, t);
   }
 
   /** The record of one of this environment's terminals. */
@@ -818,6 +853,32 @@ export class EnvTerminals {
     if (this.env.hc.machine !== null) params.on = this.env.hc.machine;
     if (opts.line !== undefined) params.line = opts.line;
     if (opts.size !== undefined) params.size = opts.size;
+    return await this.#run(params);
+  }
+
+  /**
+   * A new terminal of the core's own running `argv` (`sshTerminalArgv`), a shell on the other
+   * machine this sandbox is on, listed with the sandbox's; its address. `cwd` is a folder here.
+   */
+  async startOnHost(argv: string[], cwd: string): Promise<string> {
+    const host = this.env.sandboxHost;
+    if (this.hub.deps.sshTerminals !== true || host === undefined) {
+      throw new HcError('refused', 'no terminals on its host here');
+    }
+    return await this.#run({
+      argv,
+      cwd,
+      labels: {
+        [LABEL_ENV]: this.env.id,
+        [LABEL_SSH_HOST]: host,
+        [LABEL_START_TITLE]: host,
+      },
+      no_parent: true,
+    });
+  }
+
+  /** `terminal.run`; the new terminal's address. */
+  async #run(params: Record<string, unknown>): Promise<string> {
     const rec = await this.#conn().call<HcTerminal>('terminal.run', params);
     if (typeof rec?.address !== 'string') {
       throw new HcError('bad_reply', 'terminal.run returned no address');

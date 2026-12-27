@@ -77,7 +77,9 @@ const LIVE_PAUSE_KEY = 'devc-web-live-paused-v1';
 
 /**
  * @typedef {{id: string, kind?: 'container' | 'host', localFolder: string, name: string,
- *   state: string, error?: string, home?: string, host?: string}} ContainerInfo
+ *   state: string, error?: string, home?: string, host?: string,
+ *   hostShell?: boolean}} ContainerInfo  `host`: the other machine a sandbox is on; `hostShell`:
+ *   whether a terminal can be opened there
  */
 
 /** @type {Map<string, ContainerInfo>} by container id */

@@ -62,7 +62,7 @@ import {
   runMachineAction,
 } from '../hc_machines.ts';
 import { viaCommand } from '../hc_via.ts';
-import { HostUnreachable, SshHost } from './ssh_host.ts';
+import { HostUnreachable, SshHost, sshTerminalArgv } from './ssh_host.ts';
 import { currentRuntime } from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
 import {
   ASKED,
@@ -1045,7 +1045,10 @@ export async function startWeb(
       .map((s) => ({
         id: s.record.id,
         kind: s.env.kind,
-        ...(s.env.sandboxHost !== undefined ? { host: s.env.sandboxHost } : {}),
+        ...(s.env.sandboxHost !== undefined
+          // `hostShell`: the page may open a terminal on that machine (`new_host_shell`).
+          ? { host: s.env.sandboxHost, hostShell: projectStarts }
+          : {}),
         localFolder: s.record.localFolder,
         name: basename(s.record.localFolder) || s.record.id.slice(0, 12),
         state: s.state,
@@ -1694,10 +1697,8 @@ export async function startWeb(
     if (!session || msg === null) return;
     const misses = probeMisses.get(id) ?? new Map<string, number>();
     const wanted = unmappedClaudePanes(
-      snapshotPanes(session.snapshot) as {
-        pane_id?: unknown;
-        agent?: unknown;
-      }[],
+      // An agent on the sandbox's host isn't among the sandbox's processes.
+      snapshotPanes(session.snapshot).filter((p) => p.ssh_host === undefined),
       msg.sessions,
       misses,
       Date.now(),
@@ -1984,6 +1985,8 @@ export async function startWeb(
       }
     },
     defaultSession,
+    // A page agents can write (`--live`) never gets a host shell, on any machine.
+    sshTerminals: projectStarts,
     leading: () => leader.leading(),
     ensureMachine: async (target, machines, trigger) => {
       const probe = await hostShell.current();
@@ -5574,6 +5577,33 @@ export async function startWeb(
           fail(c, msg.id, hcErrorCode(e), e);
         }
         return;
+      case 'new_host_shell': {
+        const host = remoteSources.find((s) =>
+          s.host === session.env.sandboxHost
+        )?.sshHost;
+        const home = parseRemoteFolder(session.record.localFolder);
+        if (!projectStarts || !host || home === null) {
+          fail(
+            c,
+            msg.id,
+            'forbidden',
+            projectStarts
+              ? 'it is not on another machine'
+              : 'no host terminals under --live',
+          );
+          return;
+        }
+        try {
+          const pane_id = await session.startOnHost(
+            sshTerminalArgv(host.config, home.path),
+            Deno.env.get('HOME') ?? '/',
+          );
+          reply(c, { id: msg.id, ok: true, result: { pane_id } });
+        } catch (e) {
+          fail(c, msg.id, hcErrorCode(e), e);
+        }
+        return;
+      }
       case 'request':
         try {
           const result = await paneRequest(session, msg.method, msg.params);

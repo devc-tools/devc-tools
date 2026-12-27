@@ -188,6 +188,8 @@ export const LABELS = {
   requestPush: 'Push…',
   /** A repo card's menu: devc-desktop opens a host terminal there, once the user confirms it. */
   openHostTerminal: 'Open Host Terminal…',
+  /** The same for a remote sandbox: on the machine it is on, over ssh, with nothing to confirm. */
+  openSshHostTerminal: 'Open Host Terminal',
   /** A host tile's tab while devc web knows nothing of its shell (a browser, `--live`). */
   hostTile: 'host',
   /** The muted end of a host tile's tab, where a terminal tile's names its container. */

@@ -71,6 +71,8 @@ export type ClientMessage =
     container: string;
     cwd?: string;
   }
+  /** A shell on the other machine (`sandboxHosts`) remote sandbox `container` is on, over ssh. */
+  | { type: 'new_host_shell'; id: string; container: string }
   /** The page's focused terminal pane, or none: devc-desktop's host terminal `cd`s to its folder. */
   | { type: 'active_pane'; container: string; pane_id: string }
   | { type: 'active_pane' }
@@ -1149,6 +1151,12 @@ function parseFields(m: Obj): ClientMessage {
         id: str(m, 'id'),
         container: str(m, 'container'),
         ...(m.cwd !== undefined ? { cwd: str(m, 'cwd') } : {}),
+      };
+    case 'new_host_shell':
+      return {
+        type: 'new_host_shell',
+        id: str(m, 'id'),
+        container: str(m, 'container'),
       };
     case 'active_pane': {
       if (m.container === undefined && m.pane_id === undefined) {
