@@ -32,6 +32,17 @@ Then on that machine, source the copy's aliases for `sbx2` and `devc2`:
 source ~/sbx/<home>/mount/devc-tools-dev/scripts/bash_aliases.sh
 ```
 
+To keep `devc web` running there from the copy, make the service in
+[The phone page](devc/README.md#the-phone-page), in a shell that has sourced the
+aliases, with this `ExecStart` line in place of its own:
+
+```sh
+ExecStart=$(command -v deno) run $_DEVC_TOOLS_PERMS $DEVC_MAIN web --no-open
+```
+
+After each sync, restart it to run the new copy:
+`systemctl --user restart devc-web`.
+
 For devc web driving that machine over ssh, set its `sandboxHosts` entry's
 `devcSbx` to the full path of the copy's `scripts/sbx2`, and restart `devc web`.
 

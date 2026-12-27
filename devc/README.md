@@ -1436,6 +1436,35 @@ over HTTPS. With [Tailscale](https://tailscale.com) on both, on the machine:
 3. `devc web --no-open`, and open the `devc web: phone …` link it prints on the
    phone. Add it to the home screen to keep it.
 
+`devc web` has to keep running for the page to connect; the agents and terminals
+of containers and sandboxes go on without it. On Linux with systemd, a user
+service keeps it up:
+
+```sh
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/devc-web.service <<EOF
+[Unit]
+Description=devc web
+
+[Service]
+ExecStart=$(command -v devc) web --no-open
+Environment=PATH=$PATH
+Restart=on-failure
+KillMode=process
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now devc-web
+sudo loginctl enable-linger $USER   # from boot, and while logged out
+```
+
+`KillMode=process` leaves the terminals of projects on this machine running when
+the service restarts. `journalctl --user -u devc-web` shows its output, the
+phone link included. Restart it (`systemctl --user restart devc-web`) after
+updating devc or changing `webHost`.
+
 Unlike the page's own token, new every run, the one in that link lasts: it is in
 `~/.config/devc/web-remote-token`, which only you can read. It gives whoever has
 it a shell, as the page does. Delete the file and restart `devc web` for a new
