@@ -17,6 +17,27 @@ To run the tools from source, source
 defines `devc2` and `devc-bridge2`, which run straight from the source tree
 alongside any installed `devc` / `devc-bridge`.
 
+### Running a sandbox's changes on its machine
+
+To try unreleased changes made inside a devc-sbx sandbox on the machine that runs
+it, copy the checkout into `mount/` (needs Deno 2.9+ on that machine):
+
+```sh
+scripts/sync-to-host.sh    # in the sandbox; writes /host/devc-tools-dev
+```
+
+Then on that machine, source the copy's aliases for `sbx2` and `devc2`:
+
+```sh
+source ~/sbx/<home>/mount/devc-tools-dev/scripts/bash_aliases.sh
+```
+
+For devc web driving that machine over ssh, set its `sandboxHosts` entry's
+`devcSbx` to the full path of the copy's `scripts/sbx2`, and restart `devc web`.
+
+The sandbox can write `mount/`, so running from it lets anything in the sandbox
+run code on that machine as you. Sync and run only what you trust.
+
 ## Where things live
 
 | Path                 | What it is                                                                                  |

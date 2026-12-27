@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# `sbx2` as a program, for callers that see no shell functions: devc web's
+# `sandboxHosts[].devcSbx`, which runs it over ssh. See bash_aliases.sh.
+
+# A command over ssh runs without the login shell's PATH; Deno's installer puts it here.
+PATH="$PATH:$HOME/.deno/bin:$HOME/.local/bin"
+# shellcheck source=bash_aliases.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/bash_aliases.sh"
+sbx2 "$@"
