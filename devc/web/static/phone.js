@@ -86,6 +86,7 @@ const PATHS = {
   send: 'M12 19V5M6 11l6-6 6 6',
   tick: 'M5 12.5l4.5 4.5L19 7.5',
   part: 'M6 12h12',
+  refresh: 'M20 12a8 8 0 1 1-2.3-5.7L20 8.5M20 4v4.5h-4.5',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01',
   past: 'M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.5',
   terminal: 'M5 7l5 5-5 5M12 17h7',
@@ -451,10 +452,39 @@ function paneRow(card, pane) {
 /** Where Home was scrolled to, for coming back to it. */
 let homeScroll = 0;
 
+/** A `refresh_containers` is on its way. */
+let refreshing = false;
+
+/**
+ * Looks for containers, projects and their repos again (a repo just cloned, say). Without a
+ * connection, tries that again now.
+ */
+async function refresh() {
+  if (!online) {
+    reconnect();
+    return;
+  }
+  if (refreshing) return;
+  refreshing = true;
+  screen.update();
+  try {
+    await call({ type: 'refresh_containers' });
+  } catch (e) {
+    errorToast(`Could not refresh: ${message(e)}`);
+  } finally {
+    refreshing = false;
+    screen.update();
+  }
+}
+
 function homeScreen() {
   const $offline = h('span', { class: 'offline', role: 'status' });
   const $list = h('div', { class: 'scroll' });
-  $view.append(h('header', {}, h('h1', {}, 'Repos'), $offline), $list);
+  const $refresh = iconButton('refresh', 'Refresh', () => void refresh());
+  $view.append(
+    h('header', {}, h('h1', {}, 'Repos'), $offline, $refresh),
+    $list,
+  );
   /** @type {string[]} */
   let order = [];
   let touchedAt = 0;
@@ -494,6 +524,8 @@ function homeScreen() {
 
   function update() {
     missed = down;
+    $refresh.classList.toggle('busy', refreshing);
+    $refresh.setAttribute('aria-busy', String(refreshing));
     $offline.textContent = online || drawn === '' ? '' : 'Reconnecting…';
     if (down) return;
     if (!online || !told()) {
@@ -1524,6 +1556,8 @@ onConnectionChange((state) => {
   noToken = state === 'no-token';
   if (state === 'open') failures = 0;
   if (state === 'closed') {
+    // Its answer is never coming.
+    refreshing = false;
     if (!online) failures++;
     for (const done of gitCalls.values()) {
       done({ ok: false, problem: 'the connection dropped; check the repo' });

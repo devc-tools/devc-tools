@@ -196,6 +196,20 @@ h2 {
   overflow-wrap: anywhere;
 }
 
+header:not(.sub) > .icon {
+  color: var(--accent);
+}
+
+.busy svg {
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 /* Repo cards. */
 
 .card {
