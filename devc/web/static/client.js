@@ -34,12 +34,14 @@ const LIGHT_QUERY = matchMedia('(prefers-color-scheme: light)');
  * Theme) in the mode `prefers-color-scheme` says. The mode goes on `<html data-mode>`; a theme's
  * tokens on `<html>`'s style, after which a `devc-theme` event goes out for what draws with them
  * itself (terminals, the viewer). No `theme` in the hash leaves `style.css`'s own (Slate, light
- * by its media query). Hash and media query are the only inputs: nothing is stored.
+ * by its media query). A mode chosen on the page itself (`<html data-chosen-mode>`, the phone page
+ * only) comes before the media query's.
  */
-function applyTheme() {
+export function applyTheme() {
   const theme = themeFromHash(location.hash);
-  const mode = LIGHT_QUERY.matches ? 'light' : 'dark';
   const root = document.documentElement;
+  const mode = root.dataset.chosenMode ??
+    (LIGHT_QUERY.matches ? 'light' : 'dark');
   const name = theme?.name ?? '';
   if (root.dataset.mode === mode && (root.dataset.theme ?? '') === name) {
     return;

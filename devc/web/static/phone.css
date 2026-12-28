@@ -26,6 +26,15 @@
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+/* The mode chosen with the sun/moon button (`phone-mode.js`). */
+:root[data-chosen-mode='light'] {
+  color-scheme: light;
+}
+
+:root[data-chosen-mode='dark'] {
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
   min-width: 0;

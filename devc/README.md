@@ -1433,7 +1433,9 @@ terminals, the ones that need you first; starting or resuming an agent in any
 repo; a terminal with a message box, photos and the keys a phone lacks; and
 commit, push and pull. It shows what runs on the machine `devc web` runs on,
 and that machine's `sandboxHosts`. The refresh button at the top looks for
-containers and repos again (after cloning one in a terminal).
+containers and repos again (after cloning one in a terminal). The page is light
+or dark as the phone is; the sun or moon button beside it switches, and the
+choice is kept on that phone until you switch back.
 
 A card with the machine's name has its host terminals: those of its default
 herdr-core session, the ones its Herdr app shows. Its **+** opens a new one there,

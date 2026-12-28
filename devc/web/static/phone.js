@@ -8,6 +8,7 @@
 
 import './phone-token.js';
 import {
+  applyTheme,
   call,
   connect,
   containers,
@@ -87,6 +88,9 @@ const PATHS = {
   tick: 'M5 12.5l4.5 4.5L19 7.5',
   part: 'M6 12h12',
   refresh: 'M20 12a8 8 0 1 1-2.3-5.7L20 8.5M20 4v4.5h-4.5',
+  sun:
+    'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4',
+  moon: 'M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01',
   past: 'M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.5',
   terminal: 'M5 7l5 5-5 5M12 17h7',
@@ -477,12 +481,54 @@ async function refresh() {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Light and dark
+// ---------------------------------------------------------------------------------------------
+
+const $root = document.documentElement;
+/** Also read by `phone-mode.js`. */
+const MODE_KEY = 'devc-web-phone-mode';
+const OS_LIGHT = matchMedia('(prefers-color-scheme: light)');
+
+/** The browser's bars: `phone.html`'s color for the chosen mode, or for the phone's own. */
+function colorBars() {
+  const chosen = $root.dataset.chosenMode;
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  ['light', 'dark'].forEach((mode, i) => {
+    metas[i].setAttribute(
+      'media',
+      !chosen
+        ? `(prefers-color-scheme: ${mode})`
+        : chosen === mode
+        ? 'all'
+        : 'not all',
+    );
+  });
+}
+colorBars();
+
+/** Switches light and dark. Back at the phone's own setting, the page follows it again. */
+function switchMode() {
+  const mode = $root.dataset.mode === 'light' ? 'dark' : 'light';
+  const own = mode === (OS_LIGHT.matches ? 'light' : 'dark');
+  if (own) delete $root.dataset.chosenMode;
+  else $root.dataset.chosenMode = mode;
+  try {
+    if (own) localStorage.removeItem(MODE_KEY);
+    else localStorage.setItem(MODE_KEY, mode);
+  } catch { /* storage unavailable: until the page is reloaded */ }
+  colorBars();
+  applyTheme();
+}
+
 function homeScreen() {
   const $offline = h('span', { class: 'offline', role: 'status' });
   const $list = h('div', { class: 'scroll' });
   const $refresh = iconButton('refresh', 'Refresh', () => void refresh());
+  const $mode = iconButton('moon', '', switchMode);
+  let mode = '';
   $view.append(
-    h('header', {}, h('h1', {}, 'Repos'), $offline, $refresh),
+    h('header', {}, h('h1', {}, 'Repos'), $offline, $mode, $refresh),
     $list,
   );
   /** @type {string[]} */
@@ -524,6 +570,12 @@ function homeScreen() {
 
   function update() {
     missed = down;
+    if (mode !== $root.dataset.mode) {
+      mode = $root.dataset.mode ?? 'dark';
+      const other = mode === 'light' ? 'dark' : 'light';
+      $mode.replaceChildren(icon(other === 'light' ? 'sun' : 'moon'));
+      $mode.setAttribute('aria-label', `Switch to ${other} mode`);
+    }
     $refresh.classList.toggle('busy', refreshing);
     $refresh.setAttribute('aria-busy', String(refreshing));
     $offline.textContent = online || drawn === '' ? '' : 'Reconnecting…';
@@ -1551,6 +1603,9 @@ onServerMessage((msg) => {
   screen.message?.(msg);
   if (msg.type !== 'output') queueUpdate();
 });
+
+// The phone's own mode can change too.
+addEventListener('devc-theme', () => screen.update());
 
 onConnectionChange((state) => {
   noToken = state === 'no-token';
