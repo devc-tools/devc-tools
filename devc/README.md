@@ -519,8 +519,10 @@ environment, its repo, its title), so the Herdr app can group them.
   and **Remove project** (it leaves the list; offered once it has no container
   and isn't running, and nothing is kept about it); hovering a running container's row shows a
   trash button for **Remove container** left of its stop button, the **+** on the Containers
-  heading adds a folder, and its refresh button lists the containers and
-  projects again (for a change devc web missed). A tile whose project is down offers **Start
+  heading adds a folder, and its refresh button lists the containers,
+  projects and running containers' repos again (after cloning a repo in a sandbox, or for a
+  change devc web missed). A devcontainer's repos are its project folder and those mounted
+  into it: one cloned elsewhere in it is not listed. A tile whose project is down offers **Start
   container**. While a Stop or Remove container is on its way, the row says
   `stopping…`, `removing…` or `starting…` with a spinner and its buttons wait; the refresh button
   spins until the lists are read again. An action from a menu (a new terminal, **Open in

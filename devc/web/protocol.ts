@@ -290,7 +290,7 @@ export type ClientMessage =
     localFolder: string;
   }
   | { type: 'list_host_dir'; id: string; path: string }
-  /** Lists the devcontainers (`docker ps`) and reads devc's projects list again. */
+  /** Lists the devcontainers (`docker ps`), devc's projects list and the running ones' repos again. */
   | { type: 'refresh_containers'; id: string }
   | {
     type: 'read_file';

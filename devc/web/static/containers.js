@@ -411,7 +411,10 @@ function toggleInactive() {
 /** A `refresh_containers` is in flight: Refresh shows a spinner and does nothing meanwhile. */
 let refreshing = false;
 
-/** Lists the devcontainers and projects again, for what the server's `docker events` missed. */
+/**
+ * Lists the devcontainers, projects and their repos again: a repo just cloned, or what the
+ * server's `docker events` missed.
+ */
 async function refreshContainers() {
   if (refreshing) return;
   refreshing = true;

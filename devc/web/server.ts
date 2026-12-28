@@ -1876,6 +1876,25 @@ export async function startWeb(
     );
   };
 
+  /**
+   * Looks for every running environment's repos again (one was cloned, say). Throws the first
+   * failure once all have finished; another machine's is only logged, and not waited for.
+   */
+  const refreshRepos = async () => {
+    const looks = [...sessions.values()].map(({ env }) => {
+      reposLookedAt.set(env.id, Date.now());
+      const look = loadRepos(env, true);
+      if (env.sandboxHost === undefined) return look;
+      look.catch((e) =>
+        console.error(`devc web: ${env.localFolder}: ${errorText(e)}`)
+      );
+      return null;
+    });
+    for (const r of await Promise.allSettled(looks)) {
+      if (r.status === 'rejected') throw r.reason;
+    }
+  };
+
   const addContainer = (env: Environment) => {
     const id = env.id;
     const record = env;
@@ -5377,6 +5396,7 @@ export async function startWeb(
           ).map((s) => s.refresh()),
         );
         await reloadProjects();
+        await refreshRepos();
         reply(c, { id: msg.id, ok: true, result: {} });
       } catch (e) {
         fail(c, msg.id, 'refresh_failed', e);

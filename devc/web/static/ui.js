@@ -304,7 +304,7 @@ export const LABELS = {
     opencode: 'OpenCode',
   },
   refreshSessions: 'Refresh sessions',
-  refreshContainers: 'Refresh containers',
+  refreshContainers: 'Refresh containers and repos',
   resumeSession: 'Resume session',
   askAgent: 'Ask agent…',
   showPastSessions: (n) => `Show past sessions (${n})`,
