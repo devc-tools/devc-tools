@@ -18,9 +18,10 @@ accounts per project were ruled out.
 
 ## Checklist
 
-- [ ] `devc-sbx/capture/cloudflare/`: `capture.sh`, `Dockerfile`, `addon.py`, `summarize.py`
-      (contract below)
-- [ ] `capture.sh --help` and a dry run without a token (`--token-file` missing → exit 2 naming it)
+- [x] `devc-sbx/capture/cloudflare/`: `capture.sh`, `Dockerfile`, `run.py` (the driver inside the
+      container), `addon.py`, `summarize.py` (contract below). Tested with wrangler 4.177.0 and
+      mitmproxy 12 against a mock of the API; the image itself is first built on the host run
+- [x] `capture.sh --help` and a dry run without a token (`--token-file` missing → exit 2 naming it)
 - [ ] Run on the host with a real account (needs the user: a Cloudflare account and Docker)
 - [ ] Findings written below under "Step 0 findings", answering every question in "What the
       capture must answer"
@@ -54,6 +55,13 @@ capture.sh --account ACCOUNT_ID --token-file PATH [--zone NAME] [--wrangler VERS
 - **Output** (default `./cloudflare-capture-<time>/`): `summary.md` (shareable: no token, no
   account ID, no zone name), `requests.jsonl`, `transcript.txt` (wrangler's output; review before
   sharing), `mitmdump.log`.
+
+- **Connections that ignore the proxy settings** (a sandbox has no other way out, so they fail
+  there) are redirected to the proxy by iptables inside the container and listed as `DIRECT`. The
+  container gets `NET_ADMIN` for this.
+- **Exit code**: 0 when the run finished, even if some commands failed (they are in the summary);
+  1 when it could not start, broke off, or left something behind; 130 when interrupted (it still
+  cleans up).
 
 ## What the script drives
 

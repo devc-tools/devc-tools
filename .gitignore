@@ -25,3 +25,5 @@ gh-capture-*/
 jira-capture-*/
 # devc-sbx-gcloud capture pass output (devc-sbx/capture/gcloud/capture.sh): your log entries
 gcloud-capture-*/
+# devc-sbx-cloudflare capture pass output (devc-sbx/capture/cloudflare/capture.sh): account data
+cloudflare-capture-*/
