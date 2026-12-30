@@ -1,4 +1,4 @@
-// A devc-sbx sandbox's home folder, read and committed to **on the machine it is on**: this one, or
+// A devc-sbx sandbox's home folder, read, saved and committed to **on the machine it is on**: this one, or
 // a `sandboxHosts` one over ssh. The home is a host folder holding the sandbox's config; the sandbox
 // only has it read-only, with empty folders over `.devc-sbx/` and `mount/`, so its git would call
 // those files deleted and could commit nothing. Every other repo of a sandbox is read in it.
@@ -6,10 +6,11 @@
 // Host git is safe in the home because the sandbox can't write it: its `.git/config`, hooks and
 // `.gitattributes` are the user's own. `mount/` is the exception, writable by agents, so git here is
 // never given a path in it (`exclude`) and never looks into a submodule (`--ignore-submodules=all`:
-// `git status` in one runs that repo's own config).
+// `git status` in one runs that repo's own config). Nor is a file in `mount/` written from here: an
+// agent could swap in a link between the check and the write. Those are saved in the sandbox.
 
 import { createHash } from 'node:crypto';
-import { dirname } from 'jsr:@std/path';
+import { basename, dirname, join } from 'jsr:@std/path';
 import type { ContainerMount } from '@devc-tools/core/container.ts';
 import type {
   BridgeRun,
@@ -21,14 +22,17 @@ import type {
 } from './environment.ts';
 import { execFiles } from './container_files.ts';
 import { HostEnvironment, type HostShell } from './env_host.ts';
-import { FilesError } from './files.ts';
+import { FilesError, filesError } from './files.ts';
 import type { SshHost } from './ssh_host.ts';
 
 /** The home's folder agents can write. */
 const MOUNT = 'mount';
 
 /** What reading and committing to a home uses of an environment. */
-type HomeRunner = Pick<Environment, 'run' | 'runLimited' | 'files'>;
+type HomeRunner = Pick<Environment, 'run' | 'runLimited' | 'files'> & {
+  /** `path` with links followed, on the home's machine. Throws {@link FilesError}. */
+  realPath(path: string): Promise<string>;
+};
 
 /** `cmd`, when it is a git that looks at the working tree, never looking into a submodule. */
 export function homeGit(cmd: readonly string[]): string[] {
@@ -46,6 +50,7 @@ export class SandboxHome {
   readonly id: string;
   /** Pathspecs git here always gets: all but `mount/`. */
   readonly exclude = [`:(top,exclude)${MOUNT}`];
+  /** A save or a new file only where agents can't write: see {@link inMount}. */
   readonly files: EnvFiles;
   readonly sandboxHost?: string;
 
@@ -61,8 +66,40 @@ export class SandboxHome {
       createHash('sha256').update(localFolder, 'utf8').digest('hex')
         .slice(0, 16)
     }`;
-    this.files = runner.files;
+    this.files = {
+      ...runner.files,
+      writeText: async (path, text, base) =>
+        runner.files.writeText(await this.#writable(path), text, base),
+      create: async (path, kind) => {
+        const dir = await this.#writable(dirname(path));
+        await runner.files.create(join(dir, basename(path)), kind);
+        return { path };
+      },
+    };
     if (sandboxHost !== undefined) this.sandboxHost = sandboxHost;
+  }
+
+  /** Whether `rel`, relative to the home, is in `mount/`: written in the sandbox, not here. */
+  inMount(rel: string): boolean {
+    return rel.split('/').find((s) => s !== '' && s !== '.') === MOUNT;
+  }
+
+  /** `path` with links followed: in the home, and not in `mount/`. */
+  async #writable(path: string): Promise<string> {
+    const [root, real] = await Promise.all([
+      this.runner.realPath(this.path),
+      this.runner.realPath(path),
+    ]);
+    if (real !== root && !real.startsWith(`${root}/`)) {
+      throw new FilesError('forbidden', `${path} is outside the project`);
+    }
+    if (this.inMount(real.slice(root.length))) {
+      throw new FilesError(
+        'forbidden',
+        `${path} is in ${MOUNT}/, which is only written in the sandbox`,
+      );
+    }
+    return real;
   }
 
   /** `x` with {@link homeGit}, and never a repo the home is merely inside of. */
@@ -90,7 +127,16 @@ export class SandboxHome {
 
 /** A home on this machine. */
 export function localHome(folder: string, shell: HostShell): SandboxHome {
-  return new SandboxHome(folder, folder, new HostEnvironment(folder, shell));
+  const env = new HostEnvironment(folder, shell);
+  return new SandboxHome(folder, folder, {
+    run: (x, input) => env.run(x, input),
+    runLimited: (x, limits) => env.runLimited(x, limits),
+    files: env.files,
+    realPath: (path) =>
+      Deno.realPath(path).catch((e) => {
+        throw filesError(e, path);
+      }),
+  });
 }
 
 /** A home at `path` on another machine, `folder` standing for it. */
@@ -150,6 +196,7 @@ function remoteRunner(host: SshHost, root: string): HomeRunner {
     Promise.reject(new FilesError('forbidden', 'read-only from here'));
   return {
     run,
+    realPath: real,
     runLimited: (x, limits) =>
       host.capped(argv(x, limits.timeoutMs), {
         ...limits,
@@ -159,11 +206,12 @@ function remoteRunner(host: SshHost, root: string): HomeRunner {
       list: async (path) => files.list(await real(path)),
       read: async (path) => files.read(await real(path)),
       readBytes: async (path, max) => files.readBytes(await real(path), max),
-      create: readOnly,
+      // {@link SandboxHome} checks where these two write.
+      create: files.create,
+      writeText: files.writeText,
       rename: readOnly,
       delete: readOnly,
       write: readOnly,
-      writeText: readOnly,
       writeImage: readOnly,
     },
   };

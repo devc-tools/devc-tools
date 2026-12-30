@@ -1361,8 +1361,10 @@ prints one `devc web:` line and shows none.
 - The **home's own card** is the exception: it is the host folder, on the machine
   it is on, so its Files, changes and commits are read there by that machine's
   git, and staging and committing work there too, whether the sandbox runs or
-  not (not under `--live`: the repo's hooks run on the host). The sandbox has the
-  home read-only, with `.devc-sbx/` and `mount/` hidden, so it can't do either;
+  not (not under `--live`: the repo's hooks run on the host). While the sandbox
+  runs, its files are saved and new ones created there too (not under `--live`),
+  except in `mount/`, which is written in the sandbox. The sandbox has the
+  home read-only, with `.devc-sbx/` and `mount/` hidden, so it can't do any of this;
   terminals opened from the card are still in the sandbox. Git there leaves out
   `mount/`, which agents can write.
 - GitHub only through the sandbox's proxy: the pull request runs the same

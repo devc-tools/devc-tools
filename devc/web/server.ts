@@ -3627,19 +3627,65 @@ export async function startWeb(
   };
 
   /**
+   * The home a file is written to on its own machine: `root` when it is a sandbox's home, which the
+   * sandbox has read-only, and `path` is not in its `mount/`, which only the sandbox writes. Null
+   * for any other file; `'refused'` once a refusal is answered.
+   */
+  const homeToWrite = (
+    c: Client,
+    session: EnvTerminals,
+    msg: { id: string; root?: string; path: string },
+  ): { home: SandboxHome; path: string } | 'refused' | null => {
+    if (msg.root === undefined) return null;
+    const home = homeOf(msg.root);
+    if (home === null || home.inMount(msg.path)) return null;
+    const { localFolder } = session.record;
+    if (!isProjectRepo(projectsMessage().projects, localFolder, msg.root)) {
+      fail(c, msg.id, 'bad_request', 'unknown repo');
+      return 'refused';
+    }
+    // The home holds the sandbox's own rules: not for a page from a checkout agents edit.
+    if (c.role === 'page' && opts.live) {
+      fail(
+        c,
+        msg.id,
+        'forbidden',
+        "a sandbox's home is on the host: not with --live",
+      );
+      return 'refused';
+    }
+    const path = envPathUnder(home.path, msg.path);
+    if (path === null) {
+      fail(c, msg.id, 'forbidden', `${msg.path} is outside the project`);
+      return 'refused';
+    }
+    return { home, path };
+  };
+
+  /** No file events come from another machine: its home's changes are read again after a write. */
+  const homeWritten = (home: SandboxHome) => {
+    if (home.sandboxHost !== undefined) {
+      void changesWatch.refreshEnvironment(home.id);
+    }
+  };
+
+  /**
    * Creates a file or folder in the container, as the remote user, and starts nothing: the page
    * opens a new file with `open_file` itself. With `root`, `path` is relative to that repo folder
    * and its parent is confined to it (the new path does not exist yet); without, it is a
    * container path, and the container is the boundary. Never written from the host side, where
-   * the owner would be devc's user rather than the container's.
+   * the owner would be devc's user rather than the container's, but for a sandbox's home
+   * ({@link homeToWrite}).
    */
   const createFile = async (
     c: Client,
     session: EnvTerminals,
     msg: Extract<ClientMessage, { type: 'create_file' }>,
   ) => {
-    let path = msg.path;
-    if (msg.root !== undefined) {
+    const inHome = homeToWrite(c, session, msg);
+    if (inHome === 'refused') return;
+    let path = inHome?.path ?? msg.path;
+    if (msg.root !== undefined && inHome === null) {
       const parent = await repoContainerPath(
         c,
         session,
@@ -3650,7 +3696,9 @@ export async function startWeb(
       path = `${parent === '/' ? '' : parent}/${basenamePosix(msg.path)}`;
     }
     try {
-      const result = await session.env.files.create(path, msg.kind);
+      const { files } = inHome?.home ?? session.env;
+      const result = await files.create(path, msg.kind);
+      if (inHome !== null) homeWritten(inHome.home);
       reply(c, { id: msg.id, ok: true, result });
     } catch (e) {
       fail(c, msg.id, e instanceof FilesError ? e.code : 'create_failed', e);
@@ -3714,14 +3762,19 @@ export async function startWeb(
   /**
    * Saves the file viewer's text (`write_file`) in the container, as the remote user, in place:
    * with `root`, `path` must be an existing file in that repo folder (confined, mounted);
-   * without, it is a container path. Never written from the host side, as {@link createFile}.
+   * without, it is a container path. Never written from the host side, as {@link createFile}, but
+   * for a sandbox's home ({@link homeToWrite}).
    */
   const writeFile = async (
     c: Client,
     session: EnvTerminals,
     msg: Extract<ClientMessage, { type: 'write_file' }>,
   ) => {
-    const path = msg.root === undefined
+    const inHome = homeToWrite(c, session, msg);
+    if (inHome === 'refused') return;
+    const path = inHome !== null
+      ? inHome.path
+      : msg.root === undefined
       ? msg.path
       : await repoContainerPath(c, session, {
         id: msg.id,
@@ -3730,11 +3783,9 @@ export async function startWeb(
       });
     if (path === null) return;
     try {
-      const result = await session.env.files.writeText(
-        path,
-        msg.text,
-        msg.base,
-      );
+      const { files } = inHome?.home ?? session.env;
+      const result = await files.writeText(path, msg.text, msg.base);
+      if (inHome !== null) homeWritten(inHome.home);
       reply(c, { id: msg.id, ok: true, result });
     } catch (e) {
       fail(c, msg.id, e instanceof FilesError ? e.code : 'write_failed', e);

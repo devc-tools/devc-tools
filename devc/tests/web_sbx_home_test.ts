@@ -188,7 +188,56 @@ Deno.test('a home that is no repo is not the repo around it', async () => {
   }
 });
 
-Deno.test('a remote home: a link out of it is refused, and nothing is written', async () => {
+for (const where of ['local', 'remote'] as const) {
+  Deno.test(`a ${where} home: files are saved and created on its machine, never in mount/ or out of it`, async () => {
+    const f = await fixture();
+    try {
+      const { files } = f[where]();
+      const at = (rel: string) => join(f.home, rel);
+      const code = async (p: Promise<unknown>) =>
+        (await assertRejects(() => p, FilesError)).code;
+
+      const config = at('.devc-sbx/config.jsonc');
+      const { hash } = await files.read(config);
+      const saved = await files.writeText(config, "it's $new\n", hash);
+      assertEquals(await Deno.readTextFile(config), "it's $new\n");
+      assertEquals((await files.read(config)).hash, saved.hash);
+      assertEquals(await code(files.writeText(config, 'x', hash)), 'conflict');
+
+      assertEquals(await files.create(at('.devc-sbx/new'), 'file'), {
+        path: at('.devc-sbx/new'),
+      });
+      assertEquals(
+        await code(files.create(at('.devc-sbx/new'), 'file')),
+        'exists',
+      );
+
+      // By its own path, or through a link to it.
+      await Deno.symlink('mount/evil', at('sub'));
+      for (const rel of ['mount/evil/f', 'sub/f']) {
+        assertEquals(
+          await code(files.writeText(at(rel), 'y', undefined)),
+          'forbidden',
+        );
+      }
+      assertEquals(
+        await code(files.create(at('mount/n'), 'file')),
+        'forbidden',
+      );
+      assertEquals(await Deno.readTextFile(at('mount/evil/f')), 'x\n');
+      await Deno.symlink(join(f.dir, 'secret'), at('out'));
+      assertEquals(
+        await code(files.writeText(at('out'), 'y', undefined)),
+        'forbidden',
+      );
+      assertEquals(await Deno.readTextFile(join(f.dir, 'secret')), 'secret\n');
+    } finally {
+      await Deno.remove(f.dir, { recursive: true });
+    }
+  });
+}
+
+Deno.test('a remote home: a link out of it is refused, and nothing is renamed or deleted', async () => {
   const f = await fixture();
   try {
     const { files } = f.remote();
@@ -199,7 +248,7 @@ Deno.test('a remote home: a link out of it is refused, and nothing is written', 
     assertEquals(await code(read('mount/link')), 'forbidden');
     assertEquals(await code(read('nope')), 'not_found');
     assertEquals(
-      await code(files.writeText(join(f.home, 'x'), 'x', undefined)),
+      await code(files.delete(join(f.home, '.gitmodules'))),
       'forbidden',
     );
   } finally {

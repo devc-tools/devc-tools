@@ -219,6 +219,12 @@ Deno.test('sandboxFolderPath: a repo folder through the mounts, never reading th
   assertEquals(sandboxFolderPath(root, '../x', mounts), 'outside');
   assertEquals(sandboxFolderPath(root, '/etc', mounts), 'outside');
   assertEquals(sandboxFolderPath('/elsewhere/api', '', mounts), null);
+  // A home is at /sbx-home, but its mount/ is the workspace (/sbx-home/mount is an empty folder).
+  const home = [...mounts, bind('/nowhere/sbx/acme', '/sbx-home')];
+  assertEquals(
+    sandboxFolderPath('/nowhere/sbx/acme', 'mount/api', home),
+    '/workspaces/api',
+  );
 });
 
 // ---------------------------------------------------------------------------------------------
