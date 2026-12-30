@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"io"
@@ -45,6 +46,11 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request, st *state, r
 	size, err := io.Copy(spool, r.Body)
 	if err != nil {
 		refuse(w, http.StatusBadRequest, "could not read the push")
+		return
+	}
+
+	if !gz && isProbe(spool, size) {
+		s.forwardPush(w, r, st, spool, size, e)
 		return
 	}
 
@@ -119,6 +125,23 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request, st *state, r
 		return
 	}
 
+	s.forwardPush(w, r, st, spool, size, e)
+}
+
+// isProbe reports whether a push body is git's probe: a lone flush-pkt, no commands and no pack.
+// git sends one to settle authentication before a push larger than http.postBuffer (1 MiB by
+// default), whose chunked body it could not send twice. It can change no ref.
+func isProbe(body io.ReaderAt, size int64) bool {
+	if size != int64(len(gitproto.Flush)) {
+		return false
+	}
+	b := make([]byte, size)
+	n, _ := body.ReadAt(b, 0)
+	return bytes.Equal(b[:n], gitproto.Flush)
+}
+
+// forwardPush sends a spooled push on to GitHub, byte for byte, with the real credential.
+func (s *Server) forwardPush(w http.ResponseWriter, r *http.Request, st *state, spool *os.File, size int64, e entry) {
 	if !s.inject(w, r, st, &e) {
 		return
 	}

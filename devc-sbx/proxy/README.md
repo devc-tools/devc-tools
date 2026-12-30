@@ -330,6 +330,10 @@ indexed once into a throwaway quarantine directory borrowing the clone's objects
 lists workflow files, and the quarantine is deleted. Git there runs with hooks off, no system or global
 config and https only; the token is passed in the environment, never stored in the clone.
 
+Before a push over `http.postBuffer` (1 MiB by default), git POSTs a lone flush-pkt (`0000`) to
+settle authentication. It holds no commands, so it is forwarded without a ref check; the push
+that follows is judged as usual.
+
 A refused push gets a normal receive-pack answer, so `git push` prints the reason:
 
 ```
