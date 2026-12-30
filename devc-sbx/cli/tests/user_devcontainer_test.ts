@@ -799,6 +799,16 @@ Deno.test('warned, not refused: host namespaces, --volumes-from, devices', async
         '--device /dev/kvm',
         'the sandbox has a host device',
       ],
+      [
+        ['--device-cgroup-rule=c 189:* rmw'],
+        '--device-cgroup-rule=c 189:* rmw',
+        'the sandbox may use host devices matching c 189:* rmw',
+      ],
+      [
+        ['--device-cgroup-rule', 'b *:* rmw'],
+        '--device-cgroup-rule b *:* rmw',
+        'the sandbox may use host devices matching b *:* rmw',
+      ],
     ];
     for (const [runArgs, setting, meaning] of risky) {
       assertEquals((await passes({ runArgs }, ctx)).risks, [{
@@ -918,6 +928,81 @@ Deno.test('a missing bind source is exit 2 naming it', async () => {
       `/u/devc.jsonc: the mount source ${t}/nope does not exist; create it (mkdir -p ${t}/nope)`,
     );
   });
+});
+
+// These run without `--allow-all` (`deno task test`), as devc-sbx does: Deno then refuses file calls
+// on most of /dev and /proc whether the path exists or not.
+Deno.test({
+  name: 'bind sources in /dev: an existing one passes, a missing one is named',
+  ignore: Deno.build.os === 'windows',
+  fn: async () => {
+    // /dev/fd exists on Linux and macOS, unlike /dev/bus/usb.
+    await assertRejects(() => Deno.stat('/dev/fd'), Deno.errors.NotCapable);
+    await assertBindSourcesExist('/u', [{ setting: 's', path: '/dev/fd' }]);
+    const err = await assertRejects(
+      () =>
+        assertBindSourcesExist('/u', [{ setting: 's', path: '/dev/nope/x' }]),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    assertEquals(
+      err.message,
+      '/u: the mount source /dev/nope/x does not exist',
+    );
+  },
+});
+
+Deno.test('mounts in /proc and /dev/shm are refused, from the user file and from a Feature', async () => {
+  await withTemp(async (t) => {
+    const ctx = await setup(t);
+    const usb = ['-v', '/dev/bus/usb:/dev/bus/usb'];
+    const rule = '--device-cgroup-rule=c 189:* rmw';
+    const ok = await passes({ runArgs: [...usb, rule] }, ctx);
+    assertEquals(ok.binds.map((b) => b.path), ['/dev/bus/usb']);
+    assertEquals(ok.risks.map((r) => r.setting), [rule]);
+
+    const id = 'ghcr.io/example/features/x:1';
+    for (
+      const [source, needle] of [
+        [`/proc/1/root${ctx.cfg}`, 'is in /proc'],
+        ['/proc', 'is in /proc'],
+        ['/dev/shm/work', '/dev/shm'],
+        ['/dev', '/dev/shm'],
+      ]
+    ) {
+      await refused({ runArgs: ['-v', `${source}:/x`] }, ctx, needle);
+      await refused(
+        { mounts: [`type=bind,source=${source},target=/x,readonly`] },
+        ctx,
+        needle,
+      );
+      const meta = { mounts: [{ type: 'bind', source, target: '/x' }] };
+      const err = await assertRejects(
+        () =>
+          guardMergedConfiguration(
+            readConfig([{ id, meta }], meta),
+            {},
+            'img',
+            ctx,
+          ),
+        SandboxError,
+      );
+      assert(err.message.startsWith(`Feature ${id}: `), err.message);
+      assertStringIncludes(err.message, needle);
+    }
+  });
+});
+
+Deno.test({
+  name: 'a /dev path that is a link is guarded by its real path',
+  // /dev/fd links to /proc/self/fd on Linux only.
+  ignore: Deno.build.os !== 'linux',
+  fn: async () => {
+    await withTemp(async (t) => {
+      const ctx = await setup(t);
+      await refused({ runArgs: ['-v', '/dev/fd:/x'] }, ctx, 'is in /proc');
+    });
+  },
 });
 
 Deno.test("ownedTargetsFor: the sandbox layer's own trees are under a reserved paths.target root, or /host", () => {

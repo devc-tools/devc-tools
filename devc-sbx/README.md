@@ -1072,6 +1072,8 @@ the devcontainer CLI's merged configuration, which adds what Features and the im
 - a mount of `~/.config/devc-sbx` (or a folder holding it), of `config.jsonc`, `.env`,
   `.env.local`, the user file or `profiles` in it, or of anything in `~/.cache/devc-sbx`;
 - a mount source devc-sbx cannot resolve (a variable left, a relative path);
+- a mount of anything in `/proc` (its links reach any file on your computer) or in `/dev/shm`, or of
+  the whole of `/dev`; others in `/dev`, such as `/dev/bus/usb`, may be mounted;
 - `GH_TOKEN`, `DEVC_SBX_*`, the proxy variables (any case), `NODE_EXTRA_CA_CERTS`, and the
   Claude ones (any case: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
   `ANTHROPIC_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR`, whether or not
@@ -1137,6 +1139,8 @@ devc-sbx: warning: devc.jsonc weakens the sandbox: --pid=host (the sandbox sees 
   `--volumes-from`;
 - `--device` other than `/dev/net/tun` and `/dev/fuse` (also a device a Feature declares, named
   `[Feature <id>]`);
+- `--device-cgroup-rule`: for USB devices, plugged in later too, use
+  `"runArgs": ["-v", "/dev/bus/usb:/dev/bus/usb", "--device-cgroup-rule=c 189:* rmw"]`.
 
 A mount of a git repo is not one of these: your own are frozen, a Feature's are refused (above).
 

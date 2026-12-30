@@ -23,6 +23,7 @@ import {
   SANDBOX_HOME_TARGET,
 } from './paths.ts';
 import { HOST_FOLDER_TARGET } from './config.ts';
+import { hostPathExists, hostRealPath } from './host_path.ts';
 
 type Obj = Record<string, unknown>;
 
@@ -261,6 +262,7 @@ const VALUE_FLAGS = new Set([
   '--mount',
   '--tmpfs',
   '--device',
+  '--device-cgroup-rule',
   '--pid',
   '--userns',
   '--ipc',
@@ -445,14 +447,6 @@ function substitute(value: string, ctx: GuardContext): string {
   return substituteVars(withHome, ctx.containerFolder, ctx.folder);
 }
 
-async function realOrNull(path: string): Promise<string | null> {
-  try {
-    return await Deno.realPath(path);
-  } catch {
-    return null;
-  }
-}
-
 /** Collects refusals; throws the first, as exit 2, once a check is done. */
 class Refusals {
   constructor(readonly where: string) {}
@@ -561,6 +555,19 @@ function checkSource(
 ): void {
   const [configDirs, cacheDirs] = ownDirs;
   for (const p of forms) {
+    // Neither can be checked further: Deno cannot read them, and /proc's links depend on who follows.
+    if (isWithin('/proc', p)) {
+      r.refuse(
+        setting,
+        `the source ${p} is in /proc, whose links (/proc/<pid>/root, …) reach any file on this machine`,
+      );
+    }
+    if (p === '/dev' || isWithin('/dev/shm', p)) {
+      r.refuse(
+        setting,
+        `the source ${p} is (or holds) /dev/shm, where devc-sbx cannot find and freeze git repos; mount what you need elsewhere in /dev, or another folder`,
+      );
+    }
     for (const c of homeConfigDirs) {
       if (isWithin(p, c) || isWithin(c, p)) {
         r.refuse(
@@ -619,7 +626,7 @@ function checkSource(
 /** The host's devc-sbx config and cache dirs, literal and real. */
 async function ownDirsOf(home: string): Promise<string[][]> {
   const both = async (p: string) => {
-    const real = await realOrNull(p);
+    const real = await hostRealPath(p);
     return real === null || real === p ? [p] : [p, real];
   };
   return [await both(configDir(home)), await both(cacheRoot(home))];
@@ -711,7 +718,7 @@ async function guardMounts(
       hostPaths.push(resolvePosix('/', sub));
     }
     for (const p of hostPaths) {
-      const real = await realOrNull(p);
+      const real = await hostRealPath(p);
       checkSource(
         r,
         u.setting,
@@ -819,6 +826,8 @@ function flagRisk(f: Flag): string | null {
           QUIET_DEVICES.includes(f.value.split(':')[0])
         ? null
         : 'the sandbox has a host device';
+    case '--device-cgroup-rule':
+      return `the sandbox may use host devices matching ${f.value ?? '(none)'}`;
   }
   return null;
 }
@@ -982,7 +991,8 @@ export async function guardUserLayer(
 }
 
 /**
- * The bind sources that do not exist: exit 2, naming the first. devc-sbx creates none. With
+ * The bind sources that do not exist, or cannot be checked: exit 2, naming the first. devc-sbx
+ * creates none, and suggests creating none in /dev or /sys. With
  * `sandboxHome`, a missing source in the home that exists under its `mount/` gets a hint:
  * `${localWorkspaceFolder}` meant `mount/` in host mode before it became the home.
  */
@@ -993,10 +1003,13 @@ export async function assertBindSourcesExist(
 ): Promise<void> {
   const exists = async (p: string) => {
     try {
-      await Deno.stat(p);
-      return true;
-    } catch {
-      return false;
+      return await hostPathExists(p);
+    } catch (err) {
+      throw usageError(
+        `${where}: cannot check the mount source ${p}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
     }
   };
   for (const b of binds) {
@@ -1012,8 +1025,11 @@ export async function assertBindSourcesExist(
           ` (\${localWorkspaceFolder} is now the home; write \${localWorkspaceFolder}/${HOME_MOUNT_DIR}/${rest})`;
       }
     }
+    const system = isWithin('/dev', b.path) || isWithin('/sys', b.path);
     throw usageError(
-      `${where}: the mount source ${b.path} does not exist; create it (mkdir -p ${b.path})${hint}`,
+      `${where}: the mount source ${b.path} does not exist${
+        system ? '' : `; create it (mkdir -p ${b.path})`
+      }${hint}`,
     );
   }
 }
