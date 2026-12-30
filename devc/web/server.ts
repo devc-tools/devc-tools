@@ -1,4 +1,4 @@
-// `devc web`: a loopback HTTP + WebSocket server that serves the page in `static/` and routes
+// `devc web`: an HTTP + WebSocket server, on loopback and `webLan` if set, that serves the page in `static/` and routes
 // its `/ws` protocol (`protocol.ts`) to each running environment's herdr-core terminals
 // (`hc_terminals.ts`) and attach streams (`streams.ts`): every running devcontainer
 // (`containers.ts`), and every project on this machine whose own herdr-core session runs
@@ -16,7 +16,7 @@ import {
   fromFileUrl,
   toFileUrl,
 } from 'jsr:@std/path';
-import { type RemoteAccess, remoteToken } from './token.ts';
+import { LAN_TOKEN_PATH, type RemoteAccess, remoteToken } from './token.ts';
 import { ContainerSource, probeDocker } from './containers.ts';
 import {
   sandboxCreateWorktree,
@@ -94,6 +94,7 @@ import {
   loadGlobalConfig,
   sandboxHostsFromConfig,
   webHostFromConfig,
+  webLanFromConfig,
 } from '@devc-tools/core/config.ts';
 import {
   containerToHostPath,
@@ -441,8 +442,22 @@ export function authorize(
 }
 
 /**
- * {@link authorize} for a request to `webHost`, which an HTTPS proxy on this machine passes on. It
- * takes that name's own token and no other. Its page always sends its Origin, so a missing one is
+ * {@link authorize} for a request that came in on `webLan`'s own listener. Only that address is
+ * answered to there: neither localhost's names nor `webHost`, which anyone on the network could
+ * put in a Host header.
+ */
+export function authorizeLan(
+  headers: Headers,
+  url: URL,
+  lan: RemoteAccess,
+): 401 | 403 | null {
+  if (headers.get('host') !== lan.host) return 403;
+  return authorizeRemote(headers, url, lan);
+}
+
+/**
+ * The checks of a request to `webHost`, which an HTTPS proxy on this machine passes on, or to
+ * `webLan`. It takes that name's own token and no other. Its page always sends its Origin, so a missing one is
  * refused too; devc-desktop's routes and role are for this machine only.
  */
 function authorizeRemote(
@@ -454,7 +469,7 @@ function authorizeRemote(
   if (url.pathname !== '/ws') return null;
   if (
     wsRole(url) === 'desktop' ||
-    headers.get('origin') !== `https://${remote.host}`
+    headers.get('origin') !== `${remote.scheme}://${remote.host}`
   ) return 403;
   return tokenMatches(url.searchParams.get('token'), remote.token) ? null : 401;
 }
@@ -728,7 +743,7 @@ const FRAMABLE_ROUTES = new Set(['/sidebar', '/main', '/containers']);
 function securityHeaders(
   port: number,
   framable = false,
-  remoteHost: string | null = null,
+  remote: RemoteAccess | null = null,
 ): Record<string, string> {
   return {
     'Cache-Control': 'no-store',
@@ -741,7 +756,9 @@ function securityHeaders(
       // as an image runs no script and reaches nothing of the page.
       "img-src 'self' blob:",
       `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}${
-        remoteHost === null ? '' : ` wss://${remoteHost}`
+        remote === null
+          ? ''
+          : ` ${remote.scheme === 'https' ? 'wss' : 'ws'}://${remote.host}`
       }`,
       `frame-ancestors ${framable ? WEBVIEW_ANCESTORS : "'none'"}`,
     ].join('; '),
@@ -775,7 +792,7 @@ export async function serveStatic(
   root: URL,
   pathname: string,
   port: number,
-  remoteHost: string | null = null,
+  remote: RemoteAccess | null = null,
 ): Promise<Response> {
   const path = PAGE_ROUTES[pathname] ?? pathname;
   const type = CONTENT_TYPES[extname(path)];
@@ -787,7 +804,7 @@ export async function serveStatic(
     return new Response(body, {
       headers: {
         'Content-Type': type,
-        ...securityHeaders(port, FRAMABLE_ROUTES.has(pathname), remoteHost),
+        ...securityHeaders(port, FRAMABLE_ROUTES.has(pathname), remote),
       },
     });
   } catch {
@@ -804,10 +821,10 @@ export function routeStatic(
   port: number,
   root: URL,
   safeRoot: URL | null,
-  remoteHost: string | null = null,
+  remote: RemoteAccess | null = null,
 ): Promise<Response> {
   if (!pathname.startsWith('/safe/')) {
-    return serveStatic(root, pathname, port, remoteHost);
+    return serveStatic(root, pathname, port, remote);
   }
   if (safeRoot === null) {
     return Promise.resolve(
@@ -821,7 +838,7 @@ export function routeStatic(
     safeRoot,
     pathname.slice('/safe'.length),
     port,
-    remoteHost,
+    remote,
   );
 }
 
@@ -931,6 +948,8 @@ export interface WebHandle {
   finished: Promise<void>;
   /** `webHost` and its token, when the config names one: the phone page's link. */
   remote: RemoteAccess | null;
+  /** The same for `webLan`. */
+  lan: RemoteAccess | null;
 }
 
 /** `webHost` with its lasting token; null when the config names none. */
@@ -939,10 +958,78 @@ export async function loadRemoteAccess(
 ): Promise<RemoteAccess | null> {
   try {
     const host = webHostFromConfig(config);
-    return host === null ? null : { host, token: await remoteToken(mintToken) };
+    return host === null
+      ? null
+      : { scheme: 'https', host, token: await remoteToken(mintToken) };
   } catch (e) {
     throw new WebStartError(errorText(e));
   }
+}
+
+/** `webLan` on `port` with its own lasting token; null when the config names none. */
+export async function loadLanAccess(
+  config: GlobalConfig,
+  port: number,
+): Promise<RemoteAccess | null> {
+  try {
+    const address = webLanFromConfig(config);
+    if (address === null) return null;
+    return {
+      scheme: 'http',
+      // As a browser sends it: without the port when that is 80.
+      host: new URL(`http://${address}:${port}`).host,
+      token: await remoteToken(mintToken, LAN_TOKEN_PATH),
+    };
+  } catch (e) {
+    throw new WebStartError(errorText(e));
+  }
+}
+
+/** How long until an address that could not be listened on is tried again. */
+const LAN_RETRY_MS = 15_000;
+
+/**
+ * Listens on `webLan` too, for as long as the server runs. An address this machine doesn't have
+ * (yet: a service can start before the network is up) is said once and tried again, never fatal.
+ */
+export function listenLan(
+  hostname: string,
+  port: number,
+  handler: (req: Request) => Response | Promise<Response>,
+  retryMs = LAN_RETRY_MS,
+  serve: (
+    options: Deno.ServeTcpOptions,
+    handler: (req: Request) => Response | Promise<Response>,
+  ) => Pick<Deno.HttpServer, 'shutdown'> = Deno.serve,
+): { stop(): Promise<void> } {
+  let server: ReturnType<typeof serve> | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let failed = false;
+  const listen = () => {
+    try {
+      server = serve({ hostname, port, onListen: () => {} }, handler);
+      if (failed) {
+        console.error(`devc web: now listening on ${hostname}:${port}`);
+      }
+    } catch (e) {
+      if (!failed) {
+        console.error(
+          `devc web: cannot listen on ${hostname}:${port} ("webLan"), trying again until it can: ${
+            errorText(e)
+          }`,
+        );
+      }
+      failed = true;
+      timer = setTimeout(listen, retryMs);
+    }
+  };
+  listen();
+  return {
+    async stop() {
+      clearTimeout(timer);
+      await server?.shutdown().catch(() => {});
+    },
+  };
 }
 
 /**
@@ -994,6 +1081,7 @@ export async function startWeb(
   const { hosts: sandboxHosts, problems } = sandboxHostsFromConfig(config);
   for (const p of problems) console.error(`devc web: ${p}`);
   const remote = await loadRemoteAccess(config);
+  const lan = await loadLanAccess(config, opts.port);
   // A page agents can write (`--live`) never gets a host shell: no projects on this machine.
   if (!hasDocker && !projectStarts && sandboxHosts.length === 0) {
     throw new WebStartError('docker not found on PATH');
@@ -5987,67 +6075,74 @@ export async function startWeb(
     });
   };
 
+  /** Answers a request, by the rules of the listener it came in on. */
+  const answer = (
+    req: Request,
+    onLan: boolean,
+  ): Response | Promise<Response> => {
+    const access = onLan ? lan : remote;
+    const url = new URL(req.url);
+    const refused = onLan ? authorizeLan(req.headers, url, lan!) : authorize(
+      req.headers,
+      url,
+      opts.port,
+      token,
+      desktopToken,
+      remote,
+    );
+    if (refused !== null) {
+      return new Response(refused === 401 ? 'unauthorized' : 'forbidden', {
+        status: refused,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+    if (url.pathname === '/ws') {
+      if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+        return new Response('expected a WebSocket upgrade', { status: 400 });
+      }
+      const { socket, response } = Deno.upgradeWebSocket(req);
+      onSocket(socket, wsRole(url));
+      return response;
+    }
+    if (url.pathname.startsWith(DESKTOP_PREFIX)) {
+      return serveDesktop(req, url);
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return new Response('method not allowed', { status: 405 });
+    }
+    if (url.pathname.startsWith('/preview/')) {
+      return previewList.serve(url.pathname, req.method === 'HEAD');
+    }
+    const opened = openLink(url.pathname);
+    if (opened !== null) return opened;
+    if (!liveStatic) {
+      return routeStatic(
+        url.pathname,
+        opts.port,
+        staticRoot,
+        staticRoot,
+        access,
+      );
+    }
+    const snapshotDir = lastGoodDir();
+    return snapshotGeneration(snapshotDir).then((snap) =>
+      routeStatic(
+        url.pathname,
+        opts.port,
+        staticRoot,
+        snap === null ? null : toFileUrl(`${snapshotDir}/`),
+        access,
+      )
+    );
+  };
+
   let server: Deno.HttpServer;
   try {
     server = Deno.serve({
       hostname: '127.0.0.1',
       port: opts.port,
       onListen: () => {},
-    }, (req) => {
-      const url = new URL(req.url);
-      const refused = authorize(
-        req.headers,
-        url,
-        opts.port,
-        token,
-        desktopToken,
-        remote,
-      );
-      if (refused !== null) {
-        return new Response(refused === 401 ? 'unauthorized' : 'forbidden', {
-          status: refused,
-          headers: { 'Cache-Control': 'no-store' },
-        });
-      }
-      if (url.pathname === '/ws') {
-        if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
-          return new Response('expected a WebSocket upgrade', { status: 400 });
-        }
-        const { socket, response } = Deno.upgradeWebSocket(req);
-        onSocket(socket, wsRole(url));
-        return response;
-      }
-      if (url.pathname.startsWith(DESKTOP_PREFIX)) {
-        return serveDesktop(req, url);
-      }
-      if (req.method !== 'GET' && req.method !== 'HEAD') {
-        return new Response('method not allowed', { status: 405 });
-      }
-      if (url.pathname.startsWith('/preview/')) {
-        return previewList.serve(url.pathname, req.method === 'HEAD');
-      }
-      const opened = openLink(url.pathname);
-      if (opened !== null) return opened;
-      if (!liveStatic) {
-        return routeStatic(
-          url.pathname,
-          opts.port,
-          staticRoot,
-          staticRoot,
-          remote?.host,
-        );
-      }
-      const snapshotDir = lastGoodDir();
-      return snapshotGeneration(snapshotDir).then((snap) =>
-        routeStatic(
-          url.pathname,
-          opts.port,
-          staticRoot,
-          snap === null ? null : toFileUrl(`${snapshotDir}/`),
-          remote?.host,
-        )
-      );
-    });
+    }, (req) => answer(req, false));
   } catch (e) {
     if (e instanceof Deno.errors.AddrInUse) {
       throw new WebStartError(`port ${opts.port} is already in use`);
@@ -6058,6 +6153,11 @@ export async function startWeb(
       }`,
     );
   }
+
+  const lanServer = lan === null
+    ? null
+    : listenLan(webLanFromConfig(config)!, opts.port, (req) =>
+      answer(req, true));
 
   for (const source of sources()) source.start(sourceHooks(source));
   void resumeStarts().catch((e) =>
@@ -6211,12 +6311,15 @@ export async function startWeb(
       thisMachine?.dispose();
       hub.closeAll();
       await Promise.all(liveProcs().map((p) => closeGracefully(p, 1000)));
-      await server.shutdown().catch(() => {});
+      await Promise.all([
+        server.shutdown().catch(() => {}),
+        lanServer?.stop(),
+      ]);
     })();
     return stopping;
   };
 
-  return { stop, finished: server.finished, remote };
+  return { stop, finished: server.finished, remote, lan };
 }
 
 /** How often at most a container is probed for its live Claude sessions (`pane_sessions`). */

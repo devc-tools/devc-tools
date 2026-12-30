@@ -7,20 +7,40 @@ import {
   KEYS,
   phoneCards,
 } from '../web/static/lib/phone.js';
-import { authorize, routeStatic, STATIC_ROOT } from '../web/server.ts';
-import { phoneUrl, remoteToken, tokenWellFormed } from '../web/token.ts';
+import {
+  authorize,
+  authorizeLan,
+  listenLan,
+  routeStatic,
+  STATIC_ROOT,
+} from '../web/server.ts';
+import {
+  phoneUrl,
+  type RemoteAccess,
+  remoteToken,
+  tokenWellFormed,
+} from '../web/token.ts';
 
-// The phone page: what `webHost` lets in, its lasting token, and `lib/phone.js`.
+// The phone page: what `webHost` and `webLan` let in, a lasting token, and `lib/phone.js`.
 
 const PORT = 48228;
 const LOCAL = 'a'.repeat(64);
 const DESKTOP = 'd'.repeat(64);
-const remote = { host: 'box.tail1.ts.net', token: 'b'.repeat(64) };
+const remote: RemoteAccess = {
+  scheme: 'https',
+  host: 'box.tail1.ts.net',
+  token: 'b'.repeat(64),
+};
+const lan: RemoteAccess = {
+  scheme: 'http',
+  host: `192.168.1.10:${PORT}`,
+  token: 'c'.repeat(64),
+};
 
 function ask(
   path: string,
   headers: Record<string, string>,
-  access: typeof remote | null = remote,
+  access: RemoteAccess | null = remote,
 ) {
   return authorize(
     new Headers(headers),
@@ -82,14 +102,93 @@ Deno.test('webHost never reaches devc-desktop’s routes or role', () => {
   assertEquals(ask(`/ws?desktop_token=${DESKTOP}`, page), 403);
 });
 
-Deno.test('/phone is served, its policy naming webHost only when there is one', async () => {
-  const csp = async (host?: string) => {
-    const r = await routeStatic('/phone', PORT, STATIC_ROOT, null, host);
+Deno.test('webLan’s listener answers to its own address, Origin and token only', () => {
+  const askLan = (path: string, headers: Record<string, string>) =>
+    authorizeLan(
+      new Headers(headers),
+      new URL(`http://${lan.host}${path}`),
+      lan,
+    );
+  const own = { host: lan.host, origin: `http://${lan.host}` };
+  assertEquals(askLan('/phone', { host: lan.host }), null);
+  assertEquals(askLan(`/ws?token=${lan.token}`, own), null);
+  for (const token of [LOCAL, remote.token, DESKTOP]) {
+    assertEquals(askLan(`/ws?token=${token}`, own), 401);
+  }
+  assertEquals(askLan('/ws', own), 401);
+  // No other name, however it is spelled in the header.
+  for (
+    const host of [
+      `127.0.0.1:${PORT}`,
+      `localhost:${PORT}`,
+      remote.host,
+      'evil.example',
+      '192.168.1.10',
+    ]
+  ) {
+    assertEquals(askLan('/phone', { host }), 403, host);
+    assertEquals(askLan(`/ws?token=${LOCAL}`, { host }), 403, host);
+  }
+  for (const origin of [`https://${lan.host}`, 'http://evil.example', 'null']) {
+    assertEquals(
+      askLan(`/ws?token=${lan.token}`, { host: lan.host, origin }),
+      403,
+      origin,
+    );
+  }
+  assertEquals(askLan(`/ws?token=${lan.token}`, { host: lan.host }), 403);
+  assertEquals(askLan(`/ws?desktop_token=${DESKTOP}`, own), 403);
+  assertEquals(
+    askLan('/desktop/requests', {
+      host: lan.host,
+      authorization: `Bearer ${DESKTOP}`,
+    }),
+    403,
+  );
+  // The other listener doesn't answer to it.
+  assertEquals(ask('/phone', { host: lan.host }), 403);
+});
+
+Deno.test('listenLan keeps trying an address it cannot have yet', async () => {
+  const said: string[] = [];
+  const error = console.error;
+  console.error = (m) => said.push(String(m));
+  let tries = 0;
+  let shut = 0;
+  const serve = () => {
+    if (++tries < 3) throw new Deno.errors.AddrNotAvailable('no such address');
+    return { shutdown: () => Promise.resolve(void shut++) };
+  };
+  const listen = () =>
+    listenLan('192.168.1.10', PORT, () => new Response(), 1, serve);
+  try {
+    const server = listen();
+    while (said.length < 2) await new Promise((r) => setTimeout(r, 1));
+    // Said once however often it is tried, and once more when it works.
+    assertEquals(tries, 3);
+    assert(said[0].includes('webLan'));
+    assert(said[1].includes('now listening'));
+    await server.stop();
+    assertEquals(shut, 1);
+    // Stopped while waiting, it never listens.
+    tries = 0;
+    await listen().stop();
+    await new Promise((r) => setTimeout(r, 10));
+    assertEquals([tries, shut], [1, 1]);
+  } finally {
+    console.error = error;
+  }
+});
+
+Deno.test('/phone is served, its policy naming the remote host only when there is one', async () => {
+  const csp = async (access?: RemoteAccess) => {
+    const r = await routeStatic('/phone', PORT, STATIC_ROOT, null, access);
     assertEquals(r.status, 200);
     assert((await r.text()).includes('./phone.js'));
     return r.headers.get('content-security-policy') ?? '';
   };
-  assert((await csp(remote.host)).includes(` wss://${remote.host};`));
+  assert((await csp(remote)).includes(` wss://${remote.host};`));
+  assert((await csp(lan)).includes(` ws://${lan.host};`));
   assert(!(await csp()).includes('wss:'));
 });
 
@@ -121,6 +220,10 @@ Deno.test('phoneUrl is the link with the token in the hash', () => {
   assertEquals(
     phoneUrl(remote),
     `https://box.tail1.ts.net/phone#token=${remote.token}`,
+  );
+  assertEquals(
+    phoneUrl(lan),
+    `http://192.168.1.10:${PORT}/phone#token=${lan.token}`,
   );
 });
 

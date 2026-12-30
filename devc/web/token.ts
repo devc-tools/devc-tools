@@ -12,9 +12,17 @@ import { CONFIG_DIR } from '@devc-tools/core/default_config.ts';
  */
 export const REMOTE_TOKEN_PATH = `${CONFIG_DIR}/web-remote-token`;
 
-/** What devc web answers to besides localhost: `webHost`, and the token it takes there. */
+/**
+ * The token of the page at `webLan`, kept as {@link REMOTE_TOKEN_PATH} is. One of its own, since it
+ * crosses the network unencrypted: read there, it is no use at `webHost`.
+ */
+export const LAN_TOKEN_PATH = `${CONFIG_DIR}/web-lan-token`;
+
+/** What devc web answers to besides localhost, `webHost` or `webLan`, and the token it takes there. */
 export interface RemoteAccess {
-  /** `box.tail1234.ts.net`, with `:port` when not 443. */
+  /** `https` for `webHost`, `http` for `webLan`. */
+  scheme: 'https' | 'http';
+  /** The Host header: `box.tail1234.ts.net` or `192.168.1.10:48228`, no port when the scheme's own. */
   host: string;
   token: string;
 }
@@ -42,7 +50,7 @@ export async function remoteToken(
 
 /** The link that opens the phone page, to be bookmarked there. */
 export function phoneUrl(remote: RemoteAccess): string {
-  return `https://${remote.host}/phone#token=${remote.token}`;
+  return `${remote.scheme}://${remote.host}/phone#token=${remote.token}`;
 }
 
 /** Where earlier versions kept the token; removed on start, never read. */

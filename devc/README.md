@@ -1262,8 +1262,8 @@ the token the desktop token; a connection never has both. The server's first
 message, `hello`, carries `protocol`, the version of the messages the
 Containers section uses (`web/static/lib/protocol_version.js`): devc-desktop's
 bundled copy draws nothing but a "Rebuild devc-desktop" note when it differs.
-There is no remote access by default; [`webHost`](#the-phone-page) lets in one
-more name, with a token of its own. Routes under `/desktop/` are
+There is no remote access by default; [`webHost` and `webLan`](#the-phone-page)
+each let in one more name, with a token of its own. Routes under `/desktop/` are
 for devc-desktop's main process: they need `Authorization: Bearer <token>`
 (never `?token=`) and refuse any request that has an `Origin`.
 `GET /desktop/active-folder`, the host folder behind the terminal pane a page
@@ -1442,8 +1442,9 @@ herdr-core session, the ones its Herdr app shows. Its **+** opens a new one ther
 your login shell in your home folder, with all your access to the machine. Not
 under `--live`, whose page agents can write.
 
-`devc web` listens on 127.0.0.1 only, so something has to bring the phone to it
-over HTTPS. With [Tailscale](https://tailscale.com) on both, on the machine:
+`devc web` listens on 127.0.0.1 only, unless you give it an address on
+[your own network](#the-phone-page-on-your-own-network), so something has to
+bring the phone to it over HTTPS. With [Tailscale](https://tailscale.com) on both, on the machine:
 
 1. Name the machine in the [global config](#the-global-config), as
    `tailscale status` and the admin console do:
@@ -1483,8 +1484,8 @@ sudo loginctl enable-linger $USER   # from boot, and while logged out
 
 `KillMode=process` leaves the terminals of projects on this machine running when
 the service restarts. `journalctl --user -u devc-web` shows its output, the
-phone link included. Restart it (`systemctl --user restart devc-web`) after
-updating devc or changing `webHost`.
+phone links included. Restart it (`systemctl --user restart devc-web`) after
+updating devc or changing `webHost` or `webLan`.
 
 Unlike the page's own token, new every run, the one in that link lasts: it is in
 `~/.config/devc/web-remote-token`, which only you can read. It gives whoever has
@@ -1496,6 +1497,35 @@ name as the `Host` and an `Origin` of `https://` and that name, always present.
 They need this token, never the run's own, and devc-desktop's routes and role
 are refused there. Use `tailscale serve`, not `tailscale funnel`, which puts the
 machine on the internet.
+
+##### The phone page on your own network
+
+For a phone on the same network, with no Tailscale, name the machine's address
+there in the [global config](#the-global-config), alone or beside `webHost`, and
+restart `devc web`:
+
+```json
+{ "webLan": "192.168.1.10" }
+```
+
+`devc web` then listens on that address too, at the same port, and prints a
+`devc web: phone on this network …` link. **It is plain HTTP**: anyone who can
+read this network's traffic can read the link's token, which gives a shell on the
+machine, and all that the page shows. Use it only on a network whose every device
+you trust, never a shared or guest one, and don't forward the port on the router.
+
+- It must be a private IPv4 address (`10.…`, `172.16.…` to `172.31.…`,
+  `192.168.…`); reserve it for the machine in the router. While the machine
+  doesn't have it, `devc web` says so and keeps trying.
+- A firewall on the machine has to let the port in, from that network only:
+  `sudo ufw allow from 192.168.1.0/24 to any port 48228 proto tcp`.
+- The token is its own, in `~/.config/devc/web-lan-token`: it doesn't work at
+  `webHost`, nor that one's here. Delete the file and restart `devc web` for a
+  new one.
+- To the phone this is another site than `webHost`, so it takes its own home
+  screen icon.
+- That address is answered to only there, with an `Origin` of `http://`, it and
+  the port; devc-desktop's routes and role are refused.
 
 #### The host status strip and usage limits
 
@@ -3181,7 +3211,7 @@ devc's own settings — the roots above, and `mirrorCodeRoots`
 `bridgeDefaultAllow`,
 `bridgeRepoAllow`, `webSource`, `jira` (devc web's
 [Open in Jira](#devc-web-browser-ui-for-devcontainer-terminals)), `sandboxHosts`
-([sandboxes on another machine](#sandboxes-on-another-machine)), `webHost`
+([sandboxes on another machine](#sandboxes-on-another-machine)), `webHost` and `webLan`
 ([the phone page](#the-phone-page)), devc-desktop's
 `desktopWebArgs` and `desktopDevc` — live in one host-only file that no container mounts:
 `~/.config/devc/config.json`, which the first run creates, or

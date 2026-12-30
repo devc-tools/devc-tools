@@ -18,6 +18,7 @@ import {
   sandboxHostsFromConfig,
   saveGlobalConfig,
   webHostFromConfig,
+  webLanFromConfig,
   webSourceFromConfig,
 } from '../config.ts';
 import { parseJsonc } from '../jsonc_edit.ts';
@@ -687,4 +688,31 @@ Deno.test('webHostFromConfig takes a host name, with a port when not 443', () =>
       5,
     ]
   ) assertThrows(() => of(bad), Error, 'webHost', String(bad));
+});
+
+Deno.test('webLanFromConfig takes a private IPv4 address only', () => {
+  const of = (webLan: unknown) =>
+    webLanFromConfig(makeGlobalConfig([], [], undefined, { webLan }));
+  assertEquals(of(undefined), null);
+  assertEquals(of(''), null);
+  for (
+    const ok of ['192.168.1.10', '10.0.0.5', '172.16.0.1', '172.31.255.254']
+  ) assertEquals(of(ok), ok);
+  for (
+    const bad of [
+      '0.0.0.0',
+      '127.0.0.1',
+      '8.8.8.8',
+      '172.32.0.1',
+      '192.169.1.1',
+      '192.168.1.256',
+      '192.168.1.010',
+      '192.168.1',
+      '192.168.1.10:48228',
+      'http://192.168.1.10',
+      'mybox.local',
+      '::1',
+      5,
+    ]
+  ) assertThrows(() => of(bad), Error, 'webLan', String(bad));
 });

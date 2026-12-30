@@ -566,6 +566,28 @@ export function webHostFromConfig(cfg: GlobalConfig): string | null {
   return host;
 }
 
+/**
+ * `webLan`: this machine's address on the local network, where devc web also serves its phone page,
+ * over plain HTTP. Null when absent or empty; throws when it is not a private IPv4 address, so that
+ * nothing unencrypted is ever offered on the internet. Kept in `extra`, as `webHost` is.
+ */
+export function webLanFromConfig(cfg: GlobalConfig): string | null {
+  const raw = cfg.extra.webLan;
+  if (raw === undefined || raw === null || raw === '') return null;
+  const octet = '(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])';
+  const isPrivate = new RegExp(
+    `^(10\\.${octet}|192\\.168|172\\.(1[6-9]|2[0-9]|3[01]))\\.${octet}\\.${octet}$`,
+  );
+  if (typeof raw !== 'string' || !isPrivate.test(raw)) {
+    throw new Error(
+      `${
+        displayPath(cfg.path)
+      }: "webLan" must be this machine's private IPv4 address, such as "192.168.1.10", with no port`,
+    );
+  }
+  return raw;
+}
+
 /** Construct a config value from explicit lists (used by tests and the wizard save path). */
 export function makeGlobalConfig(
   codeRoots: string[],

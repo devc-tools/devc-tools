@@ -77,6 +77,7 @@ import {
 import { COMMAND_HELP, COMMANDS, helpRequested, topLevelHelp } from './help.ts';
 import { versionLine } from './version_info.ts';
 import {
+  loadLanAccess,
   loadRemoteAccess,
   mintToken,
   startWeb,
@@ -511,9 +512,15 @@ if (subcommand === 'web') {
       throw new WebStartError(e instanceof Error ? e.message : String(e));
     }
   };
-  /** The phone page's link, when the config names a `webHost`. devc-desktop has no use for it. */
-  const printPhoneUrl = (remote: RemoteAccess | null) => {
+  /** The phone page's links, for `webHost` and `webLan`. devc-desktop has no use for them. */
+  const printPhoneUrls = (
+    remote: RemoteAccess | null,
+    lan: RemoteAccess | null,
+  ) => {
     if (remote !== null) console.log(`devc web: phone ${phoneUrl(remote)}`);
+    if (lan !== null) {
+      console.log(`devc web: phone on this network ${phoneUrl(lan)}`);
+    }
   };
   const runUntilSignal = async (handle: WebHandle): Promise<never> => {
     for (const sig of ['SIGINT', 'SIGTERM'] as const) {
@@ -581,7 +588,11 @@ if (subcommand === 'web') {
     // --live-yolo: the checkout's server code too, under a supervisor. Full trust.
     if (dir !== undefined && webArgs.liveServer) {
       if (!webArgs.desktopChannel) {
-        printPhoneUrl(await loadRemoteAccess(await loadGlobalConfig()));
+        const config = await loadGlobalConfig();
+        printPhoneUrls(
+          await loadRemoteAccess(config),
+          await loadLanAccess(config, webArgs.port),
+        );
       }
       Deno.exit(
         await superviseWeb({
@@ -616,7 +627,7 @@ if (subcommand === 'web') {
     console.log(`devc web: http://127.0.0.1:${webArgs.port}/#token=${token}`);
     if (desktopToken !== undefined) {
       console.log(desktopLine(desktopToken));
-    } else printPhoneUrl(handle.remote);
+    } else printPhoneUrls(handle.remote, handle.lan);
     if (openNonce !== undefined) {
       openBrowser(`http://127.0.0.1:${webArgs.port}${openPath(openNonce)}`);
     }

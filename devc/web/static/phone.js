@@ -664,6 +664,26 @@ function homeScreen() {
 const drafts = new Map();
 let wide = false;
 
+/** Copies `text` where browsers have no `navigator.clipboard`: a page over plain HTTP (`webLan`). */
+function copyWithoutClipboard(/** @type {string} */ text) {
+  const focused = document.activeElement;
+  // Read-only and off screen: selecting it brings up no keyboard and scrolls nothing.
+  const $copy = document.createElement('textarea');
+  $copy.value = text;
+  $copy.readOnly = true;
+  $copy.style.cssText = 'position:fixed;top:0;left:-9999px;font-size:16px';
+  document.body.append($copy);
+  $copy.select();
+  $copy.setSelectionRange(0, text.length);
+  let copied = false;
+  try {
+    copied = document.execCommand('copy');
+  } catch { /* refused, as it is without a tap */ }
+  $copy.remove();
+  if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  return copied;
+}
+
 function blobBase64(/** @type {Blob} */ blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -899,7 +919,9 @@ function termScreen({ container, pane_id }) {
   });
   renderer.onClipboard((text) => {
     // Browsers allow this only just after a tap; then there is nothing more to do.
-    navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => {});
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(() => toast('Copied'), () => {});
+    } else if (copyWithoutClipboard(text)) toast('Copied');
   });
   $text.addEventListener('input', onText);
   $text.addEventListener('keydown', (e) => {
