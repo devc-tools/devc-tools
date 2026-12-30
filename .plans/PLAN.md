@@ -24,6 +24,7 @@ Designed, and every plan in `depends_on` is done.
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
 - [devc-show](devc-show.md) — agents show you a file or a PR diff in devc web (25 open)
 - [devc-web-aseprite-viewer](devc-web-aseprite-viewer.md) (6 open)
+- [devc-web-cloudflare-tunnel](devc-web-cloudflare-tunnel.md) — the phone page over a free Cloudflare Tunnel, without Tailscale (23 open)
 - [devc-web-lsp-python](devc-web-lsp-python.md) — devc web language servers — Python: `python-lsp` Feature (basedpyright, nearest-project root) (30 open)
 - [git-protect-live-check](git-protect-live-check.md) — git-protect live check — `devc status` and the bridge read the container's mountinfo (6 open)
 
