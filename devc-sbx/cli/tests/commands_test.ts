@@ -3579,6 +3579,61 @@ Deno.test('up writes the sandbox env as login-shell exports: placeholders only',
   });
 });
 
+Deno.test('up adds the started container env and remoteEnv to the login env file', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t);
+    await writeUser(
+      home,
+      JSON.stringify({
+        remoteEnv: {
+          KINECT_VENV: '/venv',
+          GOPATH: '/mine',
+          PATH: '${containerEnv:PATH}:/tools',
+        },
+      }),
+    );
+    const paths = statePaths(home, 'work');
+    // What a program sees while the container is starting: devc-sbx's own variables only.
+    let before = '';
+    const runner = healthyRunner().on(
+      (c) => {
+        const match = c.cmd === 'docker' && c.args[0] === 'container' &&
+          c.args[1] === 'inspect' && c.args.includes('{{json .Config.Env}}');
+        if (match) before = Deno.readTextFileSync(paths.loginEnv);
+        return match;
+      },
+      {
+        stdout: JSON.stringify([
+          'PATH=/usr/bin:/bin',
+          'GOROOT=/usr/local/go',
+          'GOPATH=/go',
+          'HOSTNAME=work',
+          'HOME=/root',
+          'GH_TOKEN=other',
+        ]) + '\n',
+      },
+    );
+    assertEquals(await up(fakeDeps(home, runner), folder), 0);
+    assertStringIncludes(before, "\nexport GH_TOKEN='DEVCSBX_");
+    assertEquals(before.includes('KINECT_VENV'), false);
+    const text = await Deno.readTextFile(paths.loginEnv);
+    for (
+      const line of [
+        "KINECT_VENV='/venv'",
+        "GOROOT='/usr/local/go'",
+        "GOPATH='/mine'",
+        "PATH='/usr/bin:/bin:/tools'",
+        "HTTPS_PROXY='http://devc-sbx-proxy:3128'",
+      ]
+    ) {
+      assertStringIncludes(text, `\nexport ${line}\n`);
+    }
+    // devc-sbx's own win; what each shell sets for itself is left out.
+    assertStringIncludes(text, "\nexport GH_TOKEN='DEVCSBX_");
+    assertEquals(/export (HOME|HOSTNAME)=/.test(text), false);
+  });
+});
+
 // services.jira
 
 const JIRA_TOKEN = 'ATATT3xFfGF0REALjiraTOKEN0123456789';

@@ -1179,11 +1179,13 @@ sandbox. A newer `hc` never updates a machine on its own: the app says
 - **`/home/vscode`:** the volume is mounted there whatever the image. With an image whose remote
   user's home is elsewhere, nothing uses it and the state is lost on a rebuild.
 - **The sandbox's environment in Herdr terminals:** herdr-core starts programs with only what a
-  login shell exports, not the container's environment. So `up` also writes devc-sbx's own
-  variables (the proxy, the stand-in tokens, `NODE_EXTRA_CA_CERTS`, `CLAUDE_CONFIG_DIR`, the
-  Claude stand-in) as `export` lines to `/etc/profile.d/devc-sbx-env.sh` (read-only), which
-  `sh`/`bash` login shells read, and hooks it into zsh's `zshenv` when the image has zsh. Not
-  carried: `containerEnv` from `devc.jsonc`, and fish.
+  login shell exports, not the container's environment. So `up` also writes that environment (the
+  image's and Features' variables, `containerEnv` and `remoteEnv` from `devc.jsonc`, and devc-sbx's
+  own: the proxy, the stand-in tokens, `NODE_EXTRA_CA_CERTS`, `CLAUDE_CONFIG_DIR`) as `export`
+  lines to `/etc/profile.d/devc-sbx-env.sh` (read-only), which `sh`/`bash` login shells read, and
+  hooks it into zsh's `zshenv` when the image has zsh. Not carried: `HOME`, `HOSTNAME` and others
+  each shell sets itself, and fish. A core reads it once, when it starts: `hc server restart` keeps
+  the old environment.
 - **Nothing on stdout at login:** the connection is a byte stream over `devc-sbx exec`, so the
   remote user's login must print nothing to stdout.
 - **Call-backs:** opening sandbox terminals from the app gives the sandbox no reach into your

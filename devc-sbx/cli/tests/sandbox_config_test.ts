@@ -1,4 +1,5 @@
 import { assert, assertEquals, assertStringIncludes } from '@std/assert';
+import { loginEnvText } from '@devc-tools/core/login_env.ts';
 import { validateConfig } from '../config.ts';
 import { planFolder } from '../folder.ts';
 import {
@@ -12,7 +13,6 @@ import {
   GH_FEATURE,
   gitconfigText,
   hostWorkspace,
-  loginEnvText,
   NODE_FEATURE,
   type SandboxSpec,
   volumeWorkspace,
@@ -517,7 +517,7 @@ Deno.test('loginEnvText: export lines sh reads back unchanged', async () => {
     ODD: `it's "$HOME" \`x\` \\ ;`,
     EMPTY: '',
   };
-  const text = loginEnvText(env);
+  const text = loginEnvText([], env);
   assertStringIncludes(
     text,
     "\nexport HTTPS_PROXY='http://devc-sbx-proxy:3128'\n",

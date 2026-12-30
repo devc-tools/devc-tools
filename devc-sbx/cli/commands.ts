@@ -22,6 +22,7 @@ import type { DevcontainerRunner } from '@devc-tools/core/devcontainer.ts';
 // runs the embedded devcontainer CLI (devc-core's Node runner needs a `node` binary).
 import { selfExecDevcontainerRunner } from '../../devcontainer-selfexec/devcontainer_selfexec.ts';
 import { resolveRemoteEnv } from '@devc-tools/core/default_config.ts';
+import { loginEnvText } from '@devc-tools/core/login_env.ts';
 import { mountSpecProblems, shellQuote } from '@devc-tools/core/mount_check.ts';
 import { isNotFound } from '@devc-tools/core/errors.ts';
 import {
@@ -182,9 +183,9 @@ import {
   dockerfileText,
   gitconfigText,
   hostWorkspace,
-  loginEnvText,
   sandboxEnvFor,
   type SandboxSpec,
+  startedLoginEnv,
   volumeWorkspace,
   type WorkspaceSpec,
 } from './sandbox_config.ts';
@@ -1769,9 +1770,10 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     0o644,
   );
   // The same environment for login shells: herdr-core's terminals get only what one exports.
+  // devc-sbx's own variables until the container runs; the rest is added below.
   await writeInPlace(
     paths.loginEnv,
-    loginEnvText(sandboxEnvFor(sandboxSpec)),
+    loginEnvText([], sandboxEnvFor(sandboxSpec)),
     0o644,
   );
   await writeInPlace(
@@ -1820,6 +1822,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
       }" removes it.`,
     );
   }
+  const containerEnv = await docker.containerEnv(String(outcome.containerId));
   const info: ContainerInfo = {
     containerId: String(outcome.containerId),
     remoteUser: String(outcome.remoteUser ?? 'root'),
@@ -1832,9 +1835,19 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
       merged,
       workspace.workspaceFolder,
       localFolder,
-      await docker.containerEnv(String(outcome.containerId)),
+      containerEnv,
     ),
   };
+  // Before Herdr is updated in the sandbox (`herdrAfterUp`): a core reads this once, when it
+  // starts. In place, so the container's bind mount shows it.
+  await writeInPlace(
+    paths.loginEnv,
+    loginEnvText(
+      [],
+      startedLoginEnv(sandboxSpec, containerEnv, info.remoteEnv),
+    ),
+    0o644,
+  );
   await writeInPlace(
     paths.connection,
     JSON.stringify(info, null, 2) + '\n',

@@ -42,8 +42,9 @@ const NEEDS_NODE = new Set(['pi']);
  */
 export const CLAUDE_NOTE_PATH = '/etc/claude-code/CLAUDE.md';
 /**
- * The sandbox's environment again, for login shells: herdr-core starts terminal programs with only
- * the environment it loads from a login shell, never the container's `containerEnv`.
+ * The sandbox's environment again, for login shells (`/etc/profile` reads `/etc/profile.d/*.sh`; zsh
+ * through the hook {@link dockerfileText} adds to `zshenv`): herdr-core starts terminal programs with
+ * only the environment it loads from a login shell, never the container's.
  */
 export const LOGIN_ENV_TARGET = '/etc/profile.d/devc-sbx-env.sh';
 
@@ -103,7 +104,7 @@ export interface SandboxSpec {
   caCertPath: string;
   gitconfigPath: string;
   agentNotePath: string;
-  /** The host file {@link loginEnvText} is written to; mounted at {@link LOGIN_ENV_TARGET}. */
+  /** The host file devc-core's `loginEnvText` is written to; mounted at {@link LOGIN_ENV_TARGET}. */
   loginEnvPath: string;
   /** The user devcontainer file's layer, already guarded; `{}` when there is none. */
   userLayer?: ConfigObject;
@@ -223,17 +224,16 @@ export function sandboxEnvFor(spec: SandboxSpec): Record<string, string> {
 }
 
 /**
- * The sandbox's environment as POSIX `export` lines, sourced by login shells (`/etc/profile`
- * reads `/etc/profile.d/*.sh`; zsh through the hook {@link dockerfileText} adds to `zshenv`).
+ * What the login env file holds once the container runs: all a `devc-sbx exec` shell gets, its own
+ * environment (`containerEnv`: the image's and Features' `ENV`, `devc.jsonc`'s `containerEnv`)
+ * under the resolved `remoteEnv`. devc-sbx's own variables win over both.
  */
-export function loginEnvText(env: Record<string, string>): string {
-  const lines = Object.entries(env).map(([k, v]) =>
-    `export ${k}=${shellQuote(v)}`
-  );
-  return [
-    '# Written by devc-sbx up: the sandbox environment, for shells that do not inherit it.',
-    ...lines,
-  ].join('\n') + '\n';
+export function startedLoginEnv(
+  spec: SandboxSpec,
+  containerEnv: Record<string, string>,
+  remoteEnv: Record<string, string>,
+): Record<string, string> {
+  return { ...containerEnv, ...remoteEnv, ...sandboxEnvFor(spec) };
 }
 
 /**
