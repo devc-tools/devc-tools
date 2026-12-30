@@ -80,8 +80,9 @@ const LIVE_PAUSE_KEY = 'devc-web-live-paused-v1';
 /**
  * @typedef {{id: string, kind?: 'container' | 'host', localFolder: string, name: string,
  *   state: string, error?: string, home?: string, host?: string,
- *   hostShell?: boolean, thisMachine?: boolean}} ContainerInfo  `host`: the other machine a sandbox is on; `hostShell`:
- *   whether a terminal can be opened there
+ *   hostShell?: boolean, workspaceFolder?: string,
+ *   thisMachine?: boolean}} ContainerInfo  `host`: the other machine a sandbox is on; `hostShell`:
+ *   whether a terminal can be opened there; `workspaceFolder`: a sandbox's (`/workspaces`)
  */
 
 /** @type {Map<string, ContainerInfo>} by container id */

@@ -318,37 +318,51 @@ async function openOnThisMachine(container) {
   }
 }
 
-/** The + menu: devc web's, item for item. */
+/**
+ * The + menu, a repo's or a sandbox's workspace folder's: devc web's, item for item, and from a
+ * repo a terminal in that folder.
+ */
 function addSheet(card) {
-  const open = async (agent) => {
-    try {
-      const r = await call({
-        type: 'open_tab',
-        container: card.container.id,
-        root: card.repo.folder,
-        path: '',
-        reuse: false,
-        ...(agent ? { agent } : {}),
-      });
-      go({ v: 'term', container: card.container.id, pane_id: r.pane_id });
-    } catch (e) {
-      errorToast(`Could not start it: ${message(e)}`);
-    }
-  };
   const { id: container, host, hostShell } = card.container;
-  const openOnHost = async () => {
+  const start = async (msg) => {
     try {
-      const r = await call({ type: 'new_host_shell', container });
+      const r = await call({ ...msg, container });
       go({ v: 'term', container, pane_id: r.pane_id });
     } catch (e) {
       errorToast(`Could not start it: ${message(e)}`);
     }
   };
+  const open = (agent) =>
+    start({
+      ...(card.repo
+        ? { type: 'open_tab', root: card.repo.folder, path: '', reuse: false }
+        : { type: 'new_shell', cwd: card.opens }),
+      ...(agent ? { agent } : {}),
+    });
+  const above = card.repo &&
+    cards().find((c) => c.container.id === container && c.opens)?.opens;
   openSheet(
-    h('p', { class: 'head' }, repoName(card.repo)),
+    h(
+      'p',
+      { class: 'head' },
+      card.repo
+        ? repoName(card.repo)
+        : `${displayName(card.container)}: ${card.opens}`,
+    ),
     item(mark(null), LABELS.plainTerminal, () => void open(null)),
+    ...(above
+      ? [item(
+        mark(null),
+        LABELS.terminalIn(above),
+        () => void start({ type: 'new_shell', cwd: above }),
+      )]
+      : []),
     ...(host && hostShell
-      ? [item(mark(null), LABELS.openSshHostTerminal, () => void openOnHost())]
+      ? [item(
+        mark(null),
+        LABELS.openSshHostTerminal,
+        () => void start({ type: 'new_host_shell' }),
+      )]
       : []),
     ...AGENT_IDS.map((id) =>
       item(mark(id), LABELS.agents[id], () => void open(id))
@@ -396,6 +410,19 @@ function cardHead(card, many) {
         'plus',
         `New terminal on ${name}`,
         () => void openOnThisMachine(c.id),
+        'icon add',
+      ),
+    );
+  }
+  if (card.opens) {
+    return h(
+      'div',
+      { class: 'card-head' },
+      title(name, card.opens),
+      iconButton(
+        'plus',
+        `New terminal or agent in ${card.opens} of ${name}`,
+        () => addSheet(card),
         'icon add',
       ),
     );
@@ -597,6 +624,7 @@ function homeScreen() {
       shown.map((c) => [
         c.key,
         c.repo,
+        c.opens,
         c.panes.map((p) => [
           p.pane_id,
           p.agent,

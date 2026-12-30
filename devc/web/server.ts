@@ -147,6 +147,7 @@ import {
 import { StreamManager, type Subscriber } from './streams.ts';
 import {
   AGENT_COMMANDS,
+  type AgentId,
   resumeAskCommand,
   resumeTaskCommand,
   type SessionAgentId,
@@ -1106,6 +1107,8 @@ export async function startWeb(
   // Each running environment's user's home, for its Files node's home row: read once, on the
   // first file request there. `null` when it couldn't be read; not retried.
   const containerHomes = new Map<string, string | null>();
+  // Each running sandbox's workspace folder in it (`Environment.workspaceFolder`), once read.
+  const workspaceFolders = new Map<string, string>();
   const clients = new Set<Client>();
   /** The repo folders some page shows (`visible_repos.ts`); `null`: every one. */
   let visible: ReadonlySet<string> | null = null;
@@ -1157,6 +1160,8 @@ export async function startWeb(
   /** Each host tile's facts by slot id, as devc-desktop last posted them (`host_tiles.ts`). */
   let hostTiles: Record<string, HostTileFacts> = {};
 
+  const workspaceField = (workspaceFolder: string | undefined) =>
+    workspaceFolder ? { workspaceFolder } : {};
   const homeField = (home: string | null | undefined) => home ? { home } : {};
   const containersMessage = () => ({
     type: 'containers',
@@ -1173,6 +1178,7 @@ export async function startWeb(
         state: s.state,
         ...(s.error !== undefined ? { error: s.error } : {}),
         ...homeField(containerHomes.get(s.record.id)),
+        ...workspaceField(workspaceFolders.get(s.record.id)),
       }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
   });
@@ -1741,6 +1747,16 @@ export async function startWeb(
     containerHomes.set(id, home);
     if (home !== null) broadcast(containersMessage());
   };
+  const loadWorkspaceFolder = async (session: EnvTerminals) => {
+    const id = session.record.id;
+    if (!session.env.workspaceFolder || workspaceFolders.has(id)) return;
+    // Unreadable now: read again when its state next changes.
+    const folder = await session.env.workspaceFolder().catch(() => null);
+    if (folder === null || sessions.get(id) !== session) return;
+    if (workspaceFolders.get(id) === folder) return;
+    workspaceFolders.set(id, folder);
+    broadcast(containersMessage());
+  };
   // Each running container's last `list_sessions` answer, by container id: what `resume_session`
   // takes a session's folder and title from, never from the page.
   const sessionLists = new Map<string, AgentSession[]>();
@@ -1989,6 +2005,7 @@ export async function startWeb(
     const session = new EnvTerminals(env, hub, {
       onState: () => {
         broadcast(containersMessage());
+        if (session.state === 'connected') void loadWorkspaceFolder(session);
         schedulePump();
       },
       onSnapshot: (snapshot) => {
@@ -2076,6 +2093,7 @@ export async function startWeb(
     if (!session) return;
     sessions.delete(id);
     containerHomes.delete(id);
+    workspaceFolders.delete(id);
     sessionLists.delete(id);
     for (const key of resumedPanes.keys()) {
       if (key.startsWith(`${id}\n`)) resumedPanes.delete(key);
@@ -4183,6 +4201,27 @@ export async function startWeb(
   };
 
   /**
+   * What a new terminal runs for `msg`: its `agent`, or nothing for a shell. Null once the request
+   * is refused because the agent isn't installed there.
+   */
+  const agentProgram = async (
+    c: Client,
+    session: EnvTerminals,
+    msg: { id: string; agent?: AgentId },
+  ): Promise<{ line?: string } | null> => {
+    if (msg.agent === undefined) return {};
+    const command = AGENT_COMMANDS[msg.agent];
+    if (await session.installed(command)) return { line: `exec ${command}` };
+    fail(
+      c,
+      msg.id,
+      'not_installed',
+      `${command} isn't installed ${placeOf(session)}`,
+    );
+    return null;
+  };
+
+  /**
    * A terminal at a project folder: `path` (a directory relative to `root`, one of the
    * container's project's repo folders), running `agent` when given. With `reuse`, answers with
    * a shell already at the folder (see `shellAtFolder`) instead of making one. Never starts the
@@ -4242,16 +4281,8 @@ export async function startWeb(
       return;
     }
     if (!(await readySession(c, session, msg.id))) return;
-    const command = msg.agent !== undefined ? AGENT_COMMANDS[msg.agent] : null;
-    if (command !== null && !(await session.installed(command))) {
-      fail(
-        c,
-        msg.id,
-        'not_installed',
-        `${command} isn't installed ${placeOf(session)}`,
-      );
-      return;
-    }
+    const program = await agentProgram(c, session, msg);
+    if (program === null) return;
     if (msg.reuse) {
       const found = session.shellAt(cwd);
       if (found !== null) {
@@ -4266,7 +4297,7 @@ export async function startWeb(
     try {
       const created = await startTerminal(session, {
         cwd,
-        ...(command !== null ? { line: `exec ${command}` } : {}),
+        ...program,
       });
       reply(c, {
         id: msg.id,
@@ -5824,9 +5855,11 @@ export async function startWeb(
       case 'new_shell':
         try {
           if (!(await readySession(c, session, msg.id))) return;
+          const program = await agentProgram(c, session, msg);
+          if (program === null) return;
           const cwd = msg.cwd ??
             (await session.env.home()) ?? '/';
-          const result = await startTerminal(session, { cwd });
+          const result = await startTerminal(session, { cwd, ...program });
           reply(c, { id: msg.id, ok: true, result });
         } catch (e) {
           fail(c, msg.id, hcErrorCode(e), e);

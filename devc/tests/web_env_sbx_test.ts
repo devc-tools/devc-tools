@@ -492,6 +492,7 @@ Deno.test('SandboxEnvironment: execs as devc-sbx connection says, through docker
         });
       },
     });
+    assertEquals(await env.workspaceFolder(), '/workspaces');
     const out = await env.run({ cmd: ['pwd'], env: { X: '1' } });
     assertEquals(new TextDecoder().decode(out.stdout), 'ok');
     assertEquals(calls, [[

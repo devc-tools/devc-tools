@@ -70,6 +70,8 @@ export type ClientMessage =
     id: string;
     container: string;
     cwd?: string;
+    /** Run this agent in it instead of a shell. */
+    agent?: AgentId;
   }
   /** A shell on the other machine (`sandboxHosts`) remote sandbox `container` is on, over ssh. */
   | { type: 'new_host_shell'; id: string; container: string }
@@ -1151,11 +1153,15 @@ function parseFields(m: Obj): ClientMessage {
       return { type: 'request', id, container, method, params: params as Obj };
     }
     case 'new_shell':
+      if (m.agent !== undefined && !isAgentId(m.agent)) {
+        throw new Invalid(`unknown agent '${String(m.agent)}'`);
+      }
       return {
         type: 'new_shell',
         id: str(m, 'id'),
         container: str(m, 'container'),
         ...(m.cwd !== undefined ? { cwd: str(m, 'cwd') } : {}),
+        ...(m.agent !== undefined ? { agent: m.agent } : {}),
       };
     case 'watch_this_machine':
       return { type: 'watch_this_machine' };

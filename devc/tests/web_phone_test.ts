@@ -301,6 +301,30 @@ Deno.test('phoneCards: this machine has a card with no terminals too', () => {
   ]);
 });
 
+Deno.test("phoneCards: a sandbox's workspace folder has a card, first of the idle ones", () => {
+  const sandbox = { ...box, workspaceFolder: '/w' };
+  const dirty = repo('dirty', { git: { branch: 'main', ahead: 1, behind: 0 } });
+  assertEquals(cardsOf([], [], [sandbox]), [[null, []]]);
+  assertEquals(
+    cardsOf([pane('t1', '/w/busy')], [dirty, repo('busy')], [
+      sandbox,
+    ]),
+    [['busy', ['t1']], [null, []], ['dirty', []]],
+  );
+  assertEquals(cardsOf([pane('t1', '/w')], [repo('a')], [sandbox]), [
+    [null, ['t1']],
+    ['a', []],
+  ]);
+  const opens = (repos: unknown[]) =>
+    phoneCards([sandbox], () => [], () => repos).map((c) => c.opens);
+  assertEquals(opens([repo('a')]), ['/w', undefined]);
+  // The folder is itself a repo: that repo's card opens terminals there.
+  assertEquals(opens([repo('all', { containerFolder: '/w/' })]), [undefined]);
+  assertEquals(opens([repo('all', { containerFolder: '/w', git: null })]), [
+    '/w',
+  ]);
+});
+
 Deno.test('holdOrder keeps the shown order, new cards after it', () => {
   // deno-lint-ignore no-explicit-any
   const c = (key: string) => ({ key }) as any;

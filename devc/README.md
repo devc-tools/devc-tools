@@ -1439,6 +1439,11 @@ containers and repos again (after cloning one in a terminal). The page is light
 or dark as the phone is; the sun or moon button beside it switches, and the
 choice is kept on that phone until you switch back.
 
+Each running sandbox has a card of its own too, with its name and its workspace
+folder (`/workspaces`): its **+** opens a terminal or an agent there, before
+anything is cloned too, and its terminals outside every repo are listed on it.
+The **+** of a sandbox's repo has **Terminal in /workspaces** as well.
+
 A card with the machine's name has its host terminals: those of its default
 herdr-core session, the ones its Herdr app shows. Its **+** opens a new one there,
 your login shell in your home folder, with all your access to the machine. Not

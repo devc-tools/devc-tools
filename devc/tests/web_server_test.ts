@@ -273,6 +273,18 @@ Deno.test('parseClientMessage accepts new_shell with an optional cwd', () => {
     rejected({ type: 'new_shell', id: 'n3', container: 'c', cwd: 7 }).code,
     'bad_request',
   );
+  const agent = {
+    type: 'new_shell',
+    id: 'n4',
+    container: 'c',
+    agent: 'claude',
+  };
+  assertEquals(parseClientMessage(JSON.stringify(agent)), {
+    ok: true,
+    // deno-lint-ignore no-explicit-any
+    msg: agent as any,
+  });
+  assertEquals(rejected({ ...agent, agent: 'rm -rf' }).code, 'bad_request');
 });
 
 Deno.test('parseWebArgs defaults, flags and errors', () => {

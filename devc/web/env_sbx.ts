@@ -734,6 +734,10 @@ export class SandboxEnvironment implements Environment {
     return this.#home;
   }
 
+  async workspaceFolder(): Promise<string> {
+    return (await this.connection()).remoteWorkspaceFolder;
+  }
+
   /** See {@link sandboxMounts}. Read once per connection; a failed read is not kept. */
   async mounts(): Promise<ContainerMount[]> {
     if (this.#mounts !== null) return this.#mounts;

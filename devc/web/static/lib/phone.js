@@ -7,9 +7,11 @@ import { isOrchestratorPane } from './orchestrator.js';
 
 /**
  * A repo's card: its terminals in {@link paneRank} order. `repo` null: terminals outside every
- * repo of their container.
+ * repo of their container. `opens`: the folder of a sandbox that this card opens terminals in,
+ * its workspace folder.
  *
- * @typedef {{key: string, container: any, repo: any, panes: any[], needsGit: boolean}} PhoneCard
+ * @typedef {{key: string, container: any, repo: any, panes: any[], needsGit: boolean,
+ *   opens?: string}} PhoneCard
  */
 
 /** Where a terminal's row sorts in its card: agents by urgency, shells after them. */
@@ -19,9 +21,14 @@ export function paneRank(pane) {
     : STATUS_ORDER.length;
 }
 
+const isRepo = (/** @type {any} */ repo) =>
+  !!repo && (!!repo.git || !!repo.gitProblem);
+
 /**
  * The connected containers' repos as cards, most urgent first ({@link cardRank}), ties in the
  * order given. A folder that turned out to be no repo has a card only while a terminal is in it.
+ * A sandbox has a card for its workspace folder too, before every other card with no terminal;
+ * not when that folder is itself a repo, whose card opens terminals there.
  *
  * @param {Iterable<any>} containers
  * @param {(id: string) => any[]} panesOf @param {(localFolder: string) => any[]} reposOf
@@ -41,11 +48,18 @@ export function phoneCards(containers, panesOf, reposOf) {
       const folder = repo?.folder ?? '';
       byFolder.set(folder, [...byFolder.get(folder) ?? [], pane]);
     }
+    const trim = (/** @type {string | null | undefined} */ dir) =>
+      dir?.replace(/\/+$/, '');
+    const top = trim(c.workspaceFolder);
+    const ofRepo = repos.some((r) =>
+      isRepo(r) && trim(r.containerFolder) === top
+    );
+    const opens = top && !ofRepo ? top : undefined;
     for (const repo of [...repos, null]) {
       const panes = byFolder.get(repo?.folder ?? '') ?? [];
-      const isRepo = !!repo && (!!repo.git || !!repo.gitProblem);
-      // This machine's own card is there without a terminal: it opens one.
-      if (!isRepo && panes.length === 0 && !c.thisMachine) continue;
+      // This machine's own card and a sandbox's are there without a terminal: they open one.
+      const opener = !repo && (c.thisMachine || opens);
+      if (!isRepo(repo) && panes.length === 0 && !opener) continue;
       panes.sort((a, b) => paneRank(a) - paneRank(b));
       const ch = repo?.changes;
       cards.push({
@@ -53,6 +67,7 @@ export function phoneCards(containers, panesOf, reposOf) {
         container: c,
         repo,
         panes,
+        ...(!repo && opens ? { opens } : {}),
         needsGit: (repo?.git?.ahead ?? 0) > 0 ||
           (!!ch && ch.staged + ch.unstaged + ch.untracked + ch.conflicted > 0),
       });
@@ -64,7 +79,12 @@ export function phoneCards(containers, panesOf, reposOf) {
       tiles: c.panes.length,
       needsGit: c.needsGit,
     });
-  return cards.sort((a, b) => rank(a) - rank(b));
+  const behind = (/** @type {PhoneCard} */ c) => c.opens ? 0 : 1;
+  return cards.sort((a, b) =>
+    a.panes.length + b.panes.length === 0
+      ? behind(a) - behind(b) || rank(a) - rank(b)
+      : rank(a) - rank(b)
+  );
 }
 
 /**

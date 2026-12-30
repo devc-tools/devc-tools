@@ -144,6 +144,8 @@ export interface Environment {
   loginShell(script: string, ...args: string[]): string[];
   /** The user's `$HOME` there, or null. */
   home(): Promise<string | null>;
+  /** A sandbox's workspace folder in it (`/workspaces`), which holds its repos. Absent: none. */
+  workspaceFolder?(): Promise<string>;
   /** The path map: a container's mount table; a host project's identity bind. */
   mounts(): Promise<ContainerMount[]>;
   /** Host folders `mountedRepos` looks for repos in, besides `localFolder`. */

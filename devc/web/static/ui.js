@@ -296,6 +296,8 @@ export const LABELS = {
   notRouted: 'not routed',
   notRunning: 'The container is not running',
   plainTerminal: 'Terminal',
+  /** The phone page's repo menu: a terminal in the sandbox's workspace folder. */
+  terminalIn: (/** @type {string} */ folder) => `Terminal in ${folder}`,
   /** The + menu's agents (ids from `lib/agent_icons.js`). */
   agents: {
     claude: 'Claude',
