@@ -2,6 +2,16 @@
 // home (`home.ts`) that home's `.devc-sbx/config.jsonc` merged over it. Read, validated,
 // defaulted. Nothing a sandbox can write is ever read as configuration.
 
+import {
+  CLOUDFLARE_ACCOUNT_RE,
+  CLOUDFLARE_HOST,
+  CLOUDFLARE_KINDS,
+  cloudflareGroupProblem,
+  cloudflareKeyProblem,
+  type CloudflareKind,
+  type CloudflareResources,
+  type CloudflareService,
+} from './cloudflare.ts';
 import { PROG } from './prog.ts';
 import { basename } from '@std/path';
 import { parse, type ParseError } from 'jsonc-parser';
@@ -24,6 +34,7 @@ import {
   BUILTIN_SERVICES,
   type BuiltinCredential,
   type CustomService,
+  groupsPointer,
   parseGitHubGroups,
   parseGroups,
   parseRules,
@@ -210,6 +221,8 @@ export function gcloudHosts(service: { artifacts?: string[] }): string[] {
   return [...GCLOUD_HOSTS, ...[...new Set(maven)].sort()];
 }
 
+export type { CloudflareService };
+
 /** `herdr`'s values. */
 export type HerdrMode = 'prompt' | 'auto' | 'off';
 export const HERDR_MODES: readonly HerdrMode[] = ['prompt', 'auto', 'off'];
@@ -272,6 +285,7 @@ export interface SandboxConfig {
     claude?: ClaudeService;
     jira?: JiraService;
     gcloud?: GcloudService;
+    cloudflare?: CloudflareService;
     custom: Record<string, CustomService>;
   };
 }
@@ -808,6 +822,76 @@ function readGcloud(v: unknown, where: string): GcloudService {
 }
 
 /**
+ * The Cloudflare service block: its credential (no default), the account, the account groups, and
+ * per kind the listed resources with their groups.
+ */
+function readCloudflare(v: unknown, where: string): CloudflareService {
+  const cf = obj(v, where);
+  for (const k of ['zones', 'dns', 'routes', 'domains']) {
+    if (cf[k] !== undefined) {
+      fail(
+        `${where}.${k}`,
+        'DNS, routes and domains are not supported: agents never manage them; set them up in the Cloudflare dashboard',
+      );
+    }
+  }
+  onlyKeys(cf, ['credential', 'account', 'allow', ...CLOUDFLARE_KINDS], where);
+  const credential = parseServiceCredential(
+    cf.credential,
+    `${where}.credential`,
+    'cloudflare',
+  );
+  if (cf.account === undefined) {
+    fail(
+      `${where}.account`,
+      'missing; the account ID ("wrangler whoami" shows it)',
+    );
+  }
+  const account = str(cf.account, `${where}.account`);
+  if (!CLOUDFLARE_ACCOUNT_RE.test(account)) {
+    fail(
+      `${where}.account`,
+      `"${account}" is not an account ID (32 lower-case hex characters)`,
+    );
+  }
+  const groups = (
+    v: unknown,
+    key: string,
+    kind: CloudflareKind | null,
+  ): string[] => {
+    if (!Array.isArray(v)) fail(key, 'must be a list of group names');
+    v.forEach((g, i) => {
+      const why = cloudflareGroupProblem(g, kind);
+      if (why !== null) {
+        fail(`${key}[${i}]`, `${why}\n${groupsPointer('cloudflare')}`);
+      }
+    });
+    if (new Set(v).size !== v.length) fail(key, 'lists a group twice');
+    return [...v];
+  };
+  const resources = Object.fromEntries(CLOUDFLARE_KINDS.map((kind) => {
+    const entries = Object.entries(obj(cf[kind], `${where}.${kind}`));
+    return [
+      kind,
+      Object.fromEntries(entries.map(([key, g]) => {
+        const at = `${where}.${kind}.${JSON.stringify(key)}`;
+        const why = cloudflareKeyProblem(kind, key);
+        if (why !== null) fail(at, why);
+        return [key, groups(g, at, kind)];
+      })),
+    ];
+  })) as CloudflareResources;
+  return {
+    credential,
+    account,
+    allow: cf.allow === undefined
+      ? []
+      : groups(cf.allow, `${where}.allow`, null),
+    resources,
+  };
+}
+
+/**
  * A custom service block: its credential (`source` and `target`), the hosts it is used on and
  * its rules. A block without hosts is refused first, so a misspelled built-in is named as such.
  */
@@ -863,6 +947,9 @@ export function serviceHosts(
   if (services.gcloud !== undefined) {
     out.push(['gcloud', gcloudHosts(services.gcloud)]);
   }
+  if (services.cloudflare !== undefined) {
+    out.push(['cloudflare', [CLOUDFLARE_HOST]]);
+  }
   for (const [name, c] of Object.entries(services.custom)) {
     out.push([name, c.hosts]);
   }
@@ -877,6 +964,8 @@ function credentialLabel(name: string): string {
     ? 'Jira'
     : name === 'gcloud'
     ? 'Google Cloud'
+    : name === 'cloudflare'
+    ? 'Cloudflare'
     : name;
 }
 
@@ -1043,6 +1132,9 @@ export function validateConfig(
   const gcloud = servicesRaw.gcloud === undefined
     ? undefined
     : readGcloud(servicesRaw.gcloud, 'services.gcloud');
+  const cloudflare = servicesRaw.cloudflare === undefined
+    ? undefined
+    : readCloudflare(servicesRaw.cloudflare, 'services.cloudflare');
   const custom: Record<string, CustomService> = {};
   for (
     const [name, v] of Object.entries(servicesRaw).sort(([a], [b]) =>
@@ -1057,6 +1149,7 @@ export function validateConfig(
     ...(claude === undefined ? {} : { claude }),
     ...(jira === undefined ? {} : { jira }),
     ...(gcloud === undefined ? {} : { gcloud }),
+    ...(cloudflare === undefined ? {} : { cloudflare }),
     custom,
   };
   // Hosts and env names are each one service's.
@@ -1701,6 +1794,22 @@ export const STARTER_CONFIG =
     //   "allow": ["logging.read"]
     //   // "credential" defaults to
     //   // { "source": { "file": "~/.config/gcloud/application_default_credentials.json" } }
+    // },
+    // Cloudflare with wrangler in the sandbox: create an API token (dash.cloudflare.com/profile/
+    // api-tokens) with no zone permissions, save it in a file only you can read (chmod 600), and
+    // point at it. The proxy holds it; wrangler gets a stand-in and reaches only the resources
+    // listed here, by name or "<prefix>*", each with its own groups. DNS, routes and custom
+    // domains are always refused. A deployed worker can use everything bound to it, so listing a
+    // resource, even with [], lets an agent that may deploy use its data. Deleting always needs
+    // its own group (worker.delete, kv.delete, …). "devc-sbx policy cloudflare" lists every group.
+    // "cloudflare": {
+    //   "credential": { "source": { "file": "~/.config/devc-sbx/cloudflare-token" } },
+    //   "account": "0123456789abcdef0123456789abcdef",
+    //   "allow": ["account.read"],
+    //   "workers": { "my-app": ["worker.deploy", "worker.secret", "worker.tail"] },
+    //   "kv": { "my-app-*": ["kv.read", "kv.write", "kv.create"] },
+    //   "d1": { "my-app": ["d1.query"] }
+    //   // also "r2", "queues" and "pages"
     // },
     // Any other name is a custom service: a token the proxy holds, the hosts it is sent to,
     // and the requests it may make there ("methods"; "paths", where * is one segment and a

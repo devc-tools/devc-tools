@@ -1,6 +1,7 @@
 ---
-status: ready
+status: done
 depends_on: [devc-sbx-cloudflare-capture]
+completed: 2026-12-31
 ---
 
 # devc-sbx-cloudflare — a Cloudflare built-in that keeps an agent to its project's resources
@@ -36,22 +37,23 @@ routes and custom domains are always refused. The user sets those up outside the
 - [x] Open questions answered from the capture (see Answers from the capture)
 - [x] Answers and the user's decisions folded into the contracts below
 - [x] User confirms the group list (2026-12-31)
-- [ ] `catalog/cloudflare.json`: groups per resource kind, account groups, public rules;
+- [x] `catalog/cloudflare.json`: groups per resource kind, account groups, public rules;
       descriptions and notes
-- [ ] Proxy: the `cloudflare` policy block, its loader and schema
-- [ ] Proxy: `internal/cfapi`: request judging, ID-to-name resolution, create-body and
+- [x] Proxy: the `cloudflare` policy block, its loader and schema
+- [x] Proxy: `internal/cfapi`: request judging, ID-to-name resolution, create-body and
       binding checks
-- [ ] Proxy: `api.cloudflare.com` routed to the cfapi handler; stand-in swap; log lines
+- [x] Proxy: `api.cloudflare.com` routed to the cfapi handler; stand-in swap; log lines
       (`"op":"cloudflare"`)
-- [ ] Proxy: `devc-sbx-proxy rules` lists the Cloudflare ruleset (`internal/ruleset`)
-- [ ] CLI: `services.cloudflare` parsing and validation, policy output, sandbox env, summary line,
+- [x] Proxy: `devc-sbx-proxy rules` lists the Cloudflare ruleset (`internal/ruleset`)
+- [x] CLI: `services.cloudflare` parsing and validation, policy output, sandbox env, summary line,
       `status`, `policy cloudflare`, live vs build
-- [ ] CLI: egress allowances for wrangler's other hosts (from the capture) under an allowlist
-- [ ] Tests (see Validation)
-- [ ] README: a Cloudflare section and a Cloudflare groups section
-- [ ] Design docs: `design/devc-sbx-services.md` (built-in, policy, catalog), `design/devc-sbx-config.md`
+- [x] CLI: egress allowances for wrangler's other hosts (from the capture) under an allowlist
+- [x] Tests (see Validation)
+- [x] README: a Cloudflare section and a Cloudflare groups section
+- [x] Design docs: `design/devc-sbx-services.md` (built-in, policy, catalog), `design/devc-sbx-config.md`
       (the config contract)
-- [ ] Host test cases in [devc-sbx-host-tests.md](devc-sbx-host-tests.md) § Cloudflare
+- [x] Host test cases in [devc-sbx-host-tests.md](../devc-sbx-host-tests.md) § Cloudflare
+- [~] Host check with a real account (devc-sbx-host-tests.md § Cloudflare)
 
 ## Contracts
 
@@ -99,6 +101,8 @@ routes and custom domains are always refused. The user sets those up outside the
   as for acli's `--web`.
 
 ### Policy (`devc-sbx/schema/policy.schema.json`)
+
+**Changed when built (see Outcome): it is an entry in `credentials` with a `cloudflare` block.**
 
 A top-level `cloudflare` block of its own, not a `credentials` entry. It needs ID resolution and
 body checks, which don't reduce to method and path, the same reason GitHub has its own block
@@ -191,7 +195,7 @@ project's"). Which requests these are and their exact shapes come from the captu
 
 ## Answers from the capture
 
-From [devc-sbx-cloudflare-capture](archived/devc-sbx-cloudflare-capture.md) § Step 0 findings. **Where this
+From [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) § Step 0 findings. **Where this
 section is more specific than the contracts above, or differs, this section wins.**
 
 1. **Keys**: workers, R2 and Pages by name; KV and queues by ID; D1 by ID **or name**. For D1 the
@@ -351,3 +355,30 @@ Added with it (from wrangler's source, not captured):
 ## .gitignore
 
 Nothing new (the capture's output is covered by devc-sbx-cloudflare-capture).
+
+## Outcome
+
+Built 2026-12-31 to the contracts above, with these differences:
+
+- **The policy entry is in `credentials`**, with its own `cloudflare` block (`account`, `allow`,
+  `resources`) and no catalog, groups or rules, not a top-level block. The stand-in, secret file,
+  host ownership, reload and egress code is then the same as every other service's; only the
+  judging (`internal/cfapi`) is Cloudflare's.
+- **A checked body is written again**, not forwarded as received: canonical JSON, a new form
+  boundary, also in Pages' nested `_worker.bundle`. Two parsers reading one body differently is
+  then no way round the checks.
+- **Upload tokens are tracked**: another bearer token passes on the upload paths only when the proxy
+  saw Cloudflare issue it to this sandbox. After a proxy restart a deploy in progress must be run
+  again.
+- **The loader does not refuse `api.cloudflare.com` in `egress`**: a credentials host is judged by its
+  entry whatever `egress` says, as for the others.
+- **A create does not prime the ID cache**: the first request on the new ID looks it up. Failed
+  lookups are not kept, so a retry asks again.
+- `devc-sbx-proxy rules` gives Cloudflare's service `kinds` (each kind's resources and groups).
+
+Checked: Go and CLI tests; and wrangler 4.177.0 itself, through the proxy, against a fake
+Cloudflare: `whoami`, `deploy` (assets, KV, D1, a Durable Object migration), `secret put`, `kv key
+put`, `d1 execute`, `delete` and `pages deploy` with a function passed. An unlisted namespace (bound
+or written to), a custom domain and `delete --force` were refused with the proxy's message.
+
+Not checked: anything against the real Cloudflare. That is the host check.

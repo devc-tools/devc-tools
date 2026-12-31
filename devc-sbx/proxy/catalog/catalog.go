@@ -12,6 +12,10 @@
 // and their REST paths start /repos/{owner}/{repo}. In any catalog's paths, {n} and {name} stand
 // for one segment and a final {path} for the rest (the matcher's * and /**).
 //
+// Cloudflare's catalog (and only it) writes a group as { "kind"?: one of CloudflareKinds,
+// "rules": [rules] }: a group with a kind is for the listed resources of that kind, one without
+// for requests naming none (services.cloudflare.allow). internal/cfapi judges by it.
+//
 // A rule in a rule-list group (not github's, not a public rule) may name a "check": one of
 // Checks, a further judgement the proxy makes on a request the rule matches (its query, headers
 // and body). Without its check passing, such a rule allows nothing.
@@ -61,6 +65,8 @@ type Catalog struct {
 	Account map[string]bool
 	// GraphQL: each GitHub group's GraphQL fields.
 	GraphQL map[string]*GraphQL
+	// Kind: each Cloudflare resource group's kind (an account group has none).
+	Kind map[string]string
 	// Order is the group names in the file's order (devc-sbx-proxy rules lists them so).
 	Order []string
 	// Descriptions and Notes are each group's lines for people (devc-sbx policy); matching never
@@ -82,6 +88,12 @@ type githubGroup struct {
 	Account bool             `json:"account"`
 	REST    []pathmatch.Rule `json:"rest"`
 	GraphQL *GraphQL         `json:"graphql"`
+}
+
+// cloudflareGroup is a Cloudflare group's object form.
+type cloudflareGroup struct {
+	Kind  string           `json:"kind"`
+	Rules []pathmatch.Rule `json:"rules"`
 }
 
 type raw struct {
@@ -119,6 +131,28 @@ func (k *keyOrder) UnmarshalJSON(b []byte) error {
 
 // GitHubCatalog is the one catalog whose groups may be objects (REST and GraphQL).
 const GitHubCatalog = "github"
+
+// CloudflareCatalog is the one catalog whose groups are { "kind"?, "rules" } objects.
+const CloudflareCatalog = "cloudflare"
+
+// The kinds of Cloudflare resource a config lists.
+const (
+	KindWorkers = "workers"
+	KindKV      = "kv"
+	KindD1      = "d1"
+	KindR2      = "r2"
+	KindQueues  = "queues"
+	KindPages   = "pages"
+)
+
+// CloudflareKinds are the kinds, in the order they are shown.
+var CloudflareKinds = []string{KindWorkers, KindKV, KindD1, KindR2, KindQueues, KindPages}
+
+// CloudflareParams: the path param that names a resource of each kind.
+var CloudflareParams = map[string]string{
+	KindWorkers: "script", KindKV: "namespace", KindD1: "database",
+	KindR2: "bucket", KindQueues: "queue", KindPages: "project",
+}
 
 // QueryFields are the GraphQL query fields a GitHub group may list: account groups viewer and
 // search, repo groups repository, node, nodes and search (search scoped by repo: qualifiers).
@@ -166,6 +200,28 @@ const (
 	// CheckGcloudArtifactsRead: a package read with no method override and no body, so nothing
 	// upstream takes it for a publish.
 	CheckGcloudArtifactsRead = "gcloud-artifacts-read"
+
+	// The Cloudflare checks are run by internal/cfapi, never by the policy package.
+
+	// CheckCloudflareWorkerUpload: a worker upload whose metadata names only listed resources, and
+	// deletes a Durable Object class only with worker.delete.
+	CheckCloudflareWorkerUpload = "cloudflare-worker-upload"
+	// CheckCloudflareScriptSettings: a worker's script settings, naming only listed workers.
+	CheckCloudflareScriptSettings = "cloudflare-script-settings"
+	// CheckCloudflareSecret: a body that sets or removes secrets and nothing else.
+	CheckCloudflareSecret = "cloudflare-secret"
+	// CheckCloudflareWorkerDelete: a delete that does not force past Cloudflare's in-use check.
+	CheckCloudflareWorkerDelete = "cloudflare-worker-delete"
+	// CheckCloudflareCreate: a create whose new name is listed, with the kind's create group.
+	CheckCloudflareCreate = "cloudflare-create"
+	// CheckCloudflareConsumer: a queue consumer naming only a listed worker and queue.
+	CheckCloudflareConsumer = "cloudflare-consumer"
+	// CheckCloudflarePagesDeploy: a Pages deployment whose functions bind only listed resources.
+	CheckCloudflarePagesDeploy = "cloudflare-pages-deploy"
+	// CheckCloudflarePagesSecret: a project change that sets or removes secrets and nothing else.
+	CheckCloudflarePagesSecret = "cloudflare-pages-secret"
+	// CheckCloudflareUploadToken: an asset upload with a token Cloudflare gave this sandbox for it.
+	CheckCloudflareUploadToken = "cloudflare-upload-token"
 )
 
 // Checks are the checks a catalog rule may name, each with its one line for people (devc-sbx
@@ -178,6 +234,15 @@ var Checks = map[string]string{
 	CheckJiraIssueKey:             "issue key or id",
 	CheckGcloudLoggingEntriesList: "only the listed projects; no organizations, folders or billing accounts",
 	CheckGcloudArtifactsRead:      "the listed repositories only; no publishing",
+	CheckCloudflareWorkerUpload:   "bindings to listed resources only; deleting a Durable Object class needs worker.delete",
+	CheckCloudflareScriptSettings: "tail consumers: listed workers only",
+	CheckCloudflareSecret:         "secrets only, no other binding",
+	CheckCloudflareWorkerDelete:   "never with force",
+	CheckCloudflareCreate:         "the new name must be listed",
+	CheckCloudflareConsumer:       "a listed worker, and a listed dead letter queue",
+	CheckCloudflarePagesDeploy:    "bindings to listed resources only",
+	CheckCloudflarePagesSecret:    "secrets only, no other setting",
+	CheckCloudflareUploadToken:    "only with the upload token Cloudflare issued for it",
 }
 
 // builtinSegments map a catalog path's readable segments to the matcher's patterns.
@@ -186,7 +251,7 @@ var builtinSegments = map[string]string{"{n}": "*", "{name}": "*", "{path}": "**
 var (
 	nameRe  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	paramRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
-	groupRe = regexp.MustCompile(`^[a-z]+\.[a-z]+$`)
+	groupRe = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z]+$`)
 	identRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
@@ -251,7 +316,7 @@ func Parse(name string, b []byte) (*Catalog, error) {
 	}
 	c := &Catalog{
 		Name: name, Params: map[string]*regexp.Regexp{}, HostParams: map[string]bool{}, Groups: map[string][]pathmatch.Rule{},
-		Account: map[string]bool{}, GraphQL: map[string]*GraphQL{},
+		Account: map[string]bool{}, GraphQL: map[string]*GraphQL{}, Kind: map[string]string{},
 		Descriptions: r.Descriptions, Notes: r.Notes,
 	}
 	var order struct {
@@ -381,6 +446,9 @@ func checkDescriptions(groups map[string]json.RawMessage, desc map[string]string
 
 // parseGroup reads one group: a rule list, or (github only) the object form.
 func (c *Catalog) parseGroup(g string, b json.RawMessage, names map[string]bool) error {
+	if c.Name == CloudflareCatalog {
+		return c.parseCloudflareGroup(g, b, names)
+	}
 	if t := bytes.TrimSpace(b); len(t) > 0 && t[0] == '[' {
 		var rules []pathmatch.Rule
 		if err := strictDecode(b, &rules); err != nil {
@@ -466,6 +534,60 @@ func (c *Catalog) parseGroup(g string, b json.RawMessage, names map[string]bool)
 	c.Account[g] = o.Account
 	c.Groups[g] = mapped
 	return nil
+}
+
+// parseCloudflareGroup reads one { "kind"?, "rules" } group. A path under /client/v4/accounts/
+// names {account}; a path of a kind group names that kind's param or none (a create, an upload),
+// one of an account group none.
+func (c *Catalog) parseCloudflareGroup(g string, b json.RawMessage, names map[string]bool) error {
+	var o cloudflareGroup
+	if err := strictDecode(b, &o); err != nil {
+		return err
+	}
+	own, ok := CloudflareParams[o.Kind]
+	if o.Kind != "" && !ok {
+		return fmt.Errorf("kind %q is not one of %s", o.Kind, strings.Join(CloudflareKinds, ", "))
+	}
+	if len(o.Rules) == 0 {
+		return errors.New("no rules")
+	}
+	mapped, err := mapRules(o.Rules, names)
+	if err != nil {
+		return err
+	}
+	for i, r := range mapped {
+		if r.Check != "" && (Checks[r.Check] == "" || !strings.HasPrefix(r.Check, CloudflareCatalog+"-")) {
+			return fmt.Errorf("[%d]: the proxy has no Cloudflare check %q", i, r.Check)
+		}
+		for _, p := range r.Paths {
+			if !strings.HasPrefix(p, "/client/v4/") {
+				return fmt.Errorf("path %q does not start /client/v4/", p)
+			}
+			if rest, ok := strings.CutPrefix(p, "/client/v4/accounts/"); ok && rest != "{account}" && !strings.HasPrefix(rest, "{account}/") {
+				return fmt.Errorf("path %q does not name {account}", p)
+			}
+			for kind, param := range CloudflareParams {
+				if strings.Contains(p, "{"+param+"}") && param != own {
+					return fmt.Errorf("path %q names a %s resource, which is not the group's kind", p, kind)
+				}
+			}
+		}
+	}
+	c.Kind[g] = o.Kind
+	c.Groups[g] = mapped
+	return nil
+}
+
+// CloudflareGroups are the Cloudflare groups of one kind ("" for the account groups), in the
+// file's order.
+func (c *Catalog) CloudflareGroups(kind string) []string {
+	var out []string
+	for _, g := range c.Order {
+		if c.Kind[g] == kind {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // checkGitHubRules: an account group's paths name no repo; a repo group's start

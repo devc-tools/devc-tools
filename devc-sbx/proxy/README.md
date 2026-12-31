@@ -191,7 +191,7 @@ allows, and a repo not listed gets no API access. An allowed request gets the re
 
 The policy's `credentials` list holds one entry per service besides GitHub:
 
-- `service`: its name (`claude`, `jira`, `gcloud`, or the user's own), the log's `op` and its
+- `service`: its name (`claude`, `jira`, `gcloud`, `cloudflare`, or the user's own), the log's `op` and its
   file's name;
 - `placeholder`: `DEVCSBX_` and 40 base62 characters, with an optional lower-case prefix ending
   `-` (Claude's carry the real prefix, `sk-ant-oat01-DEVCSBX_…`, since Claude Code and pi branch
@@ -281,6 +281,18 @@ of the entry's `project` values.
 
 `gcloud-artifacts-read` (`artifacts.read`, on `GET` and `HEAD` below a listed repo) refuses an
 `X-HTTP-Method-Override`, `X-HTTP-Method` or `X-Method-Override` header, and a body.
+
+**Cloudflare** (the `cloudflare` entry, only `api.cloudflare.com`, only bearer) has a `cloudflare`
+block in place of catalog, groups and rules: `account`, `allow` (account groups) and `resources`
+(kind → name or `<prefix>*` → groups), its groups in `catalog/cloudflare.json`. `internal/cfapi`
+judges each request: the path's account; the resource it names, by name or by an ID looked up
+with the real token (kept 10 minutes); the group; then the rule's check on the body. A checked body
+is read whole (JSON 1 MiB, an upload 100 MiB) and only known keys, binding types and form parts pass;
+it is **written again** from what was judged (canonical JSON, a new form boundary, in Pages'
+nested `_worker.bundle` too), so nothing upstream can read it differently. Asset uploads carry a
+token Cloudflare issued: only one the proxy saw issued to this sandbox passes, only on the upload
+paths, and never the stand-in. A refusal has Cloudflare's error shape
+(`{"success":false,"errors":[{"code":990403,"message":"devc-sbx: …"}],…}`).
 
 **Minting** (an entry with `mint`): the file holds an `authorized_user` login, one JSON object
 with `client_id`, `client_secret` and `refresh_token`. On an allowed request carrying the

@@ -49,6 +49,13 @@ export interface RulesetRepo {
   groups: RulesetGroup[];
 }
 
+/** One kind of Cloudflare resource: the listed ones, and every group the kind has. */
+export interface RulesetKind {
+  kind: string;
+  resources: Array<{ key: string; allow: string[] }>;
+  groups: RulesetGroup[];
+}
+
 export interface RulesetCheck {
   name: string;
   rule: string;
@@ -73,6 +80,8 @@ export interface RulesetService {
   unlisted?: 'refuse' | 'anonymous';
   account?: { groups: RulesetGroup[] };
   repos?: RulesetRepo[];
+  /** Cloudflare's kinds of resources; its `groups` are the account groups. */
+  kinds?: RulesetKind[];
   checks?: RulesetCheck[];
   /** CLI: where the token comes from, as config.jsonc has it. */
   credential?: CredentialJSON;
@@ -124,6 +133,7 @@ function sourceOf(
   if (service === 'claude') return s.claude?.credential.source;
   if (service === 'jira') return s.jira?.credential.source;
   if (service === 'gcloud') return s.gcloud?.credential.source;
+  if (service === 'cloudflare') return s.cloudflare?.credential.source;
   return s.custom[service]?.credential.source;
 }
 
@@ -170,6 +180,9 @@ export function annotate(
       for (const g of r.groups) key(g, repoGroupKey(r.repo, entry));
     }
     for (const g of s.groups ?? []) key(g, `services.${s.name}.allow`);
+    for (const k of s.kinds ?? []) {
+      for (const g of k.groups) key(g, `services.${s.name}.${k.kind}`);
+    }
   }
   return {
     ...(meta.sandbox !== undefined ? { sandbox: meta.sandbox } : {}),
@@ -385,7 +398,13 @@ function githubFull(s: RulesetService): string[] {
   if ((s.repos ?? []).length === 0) {
     out.push('', 'repos (services.github.repos): none');
   }
-  out.push('', 'checks (decisions that are not a method and path)');
+  out.push('', ...checkLines(s));
+  return out;
+}
+
+/** The checks in full. */
+function checkLines(s: RulesetService): string[] {
+  const out = ['checks (decisions that are not a method and path)'];
   for (const c of s.checks ?? []) {
     out.push(
       ...wrap(`${c.name}: ${c.rule}`, LINE_WIDTH - INDENT_GROUP.length).map((
@@ -399,6 +418,87 @@ function githubFull(s: RulesetService): string[] {
       );
     }
   }
+  return out;
+}
+
+/** The keys of a kind's resources that have group `g`. */
+function keysWith(k: RulesetKind, g: string): string {
+  return k.resources.filter((r) => r.allow.includes(g)).map((r) => r.key)
+    .join(', ');
+}
+
+/** `policy`'s Cloudflare block: the applied groups, a kind's once with its resources. */
+function cloudflareSummary(s: RulesetService): string[] {
+  const pathOf = (p: string) => unfill(p, s.params);
+  const out = [serviceHead(s)];
+  for (const g of s.groups ?? []) {
+    if (g.applied) out.push(...groupLines(g, { mark: false, pathOf }));
+  }
+  for (const k of s.kinds ?? []) {
+    for (const g of k.groups) {
+      if (!g.applied) continue;
+      out.push(
+        ...groupLines(g, { mark: false, extra: keysWith(k, g.name), pathOf }),
+      );
+    }
+    const bound = k.resources.filter((r) => r.allow.length === 0);
+    if (bound.length > 0) {
+      out.push(
+        `${INDENT_GROUP}${k.kind} only as bindings: ${
+          bound.map((r) => r.key).join(', ')
+        }`,
+      );
+    }
+  }
+  if (out.length === 1) out.push(`${INDENT_GROUP}no access`);
+  out.push(
+    `${INDENT_GROUP}also: ${
+      (s.checks ?? []).map((c) => c.name).join(', ')
+    } (${PROG} policy cloudflare)`,
+  );
+  return out;
+}
+
+/** `policy cloudflare`: account groups, each kind's resources and groups, the checks. */
+function cloudflareFull(s: RulesetService, fill = false): string[] {
+  const pathOf = fill ? (p: string) => p : (p: string) => unfill(p, s.params);
+  const out = [
+    s.configured ? serviceHead(s) : `${s.name} · not configured`,
+    '',
+    'account (services.cloudflare.allow)',
+  ];
+  for (const g of s.groups ?? []) {
+    out.push(...groupLines(g, { mark: true, pathOf }));
+  }
+  for (const k of s.kinds ?? []) {
+    out.push('', `${k.kind} (services.cloudflare.${k.kind})`);
+    if (s.configured) {
+      out.push(
+        ...columns(
+          k.resources.length === 0
+            ? [['listed', 'none']]
+            : k.resources.map((r): [string, string] => [
+              r.key,
+              r.allow.join(', ') || 'only as a binding (no group)',
+            ]),
+          INDENT_GROUP,
+        ),
+      );
+    }
+    for (const g of k.groups) {
+      out.push(
+        ...groupLines(g, { mark: true, extra: keysWith(k, g.name), pathOf }),
+      );
+    }
+  }
+  out.push('', ...checkLines(s));
+  if (SERVICE_NOTES[s.name] !== undefined) out.push('', SERVICE_NOTES[s.name]);
+  out.push(
+    '',
+    s.configured
+      ? `✓ = on a listed resource (its names follow) · changes apply at "${PROG} up"`
+      : NOT_CONFIGURED_HINT[s.name],
+  );
   return out;
 }
 
@@ -441,6 +541,8 @@ const SERVICE_NOTES: Record<string, string> = {
   jira: 'Writes on many issues at once (--jql) also need issue.read.',
   gcloud:
     'The token is minted from your Google login, an hour at a time; the login never enters the sandbox.',
+  cloudflare:
+    'A deployed worker can use everything bound to it: listing a resource lets an agent that may deploy use its data.',
 };
 
 const NOT_CONFIGURED_HINT: Record<string, string> = {
@@ -448,6 +550,8 @@ const NOT_CONFIGURED_HINT: Record<string, string> = {
     'Add "services.jira" to config.jsonc (site, email, credential, allow); see the README\'s "Jira".',
   gcloud:
     'Add "services.gcloud" to config.jsonc (projects or artifacts, allow) after "gcloud auth application-default login"; see the README\'s "Google Cloud".',
+  cloudflare:
+    'Add "services.cloudflare" to config.jsonc (credential, account, allow, workers, kv, d1, r2, queues, pages); see the README\'s "Cloudflare".',
   claude:
     'Add "services.claude" to config.jsonc to hold your Claude token in the proxy; see the README\'s "Claude without a login".',
 };
@@ -552,7 +656,8 @@ export function summaryLines(
     out.push('');
     if (s.name === 'github') {
       out.push(...githubSummary(s), '', ...gitLines(s));
-    } else out.push(...serviceSummary(s));
+    } else if (s.name === 'cloudflare') out.push(...cloudflareSummary(s));
+    else out.push(...serviceSummary(s));
   }
   out.push('', ...egressLines(rs));
   out.push(
@@ -573,7 +678,11 @@ export function serviceLines(
   }
   const s = rs.services.find((x) => x.name === name);
   if (s === undefined) return null;
-  const body = s.name === 'github' ? githubFull(s) : serviceFull(s);
+  const body = s.name === 'github'
+    ? githubFull(s)
+    : s.name === 'cloudflare'
+    ? cloudflareFull(s)
+    : serviceFull(s);
   return [headingLine(rs, appliedText), '', ...body];
 }
 
@@ -586,6 +695,10 @@ export function serviceLines(
 export function serviceRuleLines(rs: Ruleset, name: string): string[] | null {
   const s = rs.services.find((x) => x.name === name);
   if (s === undefined || !s.configured) return null;
-  const body = s.name === 'github' ? githubFull(s) : serviceFull(s, true);
+  const body = s.name === 'github'
+    ? githubFull(s)
+    : s.name === 'cloudflare'
+    ? cloudflareFull(s, true)
+    : serviceFull(s, true);
   return body.slice(2);
 }

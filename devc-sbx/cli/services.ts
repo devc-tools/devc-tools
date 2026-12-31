@@ -12,7 +12,13 @@ import { type CredentialSource, parseCredentialSource } from './credential.ts';
 import { usageError } from './errors.ts';
 
 /** The built-in services: devc-sbx knows their hosts, auth forms and setup. */
-export const BUILTIN_SERVICES = ['github', 'claude', 'jira', 'gcloud'] as const;
+export const BUILTIN_SERVICES = [
+  'github',
+  'claude',
+  'jira',
+  'gcloud',
+  'cloudflare',
+] as const;
 export type BuiltinService = typeof BUILTIN_SERVICES[number];
 
 /** A service name, as the policy's `credentials[].service` has it. */
@@ -29,6 +35,7 @@ export const BUILTIN_HOSTS: Record<string, BuiltinService> = {
   'api.anthropic.com': 'claude',
   'api.atlassian.com': 'jira',
   'logging.googleapis.com': 'gcloud',
+  'api.cloudflare.com': 'cloudflare',
 };
 
 /** How the client sends a placeholder, and the only place the proxy swaps it. */
@@ -159,7 +166,9 @@ export function groupDescription(
 }
 
 /** The unknown-group error's last line: where each group's meaning and rules are. */
-export function groupsPointer(catalog: CatalogService): string {
+export function groupsPointer(
+  catalog: CatalogService | 'cloudflare',
+): string {
   return `Run "${PROG} policy ${catalog}" for each group's meaning and rules.`;
 }
 
@@ -230,6 +239,13 @@ export interface PolicyCredential {
   params?: Record<string, string | string[]>;
   groups?: string[];
   rules?: PathRule[];
+  /** The Cloudflare entry's own block (`cloudflare.ts`). */
+  cloudflare?: {
+    account: string;
+    allow: string[];
+    /** Kind → name or `<prefix>*` → groups. */
+    resources: Record<string, Record<string, string[]>>;
+  };
 }
 
 /** A credentials entry's placeholder: an optional prefix, `DEVCSBX_` and 40 base62. */
@@ -308,6 +324,9 @@ export const SET_BY_DEVC_SBX: readonly string[] = [
   'CLOUDSDK_CORE_PROJECT',
   'CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE',
   'CLOUDSDK_CORE_DISABLE_USAGE_REPORTING',
+  'CLOUDFLARE_API_TOKEN',
+  'CLOUDFLARE_ACCOUNT_ID',
+  'WRANGLER_SEND_METRICS',
 ];
 
 /** Env names that change how processes run; a `*` entry is a prefix. */

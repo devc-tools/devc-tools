@@ -45,6 +45,10 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	refuseWith := func(code int, reason string) {
 		e.Verdict, e.Reason = policy.Refuse, reason
 		s.logLine(e)
+		if c != nil && c.Cloudflare != nil {
+			refuseCloudflare(w, code, reason)
+			return
+		}
 		refuseService(w, code, reason)
 	}
 	if rh := r.Host; rh != "" {
@@ -73,6 +77,10 @@ func (h *credHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.logLine(e)
 		s.credProxy.ServeHTTP(w, r)
+		return
+	}
+	if c.Cloudflare != nil {
+		s.serveCloudflare(w, r, st, c, &e, refuseWith)
 		return
 	}
 	form := c.AuthFor(host)
@@ -271,11 +279,15 @@ func (s *Server) credError(w http.ResponseWriter, r *http.Request, err error) {
 	if ref, ok := errors.AsType[*egressRefusal](err); ok {
 		st := s.state()
 		op := opService
+		write := refuseService
 		if _, c := st.policy.CredentialFor(host); c != nil {
 			op = c.Service
+			if c.Cloudflare != nil {
+				write = refuseCloudflare
+			}
 		}
 		s.logLine(entry{Host: host, Op: op, Method: r.Method, Path: redact(r.URL.Path, st.policy.Placeholders()), Verdict: policy.Refuse, Reason: ref.reason, IP: ipString(ref.ip)})
-		refuseService(w, http.StatusForbidden, ref.reason)
+		write(w, http.StatusForbidden, ref.reason)
 		return
 	}
 	if errors.Is(err, context.Canceled) {

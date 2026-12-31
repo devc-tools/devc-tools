@@ -4365,6 +4365,123 @@ Deno.test('status prints gcloud: minted bearer, the env names, the projects and 
   });
 });
 
+// services.cloudflare
+
+const CF_TOKEN = 'cfREALcloudflareTOKEN0123456789';
+const CF_ACCOUNT = '0123456789abcdef0123456789abcdef';
+
+function cloudflareConfig(cf: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    agents: [],
+    workspace: { target: 'host' },
+    services: {
+      github: { repos: { 'o/r': {} } },
+      cloudflare: {
+        credential: { source: { env: 'CF_SBX_TOKEN' } },
+        account: CF_ACCOUNT,
+        workers: { dash: ['worker.deploy'] },
+        kv: { 'dash-*': ['kv.read'], other: [] },
+        ...cf,
+      },
+    },
+  });
+}
+
+function cloudflareDeps(home: string, runner: FakeRunner) {
+  const deps = fakeDeps(home, runner);
+  deps.envVars.CF_SBX_TOKEN = CF_TOKEN;
+  return deps;
+}
+
+Deno.test('up with services.cloudflare: the token only in secrets/, wrangler gets the stand-in and the account', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, cloudflareConfig());
+    const deps = cloudflareDeps(home, healthyRunner());
+    assertEquals(await up(deps, folder), 0);
+    const paths = statePaths(home, 'work');
+    const secret = `${paths.serviceSecretsDir}/cloudflare`;
+    assertEquals(await Deno.readTextFile(secret), CF_TOKEN + '\n');
+    const policy = JSON.parse(await Deno.readTextFile(paths.policy));
+    assertEquals(policyProblems(policy), []);
+    const ph = policy.credentials[0].placeholder as string;
+    assertEquals(policy.credentials, [{
+      service: 'cloudflare',
+      placeholder: ph,
+      hosts: ['api.cloudflare.com'],
+      auth: 'bearer',
+      cloudflare: {
+        account: CF_ACCOUNT,
+        allow: [],
+        resources: {
+          workers: { dash: ['worker.deploy'] },
+          kv: { 'dash-*': ['kv.read'], other: [] },
+          d1: {},
+          r2: {},
+          queues: {},
+          pages: {},
+        },
+      },
+    }]);
+    const devcontainer = JSON.parse(
+      await Deno.readTextFile(`${paths.devcontainerDir}/devcontainer.json`),
+    );
+    assertEquals(devcontainer.remoteEnv.CLOUDFLARE_API_TOKEN, ph);
+    assertEquals(devcontainer.remoteEnv.CLOUDFLARE_ACCOUNT_ID, CF_ACCOUNT);
+    assertEquals(devcontainer.remoteEnv.WRANGLER_SEND_METRICS, 'false');
+    for (const file of await filesUnder(paths.dir)) {
+      if (file === secret) continue;
+      const text = await Deno.readTextFile(file);
+      assertEquals(text.includes(CF_TOKEN), false, file);
+    }
+    assertEquals(
+      deps.lines[4],
+      '  services: github (1 repo), cloudflare (1 worker, 2 kv)',
+    );
+  });
+});
+
+Deno.test('up on a running sandbox with services.cloudflare: resources are live; the account needs build', async () => {
+  await withTemp(async (t) => {
+    const { home, folder } = await setup(t, cloudflareConfig());
+    await up(cloudflareDeps(home, healthyRunner()), folder);
+    const paths = statePaths(home, 'work');
+    const write = (cf: Record<string, unknown>) =>
+      Deno.writeTextFile(
+        `${home}/.config/devc-sbx/config.jsonc`,
+        cloudflareConfig(cf),
+      );
+    await write({ workers: { dash: ['worker.deploy', 'worker.delete'] } });
+    const st = fakeDeps(home, runningRunner());
+    await status(st, 'work');
+    assertStringIncludes(
+      st.lines.join('\n'),
+      'services.cloudflare.workers."dash"',
+    );
+    const r = cloudflareDeps(home, runningRunner());
+    assertEquals(await up(r, folder), 0);
+    assertEquals(r.lines, [
+      'Already up: work',
+      workHome(t),
+      '  policy updated: services.cloudflare.workers."dash" now allows worker.deploy, worker.delete',
+    ]);
+    const second = JSON.parse(await Deno.readTextFile(paths.policy));
+
+    await write({ account: 'f'.repeat(32) });
+    const b = cloudflareDeps(home, runningRunner());
+    assertEquals(await up(b, folder), 0);
+    assertStringIncludes(
+      b.lines.join('\n'),
+      `    services.cloudflare.account is ${
+        'f'.repeat(32)
+      } in config.jsonc; the sandbox has ${CF_ACCOUNT}`,
+    );
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(paths.policy)).credentials,
+      second.credentials,
+    );
+  });
+});
+
 // Custom services
 
 const SENTRY_TOKEN = 'sntrys_REALsentryTOKEN0123456789';
@@ -6252,7 +6369,7 @@ Deno.test('policy: an unknown SERVICE is exit 2 naming the services; a sandbox w
     assertEquals(
       err.message,
       [
-        'no service "nope" in this policy (services: github, claude, gcloud, jira, sentry, egress)',
+        'no service "nope" in this policy (services: github, claude, cloudflare, gcloud, jira, sentry, egress)',
         'Usage: devc-sbx policy [SERVICE] [--name NAME] [--config] [--json]',
         'Run "devc-sbx policy --help" for details.',
       ].join('\n'),

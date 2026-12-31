@@ -111,6 +111,10 @@ type Server struct {
 	nodes *nodeCache
 	// minter mints the access tokens of entries with "mint" (mint.go).
 	minter *minter
+	// cfNames caches Cloudflare IDs' names; cfTokens are the upload tokens Cloudflare issued to the
+	// sandbox (cloudflare.go).
+	cfNames  *cloudflareNames
+	cfTokens *cloudflareTokens
 
 	mu      sync.Mutex
 	inner   map[*http.Server]struct{}
@@ -215,7 +219,7 @@ func New(o Options) (*Server, error) {
 		},
 		Transport:      s.credTr,
 		FlushInterval:  -1,
-		ModifyResponse: markResponse,
+		ModifyResponse: s.credResponse,
 		ErrorHandler:   s.credError,
 		ErrorLog:       log.New(io.Discard, "", 0),
 	}
@@ -232,6 +236,8 @@ func New(o Options) (*Server, error) {
 		locks:  map[string]*sync.Mutex{},
 	}
 	s.nodes = &nodeCache{m: map[string]nodeEntry{}}
+	s.cfNames = &cloudflareNames{m: map[string]cloudflareName{}}
+	s.cfTokens = &cloudflareTokens{m: map[[32]byte]time.Time{}}
 	s.minter = newMinter(o.MintTokenURL, o.MintClient)
 	s.defaults = &defaultBranches{client: &http.Client{Transport: s.upstream, Timeout: 15 * time.Second}, cache: map[string]defaultEntry{}}
 	if err := os.MkdirAll(s.clones.tmp, 0o700); err != nil {

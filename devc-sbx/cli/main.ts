@@ -164,8 +164,8 @@ Options:
 
 Shows the rules the sandbox's proxy enforces, in each API's own terms: per service, the
 groups applied with their methods and paths, GraphQL fields and git rules; then egress.
-With SERVICE (github, claude, jira, gcloud, egress or one of your own services), every group
-that service has, each with what it lets the agent do and its rules, the applied ones
+With SERVICE (github, claude, jira, gcloud, cloudflare, egress or one of your own services),
+every group that service has, each with what it lets the agent do and its rules, the applied ones
 marked ✓. The proxy prints the rules: a running sandbox's, else its image's from the
 policy last applied.
 

@@ -319,6 +319,29 @@ access tokens from the user's login.
 - `up` on a running sandbox re-reads and re-checks the login and applies `allow`, `projects`
   and `artifacts` live; adding or removing the block, or a new first project, takes `devc-sbx build`.
 
+### `services.cloudflare`
+
+Built ([devc-sbx-cloudflare](../archived/devc-sbx-cloudflare.md)). wrangler (the project's own, not
+installed by devc-sbx) with a stand-in token, kept to the listed resources of one account.
+
+- `credential.source`: required; the API token, one word.
+- `account`: required; 32 lower-case hex characters. Any other account is refused.
+- `allow`: account groups (`account.read`, `worker.list`, `kv.list`, `d1.list`, `r2.list`,
+  `queue.list`, `pages.list`); default none.
+- `workers`, `kv`, `d1`, `r2`, `queues`, `pages`: each a map of resource name, or `<prefix>*`, to a
+  list of that kind's groups from `proxy/catalog/cloudflare.json`. The longest matching prefix wins,
+  its entry used whole. `[]`: may be bound to a worker, nothing else. A name the kind cannot have,
+  an ID, an unknown group or another kind's is exit 2.
+- `zones`, `dns`, `routes`, `domains`: exit 2 saying DNS is not supported.
+- `api.cloudflare.com` cannot be covered by `egress.deny` or claimed by a custom service. Under an
+  `egress` allowlist, a worker with `worker.tail` adds `tail.developers.workers.dev`.
+- Sandbox env: `CLOUDFLARE_API_TOKEN` (the stand-in), `CLOUDFLARE_ACCOUNT_ID`,
+  `WRANGLER_SEND_METRICS=false`.
+- In a home's config, `credential`, `account` and `allow` replace the global ones; the resource maps
+  merge by key, each key's groups replaced whole.
+- `up` on a running sandbox applies the token, `allow` and the resources live; adding or removing the
+  block, or a changed `account`, takes `devc-sbx build`.
+
 ### Custom services
 
 Any name other than a built-in's, e.g. `services.sentry`:

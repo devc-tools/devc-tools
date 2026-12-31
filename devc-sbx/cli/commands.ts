@@ -219,6 +219,13 @@ import {
   parseGoogleLogin,
   readGcloudCredential,
 } from './gcloud.ts';
+import {
+  cloudflareAccess,
+  cloudflareChanges,
+  cloudflareEntry,
+  cloudflareEnv,
+  readCloudflareCredential,
+} from './cloudflare.ts';
 import { readCredential } from './credential.ts';
 import {
   accessText,
@@ -497,13 +504,15 @@ interface ServiceSecrets {
   jira: { token: string; cloudId: string } | null;
   /** The Google login, as the one line of JSON the proxy is given. */
   gcloud: string | null;
+  /** The Cloudflare API token. */
+  cloudflare: string | null;
   /** Each custom service's token, by name. */
   custom: Record<string, string>;
 }
 
 /**
  * Reads every configured service credential (Claude, Jira and its site's cloud id, the Google
- * login, checked once at Google's token endpoint, the custom services'), before anything is
+ * login, checked once at Google's token endpoint, Cloudflare, the custom services'), before anything is
  * written or started.
  */
 async function readServiceSecrets(
@@ -525,6 +534,9 @@ async function readServiceSecrets(
     gcloud = await readGcloudCredential(s.gcloud.credential.source, deps);
     await checkGoogleLogin(deps.fetch, parseGoogleLogin(gcloud));
   }
+  const cloudflare = s.cloudflare === undefined
+    ? null
+    : await readCloudflareCredential(s.cloudflare.credential.source, deps);
   const custom: Record<string, string> = {};
   for (const [name, c] of Object.entries(s.custom)) {
     custom[name] = await readCredential(
@@ -533,7 +545,7 @@ async function readServiceSecrets(
       deps,
     );
   }
-  return { claude, jira, gcloud, custom };
+  return { claude, jira, gcloud, cloudflare, custom };
 }
 
 /** The value of a configured service's secret file. */
@@ -541,6 +553,7 @@ function secretOf(secrets: ServiceSecrets, service: string): string | null {
   if (service === 'claude') return secrets.claude?.value ?? null;
   if (service === 'jira') return secrets.jira?.token ?? null;
   if (service === 'gcloud') return secrets.gcloud;
+  if (service === 'cloudflare') return secrets.cloudflare;
   return secrets.custom[service] ?? null;
 }
 
@@ -561,13 +574,17 @@ function entryFor(
   if (service === 'gcloud') {
     return gcloudEntry(placeholder, config.services.gcloud!);
   }
+  if (service === 'cloudflare') {
+    return cloudflareEntry(placeholder, config.services.cloudflare!);
+  }
   return customEntry(service, placeholder, config.services.custom[service]);
 }
 
-/** Entries in the policy's order: Claude, gcloud, Jira, then the custom services by name. */
+/** Entries in the policy's order: Claude, Cloudflare, gcloud, Jira, then the custom services by name. */
 function sortEntries(entries: PolicyCredential[]): PolicyCredential[] {
+  const order = ['claude', 'cloudflare', 'gcloud', 'jira'];
   const rank = (s: string) =>
-    s === 'claude' ? 0 : s === 'gcloud' ? 1 : s === 'jira' ? 2 : 3;
+    order.includes(s) ? order.indexOf(s) : order.length;
   return [...entries].sort((a, b) =>
     rank(a.service) - rank(b.service) ||
     (a.service < b.service ? -1 : a.service > b.service ? 1 : 0)
@@ -1590,6 +1607,7 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
     loginEnvPath: paths.loginEnv,
     userLayer: userFile.layer,
     claudePlaceholder: placeholders.get('claude'),
+    cloudflarePlaceholder: placeholders.get('cloudflare'),
     customPlaceholders: Object.fromEntries(
       Object.keys(config.services.custom).map((n) => [n, placeholders.get(n)!]),
     ),
@@ -1948,8 +1966,8 @@ function folderSummary(plan: FolderPlan, home: string): string {
 }
 
 /**
- * `github (2 repos, 1 pattern, 5 groups), claude, gcloud (2 projects, logging.read), jira
- * (issue.read), sentry (2 rules)`;
+ * `github (2 repos, 1 pattern, 5 groups), claude, cloudflare (1 worker, 2 kv), gcloud (2 projects,
+ * logging.read), jira (issue.read), sentry (2 rules)`;
  * `(no access)` for none. github's repos are its exact keys, its patterns its `owner/<prefix>*`
  * keys (none: left out); its groups count its account-level API groups and each key's (none:
  * left out).
@@ -1968,6 +1986,10 @@ export function servicesSummary(config: SandboxConfig): string {
     }${groups === 0 ? '' : `, ${plural(groups, 'group')}`})`,
   ];
   if (config.services.claude !== undefined) parts.push('claude');
+  const cloudflare = config.services.cloudflare;
+  if (cloudflare !== undefined) {
+    parts.push(`cloudflare (${cloudflareAccess(cloudflare)})`);
+  }
   const gcloud = config.services.gcloud;
   if (gcloud !== undefined) {
     parts.push(
@@ -2333,6 +2355,9 @@ export function policyChanges(old: Policy, now: Policy): string[] {
     if (!sameJson(w.groups, c.groups) || !sameJson(w.rules, c.rules)) {
       out.push(`services.${c.service} now allows ${entryAccess(c)}`);
     }
+    if (c.cloudflare !== undefined && w.cloudflare !== undefined) {
+      out.push(...cloudflareChanges(w.cloudflare, c.cloudflare));
+    }
     for (const [k, v] of Object.entries(c.params ?? {})) {
       if (!sameJson(w.params?.[k], v)) {
         out.push(
@@ -2625,6 +2650,9 @@ export function configPolicy(config: SandboxConfig): Policy {
   if (s.gcloud !== undefined) {
     entries.push(gcloudEntry(generatePlaceholder(), s.gcloud));
   }
+  if (s.cloudflare !== undefined) {
+    entries.push(cloudflareEntry(generatePlaceholder(), s.cloudflare));
+  }
   for (const [name, c] of Object.entries(s.custom)) {
     entries.push(customEntry(name, generatePlaceholder(), c));
   }
@@ -2837,6 +2865,7 @@ function serviceEnvNames(
     );
   }
   if (c.service === 'jira') return [];
+  if (c.service === 'cloudflare') return Object.keys(cloudflareEnv('', ''));
   if (c.service === 'gcloud') {
     return built?.services.gcloud === undefined
       ? []

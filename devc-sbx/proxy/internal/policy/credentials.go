@@ -123,6 +123,9 @@ type Credential struct {
 	Params      map[string]ParamValue `json:"params"`
 	Groups      []string              `json:"groups"`
 	Rules       []pathmatch.Rule      `json:"rules"`
+	// Cloudflare is the Cloudflare entry's own block (cloudflare.go): what it may do is judged by
+	// internal/cfapi, not by groups and rules here.
+	Cloudflare *Cloudflare `json:"cloudflare"`
 
 	// allowed: the expanded groups and the rules; public: the catalog's public rules, filled.
 	allowed, public []pathmatch.Rule
@@ -270,7 +273,7 @@ func checkCredentialKeys(rawList json.RawMessage) error {
 				return fmt.Errorf("policy: credentials[%d]: %q needs %q", i, k, needs)
 			}
 		}
-		for _, k := range []string{"auth", "groups", "rules", "hosts", "params", "mint"} {
+		for _, k := range []string{"auth", "groups", "rules", "hosts", "params", "mint", "cloudflare"} {
 			if v, ok := e[k]; ok && bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
 				return fmt.Errorf("policy: credentials[%d].%s: null", i, k)
 			}
@@ -359,6 +362,12 @@ func (p *Policy) validateCredentials() error {
 		}
 		c.allowed = nil
 		c.public = nil
+		if err := c.validateCloudflare(); err != nil {
+			return fmt.Errorf("%s.%w", at, err)
+		}
+		if c.Catalog == catalog.CloudflareCatalog {
+			return fmt.Errorf("%s.catalog: Cloudflare's groups are in the entry's cloudflare block", at)
+		}
 		if c.Catalog == catalog.GitHubCatalog {
 			return fmt.Errorf("%s.catalog: GitHub's groups are github.allow and each repo's allow, not a credentials entry", at)
 		}

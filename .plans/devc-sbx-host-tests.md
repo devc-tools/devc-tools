@@ -214,6 +214,32 @@ application-default login` on the Mac first; config `projects: ["<p>"]`, `allow:
 - [ ] A revoked login (`gcloud auth application-default revoke` on the Mac, then `up`): `up` is
       exit 1 with the re-login line
 
+## Cloudflare (`services.cloudflare`) ([devc-sbx-cloudflare](archived/devc-sbx-cloudflare.md))
+
+Needs a Cloudflare account and an API token with no zone permissions. Use throwaway names. Config:
+`workers: { "sbx-t": ["worker.deploy", "worker.secret", "worker.tail"] }`, `kv: { "sbx-t-*":
+["kv.read", "kv.write", "kv.create"] }`, `allow: ["account.read"]`. Before starting, make a second
+namespace, `other-ns`, on the Mac.
+
+- [ ] `up` prints `cloudflare (1 worker, 1 kv, account.read)`; in the sandbox `npx wrangler whoami`
+      names the account, and `echo $CLOUDFLARE_API_TOKEN` shows only the stand-in
+- [ ] `npx wrangler kv namespace create sbx-t-a` works; `… create nope` is refused
+- [ ] `npx wrangler deploy` of a worker `sbx-t` with static assets, `sbx-t-a` bound and a Durable
+      Object class works, and its workers.dev address answers
+- [ ] The same worker with `other-ns` bound is refused, and wrangler's error and the proxy's log
+      name `other-ns`; `npx wrangler kv key put` on it is refused
+- [ ] `npx wrangler secret put X`, `npx wrangler tail` (a request shows up in it) and `npx wrangler
+      rollback` work
+- [ ] A `custom_domain` route in the config: the code deploys, the domain is refused with the
+      dashboard hint. `curl` on `https://api.cloudflare.com/client/v4/zones` is a 403
+- [ ] A migration with `deleted_classes` is refused; with `worker.delete` added (`up`), it passes
+- [ ] With `worker.delete`, `npx wrangler delete --force` is refused. Without `--force`, a worker
+      whose Durable Object another worker binds to is refused **by Cloudflare** (known only from
+      wrangler's source); one nothing uses is deleted
+- [ ] A Pages project (`pages: { "sbx-t-site": ["pages.create", "pages.deploy"] }`) with a function
+      deploys and answers
+- [ ] A large worker (some MiB) and a few hundred assets deploy (the capture's were tiny)
+
 ## Sandbox homes (devc-sbx-homes, devc-sbx-home-only)
 
 - [ ] `devc-sbx init --volume --path ~/sbx/t1 && cd ~/sbx/t1 && devc-sbx up`: `/workspaces` is a

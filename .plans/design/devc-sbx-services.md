@@ -8,8 +8,8 @@ request on a service's hosts.
 
 ## Decisions
 
-- **Built-in services by name, custom services by any other name.** `github`, `claude`, `jira`
-  and `gcloud` are built-ins: devc-sbx knows their hosts, how their clients send the credential
+- **Built-in services by name, custom services by any other name.** `github`, `claude`, `jira`,
+  `gcloud` and `cloudflare` are built-ins: devc-sbx knows their hosts, how their clients send the credential
   and what setup they need (acli and its login, the cloud id, the agents' env vars, git
   smart-HTTP, the Google Cloud CLI and minted tokens). Any
   other name under `services` is a **custom service**: a credential, the hosts it is used on and
@@ -235,6 +235,29 @@ installed in the image, with a stand-in in `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`.
   snake_case aliases (Google accepts both spellings). The logging setup and saved queries are
   out by decision; `logging tail` is gRPC and out until intercepted hosts speak HTTP/2.
 
+### `cloudflare`
+
+Built ([devc-sbx-cloudflare](../archived/devc-sbx-cloudflare.md), 2026-12-31, from the
+[capture](../archived/devc-sbx-cloudflare-capture.md) of wrangler 4.177.0). wrangler in the sandbox
+with a stand-in in `CLOUDFLARE_API_TOKEN`, kept to the listed resources of one account.
+
+- **The scope is a list of resources, not of requests**: workers, KV namespaces, D1 databases, R2
+  buckets, queues and Pages projects, by name or `<prefix>*` (longest prefix wins), each with its
+  own groups. Cloudflare's tokens cannot name account-level resources, so only the proxy can.
+- **Its entry has a block of its own** (`cloudflare`: `account`, `allow`, `resources`) and code of its
+  own (`internal/cfapi`): IDs must be resolved to names and bodies checked, which method and path
+  rules cannot say. It stays in `credentials`, unlike GitHub, because everything else (stand-in,
+  secret file, host ownership, live reload) is the same as the others'.
+- **Bodies are part of the scope.** A deploy bound to another project's database hands it over, so
+  every resource a body names must be listed; `[]` is listed, with use only as a binding. Checks
+  are allowlists (keys, binding types, form parts): what the proxy does not know is refused. A
+  checked body is written again from what was judged, never forwarded as received.
+- **No DNS, routes or custom domains, ever** (decided with the user): no zones kind exists.
+- **Data loss is explicit**: a delete group per kind; deleting a Durable Object class in a deploy
+  needs `worker.delete` too; forced worker deletes are always refused.
+- **Upload tokens** (Workers and Pages assets) are the one other credential the host accepts: only
+  one the proxy saw Cloudflare issue to this sandbox, only on the upload paths.
+
 ### `github`
 
 - `allow` at the top: account-level groups, for requests that name no repo: `user.read`
@@ -274,7 +297,8 @@ opt-in. Compiles to one credentials entry allowing everything on `api.anthropic.
 
 Version 1: nothing has shipped, so the policy stays at version 1 until MVP (the earlier 2 and 3
 fold back into it). `anthropic` and `jira` go, into `credentials`. Every entry either names
-**catalog groups** or carries **rules** (custom services, Claude); the proxy expands groups:
+**catalog groups** or carries **rules** (custom services, Claude), or is Cloudflare's, with its
+own block; the proxy expands groups:
 
 ```json
 {
@@ -309,6 +333,20 @@ fold back into it). `anthropic` and `jira` go, into `credentials`. Every entry e
       "catalog": "jira",
       "params": { "cloudId": "…" },
       "groups": ["issue.read", "comment.add"]
+    },
+    {
+      "service": "cloudflare",
+      "placeholder": "DEVCSBX_…",
+      "hosts": ["api.cloudflare.com"],
+      "auth": "bearer",
+      "cloudflare": {
+        "account": "0123456789abcdef0123456789abcdef",
+        "allow": ["account.read"],
+        "resources": {
+          "workers": { "dash": ["worker.deploy"] },
+          "kv": { "dash-*": [] }
+        }
+      }
     },
     {
       "service": "sentry",
@@ -360,7 +398,7 @@ single line of at most 50 characters, lower-case first, no final period; optiona
 (proxy/internal/ruleset): every catalog group, applied or not, its rules expanded (params
 filled, GitHub's `{owner}/{repo}` bound per repo), GraphQL fields per operation, each repo's git
 rules, the checks that are not method and path (their field lists read from the GraphQL
-walker's own sets), egress. It is what `devc-sbx policy` shows.
+walker's own sets), Cloudflare's kinds with their listed resources, egress. It is what `devc-sbx policy` shows.
 
 ## Threat model check
 
@@ -377,9 +415,11 @@ walker's own sets), egress. It is what `devc-sbx policy` shows.
 ## Live and build
 
 On a running sandbox `up` applies live: `source` values, `hosts`, `allow` (every service, GitHub's
-included), Jira's `site` and `email`, Google Cloud's `projects` but the first. Needs build: a
+included), Jira's `site` and `email`, Google Cloud's `projects` but the first, Cloudflare's
+resources. Needs build: a
 service added or removed, a changed `target` (the sandbox's env), the Claude credential's kind,
-Google Cloud's first project (`CLOUDSDK_CORE_PROJECT`). `up` applies the rest and says so:
+Google Cloud's first project (`CLOUDSDK_CORE_PROJECT`), Cloudflare's `account`
+(`CLOUDFLARE_ACCOUNT_ID`). `up` applies the rest and says so:
 
 ```
 Already up: acme

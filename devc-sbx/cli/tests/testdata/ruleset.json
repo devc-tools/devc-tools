@@ -1099,6 +1099,1106 @@
       ]
     },
     {
+      "name": "cloudflare",
+      "configured": true,
+      "hosts": [
+        "api.cloudflare.com"
+      ],
+      "auth": "bearer",
+      "params": {
+        "account": "0123456789abcdef0123456789abcdef"
+      },
+      "groups": [
+        {
+          "name": "account.read",
+          "applied": true,
+          "description": "your user, memberships and account details (wrangler whoami)",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/user"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/user/tokens/verify"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/memberships"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/accounts"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/tokens/verify"
+            }
+          ]
+        },
+        {
+          "name": "worker.list",
+          "applied": false,
+          "description": "list every worker in the account",
+          "note": "shows names the sandbox does not list",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts"
+            },
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/workers"
+            }
+          ]
+        },
+        {
+          "name": "kv.list",
+          "applied": false,
+          "description": "list every KV namespace in the account",
+          "note": "shows names the sandbox does not list",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/storage/kv/namespaces"
+            }
+          ]
+        },
+        {
+          "name": "d1.list",
+          "applied": false,
+          "description": "list every D1 database in the account",
+          "note": "shows names the sandbox does not list",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database"
+            }
+          ]
+        },
+        {
+          "name": "r2.list",
+          "applied": false,
+          "description": "list every R2 bucket in the account",
+          "note": "shows names the sandbox does not list",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/r2/buckets"
+            }
+          ]
+        },
+        {
+          "name": "queue.list",
+          "applied": false,
+          "description": "list every queue in the account",
+          "note": "shows names the sandbox does not list",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/queues"
+            }
+          ]
+        },
+        {
+          "name": "pages.list",
+          "applied": false,
+          "description": "list every Pages project in the account",
+          "note": "shows names the sandbox does not list",
+          "rules": [
+            {
+              "kind": "rest",
+              "methods": [
+                "GET"
+              ],
+              "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects"
+            }
+          ]
+        }
+      ],
+      "kinds": [
+        {
+          "kind": "workers",
+          "resources": [
+            {
+              "key": "dash",
+              "allow": [
+                "worker.deploy"
+              ]
+            },
+            {
+              "key": "dash-*",
+              "allow": []
+            }
+          ],
+          "groups": [
+            {
+              "name": "worker.read",
+              "applied": false,
+              "description": "read the worker's code, settings, versions and deployments",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/content/v2"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/settings"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/script-settings"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/deployments"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/deployments/*",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/versions"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/versions/*",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/secrets"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/schedules"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/subdomain"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/services/{script}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/workers/{script}"
+                }
+              ]
+            },
+            {
+              "name": "worker.deploy",
+              "applied": true,
+              "description": "create, deploy and roll back the worker, its assets and cron",
+              "note": "its code can use every resource bound to it",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/settings"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/script-settings"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/deployments"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/deployments/*",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/versions"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/versions/*",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/secrets"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/schedules"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/subdomain"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/services/{script}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/workers/{script}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/subdomain"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PUT"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}",
+                  "condition": "bindings to listed resources only; deleting a Durable Object class needs worker.delete"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/versions",
+                  "condition": "bindings to listed resources only; deleting a Durable Object class needs worker.delete"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/deployments"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/subdomain"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/assets-upload-session"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PUT"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/schedules"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PATCH"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/script-settings",
+                  "condition": "tail consumers: listed workers only"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/assets/upload",
+                  "condition": "only with the upload token Cloudflare issued for it"
+                }
+              ]
+            },
+            {
+              "name": "worker.secret",
+              "applied": false,
+              "description": "list, set and delete the worker's secrets",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/secrets"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PUT"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/secrets",
+                  "condition": "secrets only, no other binding"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PATCH"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/secrets-bulk",
+                  "condition": "secrets only, no other binding"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PATCH"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/workers/{script}/versions/latest",
+                  "condition": "secrets only, no other binding"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/secrets/*",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "worker.tail",
+              "applied": false,
+              "description": "stream the worker's live logs",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET",
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/tails"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}/tails/*",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "worker.delete",
+              "applied": false,
+              "description": "delete the worker or its Durable Object classes, with their data",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}",
+                  "condition": "never with force"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/workers/{script}",
+                  "condition": "never with force"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "kv",
+          "resources": [
+            {
+              "key": "dash-cache",
+              "allow": [
+                "kv.read"
+              ]
+            }
+          ],
+          "groups": [
+            {
+              "name": "kv.read",
+              "applied": true,
+              "description": "read keys and values",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/storage/kv/namespaces/{namespace}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/storage/kv/namespaces/{namespace}/keys"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/storage/kv/namespaces/{namespace}/values/**",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/storage/kv/namespaces/{namespace}/metadata/**",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/storage/kv/namespaces/{namespace}/bulk/get"
+                }
+              ]
+            },
+            {
+              "name": "kv.write",
+              "applied": false,
+              "description": "write and delete keys and values",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PUT",
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/storage/kv/namespaces/{namespace}/values/**",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PUT",
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/storage/kv/namespaces/{namespace}/bulk"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/storage/kv/namespaces/{namespace}/bulk/delete"
+                }
+              ]
+            },
+            {
+              "name": "kv.create",
+              "applied": false,
+              "description": "create a namespace with a listed name",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/storage/kv/namespaces",
+                  "condition": "the new name must be listed"
+                }
+              ]
+            },
+            {
+              "name": "kv.delete",
+              "applied": false,
+              "description": "delete the namespace and everything in it",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/storage/kv/namespaces/{namespace}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "d1",
+          "resources": [],
+          "groups": [
+            {
+              "name": "d1.query",
+              "applied": false,
+              "description": "run any SQL, migrations and time-travel restores",
+              "note": "writes too: SQL reads and writes look the same",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/{database}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/{database}/time_travel/bookmark"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/{database}/query"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/{database}/raw"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/{database}/import"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/{database}/time_travel/restore"
+                }
+              ]
+            },
+            {
+              "name": "d1.export",
+              "applied": false,
+              "description": "export the database as SQL",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/{database}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/{database}/export"
+                }
+              ]
+            },
+            {
+              "name": "d1.create",
+              "applied": false,
+              "description": "create a database with a listed name",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database",
+                  "condition": "the new name must be listed"
+                }
+              ]
+            },
+            {
+              "name": "d1.delete",
+              "applied": false,
+              "description": "delete the database and everything in it",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/{database}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "r2",
+          "resources": [],
+          "groups": [
+            {
+              "name": "r2.read",
+              "applied": false,
+              "description": "list and read objects",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/r2/buckets/{bucket}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/r2/buckets/{bucket}/objects"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/r2/buckets/{bucket}/objects/**",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "r2.write",
+              "applied": false,
+              "description": "write and delete objects",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PUT",
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/r2/buckets/{bucket}/objects/**",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "r2.create",
+              "applied": false,
+              "description": "create a bucket with a listed name",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/r2/buckets",
+                  "condition": "the new name must be listed"
+                }
+              ]
+            },
+            {
+              "name": "r2.delete",
+              "applied": false,
+              "description": "delete the bucket",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/r2/buckets/{bucket}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "queues",
+          "resources": [],
+          "groups": [
+            {
+              "name": "queue.read",
+              "applied": false,
+              "description": "read the queue's settings and consumers",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/queues/{queue}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/queues/{queue}/consumers"
+                }
+              ]
+            },
+            {
+              "name": "queue.consume",
+              "applied": false,
+              "description": "connect and disconnect the queue's consumers",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/queues/{queue}/consumers"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/queues/{queue}/consumers",
+                  "condition": "a listed worker, and a listed dead letter queue"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PUT"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/queues/{queue}/consumers/*",
+                  "wildcard": true,
+                  "condition": "a listed worker, and a listed dead letter queue"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/queues/{queue}/consumers/*",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "queue.create",
+              "applied": false,
+              "description": "create a queue with a listed name",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/queues",
+                  "condition": "the new name must be listed"
+                }
+              ]
+            },
+            {
+              "name": "queue.delete",
+              "applied": false,
+              "description": "delete the queue and its messages",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/queues/{queue}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "pages",
+          "resources": [],
+          "groups": [
+            {
+              "name": "pages.read",
+              "applied": false,
+              "description": "read the project, its deployments and build logs",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects/{project}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects/{project}/deployments"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects/{project}/deployments/*",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects/{project}/deployments/*/history/logs",
+                  "wildcard": true
+                }
+              ]
+            },
+            {
+              "name": "pages.deploy",
+              "applied": false,
+              "description": "deploy the project, with its functions and assets",
+              "note": "its code can use every resource bound to it",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects/{project}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects/{project}/upload-token"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects/{project}/deployments/*",
+                  "wildcard": true
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects/{project}/deployments",
+                  "condition": "bindings to listed resources only"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/pages/assets/check-missing",
+                  "condition": "only with the upload token Cloudflare issued for it"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/pages/assets/upload",
+                  "condition": "only with the upload token Cloudflare issued for it"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/pages/assets/upsert-hashes",
+                  "condition": "only with the upload token Cloudflare issued for it"
+                }
+              ]
+            },
+            {
+              "name": "pages.secret",
+              "applied": false,
+              "description": "set and delete the project's secrets",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "GET"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects/{project}"
+                },
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "PATCH"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects/{project}",
+                  "condition": "secrets only, no other setting"
+                }
+              ]
+            },
+            {
+              "name": "pages.create",
+              "applied": false,
+              "description": "create a project with a listed name",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "POST"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects",
+                  "condition": "the new name must be listed"
+                }
+              ]
+            },
+            {
+              "name": "pages.delete",
+              "applied": false,
+              "description": "delete the project and its deployments",
+              "rules": [
+                {
+                  "kind": "rest",
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "path": "/client/v4/accounts/0123456789abcdef0123456789abcdef/pages/projects/{project}"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "name": "resources",
+          "rule": "a request passes only when the resource it names is listed with the group; an ID (KV, D1, queues) is looked up with your token first"
+        },
+        {
+          "name": "bindings",
+          "rule": "a deploy may bind only listed resources (one listed with no groups too); a binding type the proxy cannot check is refused"
+        },
+        {
+          "name": "listed lookups",
+          "rule": "a listed bucket's, database's or queue's own details pass without a group: a deploy looks them up"
+        },
+        {
+          "name": "data loss",
+          "rule": "a deploy that deletes a Durable Object class needs worker.delete too; a forced worker delete is always refused"
+        },
+        {
+          "name": "domains",
+          "rule": "zones, DNS, routes and custom domains are always refused"
+        }
+      ]
+    },
+    {
       "name": "gcloud",
       "configured": true,
       "hosts": [

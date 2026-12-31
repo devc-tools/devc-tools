@@ -35,7 +35,7 @@ domain, email address, team name and tokens stay out of it.
 
 - `webLan`: plain HTTP on the home network. Not used here.
 - `sandboxHosts`: devc web reaching other machines over ssh. Unrelated.
-- [devc-sbx-cloudflare](devc-sbx-cloudflare.md): agents calling Cloudflare's API from a sandbox.
+- [devc-sbx-cloudflare](archived/devc-sbx-cloudflare.md): agents calling Cloudflare's API from a sandbox.
   This plan needs no API token.
 
 ## Checklist

@@ -205,6 +205,47 @@ function callAndExample(
         ],
       };
     }
+    case 'cloudflare': {
+      const account = c.cloudflare?.account ?? '<account>';
+      const base = 'https://api.cloudflare.com/client/v4';
+      return {
+        call: [
+          ['account', account],
+          ['hosts', hosts],
+          ['token', `$CLOUDFLARE_API_TOKEN (also ${file})`],
+          ['auth', authForm(c.auth)],
+          ['base', base],
+          ['cli', "wrangler (the project's own, e.g. npx wrangler deploy)"],
+          ['not', 'wrangler login; zones, DNS, routes, custom domains'],
+        ],
+        example: [
+          'curl -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\',
+          `  ${base}/accounts/${account}/workers/scripts/<worker>/settings`,
+        ],
+        extra: [
+          'deploying:',
+          ...rows([
+            [
+              'bindings',
+              'every KV namespace, database, bucket, queue and worker it binds must be listed below',
+            ],
+            [
+              'domains',
+              'no "routes" or "custom_domain" in the wrangler config (the user adds domains in the dashboard)',
+            ],
+            [
+              'address',
+              '"workers_dev": true in the wrangler config gives a workers.dev address',
+            ],
+            [
+              'new ones',
+              'create a listed name with its create group; a worker is created by its first deploy',
+            ],
+          ]),
+          '',
+        ],
+      };
+    }
     case 'claude':
       return {
         call: [

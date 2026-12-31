@@ -1,0 +1,22 @@
+[
+  {
+    "name": "the Cloudflare API: its own block decides, never the entry's rules",
+    "host": "api.cloudflare.com",
+    "credential": "service",
+    "service": "cloudflare",
+    "egress": "allow",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/client/v4/user",
+        "want": "refuse"
+      }
+    ]
+  },
+  {
+    "name": "the dashboard is not a service host",
+    "host": "dash.cloudflare.com",
+    "credential": "none",
+    "egress": "refuse"
+  }
+]

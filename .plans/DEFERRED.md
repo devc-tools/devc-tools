@@ -2,8 +2,14 @@
 
 # Deferred checks
 
-Every `[~]` item, newest plan first: 332 in 98 plans. Run them, then tick
+Every `[~]` item, newest plan first: 333 in 99 plans. Run them, then tick
 `[x]` in the plan, or waive with `[-] … — waived: reason`.
+
+### [devc-sbx-cloudflare](archived/devc-sbx-cloudflare.md) — 2026-12-31
+
+How to run them: [devc-sbx-cloudflare](archived/devc-sbx-cloudflare.md#validation).
+
+- Host check with a real account (devc-sbx-host-tests.md § Cloudflare)
 
 ### [devc-web-remote-sandboxes](archived/devc-web-remote-sandboxes.md) — 2026-12-26
 

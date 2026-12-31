@@ -331,6 +331,9 @@
             "pattern": "^[a-z]+\\.[a-z]+$"
           }
         },
+        "cloudflare": {
+          "$ref": "#/$defs/cloudflare"
+        },
         "rules": {
           "description": "Method and path rules (custom services, Claude).",
           "type": "array",
@@ -350,6 +353,69 @@
           "catalog"
         ]
       }
+    },
+    "cloudflare": {
+      "description": "The cloudflare entry's own block, and only its (its host api.cloudflare.com, auth \"bearer\", no catalog, groups, params, rules or mint; by hand): the one account, the account groups (proxy/catalog/cloudflare.json, those without a kind) and the listed resources. No zone, DNS, route or custom domain request ever passes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "account"
+      ],
+      "properties": {
+        "account": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "allow": {
+          "description": "Groups for requests naming no resource (account.read, the lists).",
+          "type": "array",
+          "default": [],
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/cloudflareGroup"
+          }
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "workers": {
+              "$ref": "#/$defs/cloudflareResources"
+            },
+            "kv": {
+              "$ref": "#/$defs/cloudflareResources"
+            },
+            "d1": {
+              "$ref": "#/$defs/cloudflareResources"
+            },
+            "r2": {
+              "$ref": "#/$defs/cloudflareResources"
+            },
+            "queues": {
+              "$ref": "#/$defs/cloudflareResources"
+            },
+            "pages": {
+              "$ref": "#/$defs/cloudflareResources"
+            }
+          }
+        }
+      }
+    },
+    "cloudflareResources": {
+      "description": "Resources of one kind: a name, or <prefix>* (the longest prefix wins and its entry is used whole), to its groups, which are its kind's (by hand). With no groups it may still be bound to a listed worker.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {
+          "$ref": "#/$defs/cloudflareGroup"
+        }
+      }
+    },
+    "cloudflareGroup": {
+      "description": "A Cloudflare group name, noun.verb; the proxy and the CLI check it against the catalog.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*\\.[a-z]+$"
     },
     "paramValue": {
       "type": "string",

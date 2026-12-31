@@ -58,6 +58,20 @@
       "groups": ["issue.read", "comment.add"]
     },
     {
+      "service": "cloudflare",
+      "placeholder": "DEVCSBX_ffffffffffffffffffffffffffffffffffffffff",
+      "hosts": ["api.cloudflare.com"],
+      "auth": "bearer",
+      "cloudflare": {
+        "account": "0123456789abcdef0123456789abcdef",
+        "allow": ["account.read"],
+        "resources": {
+          "workers": { "dash": ["worker.deploy"], "dash-*": [] },
+          "kv": { "dash-cache": ["kv.read"] }
+        }
+      }
+    },
+    {
       "service": "gcloud",
       "placeholder": "DEVCSBX_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
       "hosts": ["logging.googleapis.com", "us-central1-maven.pkg.dev"],

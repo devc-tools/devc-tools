@@ -2,9 +2,10 @@
 
 # Done plans
 
-Every done plan, newest first (216). Archived plans are history, not current
+Every done plan, newest first (217). Archived plans are history, not current
 behavior. Open work: [../PLAN.md](../PLAN.md).
 
+- 2026-12-31 [devc-sbx-cloudflare](devc-sbx-cloudflare.md) — a Cloudflare built-in that keeps an agent to its project's resources (1 deferred)
 - 2026-12-31 [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in
 - 2026-12-26 [devc-web-remote-sandboxes](devc-web-remote-sandboxes.md) — devc web shows and drives devc-sbx sandboxes on another machine, over SSH (3 deferred)
 - 2026-12-23 [devc-sbx-app-port](devc-sbx-app-port.md) — `appPort` in a sandbox, through a forwarder container per sandbox

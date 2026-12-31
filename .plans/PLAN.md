@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (150 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (160 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready
@@ -18,7 +18,6 @@ Designed, and every plan in `depends_on` is done.
 - [core-git-files-split](core-git-files-split.md) — git-as-data helpers out of devc-core's bridge module (6 open)
 - [devc-feature-lockfile](devc-feature-lockfile.md) — devc Feature lockfile — `devc lock` on demand; project-mode starts honor an existing lock (19 open)
 - [devc-port-forwarding](devc-port-forwarding.md) (14 open)
-- [devc-sbx-cloudflare](devc-sbx-cloudflare.md) — a Cloudflare built-in that keeps an agent to its project's resources (11 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
 - [devc-sbx-git-dir-freezes](devc-sbx-git-dir-freezes.md) — freeze `commondir`, `config.worktree` and worktree admin folders, so a frozen repo cannot be pointed at a config the agent wrote (23 open)
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
@@ -115,9 +114,15 @@ mount, and no string mount).
 
 ## Deferred checks
 
-Items marked `[~]` — done for now, still outstanding: 332 in 98 plans.
+Items marked `[~]` — done for now, still outstanding: 333 in 99 plans.
 Run them, then tick `[x]`, or waive with `[-] … — waived: reason`. The newest
 5 plans are listed item by item; all are in [DEFERRED.md](DEFERRED.md).
+
+### [devc-sbx-cloudflare](archived/devc-sbx-cloudflare.md) — 2026-12-31
+
+How to run them: [devc-sbx-cloudflare](archived/devc-sbx-cloudflare.md#validation).
+
+- Host check with a real account (devc-sbx-host-tests.md § Cloudflare)
 
 ### [devc-web-remote-sandboxes](archived/devc-web-remote-sandboxes.md) — 2026-12-26
 
@@ -145,14 +150,9 @@ How to run them: [devc-sbx-service-details](archived/devc-sbx-service-details.md
 
 - Host check (in devc-sbx-host-tests.md; the user runs it): in a rebuilt sandbox with Jira
 
-### [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md) — 2026-12-17
-
-How to run them: [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md#validation).
-
-- the user's own sandbox configs: find every config with an `egress` key at implementation
-
 ### Older
 
+- [devc-sbx-egress-public-private](archived/devc-sbx-egress-public-private.md): 1 deferred (2026-12-17)
 - [devc-sbx-jira-rest-edit](archived/devc-sbx-jira-rest-edit.md): 1 deferred (2026-12-17)
 - [devc-sbx-access-file](archived/devc-sbx-access-file.md): 1 deferred (2026-12-16)
 - [devc-sbx-install-pull](archived/devc-sbx-install-pull.md): 1 deferred (2026-12-16)
@@ -162,11 +162,11 @@ How to run them: [devc-sbx-egress-public-private](archived/devc-sbx-egress-publi
 - [bridge-task-add](archived/bridge-task-add.md): 1 deferred (2026-12-12)
 - [devc-desktop-containers-column](archived/devc-desktop-containers-column.md): 2 deferred (2026-12-12)
 - [devc-desktop-host-actions](archived/devc-desktop-host-actions.md): 4 deferred (2026-12-12)
-- [devc-web-git-pull](archived/devc-web-git-pull.md): 7 deferred (2026-12-12)
-- 83 older plans with 300 deferred: [DEFERRED.md](DEFERRED.md)
+- 84 older plans with 307 deferred: [DEFERRED.md](DEFERRED.md)
 
 ## Recently done
 
+- 2026-12-31 [devc-sbx-cloudflare](archived/devc-sbx-cloudflare.md) — a Cloudflare built-in that keeps an agent to its project's resources
 - 2026-12-31 [devc-sbx-cloudflare-capture](archived/devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in
 - 2026-12-26 [devc-web-remote-sandboxes](archived/devc-web-remote-sandboxes.md) — devc web shows and drives devc-sbx sandboxes on another machine, over SSH
 - 2026-12-23 [devc-sbx-app-port](archived/devc-sbx-app-port.md) — `appPort` in a sandbox, through a forwarder container per sandbox
@@ -181,5 +181,4 @@ How to run them: [devc-sbx-egress-public-private](archived/devc-sbx-egress-publi
 - 2026-12-16 [devc-sbx-config-env-values](archived/devc-sbx-config-env-values.md) — `${localEnv:NAME}` in every string value under `services`
 - 2026-12-16 [devc-sbx-install-pull](archived/devc-sbx-install-pull.md) — `install.sh` pulls the proxy image while installing, through a new `devc-sbx pull`
 - 2026-12-16 [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md) — the released proxy image is tagged by its source, so a release that leaves the proxy alone pulls nothing
-- 2026-12-16 [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md) — `up` replaces only the proxy of a running sandbox when its image is out of date
-- All 216 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 217 done plans: [archived/INDEX.md](archived/INDEX.md)

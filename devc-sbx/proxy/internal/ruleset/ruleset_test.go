@@ -64,7 +64,7 @@ func groupNames(gs []*Group, applied bool) []string {
 
 func TestServicesAndOrder(t *testing.T) {
 	rs := load(t, nil, policy.Options{})
-	if got := names(rs.Services); got != "github claude gcloud jira sentry" {
+	if got := names(rs.Services); got != "github claude cloudflare gcloud jira sentry" {
 		t.Errorf("services %q", got)
 	}
 	for _, s := range rs.Services {
@@ -134,7 +134,7 @@ func TestNotConfigured(t *testing.T) {
 	rs := load(t, func(m map[string]any) {
 		m["credentials"] = m["credentials"].([]any)[2:]
 	}, policy.Options{})
-	if got := names(rs.Services); got != "github claude gcloud jira sentry" {
+	if got := names(rs.Services); got != "github claude cloudflare gcloud jira sentry" {
 		t.Errorf("services %q", got)
 	}
 	jira := service(rs, "jira")
@@ -272,5 +272,41 @@ func TestGcloudListParam(t *testing.T) {
 	r := g.Groups[1].Rules[0]
 	if r.Path != "us-central1-maven.pkg.dev/acme-web/libs-release/**" || r.Condition != catalog.Checks[catalog.CheckGcloudArtifactsRead] {
 		t.Errorf("artifacts.read rule %+v", r)
+	}
+}
+
+// Cloudflare: the account groups, then every kind with its listed resources; a kind's group is
+// applied when some resource has it.
+func TestCloudflare(t *testing.T) {
+	rs := load(t, nil, policy.Options{})
+	cf := service(rs, "cloudflare")
+	if !cf.Configured || cf.Groups[0].Name != "account.read" || !cf.Groups[0].Applied || cf.Groups[1].Applied {
+		t.Fatalf("account groups %+v", cf.Groups)
+	}
+	if len(cf.Kinds) != len(catalog.CloudflareKinds) {
+		t.Fatalf("%d kinds", len(cf.Kinds))
+	}
+	workers := cf.Kinds[0]
+	want := []*Resource{{Key: "dash", Allow: []string{"worker.deploy"}}, {Key: "dash-*", Allow: []string{}}}
+	if workers.Kind != "workers" || !reflect.DeepEqual(workers.Resources, want) {
+		t.Errorf("workers %+v", workers)
+	}
+	for _, g := range workers.Groups {
+		if g.Applied != (g.Name == "worker.deploy") {
+			t.Errorf("%s applied %v", g.Name, g.Applied)
+		}
+	}
+	if got := workers.Groups[0].Rules[0].Path; got != "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/{script}" {
+		t.Errorf("path %s", got)
+	}
+	if d1 := cf.Kinds[2]; len(d1.Resources) != 0 || len(d1.Groups) == 0 || d1.Groups[0].Applied {
+		t.Errorf("a kind with nothing listed: %+v", d1)
+	}
+
+	cf = service(load(t, func(p map[string]any) {
+		p["credentials"] = []any{}
+	}, policy.Options{}), "cloudflare")
+	if cf.Configured || len(cf.Groups) == 0 || len(cf.Kinds) != len(catalog.CloudflareKinds) || len(cf.Kinds[0].Resources) != 0 {
+		t.Errorf("not configured: %+v", cf)
 	}
 }

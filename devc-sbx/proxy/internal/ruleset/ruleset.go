@@ -51,6 +51,8 @@ type Service struct {
 	// none (not configured, or parsed with AllowMissingParams).
 	Params map[string]any `json:"params,omitempty"`
 	Groups []*Group       `json:"groups,omitempty"`
+	// Kinds are Cloudflare's kinds of resources; its Groups are the account groups only.
+	Kinds []*Kind `json:"kinds,omitempty"`
 
 	Unlisted string   `json:"unlisted,omitempty"`
 	Account  *Account `json:"account,omitempty"`
@@ -68,6 +70,20 @@ type Repo struct {
 	Repo   string   `json:"repo"`
 	Git    Git      `json:"git"`
 	Groups []*Group `json:"groups"`
+}
+
+// Kind is one kind of Cloudflare resource: the listed ones, and the kind's groups (applied: some
+// listed resource has it). Paths keep their {param} for the resource.
+type Kind struct {
+	Kind      string      `json:"kind"`
+	Resources []*Resource `json:"resources"`
+	Groups    []*Group    `json:"groups"`
+}
+
+// Resource is a listed Cloudflare resource (or "<prefix>*") and its groups' names.
+type Resource struct {
+	Key   string   `json:"key"`
+	Allow []string `json:"allow"`
 }
 
 // Git is a repo's git rules on github.com.
@@ -131,6 +147,9 @@ func Build(p *policy.Policy) *Ruleset {
 	var others []*Service
 	for _, c := range p.Credentials {
 		s := credentialService(c)
+		if c.Cloudflare != nil {
+			byCatalog[catalog.CloudflareCatalog] = true
+		}
 		if c.Catalog != "" {
 			byCatalog[c.Catalog] = true
 		}
@@ -150,6 +169,12 @@ func Build(p *policy.Policy) *Ruleset {
 			continue
 		}
 		cat := catalog.Get(name)
+		if name == catalog.CloudflareCatalog {
+			s := &Service{Name: name}
+			cloudflare(s, nil)
+			rs.Services = append(rs.Services, s)
+			continue
+		}
 		rs.Services = append(rs.Services, &Service{
 			Name: name, Params: paramPatterns(cat, nil), Groups: catalogGroups(cat, nil, nil, nil),
 		})
@@ -199,6 +224,10 @@ func nonNil(l []string) []string {
 func credentialService(c *policy.Credential) *Service {
 	auth := c.Auth
 	s := &Service{Name: c.Service, Configured: true, Hosts: append([]string{}, c.Hosts...), Auth: &auth}
+	if c.Cloudflare != nil {
+		cloudflare(s, c.Cloudflare)
+		return s
+	}
 	if c.Catalog != "" {
 		cat := catalog.Get(c.Catalog)
 		s.Params = paramPatterns(cat, c.ParamLists())
@@ -234,6 +263,44 @@ func credentialService(c *policy.Credential) *Service {
 		s.Groups = append(s.Groups, g)
 	}
 	return s
+}
+
+// cloudflare fills the Cloudflare service: the account groups, each kind with its listed
+// resources, and the checks. cf is nil when it is not configured.
+func cloudflare(s *Service, cf *policy.Cloudflare) {
+	cat := catalog.Get(catalog.CloudflareCatalog)
+	values := map[string][]string{}
+	if cf == nil {
+		cf = &policy.Cloudflare{}
+	} else {
+		s.Params = map[string]any{"account": cf.Account}
+		values["account"] = []string{cf.Account}
+	}
+	applied := map[string]bool{}
+	for _, g := range cf.Allow {
+		applied[g] = true
+	}
+	s.Groups = catalogGroups(cat, applied, values, func(g string) bool { return cat.Kind[g] == "" })
+	for _, kind := range catalog.CloudflareKinds {
+		k := &Kind{Kind: kind, Resources: []*Resource{}}
+		applied := map[string]bool{}
+		for key, groups := range cf.Resources[kind] {
+			k.Resources = append(k.Resources, &Resource{Key: key, Allow: nonNil(groups)})
+			for _, g := range groups {
+				applied[g] = true
+			}
+		}
+		sort.Slice(k.Resources, func(i, j int) bool { return k.Resources[i].Key < k.Resources[j].Key })
+		k.Groups = catalogGroups(cat, applied, values, func(g string) bool { return cat.Kind[g] == kind })
+		s.Kinds = append(s.Kinds, k)
+	}
+	s.Checks = []*Check{
+		{Name: "resources", Rule: "a request passes only when the resource it names is listed with the group; an ID (KV, D1, queues) is looked up with your token first"},
+		{Name: "bindings", Rule: "a deploy may bind only listed resources (one listed with no groups too); a binding type the proxy cannot check is refused"},
+		{Name: "listed lookups", Rule: "a listed bucket's, database's or queue's own details pass without a group: a deploy looks them up"},
+		{Name: "data loss", Rule: "a deploy that deletes a Durable Object class needs worker.delete too; a forced worker delete is always refused"},
+		{Name: "domains", Rule: "zones, DNS, routes and custom domains are always refused"},
+	}
 }
 
 // isAny: every method on every path.

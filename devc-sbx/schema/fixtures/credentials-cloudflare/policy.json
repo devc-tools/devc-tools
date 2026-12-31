@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "placeholder": "DEVCSBX_Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3x",
+  "github": {
+    "repos": {}
+  },
+  "egress": {
+    "mode": "allowlist",
+    "public": [
+      "registry.npmjs.org"
+    ]
+  },
+  "credentials": [
+    {
+      "service": "cloudflare",
+      "placeholder": "DEVCSBX_Cf8Cf8Cf8Cf8Cf8Cf8Cf8Cf8Cf8Cf8Cf8Cf8Cf8x",
+      "hosts": [
+        "api.cloudflare.com"
+      ],
+      "auth": "bearer",
+      "cloudflare": {
+        "account": "0123456789abcdef0123456789abcdef",
+        "allow": [
+          "account.read"
+        ],
+        "resources": {
+          "workers": {
+            "dash-*": [
+              "worker.read",
+              "worker.deploy"
+            ],
+            "dash-prod": []
+          },
+          "kv": {
+            "Dash cache": [
+              "kv.read"
+            ]
+          },
+          "d1": {
+            "dash": [
+              "d1.query"
+            ]
+          },
+          "r2": {
+            "dash-assets": [
+              "r2.read"
+            ]
+          },
+          "queues": {
+            "dash-jobs": []
+          },
+          "pages": {
+            "dash-site": [
+              "pages.deploy"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

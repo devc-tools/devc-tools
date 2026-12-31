@@ -12,6 +12,7 @@ import {
   type SandboxConfig,
 } from './config.ts';
 import { GCLOUD_WRAPPER, gcloudEnv } from './gcloud.ts';
+import { cloudflareEnv } from './cloudflare.ts';
 import type { SandboxMode } from './names.ts';
 import type { FolderPlan } from './folder.ts';
 import {
@@ -110,6 +111,8 @@ export interface SandboxSpec {
   userLayer?: ConfigObject;
   /** The Claude placeholder, when `services.claude` is configured. */
   claudePlaceholder?: string;
+  /** The Cloudflare placeholder, when `services.cloudflare` is configured. */
+  cloudflarePlaceholder?: string;
   /** Each custom service's placeholder, by name: its `credential.target.env` names get it. */
   customPlaceholders?: Record<string, string>;
   /** The host dir of the services' placeholder files, mounted at {@link SANDBOX_SERVICES_DIR}. */
@@ -169,7 +172,7 @@ export function baseEnv(): Record<string, string> {
  * The sandbox's credentials, its `remoteEnv`: the placeholders are the only tokens in it,
  * GitHub's, the Claude one (when configured) in the env names the configured agents read for its
  * kind, each custom service's in its `credential.target.env` names (`custom`: name → env
- * names and placeholder), and the Google Cloud CLI's settings (`gcloud`: no secret; its stand-in
+ * names and placeholder), wrangler's (`cloudflare`), and the Google Cloud CLI's settings (`gcloud`: no secret; its stand-in
  * is read from the services dir). Not `containerEnv`: the devcontainer CLI writes that into the image as
  * `ENV` lines, which the build's linter flags as secrets (`SecretsUsedInArgOrEnv`).
  */
@@ -178,10 +181,14 @@ export function credentialEnv(
   claude?: { placeholder: string; agents: readonly string[] },
   custom: Array<{ env: string[]; placeholder: string }> = [],
   gcloud?: GcloudService,
+  cloudflare?: { placeholder: string; account: string },
 ): Record<string, string> {
-  const env: Record<string, string> = gcloud === undefined
-    ? {}
-    : gcloudEnv(gcloud);
+  const env: Record<string, string> = {
+    ...(gcloud === undefined ? {} : gcloudEnv(gcloud)),
+    ...(cloudflare === undefined
+      ? {}
+      : cloudflareEnv(cloudflare.placeholder, cloudflare.account)),
+  };
   for (const c of custom) {
     for (const n of c.env) env[n] = c.placeholder;
   }
@@ -215,6 +222,13 @@ export function credentialEnvFor(spec: SandboxSpec): Record<string, string> {
     },
     custom,
     spec.config.services.gcloud,
+    spec.cloudflarePlaceholder === undefined ||
+      spec.config.services.cloudflare === undefined
+      ? undefined
+      : {
+        placeholder: spec.cloudflarePlaceholder,
+        account: spec.config.services.cloudflare.account,
+      },
   );
 }
 

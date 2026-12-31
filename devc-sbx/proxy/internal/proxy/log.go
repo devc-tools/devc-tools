@@ -13,13 +13,15 @@ type entry struct {
 	Host string `json:"host"`
 	Repo string `json:"repo,omitempty"`
 	// Via is the "owner/<prefix>*" key Repo was matched through, if any.
-	Via     string              `json:"via,omitempty"`
-	Op      string              `json:"op"`
-	Method  string              `json:"method,omitempty"`
-	Path    string              `json:"path,omitempty"`
-	Refs    []policy.RefVerdict `json:"refs,omitempty"`
-	Verdict string              `json:"verdict"`
-	Reason  string              `json:"reason,omitempty"`
+	Via string `json:"via,omitempty"`
+	Op  string `json:"op"`
+	// Resource is the listed Cloudflare resource judged ("workers home-dash").
+	Resource string              `json:"resource,omitempty"`
+	Method   string              `json:"method,omitempty"`
+	Path     string              `json:"path,omitempty"`
+	Refs     []policy.RefVerdict `json:"refs,omitempty"`
+	Verdict  string              `json:"verdict"`
+	Reason   string              `json:"reason,omitempty"`
 	// IP is the address an egress refusal was decided on.
 	IP string `json:"ip,omitempty"`
 	// Workflows are the guarded paths that refused a push (paths only, never contents).

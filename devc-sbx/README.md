@@ -156,6 +156,14 @@ this order.
       "projects": ["my-project"], // project IDs the agent may read; the first is the default
       "allow": ["logging.read"] // groups; none listed: no access; see "Google Cloud groups"
     },
+    "cloudflare": { // optional; see "Cloudflare"
+      "credential": {
+        "source": { "file": "~/.config/devc-sbx/cloudflare-token" }
+      },
+      "account": "0123456789abcdef0123456789abcdef",
+      "workers": { "my-app": ["worker.deploy"] }, // resources by name, each with its groups
+      "kv": { "my-app-*": ["kv.read", "kv.write"] }
+    },
     "sentry": { // any other name: your own service; see "Your own services"
       "credential": {
         "source": { "env": "SENTRY_AUTH_TOKEN" },
@@ -260,7 +268,7 @@ this order.
     name `github.com`, `api.github.com` or `uploads.github.com` (the repo rules govern those), or
     be `"*"`. Nor can it cover a configured service's hosts (`api.anthropic.com` with
     `services.claude`, `api.atlassian.com` and the site with `services.jira`,
-    `logging.googleapis.com` and the listed Maven repos' hosts with `services.gcloud`, a custom service's `hosts`): the service's own rules govern those, and an allowlist need not list them.
+    `logging.googleapis.com` and the listed Maven repos' hosts with `services.gcloud`, `api.cloudflare.com` with `services.cloudflare`, a custom service's `hosts`): the service's own rules govern those, and an allowlist need not list them.
 - **`workspace`**: where the workspace is in the sandbox (`target`), the most repos and
   worktrees `up` freezes in a home's `mount/` (`maxRepos`, default 500), and, in a
   [sandbox home](#sandbox-homes)'s config only, its `mode` (`"host"` or `"volume"`, required
@@ -279,7 +287,7 @@ those hosts is refused by the proxy (`{"message":"devc-sbx: services.<name>: GET
 allowed"}`), with or without the stand-in. The proxy judges requests only: what an allowed request
 gets back reaches the sandbox as the service sent it, never filtered.
 
-- **Built-ins** are named: `github` (always present), `claude`, `jira` and `gcloud`. devc-sbx knows their
+- **Built-ins** are named: `github` (always present), `claude`, `jira`, `gcloud` and `cloudflare`. devc-sbx knows their
   hosts and how their credential is sent; their `credential` has only a `source`.
 - **Any other name** (lower-case letters, digits and `-`) is **your own service**: you give its
   `hosts`, how its credential is sent (`credential.target`) and what it may do (`allow` rules).
@@ -289,7 +297,8 @@ gets back reaches the sandbox as the service sent it, never filtered.
   file never holds the value itself.
 - **`allow` is opt-in.** Nothing is allowed until named: GitHub repos are listed and take API
   groups ([GitHub API groups](#github-api-groups)), Jira and Google Cloud take groups ([Jira groups](#jira-groups),
-  [Google Cloud groups](#google-cloud-groups)), your own services take method and path rules. Claude is the exception:
+  [Google Cloud groups](#google-cloud-groups)), Cloudflare takes groups per listed resource
+  ([Cloudflare groups](#cloudflare-groups)), your own services take method and path rules. Claude is the exception:
   every request to `api.anthropic.com` is allowed.
 - **`up` on a running sandbox** applies `source` values, `hosts` and `allow` live. Adding or
   removing a service, or changing a `target`, takes `devc-sbx build` (the sandbox's environment is
@@ -365,7 +374,7 @@ egress   pypi.org (without a token)
 private  refused (this machine and the local network)
 ```
 
-- **`policy SERVICE`** (`github`, `claude`, `jira`, `gcloud`, `egress` or one of your own) lists every group
+- **`policy SERVICE`** (`github`, `claude`, `jira`, `gcloud`, `cloudflare`, `egress` or one of your own) lists every group
   the service has, applied or not, each with its description and rules, the applied ones marked
   `✓`: what each group you could add would let through. `policy github` adds each repo's git
   rules and the checks that are not a method and path (GraphQL nested reads, node ids, search
@@ -839,9 +848,114 @@ requests are those gcloud 596 was seen to send.
 - **Google still decides.** A group lets a request through the proxy; your own permissions in
   the project may still refuse it.
 
+### Cloudflare
+
+With `services.cloudflare` set, wrangler in the sandbox works on the resources you list and no
+others. The proxy holds your Cloudflare API token and wrangler gets a stand-in. Cloudflare's own
+tokens cannot do this: one that may deploy a worker may deploy every worker in the account.
+
+1. Create an API token at [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)
+   for your one account, with edit permission for what the project uses (Workers Scripts, Workers
+   KV Storage, D1, Workers R2 Storage, Queues, Cloudflare Pages) and Workers Tail read for
+   `wrangler tail`. **Give it no zone permissions**: the proxy refuses every zone request anyway,
+   and a token that cannot do it is a second lock. devc-sbx cannot check what a token may do.
+
+2. Save it in a file only you can read:
+
+   ```sh
+   (umask 077; cat > ~/.config/devc-sbx/cloudflare-token)
+   ```
+
+   Paste the token, press Enter, then Ctrl-D.
+
+3. Add the block to the project's [sandbox home](#sandbox-homes) config (or the global one).
+   `wrangler whoami` on your computer shows the account ID.
+
+   ```jsonc
+   "services": {
+     "cloudflare": {
+       "credential": { "source": { "file": "~/.config/devc-sbx/cloudflare-token" } },
+       "account": "0123456789abcdef0123456789abcdef",
+       "allow": ["account.read"], // groups for requests naming no resource; optional
+       "workers": { "home-dash": ["worker.deploy", "worker.secret", "worker.tail"] },
+       "kv":      { "home-dash-*": ["kv.read", "kv.write", "kv.create"] },
+       "d1":      { "home-dash": ["d1.query"] },
+       "r2":      { "home-dash-assets": ["r2.read", "r2.write"] },
+       "queues":  { "home-dash-jobs": ["queue.read", "queue.consume"] },
+       "pages":   { "home-dash-site": ["pages.deploy"] }
+     }
+   }
+   ```
+
+4. `devc-sbx build` (or `up`, if it is not running). The sandbox gets `CLOUDFLARE_API_TOKEN` (the
+   stand-in), `CLOUDFLARE_ACCOUNT_ID` and `WRANGLER_SEND_METRICS=false`. wrangler is the project's
+   own (`npx wrangler deploy`); devc-sbx does not install it. The summary says
+   `cloudflare (1 worker, 1 kv, …)`.
+
+> **Listing a resource lets a deployed worker use it.** A worker can read and write everything
+> bound to it, and the agent writes its code. So an agent with `worker.deploy` or `pages.deploy`
+> can use the data of every resource you list, whatever its groups, even `[]`. List only what
+> belongs to the project.
+
+- **Names.** A key is a resource's name (never its ID) or a prefix ending in one `*`. When several
+  match, the longest wins and its groups are used alone. A key that matches nothing yet is fine:
+  it is how you let the agent create something. `[]` means the resource may be bound to a worker
+  and nothing else.
+- **New resources.** A worker is created by its first deploy. The other kinds need their create
+  group on a key matching the new name (`kv.create`, `d1.create`, …).
+- **Nothing is deleted unless you say so.** `worker.delete`, `kv.delete`, `d1.delete`, `r2.delete`,
+  `queue.delete` and `pages.delete` are groups of their own. Data inside a resource is another
+  matter: `kv.write`, `r2.write` and `d1.query` can delete keys, objects and rows. A deploy that
+  deletes a Durable Object class deletes its stored data, so it needs `worker.delete` as well as
+  `worker.deploy`. A forced worker delete (`wrangler delete --force`), which ignores other workers
+  that use it, is always refused.
+- **No DNS, routes or custom domains**, whatever the config says. A new worker gets a
+  `<name>.<your subdomain>.workers.dev` address (`"workers_dev": true` in the wrangler config).
+  For your own domain, add it yourself in the Cloudflare dashboard (the worker's Settings, Domains &
+  Routes) and keep `routes` out of the wrangler config: with it, the code is deployed and then the
+  domain step is refused.
+- **What a deploy may contain.** The proxy reads each deploy whole and refuses it when it binds a
+  resource that is not listed (a KV namespace, database, bucket, queue, another worker, another
+  worker's Durable Object), sends its logs to a worker that is not, or holds something the proxy
+  cannot check. That includes the binding kinds with no list here: Workers AI, Browser Rendering,
+  Images, Vectorize, Hyperdrive, Workflows, Analytics Engine, Secrets Store, Containers and the
+  rest. An upload is at most 100 MiB.
+- **`wrangler login` is not supported in the sandbox**: it would put a real credential there.
+- **`wrangler dev`** runs locally as usual. `wrangler dev --remote` and remote bindings are refused.
+- **Under an `egress` allowlist**, `api.cloudflare.com` needs no entry, and `worker.tail` adds
+  `tail.developers.workers.dev`, where the logs are streamed from. To send objects through R2's
+  S3 API you would add `*.r2.cloudflarestorage.com` yourself; it reaches anyone's buckets, and the
+  proxy adds no credential there.
+- **A refusal** is a 403 in Cloudflare's own shape, so wrangler prints it:
+  `devc-sbx: services.cloudflare: … the KV namespace "prod" is not listed in services.cloudflare.kv`.
+  The proxy's log has it too (`"op":"cloudflare"`).
+- **In a home's config**, `credential`, `account` and `allow` replace the global ones; each resource
+  map is merged by key, a key's groups replacing the global one's.
+- **`up` on a running sandbox** applies the token, `allow` and the resources live. A new `account`,
+  or adding or removing the block, takes `devc-sbx build`.
+
+### Cloudflare groups
+
+The groups are defined in [proxy/catalog/cloudflare.json](proxy/catalog/cloudflare.json), built into
+the proxy, from the requests wrangler 4.177 was seen to send. `devc-sbx policy cloudflare` lists
+them with their rules, the ones your config uses marked.
+
+| Where     | Groups                                                                                                                                                                            |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `allow`   | `account.read` (`wrangler whoami`); `worker.list`, `kv.list`, `d1.list`, `r2.list`, `queue.list`, `pages.list` (each shows the name of every resource of its kind in the account) |
+| `workers` | `worker.read`, `worker.deploy` (with versions, rollbacks and cron triggers), `worker.secret`, `worker.tail`, `worker.delete`                                                      |
+| `kv`      | `kv.read`, `kv.write`, `kv.create`, `kv.delete`                                                                                                                                   |
+| `d1`      | `d1.query` (any SQL, so writes too; migrations; time-travel restores), `d1.export`, `d1.create`, `d1.delete`                                                                      |
+| `r2`      | `r2.read`, `r2.write`, `r2.create`, `r2.delete`                                                                                                                                   |
+| `queues`  | `queue.read`, `queue.consume` (connect a listed worker), `queue.create`, `queue.delete`                                                                                           |
+| `pages`   | `pages.read`, `pages.deploy`, `pages.secret`, `pages.create`, `pages.delete`                                                                                                      |
+
+A command that lists a whole kind to find a name (`wrangler kv namespace list`) needs that kind's
+list group; one given an ID (or, for D1, a name) does not.
+
 ### Your own services
 
-Any name under `services` other than `github`, `claude`, `jira` and `gcloud` is a service of your own: an
+Any name under `services` other than `github`, `claude`, `jira`, `gcloud` and `cloudflare` is a service of your own: an
 HTTPS API on hosts you name, whose token the proxy holds.
 
 ```jsonc
@@ -1306,7 +1420,7 @@ it changed:
 
 - **Applied to the running proxy:** `egress`, `services.github` (repos and their rules, the
   credential, both `allow`s), every service's `credential.source`, Jira's `site`, `email` and `allow`, Google Cloud's `allow`
-  and `projects` (but the first), your own
+  and `projects` (but the first), Cloudflare's `allow` and resources, your own
   services' `hosts` and `allow`, and any credential whose value changed. `policy.json` and the
   credential files are rewritten in place and the proxy reloads them (`policy updated: acme/api
   now pushes feature/*`, `policy updated: services.sentry now allows 2 rules`,

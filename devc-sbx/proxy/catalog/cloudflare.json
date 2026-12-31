@@ -1,0 +1,712 @@
+{
+  "params": {
+    "account": "^[0-9a-f]{32}$",
+    "script": "^[^/*{}]+$",
+    "namespace": "^[^/*{}]+$",
+    "database": "^[^/*{}]+$",
+    "bucket": "^[^/*{}]+$",
+    "queue": "^[^/*{}]+$",
+    "project": "^[^/*{}]+$"
+  },
+  "groups": {
+    "account.read": {
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/user",
+            "/client/v4/user/tokens/verify",
+            "/client/v4/memberships",
+            "/client/v4/accounts",
+            "/client/v4/accounts/{account}",
+            "/client/v4/accounts/{account}/tokens/verify"
+          ]
+        }
+      ]
+    },
+    "worker.list": {
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts",
+            "/client/v4/accounts/{account}/workers/workers"
+          ]
+        }
+      ]
+    },
+    "kv.list": {
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/storage/kv/namespaces"
+          ]
+        }
+      ]
+    },
+    "d1.list": {
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/d1/database"
+          ]
+        }
+      ]
+    },
+    "r2.list": {
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/r2/buckets"
+          ]
+        }
+      ]
+    },
+    "queue.list": {
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/queues"
+          ]
+        }
+      ]
+    },
+    "pages.list": {
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/pages/projects"
+          ]
+        }
+      ]
+    },
+    "worker.read": {
+      "kind": "workers",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/content/v2",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/settings",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/script-settings",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/deployments",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/deployments/{n}",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/versions",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/versions/{n}",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/secrets",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/schedules",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/subdomain",
+            "/client/v4/accounts/{account}/workers/services/{script}",
+            "/client/v4/accounts/{account}/workers/workers/{script}"
+          ]
+        }
+      ]
+    },
+    "worker.deploy": {
+      "kind": "workers",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}/settings",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/script-settings",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/deployments",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/deployments/{n}",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/versions",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/versions/{n}",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/secrets",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/schedules",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/subdomain",
+            "/client/v4/accounts/{account}/workers/services/{script}",
+            "/client/v4/accounts/{account}/workers/workers/{script}",
+            "/client/v4/accounts/{account}/workers/subdomain"
+          ]
+        },
+        {
+          "methods": [
+            "PUT"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}"
+          ],
+          "check": "cloudflare-worker-upload"
+        },
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}/versions"
+          ],
+          "check": "cloudflare-worker-upload"
+        },
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}/deployments",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/subdomain",
+            "/client/v4/accounts/{account}/workers/scripts/{script}/assets-upload-session"
+          ]
+        },
+        {
+          "methods": [
+            "PUT"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}/schedules"
+          ]
+        },
+        {
+          "methods": [
+            "PATCH"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}/script-settings"
+          ],
+          "check": "cloudflare-script-settings"
+        },
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/assets/upload"
+          ],
+          "check": "cloudflare-upload-token"
+        }
+      ]
+    },
+    "worker.secret": {
+      "kind": "workers",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}/secrets"
+          ]
+        },
+        {
+          "methods": [
+            "PUT"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}/secrets"
+          ],
+          "check": "cloudflare-secret"
+        },
+        {
+          "methods": [
+            "PATCH"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}/secrets-bulk",
+            "/client/v4/accounts/{account}/workers/workers/{script}/versions/latest"
+          ],
+          "check": "cloudflare-secret"
+        },
+        {
+          "methods": [
+            "DELETE"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}/secrets/{name}"
+          ]
+        }
+      ]
+    },
+    "worker.tail": {
+      "kind": "workers",
+      "rules": [
+        {
+          "methods": [
+            "GET",
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}/tails"
+          ]
+        },
+        {
+          "methods": [
+            "DELETE"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}/tails/{n}"
+          ]
+        }
+      ]
+    },
+    "worker.delete": {
+      "kind": "workers",
+      "rules": [
+        {
+          "methods": [
+            "DELETE"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/workers/scripts/{script}",
+            "/client/v4/accounts/{account}/workers/workers/{script}"
+          ],
+          "check": "cloudflare-worker-delete"
+        }
+      ]
+    },
+    "kv.read": {
+      "kind": "kv",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/storage/kv/namespaces/{namespace}",
+            "/client/v4/accounts/{account}/storage/kv/namespaces/{namespace}/keys",
+            "/client/v4/accounts/{account}/storage/kv/namespaces/{namespace}/values/{path}",
+            "/client/v4/accounts/{account}/storage/kv/namespaces/{namespace}/metadata/{path}"
+          ]
+        },
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/storage/kv/namespaces/{namespace}/bulk/get"
+          ]
+        }
+      ]
+    },
+    "kv.write": {
+      "kind": "kv",
+      "rules": [
+        {
+          "methods": [
+            "PUT",
+            "DELETE"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/storage/kv/namespaces/{namespace}/values/{path}",
+            "/client/v4/accounts/{account}/storage/kv/namespaces/{namespace}/bulk"
+          ]
+        },
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/storage/kv/namespaces/{namespace}/bulk/delete"
+          ]
+        }
+      ]
+    },
+    "kv.create": {
+      "kind": "kv",
+      "rules": [
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/storage/kv/namespaces"
+          ],
+          "check": "cloudflare-create"
+        }
+      ]
+    },
+    "kv.delete": {
+      "kind": "kv",
+      "rules": [
+        {
+          "methods": [
+            "DELETE"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/storage/kv/namespaces/{namespace}"
+          ]
+        }
+      ]
+    },
+    "d1.query": {
+      "kind": "d1",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/d1/database/{database}",
+            "/client/v4/accounts/{account}/d1/database/{database}/time_travel/bookmark"
+          ]
+        },
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/d1/database/{database}/query",
+            "/client/v4/accounts/{account}/d1/database/{database}/raw",
+            "/client/v4/accounts/{account}/d1/database/{database}/import",
+            "/client/v4/accounts/{account}/d1/database/{database}/time_travel/restore"
+          ]
+        }
+      ]
+    },
+    "d1.export": {
+      "kind": "d1",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/d1/database/{database}"
+          ]
+        },
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/d1/database/{database}/export"
+          ]
+        }
+      ]
+    },
+    "d1.create": {
+      "kind": "d1",
+      "rules": [
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/d1/database"
+          ],
+          "check": "cloudflare-create"
+        }
+      ]
+    },
+    "d1.delete": {
+      "kind": "d1",
+      "rules": [
+        {
+          "methods": [
+            "DELETE"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/d1/database/{database}"
+          ]
+        }
+      ]
+    },
+    "r2.read": {
+      "kind": "r2",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/r2/buckets/{bucket}",
+            "/client/v4/accounts/{account}/r2/buckets/{bucket}/objects",
+            "/client/v4/accounts/{account}/r2/buckets/{bucket}/objects/{path}"
+          ]
+        }
+      ]
+    },
+    "r2.write": {
+      "kind": "r2",
+      "rules": [
+        {
+          "methods": [
+            "PUT",
+            "DELETE"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/r2/buckets/{bucket}/objects/{path}"
+          ]
+        }
+      ]
+    },
+    "r2.create": {
+      "kind": "r2",
+      "rules": [
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/r2/buckets"
+          ],
+          "check": "cloudflare-create"
+        }
+      ]
+    },
+    "r2.delete": {
+      "kind": "r2",
+      "rules": [
+        {
+          "methods": [
+            "DELETE"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/r2/buckets/{bucket}"
+          ]
+        }
+      ]
+    },
+    "queue.read": {
+      "kind": "queues",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/queues/{queue}",
+            "/client/v4/accounts/{account}/queues/{queue}/consumers"
+          ]
+        }
+      ]
+    },
+    "queue.consume": {
+      "kind": "queues",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/queues/{queue}/consumers"
+          ]
+        },
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/queues/{queue}/consumers"
+          ],
+          "check": "cloudflare-consumer"
+        },
+        {
+          "methods": [
+            "PUT"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/queues/{queue}/consumers/{n}"
+          ],
+          "check": "cloudflare-consumer"
+        },
+        {
+          "methods": [
+            "DELETE"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/queues/{queue}/consumers/{n}"
+          ]
+        }
+      ]
+    },
+    "queue.create": {
+      "kind": "queues",
+      "rules": [
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/queues"
+          ],
+          "check": "cloudflare-create"
+        }
+      ]
+    },
+    "queue.delete": {
+      "kind": "queues",
+      "rules": [
+        {
+          "methods": [
+            "DELETE"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/queues/{queue}"
+          ]
+        }
+      ]
+    },
+    "pages.read": {
+      "kind": "pages",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/pages/projects/{project}",
+            "/client/v4/accounts/{account}/pages/projects/{project}/deployments",
+            "/client/v4/accounts/{account}/pages/projects/{project}/deployments/{n}",
+            "/client/v4/accounts/{account}/pages/projects/{project}/deployments/{n}/history/logs"
+          ]
+        }
+      ]
+    },
+    "pages.deploy": {
+      "kind": "pages",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/pages/projects/{project}",
+            "/client/v4/accounts/{account}/pages/projects/{project}/upload-token",
+            "/client/v4/accounts/{account}/pages/projects/{project}/deployments/{n}"
+          ]
+        },
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/pages/projects/{project}/deployments"
+          ],
+          "check": "cloudflare-pages-deploy"
+        },
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/pages/assets/check-missing",
+            "/client/v4/pages/assets/upload",
+            "/client/v4/pages/assets/upsert-hashes"
+          ],
+          "check": "cloudflare-upload-token"
+        }
+      ]
+    },
+    "pages.secret": {
+      "kind": "pages",
+      "rules": [
+        {
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/pages/projects/{project}"
+          ]
+        },
+        {
+          "methods": [
+            "PATCH"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/pages/projects/{project}"
+          ],
+          "check": "cloudflare-pages-secret"
+        }
+      ]
+    },
+    "pages.create": {
+      "kind": "pages",
+      "rules": [
+        {
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/pages/projects"
+          ],
+          "check": "cloudflare-create"
+        }
+      ]
+    },
+    "pages.delete": {
+      "kind": "pages",
+      "rules": [
+        {
+          "methods": [
+            "DELETE"
+          ],
+          "paths": [
+            "/client/v4/accounts/{account}/pages/projects/{project}"
+          ]
+        }
+      ]
+    }
+  },
+  "descriptions": {
+    "account.read": "your user, memberships and account details (wrangler whoami)",
+    "worker.list": "list every worker in the account",
+    "kv.list": "list every KV namespace in the account",
+    "d1.list": "list every D1 database in the account",
+    "r2.list": "list every R2 bucket in the account",
+    "queue.list": "list every queue in the account",
+    "pages.list": "list every Pages project in the account",
+    "worker.read": "read the worker's code, settings, versions and deployments",
+    "worker.deploy": "create, deploy and roll back the worker, its assets and cron",
+    "worker.secret": "list, set and delete the worker's secrets",
+    "worker.tail": "stream the worker's live logs",
+    "worker.delete": "delete the worker or its Durable Object classes, with their data",
+    "kv.read": "read keys and values",
+    "kv.write": "write and delete keys and values",
+    "kv.create": "create a namespace with a listed name",
+    "kv.delete": "delete the namespace and everything in it",
+    "d1.query": "run any SQL, migrations and time-travel restores",
+    "d1.export": "export the database as SQL",
+    "d1.create": "create a database with a listed name",
+    "d1.delete": "delete the database and everything in it",
+    "r2.read": "list and read objects",
+    "r2.write": "write and delete objects",
+    "r2.create": "create a bucket with a listed name",
+    "r2.delete": "delete the bucket",
+    "queue.read": "read the queue's settings and consumers",
+    "queue.consume": "connect and disconnect the queue's consumers",
+    "queue.create": "create a queue with a listed name",
+    "queue.delete": "delete the queue and its messages",
+    "pages.read": "read the project, its deployments and build logs",
+    "pages.deploy": "deploy the project, with its functions and assets",
+    "pages.secret": "set and delete the project's secrets",
+    "pages.create": "create a project with a listed name",
+    "pages.delete": "delete the project and its deployments"
+  },
+  "notes": {
+    "worker.deploy": "its code can use every resource bound to it",
+    "pages.deploy": "its code can use every resource bound to it",
+    "d1.query": "writes too: SQL reads and writes look the same",
+    "worker.list": "shows names the sandbox does not list",
+    "kv.list": "shows names the sandbox does not list",
+    "d1.list": "shows names the sandbox does not list",
+    "r2.list": "shows names the sandbox does not list",
+    "queue.list": "shows names the sandbox does not list",
+    "pages.list": "shows names the sandbox does not list"
+  }
+}

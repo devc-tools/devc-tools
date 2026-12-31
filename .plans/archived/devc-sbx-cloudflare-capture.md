@@ -6,7 +6,7 @@ depends_on: []
 
 # devc-sbx-cloudflare-capture — what wrangler sends, before designing the Cloudflare built-in
 
-Step 0 for [devc-sbx-cloudflare](../devc-sbx-cloudflare.md), as `capture/jira` was for Jira: a
+Step 0 for [devc-sbx-cloudflare](devc-sbx-cloudflare.md), as `capture/jira` was for Jira: a
 script that runs wrangler behind a logging proxy holding the user's real Cloudflare API token,
 drives every operation the built-in's groups will cover on throwaway resources, and writes a
 shareable summary. Its findings go into this plan and settle devc-sbx-cloudflare's open
@@ -144,10 +144,10 @@ requests per candidate group:
 
 Run by the user on 2026-12-31: wrangler 4.177.0, one account, no `--zone`, with the token of a
 `wrangler login` instead of an API token. Every command worked and nothing was left behind. Points marked
-*(source)* come from reading wrangler 4.177.0, not from the capture.
+_(source)_ come from reading wrangler 4.177.0, not from the capture.
 
 **Not captured**: everything about zones (routes, custom domains, DNS); cron triggers
-(`PUT …/workers/scripts/{name}/schedules` *(source)*); `d1 time-travel restore`; sending to a
+(`PUT …/workers/scripts/{name}/schedules` _(source)_); `d1 time-travel restore`; sending to a
 queue; large deploys. `wrangler tail` connected (101) but never showed the worker's log line; the
 cause is not known. `whoami` got 401 on `/user/tokens/verify`, probably because the token came
 from a login.
@@ -156,14 +156,14 @@ from a login.
   placeholder went only to `api.cloudflare.com`, only as `Authorization: Bearer`.
 - **Hosts**:
 
-  | host | used by | needed |
-  | --- | --- | --- |
-  | `api.cloudflare.com` | everything | yes |
-  | `sparrow.cloudflare.com` | telemetry, every command | no; `WRANGLER_SEND_METRICS=false` controls it *(source)* |
-  | `registry.npmjs.org` | update check (seen once) | not tested |
-  | `tail.developers.workers.dev` | `tail` (WebSocket, through the proxy) | yes, for `tail` |
-  | `<hex32>.r2.cloudflarestorage.com` | signed URLs: `d1 execute --file`, `d1 export` | yes, for those |
-  | `workers.cloudflare.com`, `*.workers.dev` | `dev --remote` | yes, for it |
+  | host                                      | used by                                       | needed                                                   |
+  | ----------------------------------------- | --------------------------------------------- | -------------------------------------------------------- |
+  | `api.cloudflare.com`                      | everything                                    | yes                                                      |
+  | `sparrow.cloudflare.com`                  | telemetry, every command                      | no; `WRANGLER_SEND_METRICS=false` controls it _(source)_ |
+  | `registry.npmjs.org`                      | update check (seen once)                      | not tested                                               |
+  | `tail.developers.workers.dev`             | `tail` (WebSocket, through the proxy)         | yes, for `tail`                                          |
+  | `<hex32>.r2.cloudflarestorage.com`        | signed URLs: `d1 execute --file`, `d1 export` | yes, for those                                           |
+  | `workers.cloudflare.com`, `*.workers.dev` | `dev --remote`                                | yes, for it                                              |
 
   `dev --remote` also opens connections that **ignore the proxy settings** (the tail host and
   `<worker>.<subdomain>.workers.dev`). The capture redirected them; a sandbox does not.
@@ -181,7 +181,7 @@ from a login.
   Pages then stores them as project settings.
 - **Resources named in bodies**: `kv_namespace.namespace_id`, `d1.database_id` (Workers) or `d1.id`
   (Pages), `r2_bucket.bucket_name`, `queue.queue_name`, `service.service`,
-  `durable_object_namespace.script_name`; a queue consumer's `script_name`. More *(source)*:
+  `durable_object_namespace.script_name`; a queue consumer's `script_name`. More _(source)_:
   a consumer's `dead_letter_queue`; `tail_consumers[]` and `streaming_tail_consumers[]`
   (`service`); `migrations` → `transferred_classes[].from_script`, which moves a Durable Object
   class **out of another worker**; `cross_account_grant` on a service binding.
@@ -200,7 +200,7 @@ from a login.
     `GET queues?name=…&page=…`, to find the ID;
   - first deploy: `GET workers/subdomain`, and `GET r2/buckets/{name}` for a bound bucket;
   - `wrangler delete`: `GET workers/durable_objects/namespaces`, `GET containers/applications`
-    (401 on this plan, tolerated) and `GET storage/kv/namespaces` (403 tolerated *(source)*);
+    (401 on this plan, tolerated) and `GET storage/kv/namespaces` (403 tolerated _(source)_);
   - `d1 info` and `r2 bucket info`: `POST /graphql`, analytics for the whole account;
   - otherwise only the `list` commands and `whoami`.
 

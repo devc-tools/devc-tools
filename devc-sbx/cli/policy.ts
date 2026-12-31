@@ -22,6 +22,13 @@ import {
 import { validateSchema } from './schema.ts';
 import { SandboxError } from './errors.ts';
 import { GOOGLE_TOKEN_USER } from './gcloud.ts';
+import {
+  CLOUDFLARE_KINDS,
+  CLOUDFLARE_TAIL_HOST,
+  cloudflareAccess,
+  cloudflareProblems,
+  cloudflareTails,
+} from './cloudflare.ts';
 
 export interface PolicyBranchRule {
   branch: string;
@@ -91,7 +98,7 @@ export const PLACEHOLDER_RE = /^(?:DEVCSBX|devcsbx)_[0-9A-Za-z]{40}$/;
 /**
  * The policy for `config`, with `placeholder` and the service `credentials` entries. Under an
  * allowlist, the Jira site is added to `egress.public` (acli reads its cloud id there; it is
- * never intercepted). Pure.
+ * never intercepted), and `wrangler tail`'s host when a worker has `worker.tail`. Pure.
  */
 export function resolvePolicy(
   config: SandboxConfig,
@@ -132,6 +139,12 @@ export function resolvePolicy(
   const pub = config.egress.public.filter((h) => h !== EGRESS_ANY);
   const site = config.services.jira?.site;
   if (!open && site !== undefined && !pub.includes(site)) pub.push(site);
+  const tails = credentials.some((c) =>
+    c.cloudflare !== undefined && cloudflareTails(c.cloudflare)
+  );
+  if (!open && tails && !pub.includes(CLOUDFLARE_TAIL_HOST)) {
+    pub.push(CLOUDFLARE_TAIL_HOST);
+  }
   return {
     version: 1,
     placeholder,
@@ -278,6 +291,7 @@ function credentialProblems(policy: unknown): string[] {
       }
       if (c.auth !== 'bearer') out.push(`${at}.mint: needs "auth": "bearer"`);
     }
+    out.push(...cloudflareProblems(c).map((why) => `${at}${why}`));
     if (typeof c.catalog === 'string') {
       const cat = CATALOGS[c.catalog];
       if (cat === undefined) {
@@ -429,6 +443,7 @@ export function policySummary(policy: Policy): string[] {
 
 /** A credentials entry's access, as `services:` and `status` name it: `issue.read`, `2 rules`. */
 export function entryAccess(c: PolicyCredential): string {
+  if (c.cloudflare !== undefined) return cloudflareAccess(c.cloudflare);
   return accessText(c.groups ?? c.rules ?? []);
 }
 
@@ -468,6 +483,22 @@ export function credentialEntries(
       'artifacts',
       Array.isArray(artifacts) ? artifacts.join(', ') : artifacts,
     ]);
+  }
+  if (c.cloudflare !== undefined) {
+    const { account, allow, resources } = c.cloudflare;
+    out.push(['account', account]);
+    if (cloudflareAccess(c.cloudflare) === 'no access') {
+      out.push(['allow', 'nothing (no access)']);
+    } else if (allow.length > 0) out.push(['allow', allow.join(', ')]);
+    for (const kind of CLOUDFLARE_KINDS) {
+      Object.entries(resources[kind] ?? {}).forEach(([key, groups], i) =>
+        out.push([
+          i === 0 ? kind : '',
+          `${key} (${groups.join(', ') || 'only as a binding'})`,
+        ])
+      );
+    }
+    return out;
   }
   if (c.groups !== undefined) {
     out.push([

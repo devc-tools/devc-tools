@@ -2,6 +2,7 @@
 // config differs from it. The one place keys are classified as live (`up` applies them to the
 // running proxy) or build (they need a new container: `needs build:`); `up` and `status` share it.
 
+import { CLOUDFLARE_KINDS } from './cloudflare.ts';
 import { CONFIG_FILE, type SandboxConfig } from './config.ts';
 import { type ClaudeKind, KIND_NAME } from './claude.ts';
 import type { FolderPlan } from './folder.ts';
@@ -194,12 +195,13 @@ function same(a: unknown, b: unknown): boolean {
 }
 
 /**
- * The configured services besides GitHub: `claude`, `gcloud`, `jira` and the custom ones,
- * sorted.
+ * The configured services besides GitHub: `claude`, `cloudflare`, `gcloud`, `jira` and the
+ * custom ones, sorted.
  */
 export function serviceNames(services: SandboxConfig['services']): string[] {
   const out: string[] = [];
   if (services.claude !== undefined) out.push('claude');
+  if (services.cloudflare !== undefined) out.push('cloudflare');
   if (services.gcloud !== undefined) out.push('gcloud');
   if (services.jira !== undefined) out.push('jira');
   out.push(...Object.keys(services.custom));
@@ -209,7 +211,7 @@ export function serviceNames(services: SandboxConfig['services']): string[] {
 /**
  * The services (besides GitHub) that are build items: added or removed, a custom service's
  * `credential.target` changed (the sandbox's env), gcloud's first project changed (its
- * `CLOUDSDK_CORE_PROJECT`), and Claude's credential kind changed (when
+ * `CLOUDSDK_CORE_PROJECT`), Cloudflare's account changed (`CLOUDFLARE_ACCOUNT_ID`), and Claude's credential kind changed (when
  * `claudeKind` is known: `up` reads it, `status` does not). Such a service keeps what the
  * running sandbox has until `devc-sbx build`.
  */
@@ -237,6 +239,12 @@ export function serviceBuildItems(
     was.gcloud.projects[0] !== now.gcloud.projects[0]
   ) {
     out.add('gcloud');
+  }
+  if (
+    was.cloudflare !== undefined && now.cloudflare !== undefined &&
+    was.cloudflare.account !== now.cloudflare.account
+  ) {
+    out.add('cloudflare');
   }
   if (
     claudeKind !== undefined && was.claude !== undefined &&
@@ -314,6 +322,27 @@ export function liveChanges(applied: Applied, config: SandboxConfig): string[] {
     for (const f of ['projects', 'artifacts', 'allow'] as const) {
       // An older applied.json has no artifacts.
       if (!same(gcw[f] ?? [], gcn[f])) out.push(`services.gcloud.${f}`);
+    }
+  }
+  const cfw = was.services.cloudflare;
+  const cfn = config.services.cloudflare;
+  if (cfw !== undefined && cfn !== undefined && !build.has('cloudflare')) {
+    if (!same(cfw.credential.source, cfn.credential.source)) {
+      out.push('services.cloudflare.credential.source');
+    }
+    if (!same(cfw.allow, cfn.allow)) out.push('services.cloudflare.allow');
+    for (const kind of CLOUDFLARE_KINDS) {
+      const a = cfw.resources[kind];
+      const b = cfn.resources[kind];
+      for (
+        const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()
+      ) {
+        const at = (m: Record<string, string[]>) =>
+          Object.hasOwn(m, key) ? m[key] : undefined;
+        if (!same(at(a), at(b))) {
+          out.push(`services.cloudflare.${kind}.${JSON.stringify(key)}`);
+        }
+      }
     }
   }
   for (const [name, c] of Object.entries(config.services.custom)) {
@@ -395,6 +424,11 @@ export function buildItems(
   if (gw !== undefined && gc !== undefined) {
     value('services.gcloud.projects[0]', gw.projects[0], gc.projects[0]);
   }
+  const fw = was.services.cloudflare;
+  const fn = cfg.services.cloudflare;
+  if (fw !== undefined && fn !== undefined) {
+    value('services.cloudflare.account', fw.account, fn.account);
+  }
   if (
     now.claudeKind !== undefined && now.claudeKind !== null &&
     applied.claudeKind !== null && now.claudeKind !== applied.claudeKind &&
@@ -456,6 +490,12 @@ export function appliedAfterLive(
       was.services.gcloud.projects[0] === now.gcloud.projects[0]
       ? now.gcloud
       : was.services.gcloud;
+  // Cloudflare too when its account changed.
+  const cloudflare =
+    was.services.cloudflare !== undefined && now.cloudflare !== undefined &&
+      was.services.cloudflare.account === now.cloudflare.account
+      ? now.cloudflare
+      : was.services.cloudflare;
   // A custom service keeps what the container was built with when it is a build item.
   const custom: SandboxConfig['services']['custom'] = {};
   for (const [name, w] of Object.entries(was.services.custom)) {
@@ -475,6 +515,7 @@ export function appliedAfterLive(
         ...(claude === undefined ? {} : { claude }),
         ...(jira === undefined ? {} : { jira }),
         ...(gcloud === undefined ? {} : { gcloud }),
+        ...(cloudflare === undefined ? {} : { cloudflare }),
         custom,
       },
     },
