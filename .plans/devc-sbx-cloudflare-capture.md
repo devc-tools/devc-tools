@@ -22,8 +22,8 @@ accounts per project were ruled out.
       container), `addon.py`, `summarize.py` (contract below). Tested with wrangler 4.177.0 and
       mitmproxy 12 against a mock of the API; the image itself is first built on the host run
 - [x] `capture.sh --help` and a dry run without a token (`--token-file` missing → exit 2 naming it)
-- [ ] Run on the host with a real account (needs the user: a Cloudflare account and Docker)
-- [ ] Findings written below under "Step 0 findings", answering every question in "What the
+- [x] Run on the host with a real account (2026-12-31, wrangler 4.177.0, without `--zone`)
+- [x] Findings written below under "Step 0 findings", answering every question in "What the
       capture must answer"
 - [ ] devc-sbx-cloudflare's open questions answered from the findings; it moves to `ready` once
       the user confirms the group list
@@ -138,3 +138,67 @@ requests per candidate group:
 
 - `cloudflare-capture-*/` in the root `.gitignore`, beside `gh-capture-*/` and `jira-capture-*/`
   (the output: the transcript holds account data).
+
+## Step 0 findings
+
+Run by the user on 2026-12-31: wrangler 4.177.0, one account, no `--zone`, with the token of a
+`wrangler login` instead of an API token. Every command worked and nothing was left behind. Points marked
+*(source)* come from reading wrangler 4.177.0, not from the capture.
+
+**Not captured**: everything about zones (routes, custom domains, DNS); cron triggers
+(`PUT …/workers/scripts/{name}/schedules` *(source)*); `d1 time-travel restore`; sending to a
+queue; large deploys. `wrangler tail` connected (101) but never showed the worker's log line; the
+cause is not known. `whoami` got 401 on `/user/tokens/verify`, probably because the token came
+from a login.
+
+- **Proxy and CA**: wrangler works through `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS`. The
+  placeholder went only to `api.cloudflare.com`, only as `Authorization: Bearer`.
+- **Hosts**:
+
+  | host | used by | needed |
+  | --- | --- | --- |
+  | `api.cloudflare.com` | everything | yes |
+  | `sparrow.cloudflare.com` | telemetry, every command | no; `WRANGLER_SEND_METRICS=false` controls it *(source)* |
+  | `registry.npmjs.org` | update check (seen once) | not tested |
+  | `tail.developers.workers.dev` | `tail` (WebSocket, through the proxy) | yes, for `tail` |
+  | `<hex32>.r2.cloudflarestorage.com` | signed URLs: `d1 execute --file`, `d1 export` | yes, for those |
+  | `workers.cloudflare.com`, `*.workers.dev` | `dev --remote` | yes, for it |
+
+  `dev --remote` also opens connections that **ignore the proxy settings** (the tail host and
+  `<worker>.<subdomain>.workers.dev`). The capture redirected them; a sandbox does not.
+- **Paths**: workers, R2 buckets and Pages projects are keyed by name. KV namespaces and queues are
+  keyed by ID. D1 takes **either**: wrangler first GETs `d1/database/{name}?fields=…`, then uses
+  the ID. Lookups by ID: `storage/kv/namespaces/{id}` (`title`), `d1/database/{id}` (`uuid`,
+  `name`), `queues/{id}` (`queue_id`, `queue_name`).
+- **Creates**: the new name is in `title` (KV), `name` (D1, R2, Pages) or `queue_name` (queues).
+  The responses give the ID.
+- **Deploys**: `PUT scripts/{name}` the first time, `POST scripts/{name}/versions` then
+  `POST scripts/{name}/deployments` after that. `metadata` was the first part in 7 of 7 Worker
+  bodies (largest metadata 1556 bytes; largest body 7432, too small to set a cap by).
+- **Pages deploys**: `POST pages/projects/{name}/deployments`. The bindings are in a `metadata`
+  part of a **multipart body nested inside the `_worker.bundle` part**, after several other parts.
+  Pages then stores them as project settings.
+- **Resources named in bodies**: `kv_namespace.namespace_id`, `d1.database_id` (Workers) or `d1.id`
+  (Pages), `r2_bucket.bucket_name`, `queue.queue_name`, `service.service`,
+  `durable_object_namespace.script_name`; a queue consumer's `script_name`. More *(source)*:
+  a consumer's `dead_letter_queue`; `tail_consumers[]` and `streaming_tail_consumers[]`
+  (`service`); `migrations` → `transferred_classes[].from_script`, which moves a Durable Object
+  class **out of another worker**; `cross_account_grant` on a service binding.
+- **`inherit`** bindings name no resource: they keep what the worker already has. They are normal
+  in every deploy after the first.
+- **Secrets can carry more than secrets**: `versions secret put` is
+  `PATCH workers/workers/{name}/versions/latest` with a general `env` map of typed bindings, and
+  `pages secret put` is a `PATCH` of the whole project with `deployment_configs`.
+- **Upload tokens**: `POST scripts/{name}/assets-upload-session` returns one for
+  `POST accounts/{id}/workers/assets/upload`; `GET pages/projects/{name}/upload-token` returns one
+  for `POST /pages/assets/{check-missing,upload,upsert-hashes}`. These paths name no worker or
+  project. `dev --remote` also sends `cf-preview-upload-config-token`.
+- **D1 reads and writes are the same request**: `POST d1/database/{id}/query` with `{"sql": …}`.
+- **Lists and other account-wide requests**:
+  - every queue command (`info`, `delete`, consumers) and any deploy with a queue consumer:
+    `GET queues?name=…&page=…`, to find the ID;
+  - first deploy: `GET workers/subdomain`, and `GET r2/buckets/{name}` for a bound bucket;
+  - `wrangler delete`: `GET workers/durable_objects/namespaces`, `GET containers/applications`
+    (401 on this plan, tolerated) and `GET storage/kv/namespaces` (403 tolerated *(source)*);
+  - `d1 info` and `r2 bucket info`: `POST /graphql`, analytics for the whole account;
+  - otherwise only the `list` commands and `whoami`.

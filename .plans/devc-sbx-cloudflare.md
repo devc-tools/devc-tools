@@ -12,7 +12,7 @@ queues, Pages projects and zones, each named or matched by a name pattern, each 
 groups.
 
 **Pending** until [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md)'s findings
-settle the open questions below and the user confirms the group list.
+are in (they are: see Answers from the capture) and the user settles Questions for the user.
 
 ## Why (decided with the user, 2026-12-12)
 
@@ -34,7 +34,8 @@ settle the open questions below and the user confirms the group list.
 
 ## Checklist
 
-- [ ] Open questions answered from the capture (each answer written in place below)
+- [x] Open questions answered from the capture (see Answers from the capture)
+- [ ] Answers and the user's decisions folded into the contracts below
 - [ ] User confirms the group list and the config shape
 - [ ] `catalog/cloudflare.json`: groups per resource kind, account groups, public rules;
       descriptions and notes
@@ -146,8 +147,8 @@ Every request, with or without the stand-in, is judged in this order:
    cache from the response, so the next request on the new ID resolves without a lookup.
 5. **Binding checks**: see below.
 6. **Account groups** (`allow`) cover requests naming no resource of a kind: identity and token
-   verify (`account.read`), and list endpoints if the capture shows wrangler needs them (open
-   question 3).
+   verify (`account.read`), and list endpoints if the capture shows wrangler needs them (see
+   Answers from the capture).
 7. **Nothing else passes.** No group means refused: tokens, members, roles, account settings,
    Logpush, the workers.dev subdomain, and any kind this plan does not list (Vectorize,
    Hyperdrive, Workflows, AI Gateway, Secrets Store, …). The refusal says
@@ -174,7 +175,7 @@ project's"). Which requests these are and their exact shapes come from the captu
   capture finds) pass. **A binding type the proxy doesn't know is refused**, so a new Cloudflare
   binding kind can't slip past the check.
 - **A body the proxy can't parse within its limit is refused.** It is never forwarded unchecked.
-  How much of a deploy body is read before forwarding is open question 2.
+  Deploy bodies are read whole (see Answers from the capture).
 
 ### Summary line, `status`, `policy`
 
@@ -190,22 +191,71 @@ project's"). Which requests these are and their exact shapes come from the captu
 - **Needs build**: adding or removing `services.cloudflare`, or a changed `account` (it's in the
   sandbox's env).
 
-## Open questions (answer from the capture)
+## Answers from the capture
 
-1. **Which kinds are keyed by ID in paths**, and each kind's GET-by-ID endpoint for resolution.
-2. **Deploy bodies**: is `metadata` always the first part? If so, the proxy can read up to and
-   including it (with a size cap), check it, and stream the rest. If not, it must buffer the
-   body up to a cap, and the cap must fit the largest deploy the capture saw.
-3. **Lists**: do any commands the user will run need account-wide list endpoints (for example, a
-   deploy listing namespaces)? If so, are lists an account group (`account.list`, off by default,
-   with a note that it shows every resource's name), or filtered? (Filtering responses is new: the
-   proxy judges requests only.)
-4. **Hosts beyond the API**: tail, `dev --remote` preview, signed D1 and R2 URLs, telemetry.
-   Which are added to egress under an allowlist, and which are left to the user?
-5. **Group list**: the catalog's names per kind, confirmed by the user from the capture's
-   requests per group.
-6. **Pages**: do Pages Functions bindings reach the API as project settings only, or in the deploy
-   too?
+From [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) § Step 0 findings. **Where this
+section and the contracts above differ, this section wins**; fold it into them once the user has
+decided the questions below.
+
+1. **Keys**: workers, R2 and Pages by name; KV and queues by ID; D1 by ID **or name**. For D1 the
+   proxy looks the segment up and judges the `name` in the answer.
+2. **Bodies are read whole, never just the first part.** `metadata` came first every time, but
+   an agent can write its own request and add a second `metadata` later. The proxy buffers the
+   body up to a cap, checks every part, and refuses duplicate part names, duplicate JSON keys and
+   anything it can't parse. Pages needs the same check inside the nested `_worker.bundle`. The cap
+   must fit Cloudflare's Worker size limit; the capture's deploys were too small to tell.
+3. **Checks are allowlists of keys, not only of binding types.** An unknown top-level metadata key
+   or an unknown key in a binding is refused. Besides the bindings, every one of these must be
+   listed: `tail_consumers`, `streaming_tail_consumers`, `transferred_classes[].from_script`, a
+   consumer's `script_name` and `dead_letter_queue`. `cross_account_grant` is refused. A D1 binding
+   may use `id` or `database_id`; if both are there, both are checked. `inherit` passes.
+4. **Secret groups pass only secrets**: every entry in the body must be `secret_text` (or a
+   removal), with no other binding or project setting beside it except Pages'
+   `wrangler_config_hash`.
+5. **Lists**: a group per kind (`kv.list`, …) under `allow`, off by default, since a list shows
+   every resource's name. Two exceptions: `GET queues` passes when it has exactly one `name` that
+   matches a listed queue, and reading a listed bucket's or database's own details needs no
+   group. `GET workers/subdomain` is part of `worker.deploy`.
+   `worker.delete` needs `GET workers/durable_objects/namespaces`; whether wrangler tolerates a
+   refusal there is still to be tested.
+6. **Refusals are 403 with Cloudflare's JSON error shape**: wrangler tolerates some refusals only
+   as a 403 API error.
+7. **`/graphql` is refused**: a free-form query over the whole account. `d1 info` and
+   `r2 bucket info` probably fail without it.
+8. **Upload paths** (`workers/assets/upload`, `/pages/assets/*`) pass with a deploy group, and only
+   with an upload token. With the stand-in they are refused, so the real token never goes there.
+9. **Hosts under an allowlist**: `tail.developers.workers.dev` is added when `worker.tail` is
+   granted. `*.r2.cloudflarestorage.com` is left to the user, because it reaches anyone's R2
+   buckets. `WRANGLER_SEND_METRICS=false` is set in the sandbox.
+10. **`worker.dev-remote` is left out**: it makes connections that bypass the proxy. `wrangler dev`
+    without `--remote` doesn't use them.
+
+**What listing means**: a worker the agent can deploy can read and write everything bound to it, and
+the agent controls its code. So listing a resource, even with `[]`, gives an agent holding
+`worker.deploy` or `pages.deploy` full use of its data. The README must say this next to the
+config example.
+
+### Proposed groups
+
+- `account.read`; `worker.list`, `kv.list`, `d1.list`, `r2.list`, `queue.list`, `pages.list`
+- workers: `worker.read`, `worker.deploy` (with versions, rollback, cron triggers),
+  `worker.secret`, `worker.tail`, `worker.delete`
+- kv: `kv.read`, `kv.write`, `kv.create`, `kv.delete`
+- d1: `d1.query` (reads **and** writes, `--file`, migrations), `d1.export`, `d1.create`,
+  `d1.delete`
+- r2: `r2.read`, `r2.write`, `r2.create`, `r2.delete`
+- queues: `queue.read`, `queue.consume`, `queue.create`, `queue.delete`
+- pages: `pages.read`, `pages.deploy`, `pages.secret`, `pages.create`, `pages.delete`
+
+`queue.send` is dropped (not captured; wrangler was not seen to use it).
+
+## Questions for the user
+
+1. **Zones**: leave them out of the first version (recommended: DNS, routes and custom domains are
+   then always refused), or run the capture again with `--zone` first?
+2. **D1**: one `d1.query` group covering reads and writes (recommended), since the proxy can't
+   reliably tell them apart from the SQL?
+3. **Groups**: is the proposed list right?
 
 ## Validation
 
