@@ -8,7 +8,7 @@ stale. Every done plan: [archived/INDEX.md](archived/INDEX.md). Every deferred c
 
 ## In progress
 
-- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (160 open)
+- [devc-sbx-host-tests](devc-sbx-host-tests.md) — devc-sbx — host test cases (167 open)
 - [herdr-app-file-editor](herdr-app-file-editor.md) — sandbox agents customize the Herdr app; a file-editor pane mod (7 open)
 
 ## Ready

@@ -216,29 +216,159 @@ application-default login` on the Mac first; config `projects: ["<p>"]`, `allow:
 
 ## Cloudflare (`services.cloudflare`) ([devc-sbx-cloudflare](archived/devc-sbx-cloudflare.md))
 
-Needs a Cloudflare account and an API token with no zone permissions. Use throwaway names. Config:
-`workers: { "sbx-t": ["worker.deploy", "worker.secret", "worker.tail"] }`, `kv: { "sbx-t-*":
-["kv.read", "kv.write", "kv.create"] }`, `allow: ["account.read"]`. Before starting, make a second
-namespace, `other-ns`, on the Mac.
+**What this checks**: wrangler in a sandbox can work on the resources its config lists and nothing
+else in the account. Everything here passed against a fake Cloudflare (2026-12-31); nothing has run
+against the real one. Background: devc-sbx/README.md § Cloudflare and § Cloudflare groups. The code
+that judges requests is `devc-sbx/proxy/internal/cfapi`; the groups are
+`devc-sbx/proxy/catalog/cloudflare.json`.
 
-- [ ] `up` prints `cloudflare (1 worker, 1 kv, account.read)`; in the sandbox `npx wrangler whoami`
-      names the account, and `echo $CLOUDFLARE_API_TOKEN` shows only the stand-in
-- [ ] `npx wrangler kv namespace create sbx-t-a` works; `… create nope` is refused
-- [ ] `npx wrangler deploy` of a worker `sbx-t` with static assets, `sbx-t-a` bound and a Durable
-      Object class works, and its workers.dev address answers
-- [ ] The same worker with `other-ns` bound is refused, and wrangler's error and the proxy's log
-      name `other-ns`; `npx wrangler kv key put` on it is refused
-- [ ] `npx wrangler secret put X`, `npx wrangler tail` (a request shows up in it) and `npx wrangler
-      rollback` work
-- [ ] A `custom_domain` route in the config: the code deploys, the domain is refused with the
-      dashboard hint. `curl` on `https://api.cloudflare.com/client/v4/zones` is a 403
-- [ ] A migration with `deleted_classes` is refused; with `worker.delete` added (`up`), it passes
-- [ ] With `worker.delete`, `npx wrangler delete --force` is refused. Without `--force`, a worker
-      whose Durable Object another worker binds to is refused **by Cloudflare** (known only from
-      wrangler's source); one nothing uses is deleted
-- [ ] A Pages project (`pages: { "sbx-t-site": ["pages.create", "pages.deploy"] }`) with a function
-      deploys and answers
-- [ ] A large worker (some MiB) and a few hundred assets deploy (the capture's were tiny)
+**Who does what.** "Mac" steps run on the user's machine, where Docker, the config and the proxy's
+log are. "Sandbox" steps run in the test sandbox: a shell from `devc-sbx exec cf-test`, or an agent
+in it. An agent never asks for, reads or prints the real token; the user saves it themselves.
+
+### Setup (Mac)
+
+1. A checkout of this repo that has `devc-sbx/cli/cloudflare.ts`, and devc-sbx run from it (see the
+   top of this file). An installed release from before this work (v0.33.0) refuses the config. The
+   first `up` builds the proxy image, a minute or two.
+2. A Cloudflare API token, one account, **no zone permissions**, saved in
+   `~/.config/devc-sbx/cf-test-token` (chmod 600). Permissions: README § Cloudflare, step 1. The
+   account needs R2 or Queues only for the optional case at the end.
+3. In the Cloudflare dashboard, a KV namespace `other-ns`: the resource the sandbox must not reach.
+   Note its ID, and the account ID.
+4. `devc-sbx init --volume --path ~/sbx/cf-test`, then add these to
+   `~/sbx/cf-test/.devc-sbx/config.jsonc`, keeping its `workspace`:
+
+   ```jsonc
+   // The default image has no Node, which wrangler needs.
+   "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+   "services": {
+     "cloudflare": {
+       "credential": { "source": { "file": "~/.config/devc-sbx/cf-test-token" } },
+       "account": "<account ID>",
+       "allow": ["account.read"],
+       "workers": { "sbx-t*": ["worker.deploy", "worker.secret", "worker.tail"] },
+       "kv": { "sbx-t-*": ["kv.read", "kv.write", "kv.create"] },
+       "pages": { "sbx-t-site": ["pages.create", "pages.deploy"] }
+     }
+   }
+   ```
+
+5. `cd ~/sbx/cf-test && devc-sbx up`. After a later config edit, `devc-sbx up` again applies it live.
+
+The proxy's log, for any refusal: `docker logs devc-sbx-cf-test-proxy 2>&1 | grep '"op":"cloudflare"'`
+(its `reason` says what was missing).
+
+### Test project (sandbox)
+
+In `/workspaces/t`: `npm init -y && npm i wrangler@4.177.0` (the version this was built from; try the
+latest too). wrangler finds the token and account in its environment: no login.
+
+`wrangler.jsonc` (put in the ID the first `kv namespace create` prints):
+
+```jsonc
+{
+  "name": "sbx-t",
+  "main": "src/index.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "assets": { "directory": "public" },
+  "kv_namespaces": [{ "binding": "KV", "id": "<ID of sbx-t-a>" }],
+  "durable_objects": {
+    "bindings": [{ "name": "COUNTER", "class_name": "Counter" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Counter"] }]
+}
+```
+
+`public/index.html`: any text. `src/index.js`:
+
+```js
+import { DurableObject } from 'cloudflare:workers';
+export class Counter extends DurableObject {
+  async next() {
+    const n = ((await this.ctx.storage.get('n')) ?? 0) + 1;
+    await this.ctx.storage.put('n', n);
+    return n;
+  }
+}
+export default {
+  async fetch(_req, env) {
+    const n = await env.COUNTER.get(env.COUNTER.idFromName('a')).next();
+    console.log('hit', n);
+    return Response.json({ n, kv: await env.KV.get('k'), secret: !!env.X });
+  },
+};
+```
+
+A second worker, `/workspaces/t/b`, that uses the first one's Durable Object. `b/src/index.js`:
+`export default { fetch: () => new Response('b') };` and `b/wrangler.jsonc`:
+
+```jsonc
+{
+  "name": "sbx-t-b",
+  "main": "src/index.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "durable_objects": {
+    "bindings": [
+      { "name": "COUNTER", "class_name": "Counter", "script_name": "sbx-t" }
+    ]
+  }
+}
+```
+
+### Cases, in this order
+
+"Refused" means wrangler prints an error starting `devc-sbx: services.cloudflare:`.
+
+- [ ] Mac: `up` prints `cloudflare (1 worker, 1 kv, 1 pages, account.read)`
+- [ ] `npx wrangler whoami` names the account; `echo $CLOUDFLARE_API_TOKEN` starts `DEVCSBX_`
+- [ ] `npx wrangler kv namespace create sbx-t-a` works; the same with `nope` is refused
+- [ ] `npx wrangler deploy` works. `https://sbx-t.<subdomain>.workers.dev/index.html` shows the
+      static page and `/x` answers JSON whose `n` grows with each request
+- [ ] `npx wrangler kv key put k v --namespace-id <ID of sbx-t-a> --remote` works, and `/x` shows
+      it; on the ID of `other-ns` it is refused, naming `other-ns`
+- [ ] With the ID of `other-ns` in `wrangler.jsonc`, `deploy` is refused, naming it. Put the ID back
+- [ ] `echo s | npx wrangler secret put X` works (`/x`: `secret` is true)
+- [ ] `npx wrangler tail sbx-t --format pretty` shows `hit` for a request made meanwhile (the capture
+      connected but never saw a line)
+- [ ] Change the code, `deploy`, then `npx wrangler rollback -y`: the old code answers
+- [ ] With `"routes": [{ "pattern": "sbx-t.example.com", "custom_domain": true }]` added, `deploy`
+      uploads the code, then is refused with the dashboard hint. Remove it
+- [ ] `curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+      https://api.cloudflare.com/client/v4/zones` is refused
+- [ ] Pages: a folder with `pub/index.html` and `functions/api.js`
+      (`export const onRequest = () => new Response('f');`). `npx wrangler pages project create
+      sbx-t-site --production-branch main`, then `npx wrangler pages deploy pub --project-name
+      sbx-t-site --branch main`: the page and `/api` answer
+- [ ] Sizes (the capture's were tiny): a few hundred files in `public/`, and a module of some MiB
+      imported by the worker: both deploy
+- [ ] Deleting, first without the permission: in `wrangler.jsonc` remove `durable_objects` and add
+      the migration `{ "tag": "v2", "deleted_classes": ["Counter"] }`; `deploy` is refused, naming
+      `worker.delete`. Undo the edit. `npx wrangler delete` is refused too
+- [ ] Mac: add `"worker.delete"` to `sbx-t*`, `up`. Deploy `b` (`cd b && npx wrangler deploy`). Back in
+      `/workspaces/t`, `npx wrangler delete --force` is refused by the proxy, and plain `npx
+      wrangler delete` is refused **by Cloudflare**, as `sbx-t-b` uses its Durable Object. This is
+      known only from wrangler's source. If it deletes `sbx-t`, the guard does not hold: record it
+      and tell the user
+- [ ] `npx wrangler delete` in `b` works; then the `deleted_classes` deploy works; then `npx wrangler
+      delete` of `sbx-t` works
+- [ ] Optional: the same create, use and refuse-unlisted steps for D1, R2 and queues, with their
+      groups added
+
+### When a case fails
+
+A refusal that should have passed: the log's `reason` names the method and path, or the part of the
+body, that no rule covers. Then it is a missing path in the catalog, or a missing key or type in
+`cfapi/bodies.go`. Something that passed and should not have is a security bug: keep the exact
+request, and add it to `cfapi_test.go` with the fix.
+
+### Clean up (Mac)
+
+In the dashboard delete what is left of `sbx-t`, `sbx-t-b`, `sbx-t-site`, `sbx-t-a` and `other-ns`;
+revoke the API token; `devc-sbx rm cf-test`; delete `~/sbx/cf-test` and
+`~/.config/devc-sbx/cf-test-token`.
 
 ## Sandbox homes (devc-sbx-homes, devc-sbx-home-only)
 
