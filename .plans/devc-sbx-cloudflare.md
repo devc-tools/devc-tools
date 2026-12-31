@@ -1,5 +1,5 @@
 ---
-status: pending
+status: ready
 depends_on: [devc-sbx-cloudflare-capture]
 ---
 
@@ -8,22 +8,21 @@ depends_on: [devc-sbx-cloudflare-capture]
 A built-in `services.cloudflare`: the proxy holds the user's Cloudflare API token, wrangler in
 the sandbox gets a stand-in, and every request on `api.cloudflare.com` must touch only the
 resources the sandbox's config lists. Those are workers, KV namespaces, D1 databases, R2 buckets,
-queues, Pages projects and zones, each named or matched by a name pattern, each with its own
+queues and Pages projects, each named or matched by a name pattern, each with its own
 groups.
 
-**Pending** until [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md)'s findings
-are in (they are: see Answers from the capture) and the user settles Questions for the user.
+**Agents never manage DNS** (decided with the user, 2026-12-31): there is no zones kind, and DNS,
+routes and custom domains are always refused. The user sets those up outside the sandbox.
 
 ## Why (decided with the user, 2026-12-12)
 
 - **The boundary is the project's resources, of every kind, in one account.** An agent working on
   a toy dashboard must not be able to change a production site's DNS, workers, data or bindings.
-  Zones are one kind of resource among several, not the boundary itself.
 - **One Cloudflare account; separate accounts per project are ruled out.**
 - **Cloudflare's token scoping is not enough.** A token can be limited to an account and to
   specific zones, but every account-level resource (workers, KV, D1, R2, queues, Pages) is
   account-wide: "Workers Scripts: Edit" covers every script. Only the proxy can limit those to
-  named resources. The user should still give each sandbox a token limited to the zones it needs;
+  named resources. The user should still give the sandbox a token with no zone permissions;
   the README says so. The proxy cannot check a token's scope.
 - **Request bodies must be checked.** A deploy's metadata lists the worker's bindings. Deploying
   the project's own worker bound to a production D1 database would hand the agent that database
@@ -35,8 +34,8 @@ are in (they are: see Answers from the capture) and the user settles Questions f
 ## Checklist
 
 - [x] Open questions answered from the capture (see Answers from the capture)
-- [ ] Answers and the user's decisions folded into the contracts below
-- [ ] User confirms the group list and the config shape
+- [x] Answers and the user's decisions folded into the contracts below
+- [x] User confirms the group list (2026-12-31)
 - [ ] `catalog/cloudflare.json`: groups per resource kind, account groups, public rules;
       descriptions and notes
 - [ ] Proxy: the `cloudflare` policy block, its loader and schema
@@ -65,11 +64,10 @@ are in (they are: see Answers from the capture) and the user settles Questions f
   "allow": ["account.read"],                     // account groups
   "workers": { "home-dash": ["worker.deploy", "worker.secret", "worker.tail"] },
   "kv":      { "home-dash-*": ["kv.read", "kv.write", "kv.create"] },
-  "d1":      { "home-dash": ["d1.read", "d1.write"] },
+  "d1":      { "home-dash": ["d1.query"] },
   "r2":      { "home-dash-assets": ["r2.read", "r2.write"] },
-  "queues":  { "home-dash-jobs": ["queue.send", "queue.consume"] },
-  "pages":   { "home-dash-site": ["pages.deploy"] },
-  "zones":   { "dash.example.net": ["dns.read", "route.edit"] }
+  "queues":  { "home-dash-jobs": ["queue.read", "queue.consume"] },
+  "pages":   { "home-dash-site": ["pages.deploy"] }
 }
 ```
 
@@ -77,7 +75,7 @@ are in (they are: see Answers from the capture) and the user settles Questions f
   built-in). The token must be one word. `up` reads it like every other credential, live on a
   running sandbox.
 - **Resource keys**: an exact name, or a prefix ending in one `*` (`home-dash-*`), matched
-  case-sensitively against the resource's name (a zone's name is its domain, lower-case). When
+  case-sensitively against the resource's name. When
   more than one key matches, the longest prefix wins and its entry is used whole, never merged,
   as GitHub's `owner/<prefix>*` does. A key matching no resource is fine.
 - **Values** are lists of group names from the catalog for that kind. An unknown group, or a group
@@ -114,7 +112,7 @@ body checks, which don't reduce to method and path, the same reason GitHub has i
   "resources": {
     "workers": { "home-dash": ["worker.deploy"] },
     "kv": { "home-dash-*": ["kv.read"] },
-    "d1": {}, "r2": {}, "queues": {}, "pages": {}, "zones": {}
+    "d1": {}, "r2": {}, "queues": {}, "pages": {}
   }
 }
 ```
@@ -133,11 +131,11 @@ Every request, with or without the stand-in, is judged in this order:
 2. **The account**: a path under `/client/v4/accounts/{id}/…` must name `account`. Any other
    account is refused.
 3. **The resource**: the path names a resource of a kind (catalog paths with `{script}`,
-   `{namespace}`, `{database}`, `{bucket}`, `{queue}`, `{project}`, `{zone}`). It's resolved to a
+   `{namespace}`, `{database}`, `{bucket}`, `{queue}`, `{project}`). It's resolved to a
    name, matched against that kind's keys, and the request passes only when a group of the
    matched entry has a rule for it.
-   - **Name-keyed kinds** (from the capture; expected: workers, R2, Pages) match directly.
-   - **ID-keyed kinds** (expected: KV, D1, queues, zones): the proxy resolves the ID to its name
+   - **Name-keyed kinds** (workers, R2, Pages) match directly.
+   - **ID-keyed kinds** (KV, D1, queues; D1 also takes a name): the proxy resolves the ID to its name
      with the real token, by the kind's GET endpoint, cached for 10 minutes the way `ghapi`
      caches node IDs. An ID that doesn't resolve, or resolves to an unlisted name, is refused,
      and the refusal names the kind and the name when known.
@@ -170,7 +168,7 @@ project's"). Which requests these are and their exact shapes come from the captu
   a Durable Object's `script_name` when it names another worker.
 - **Script settings** (`PATCH …/scripts/{script}/settings`), **Pages project changes**
   (`deployment_configs` bindings), **queue consumers** (the consumer script), **custom domains**
-  and **routes** (the zone and the worker).
+  and **routes** are always refused.
 - **Binding types that name no resource** (`plain_text`, `secret_text`, `json`, and others the
   capture finds) pass. **A binding type the proxy doesn't know is refused**, so a new Cloudflare
   binding kind can't slip past the check.
@@ -179,7 +177,7 @@ project's"). Which requests these are and their exact shapes come from the captu
 
 ### Summary line, `status`, `policy`
 
-- Summary: `cloudflare (1 worker, 2 kv, 1 zone)`, or `cloudflare (no access)`.
+- Summary: `cloudflare (1 worker, 2 kv)`, or `cloudflare (no access)`.
 - `status` lists the host, `Authorization: Bearer`, the two variable names, the account, and each
   resource key with its groups.
 - `devc-sbx policy cloudflare` lists the groups per kind with their rules (catalog descriptions and
@@ -193,9 +191,8 @@ project's"). Which requests these are and their exact shapes come from the captu
 
 ## Answers from the capture
 
-From [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) § Step 0 findings. **Where this
-section and the contracts above differ, this section wins**; fold it into them once the user has
-decided the questions below.
+From [devc-sbx-cloudflare-capture](archived/devc-sbx-cloudflare-capture.md) § Step 0 findings. **Where this
+section is more specific than the contracts above, or differs, this section wins.**
 
 1. **Keys**: workers, R2 and Pages by name; KV and queues by ID; D1 by ID **or name**. For D1 the
    proxy looks the segment up and judges the `name` in the answer.
@@ -235,7 +232,7 @@ the agent controls its code. So listing a resource, even with `[]`, gives an age
 `worker.deploy` or `pages.deploy` full use of its data. The README must say this next to the
 config example.
 
-### Proposed groups
+### Groups (confirmed by the user, 2026-12-31)
 
 - `account.read`; `worker.list`, `kv.list`, `d1.list`, `r2.list`, `queue.list`, `pages.list`
 - workers: `worker.read`, `worker.deploy` (with versions, rollback, cron triggers),
@@ -249,13 +246,11 @@ config example.
 
 `queue.send` is dropped (not captured; wrangler was not seen to use it).
 
-## Questions for the user
+### Decided with the user (2026-12-31)
 
-1. **Zones**: leave them out of the first version (recommended: DNS, routes and custom domains are
-   then always refused), or run the capture again with `--zone` first?
-2. **D1**: one `d1.query` group covering reads and writes (recommended), since the proxy can't
-   reliably tell them apart from the SQL?
-3. **Groups**: is the proposed list right?
+- **No zones**: `/client/v4/zones…` and `workers/domains` are refused whatever the config says, and
+  a `zones` key in the config is exit 2 saying DNS is not supported.
+- **D1**: one `d1.query` group for reads and writes.
 
 ## Validation
 
@@ -273,7 +268,12 @@ config example.
   - an unparseable or over-cap body is refused;
   - an upload-token request on an allowed path is forwarded unchanged;
   - an allowed request with the stand-in gets the real token, and one with no group is refused
-    with or without it.
+    with or without it;
+  - `/zones` paths and `workers/domains` are refused;
+  - refused: a second `metadata` part, a duplicate JSON key, an unknown metadata or binding key, an
+    unlisted worker in `from_script` or `tail_consumers`, an unlisted `dead_letter_queue`, a
+    non-secret entry in a secret request, an unlisted binding in a nested Pages `_worker.bundle`;
+  - an upload path carrying the stand-in is refused.
 - **CLI tests**:
   - config validation errors (bad account, unknown group, group of the wrong kind, `target` given,
     host claimed by a custom service);
@@ -286,8 +286,7 @@ config example.
 - **Host check** (needs the user and a real account; added to devc-sbx-host-tests.md): from a
   sandbox listing one worker and one KV namespace, `wrangler deploy` of that worker works.
   Binding a second, unlisted namespace is refused, and the proxy's log names it. `wrangler kv key
-  put` on an unlisted namespace is refused. A DNS edit through `curl` on an unlisted zone is
-  refused.
+  put` on an unlisted namespace is refused. A DNS edit through `curl` is refused.
 
 ## Existing touchpoints
 
@@ -318,8 +317,6 @@ config example.
 - **`account`** here is a Cloudflare account ID. It isn't GitHub's account-level groups
   (`services.github.allow`), though `services.cloudflare.allow` plays the same role: groups for
   requests naming no listed resource.
-- **`zones`** are Cloudflare resources the agent may act on through the API. They're unrelated to
-  `egress.public` / `egress.private` hosts (where the sandbox may connect) and to a custom service's `hosts`.
 - **Resource keys** (`home-dash-*`) are Cloudflare resource names, not repo names. They share
   GitHub's longest-prefix rule but not its `owner/` form or `profiles` (no profiles here until
   needed).

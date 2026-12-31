@@ -18,7 +18,7 @@ Designed, and every plan in `depends_on` is done.
 - [core-git-files-split](core-git-files-split.md) — git-as-data helpers out of devc-core's bridge module (6 open)
 - [devc-feature-lockfile](devc-feature-lockfile.md) — devc Feature lockfile — `devc lock` on demand; project-mode starts honor an existing lock (19 open)
 - [devc-port-forwarding](devc-port-forwarding.md) (14 open)
-- [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in (1 open)
+- [devc-sbx-cloudflare](devc-sbx-cloudflare.md) — a Cloudflare built-in that keeps an agent to its project's resources (11 open)
 - [devc-sbx-compose](devc-sbx-compose.md) — a devc-sbx sandbox from a repo's own `.devcontainer/`, with no devc-sbx CLI (34 open)
 - [devc-sbx-git-dir-freezes](devc-sbx-git-dir-freezes.md) — freeze `commondir`, `config.worktree` and worktree admin folders, so a frozen repo cannot be pointed at a config the agent wrote (23 open)
 - [devc-sbx-twg-capture](devc-sbx-twg-capture.md) — what Atlassian's twg CLI sends with an API token, before deciding to support it (6 open)
@@ -30,7 +30,6 @@ Designed, and every plan in `depends_on` is done.
 
 ## Blocked
 
-- [devc-sbx-cloudflare](devc-sbx-cloudflare.md) — a Cloudflare built-in that keeps an agent to its project's resources (13 open) — blocked by [devc-sbx-cloudflare-capture](devc-sbx-cloudflare-capture.md)
 - [devc-show-local-diff](devc-show-local-diff.md) — `show --changes`: diffs of local work (12 open) — blocked by [devc-show](devc-show.md)
 - [devc-web-lsp-java](devc-web-lsp-java.md) — devc web language servers — Java: `java-lsp` Feature (JDT LS, no repo writes, Gradle build/reload actions) (36 open) — blocked by [devc-web-lsp-python](devc-web-lsp-python.md)
 
@@ -168,6 +167,7 @@ How to run them: [devc-sbx-egress-public-private](archived/devc-sbx-egress-publi
 
 ## Recently done
 
+- 2026-12-31 [devc-sbx-cloudflare-capture](archived/devc-sbx-cloudflare-capture.md) — what wrangler sends, before designing the Cloudflare built-in
 - 2026-12-26 [devc-web-remote-sandboxes](archived/devc-web-remote-sandboxes.md) — devc web shows and drives devc-sbx sandboxes on another machine, over SSH
 - 2026-12-23 [devc-sbx-app-port](archived/devc-sbx-app-port.md) — `appPort` in a sandbox, through a forwarder container per sandbox
 - 2026-12-22 [devc-sbx-gcloud-artifacts](archived/devc-sbx-gcloud-artifacts.md) — read-only Maven packages from Google Artifact Registry through `services.gcloud`
@@ -182,5 +182,4 @@ How to run them: [devc-sbx-egress-public-private](archived/devc-sbx-egress-publi
 - 2026-12-16 [devc-sbx-install-pull](archived/devc-sbx-install-pull.md) — `install.sh` pulls the proxy image while installing, through a new `devc-sbx pull`
 - 2026-12-16 [devc-sbx-proxy-image-by-source](archived/devc-sbx-proxy-image-by-source.md) — the released proxy image is tagged by its source, so a release that leaves the proxy alone pulls nothing
 - 2026-12-16 [devc-sbx-proxy-swap](archived/devc-sbx-proxy-swap.md) — `up` replaces only the proxy of a running sandbox when its image is out of date
-- 2026-12-15 [devc-sbx-config-env](archived/devc-sbx-config-env.md) — `${localEnv:NAME}` in `services.github.repos` keys, from `.env` files
-- All 215 done plans: [archived/INDEX.md](archived/INDEX.md)
+- All 216 done plans: [archived/INDEX.md](archived/INDEX.md)

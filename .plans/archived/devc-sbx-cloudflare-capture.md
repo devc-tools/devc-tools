@@ -1,11 +1,12 @@
 ---
-status: ready
+status: done
+completed: 2026-12-31
 depends_on: []
 ---
 
 # devc-sbx-cloudflare-capture — what wrangler sends, before designing the Cloudflare built-in
 
-Step 0 for [devc-sbx-cloudflare](devc-sbx-cloudflare.md), as `capture/jira` was for Jira: a
+Step 0 for [devc-sbx-cloudflare](../devc-sbx-cloudflare.md), as `capture/jira` was for Jira: a
 script that runs wrangler behind a logging proxy holding the user's real Cloudflare API token,
 drives every operation the built-in's groups will cover on throwaway resources, and writes a
 shareable summary. Its findings go into this plan and settle devc-sbx-cloudflare's open
@@ -25,7 +26,7 @@ accounts per project were ruled out.
 - [x] Run on the host with a real account (2026-12-31, wrangler 4.177.0, without `--zone`)
 - [x] Findings written below under "Step 0 findings", answering every question in "What the
       capture must answer"
-- [ ] devc-sbx-cloudflare's open questions answered from the findings; it moves to `ready` once
+- [x] devc-sbx-cloudflare's open questions answered from the findings; it moves to `ready` once
       the user confirms the group list
 
 ## Contract: the script
@@ -202,3 +203,9 @@ from a login.
     (401 on this plan, tolerated) and `GET storage/kv/namespaces` (403 tolerated *(source)*);
   - `d1 info` and `r2 bucket info`: `POST /graphql`, analytics for the whole account;
   - otherwise only the `list` commands and `whoami`.
+
+## Outcome
+
+The capture script was built and run once on a real account (2026-12-31, without `--zone`); the
+findings above settled devc-sbx-cloudflare's design. The zone steps were not run: the user decided
+agents never manage DNS, so the built-in has no zones.
