@@ -251,6 +251,24 @@ config example.
 - **No zones**: `/client/v4/zones…` and `workers/domains` are refused whatever the config says, and
   a `zones` key in the config is exit 2 saying DNS is not supported.
 - **D1**: one `d1.query` group for reads and writes.
+- **Deleting a Durable Object class needs `worker.delete`** as well as `worker.deploy`, because it
+  deletes the class's stored data and a rollback doesn't restore it. wrangler 4.177.0 has two forms
+  in the deploy metadata: `migrations` → `deleted_classes`, and `exports.<class>.state: "deleted"`.
+  Creating and renaming classes needs only `worker.deploy`.
+- **No separate `worker.create`**: the first deploy of a listed name creates the worker.
+
+Added with it (from wrangler's source, not captured):
+
+- **Transfers in `exports`** (`state: "transferred"` with `transferred_to`, `"expecting-transfer"`
+  with `transfer_from`) name another worker, which must be listed, as `from_script` must.
+- **Forced deletes are refused**: `DELETE workers/workers/{name}` passes only with `force` absent or
+  `false`, so a worker that others still use isn't deleted by overriding Cloudflare's own check.
+  wrangler sends `force=true` for `--force`, or when its question about dependent workers is
+  answered yes. With 403 on `scripts/{name}/references` it skips that question and sends
+  `force=false`, so those lookups stay refused (they also name unlisted workers).
+- **Refusal text for domains**: a refused route or custom domain says agents can't manage domains, to
+  remove `routes` / `custom_domain` from the wrangler config, and that the user adds the domain in
+  the Cloudflare dashboard. The worker's code may already be uploaded by then.
 
 ## Validation
 
@@ -273,7 +291,11 @@ config example.
   - refused: a second `metadata` part, a duplicate JSON key, an unknown metadata or binding key, an
     unlisted worker in `from_script` or `tail_consumers`, an unlisted `dead_letter_queue`, a
     non-secret entry in a secret request, an unlisted binding in a nested Pages `_worker.bundle`;
-  - an upload path carrying the stand-in is refused.
+  - an upload path carrying the stand-in is refused;
+  - deleting a Durable Object class, in either form, is refused with `worker.deploy` alone and passes
+    with `worker.delete` too; creating and renaming pass with `worker.deploy`;
+  - a transfer naming an unlisted worker is refused, in either form;
+  - a worker delete with `force=true`, or with `force` given twice, is refused.
 - **CLI tests**:
   - config validation errors (bad account, unknown group, group of the wrong kind, `target` given,
     host claimed by a custom service);
@@ -286,7 +308,8 @@ config example.
 - **Host check** (needs the user and a real account; added to devc-sbx-host-tests.md): from a
   sandbox listing one worker and one KV namespace, `wrangler deploy` of that worker works.
   Binding a second, unlisted namespace is refused, and the proxy's log names it. `wrangler kv key
-  put` on an unlisted namespace is refused. A DNS edit through `curl` is refused.
+  put` on an unlisted namespace is refused. A DNS edit through `curl` is refused. Deleting a worker
+  whose Durable Object another worker binds to is refused by Cloudflare without `force`.
 
 ## Existing touchpoints
 
