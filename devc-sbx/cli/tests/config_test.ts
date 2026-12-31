@@ -45,7 +45,7 @@ Deno.test('an empty config takes every default', () => {
     git: {},
     herdr: 'prompt',
     image: DEFAULT_IMAGE,
-    workspace: { target: '/workspaces', maxRepos: 500, mode: null },
+    workspace: { target: '/workspaces', maxRepos: 500, mode: null, repos: {} },
     services: {
       github: {
         credential: { source: { command: ['gh', 'auth', 'token'] } },
@@ -163,7 +163,12 @@ Deno.test('a full config is kept as written', () => {
   assertEquals(c.agents, ['claude', 'pi']);
   assertEquals(c.git, { name: 'A B', email: 'a@b.c' });
   assertEquals(c.image, 'ubuntu:24.04');
-  assertEquals(c.workspace, { target: 'host', maxRepos: 20, mode: null });
+  assertEquals(c.workspace, {
+    target: 'host',
+    maxRepos: 20,
+    mode: null,
+    repos: {},
+  });
 });
 
 Deno.test('each config error names its key', () => {
@@ -370,6 +375,7 @@ Deno.test('workspace.target: /workspaces by default; "host" or a plain absolute 
     target: '/workspaces',
     maxRepos: 500,
     mode: null,
+    repos: {},
   });
   assertEquals(
     validateConfig({ workspace: { target: 'host' } }).workspace.target,
@@ -1554,4 +1560,56 @@ Deno.test('${localEnv:NAME} in services values: one pass, other ${…} left as w
       Deno.env.delete('DEVC_SBX_TEST_SITE');
     }
   });
+});
+
+Deno.test('workspace.repos: owner/repo to a path in the workspace; bad keys and paths are refused naming them', () => {
+  const repos = { 'acme/api': 'tools/api', 'acme/web': 'web' };
+  assertEquals(validateConfig({ workspace: { repos } }).workspace.repos, repos);
+  const refused = (bad: unknown) => {
+    const err = assertThrows(
+      () => validateConfig({ workspace: { repos: bad } }),
+      SandboxError,
+    );
+    assertEquals(err.code, 2);
+    return err.message.replace('config.jsonc: workspace.repos', '');
+  };
+  assertEquals(refused({ acme: 'x' }), '."acme": not owner/repo');
+  assertEquals(
+    refused({ 'acme/*': 'x' }),
+    '."acme/*": must name one repo (no *)',
+  );
+  assertEquals(
+    refused({ 'acme/api': 'a', 'Acme/API': 'b' }),
+    '."Acme/API": listed twice (also as "acme/api"); repo names ignore case',
+  );
+  assertEquals(
+    refused({ 'acme/api': '/workspaces/api' }),
+    '."acme/api": "/workspaces/api" must be relative to the workspace, such as "tools/api"',
+  );
+  assertEquals(
+    refused({ 'acme/api': 'tools/' }),
+    '."acme/api": "tools/" must name the checkout itself, such as "tools/api"',
+  );
+  for (const p of ['.', '..', '../x', 'a/../b', 'a//b', 'a/.git', './a']) {
+    assertEquals(
+      refused({ 'acme/api': p }),
+      `."acme/api": "${p}" must be a plain path (no //, ., .. or .git)`,
+    );
+  }
+  assertEquals(
+    refused({ 'acme/api': 'a\nb' }),
+    '."acme/api": must not contain a control character',
+  );
+  assertEquals(
+    refused({ 'acme/api': '' }),
+    '."acme/api": must be a non-empty string',
+  );
+  assertEquals(
+    refused({ 'acme/api': 'x', 'acme/web': 'x' }),
+    '."acme/web": "x" is also the path of "acme/api"',
+  );
+  assertEquals(
+    refused({ 'acme/api': 'tools', 'acme/web': 'tools/web' }),
+    '."acme/web": "tools/web" and "tools" (of "acme/api") are one inside the other',
+  );
 });

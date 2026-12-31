@@ -31,6 +31,7 @@ Deno.test('commands, --path, NAME and flags', () => {
   });
   assertEquals(parseArgs(['down', 'acme']).name, 'acme');
   assertEquals(parseArgs(['status', 'acme']).name, 'acme');
+  assertEquals(parseArgs(['clone', 'acme']).name, 'acme');
   assertEquals(parseArgs(['exec', 'acme', '--', 'ls']), {
     command: 'exec',
     name: 'acme',
@@ -133,6 +134,8 @@ Deno.test('bad arguments are exit 2; -p/--profile is not taken', () => {
       ['down', '--name', 'x'],
       ['down', 'a', 'b'],
       ['ls', 'x'],
+      ['clone', 'a', 'b'],
+      ['clone', '--path', 'x'],
       ['ls', '--yes'],
       ['down', '--accept'],
       ['down', '--accept-audit'],
@@ -187,6 +190,7 @@ Commands:
                                       line with the config
   build   [--path P] [--name NAME]
                                       rebuild a sandbox (up, replacing a running one)
+  clone   [NAME]                      clone the repos in workspace.repos a sandbox lacks
   down    [NAME]                      stop a sandbox (its volumes and state are kept)
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
   status  [NAME]                      show a sandbox, its workspace and its policy
@@ -251,6 +255,7 @@ Deno.test("help: each command's block with <cmd> --help, -h and help <cmd>; --he
       'init',
       'up',
       'build',
+      'clone',
       'down',
       'rm',
       'status',

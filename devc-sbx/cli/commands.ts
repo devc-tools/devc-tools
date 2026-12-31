@@ -35,6 +35,7 @@ import {
   initConfig,
   type LoadedConfig,
   loadSandboxConfig,
+  matchRepo,
   parseConfigText,
   redefinedProfileLines,
   REPO_KEY_RE,
@@ -196,6 +197,12 @@ import {
   hostGitIdentity,
 } from './docker.ts';
 import { realRunner, type Runner } from './runner.ts';
+import {
+  cloneCommand,
+  isWantedRepo,
+  type SandboxRun,
+  workspaceRepos,
+} from './workspace_repos.ts';
 import {
   type ClaudeCredential,
   claudeEntry,
@@ -1930,12 +1937,23 @@ async function start(deps: Deps, ctx: StartContext): Promise<number> {
       '  capture: GitHub API, log-only (every API request forwarded with your token)',
     );
   }
+  const missing = await missingRepos(
+    (cmd) => deps.runner.run('docker', dockerExecArgv(info, { cmd })),
+    workspace.workspaceFolder,
+    config,
+  );
+  if (missing !== null) deps.out(missing);
   const exec = commandFor('exec', name, fromCwd);
   const hints: Hint[] = [
     [exec, 'open a shell'],
     ...await herdrAfterUp(deps, name, config.herdr, false),
   ];
-  if (volumeMode && createdVolume) {
+  if (missing !== null) {
+    hints.push([commandFor('clone', name, fromCwd), 'clone the missing repos']);
+  } else if (
+    volumeMode && createdVolume &&
+    Object.keys(config.workspace.repos).length === 0
+  ) {
     const repo = Object.keys(config.services.github.repos).filter((k) =>
       REPO_KEY_RE.test(k)
     ).sort()[0] ?? 'OWNER/REPO';
@@ -2264,7 +2282,21 @@ async function converge(deps: Deps, ctx: ConvergeContext): Promise<number> {
   for (const l of ctx.headLines) deps.out(`  ${l}`);
   for (const l of ctx.profileLines) deps.out(`  ${l}`);
   for (const l of lines) deps.out(l);
+  const missing = await missingRepos(
+    (cmd) => execCaptured(deps, name, cmd),
+    applied.config.workspace.target === HOST_TARGET
+      ? record.folder
+      : applied.config.workspace.target,
+    config,
+  );
+  if (missing !== null) deps.out(missing);
   const hints = await herdrAfterUp(deps, name, config.herdr, true);
+  if (missing !== null) {
+    hints.push([
+      commandFor('clone', name, await cwdName(deps)),
+      'clone the missing repos',
+    ]);
+  }
   const folderLabel = tildePath(record.folder, deps.home);
   const items = buildItems(applied, {
     config,
@@ -3698,6 +3730,133 @@ export async function exec(
     cmd: cmd.length > 0 ? cmd : loginShellArgv(),
   });
   return await deps.runner.interactive('docker', argv);
+}
+
+/**
+ * `up`'s `  workspace.repos: 3 of 14 not cloned` for the repos the workspace at `root` lacks; null
+ * when it lacks none. Only a hint: a sandbox that does not answer gives none, never a failed `up`.
+ */
+async function missingRepos(
+  run: SandboxRun,
+  root: string,
+  config: SandboxConfig,
+): Promise<string | null> {
+  try {
+    const repos = await workspaceRepos(run, root, config.workspace.repos);
+    const n = repos.filter((r) => r.state.kind === 'missing').length;
+    return n === 0
+      ? null
+      : `  workspace.repos: ${n} of ${repos.length} not cloned`;
+  } catch {
+    return null;
+  }
+}
+
+/** git's exit code, through `docker exec`, when Ctrl-C stopped it. */
+const EXIT_INTERRUPTED = 130;
+
+/**
+ * `clone [NAME]`: clones, in the running sandbox, each `workspace.repos` entry of the config as it
+ * is now whose path is missing or empty. Never touches what is there. Exit 1 when one is still
+ * not there at the end.
+ */
+export async function clone(
+  deps: Deps,
+  nameArg: string | undefined,
+): Promise<number> {
+  const name = await sandboxName(deps, nameArg);
+  const info = await sandboxConnection(deps, name, true);
+  const record = await readSandboxRecord(deps.home, name);
+  if (record === null) throw damagedStateError();
+  const { config } = await sandboxConfig(deps, record.home);
+  if (Object.keys(config.workspace.repos).length === 0) {
+    throw usageError(
+      `no repos to clone: workspace.repos is not set; add "repos": { "OWNER/REPO": "tools/REPO" } to "workspace" in ${
+        tildePath(homeConfigPath(record.home), deps.home)
+      }`,
+    );
+  }
+  const applied = await readApplied(statePaths(deps.home, name).applied);
+  const repos = await workspaceRepos(
+    (cmd) => deps.runner.run('docker', dockerExecArgv(info, { cmd })),
+    info.remoteWorkspaceFolder,
+    config.workspace.repos,
+  );
+
+  let present = 0;
+  let cloned = 0;
+  let interrupted = false;
+  const lines: string[] = [];
+  const failed: string[] = [];
+  for (const r of repos) {
+    if (r.state.kind === 'repo') {
+      present++;
+      if (!isWantedRepo(r)) {
+        lines.push(
+          `  left as it is: ${r.path} (${
+            r.state.origin === ''
+              ? 'no origin remote'
+              : `origin ${r.state.origin}`
+          }), not ${r.repo}`,
+        );
+      }
+      continue;
+    }
+    const at = `  not cloned: ${r.repo} at ${r.path}`;
+    if (r.state.kind === 'other') {
+      failed.push(`${at} (something else is there)`);
+      continue;
+    }
+    if (interrupted) {
+      failed.push(`${at} (interrupted)`);
+      continue;
+    }
+    deps.err(`Cloning ${r.repo} into ${r.path}…`);
+    // With a terminal git shows its progress and Ctrl-C reaches it, so it removes a half clone.
+    const cmd = cloneCommand(r);
+    const code = deps.isTty
+      ? await deps.runner.interactive(
+        'docker',
+        dockerExecArgv(info, { interactive: true, tty: true, cmd }),
+      )
+      : (await deps.runner.run('docker', dockerExecArgv(info, { cmd }), {
+        inherit: 'stderr',
+      })).code;
+    if (code === 0) {
+      cloned++;
+      lines.push(`  cloned ${r.repo} at ${r.path}`);
+      continue;
+    }
+    interrupted = code === EXIT_INTERRUPTED;
+    let why = interrupted ? 'interrupted' : `git clone: exit code ${code}`;
+    if (!interrupted) {
+      if (matchRepo(config.services.github.repos, r.repo) === null) {
+        why += '; not in services.github.repos, so it must be public';
+      } else if (
+        applied !== null &&
+        matchRepo(applied.config.services.github.repos, r.repo) === null
+      ) {
+        why += `; "${
+          commandFor('up', name, await cwdUpName(deps))
+        }" applies its services.github.repos entry first`;
+      }
+    }
+    failed.push(`${at} (${why})`);
+  }
+
+  deps.out(`${HEADING.repos} ${name}`);
+  for (const l of [...lines, ...failed]) deps.out(l);
+  if (present > 0) deps.out(`  ${plural(present, 'repo')} already there`);
+  if (cloned > 0 && record.mode === 'host') {
+    // Like any repo made in the sandbox: frozen from the next start.
+    for (
+      const l of hintLines([[
+        commandFor('build', name, await cwdUpName(deps)),
+        "make the new repos' git settings read-only in the sandbox",
+      ]])
+    ) deps.out(l);
+  }
+  return failed.length === 0 ? EXIT.ok : EXIT.runtime;
 }
 
 /** `cmd` in the sandbox with its output captured (no terminal). */

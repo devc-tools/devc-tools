@@ -273,9 +273,16 @@ export interface SandboxConfig {
    * sandbox's folder and everything in it at their own host paths; refused at `up` for a volume
    * sandbox). `maxRepos`: how many repos and worktrees `up` freezes in the home's `mount/` at
    * most. `mode`: the home's {@link WorkspaceMode} (set only in a home's config; null when no
-   * home config is layered).
+   * home config is layered). `repos`: the repos the workspace should hold, `owner/repo` to the
+   * checkout's path under the target; `devc-sbx clone` clones the missing ones. Missing in an
+   * older `applied.json`.
    */
-  workspace: { target: string; maxRepos: number; mode: WorkspaceMode | null };
+  workspace: {
+    target: string;
+    maxRepos: number;
+    mode: WorkspaceMode | null;
+    repos: Record<string, string>;
+  };
   /**
    * The services the proxy holds credentials for: the built-ins, and the custom services (any
    * other name under `services`) by name.
@@ -565,6 +572,63 @@ function mountTarget(v: unknown, key: string): string {
       key,
       `"${s}" is under ${reserved}, which the container or the sandbox needs; pick a path such as /workspaces`,
     );
+  }
+  return s;
+}
+
+/**
+ * `workspace.repos`: `owner/repo` (exact) to its checkout's path under the workspace. No two may
+ * name the same repo, the same path, or a path inside another's.
+ */
+function workspaceReposOf(v: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  const seen = new Map<string, string>();
+  for (const [repo, p] of Object.entries(obj(v, 'workspace.repos'))) {
+    const key = `workspace.repos.${JSON.stringify(repo)}`;
+    if (!REPO_KEY_RE.test(repo)) {
+      fail(
+        key,
+        REPO_PATTERN_RE.test(repo)
+          ? 'must name one repo (no *)'
+          : 'not owner/repo',
+      );
+    }
+    const other = seen.get(repo.toLowerCase());
+    if (other !== undefined) {
+      fail(key, `listed twice (also as "${other}"); repo names ignore case`);
+    }
+    seen.set(repo.toLowerCase(), repo);
+    const path = checkoutPath(p, key, repo);
+    for (const [r, q] of Object.entries(out)) {
+      if (path === q) fail(key, `"${path}" is also the path of "${r}"`);
+      if (path.startsWith(`${q}/`) || q.startsWith(`${path}/`)) {
+        fail(key, `"${path}" and "${q}" (of "${r}") are one inside the other`);
+      }
+    }
+    out[repo] = path;
+  }
+  return out;
+}
+
+/** A checkout's path, relative to the workspace: `tools/api`. */
+function checkoutPath(v: unknown, key: string, repo: string): string {
+  const s = str(v, key);
+  const name = repo.slice(repo.indexOf('/') + 1);
+  if (s.startsWith('/') || s.startsWith('~')) {
+    fail(
+      key,
+      `"${s}" must be relative to the workspace, such as "tools/${name}"`,
+    );
+  }
+  if (s.endsWith('/')) {
+    fail(key, `"${s}" must name the checkout itself, such as "${s}${name}"`);
+  }
+  if (s.split('/').some((p) => ['', '.', '..', '.git'].includes(p))) {
+    fail(key, `"${s}" must be a plain path (no //, ., .. or .git)`);
+  }
+  // deno-lint-ignore no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(s)) {
+    fail(key, 'must not contain a control character');
   }
   return s;
 }
@@ -1072,7 +1136,7 @@ export function validateConfig(
   if (/\s/.test(image)) fail('image', 'must not contain whitespace');
 
   const workspaceRaw = obj(raw.workspace, 'workspace');
-  onlyKeys(workspaceRaw, ['target', 'maxRepos', 'mode'], 'workspace');
+  onlyKeys(workspaceRaw, ['target', 'maxRepos', 'mode', 'repos'], 'workspace');
   if (workspaceRaw.mode !== undefined && !opts.homeConfig) {
     fail(
       'workspace.mode',
@@ -1098,6 +1162,7 @@ export function validateConfig(
   ) {
     fail('workspace.maxRepos', 'must be a whole number, 1 or more');
   }
+  const workspaceRepos = workspaceReposOf(workspaceRaw.repos);
 
   const servicesRaw = obj(raw.services, 'services');
   for (const name of Object.keys(servicesRaw)) {
@@ -1202,7 +1267,7 @@ export function validateConfig(
     git,
     herdr: herdr as HerdrMode,
     image,
-    workspace: { target, maxRepos, mode },
+    workspace: { target, maxRepos, mode, repos: workspaceRepos },
     services,
   };
 }
@@ -1687,6 +1752,10 @@ export const STARTER_CONFIG =
     "target": "${DEFAULT_TARGET}"
     // The most repos and worktrees "devc-sbx up" freezes in a home's mount/.
     // "maxRepos": ${DEFAULT_MAX_REPOS}
+    // The repos "devc-sbx clone" clones into the workspace when they are missing, each with its
+    // path there. Usually in a sandbox home's config, not here. It gives no access: list the
+    // repos under services.github.repos too.
+    // "repos": { "your-name/your-repo": "tools/your-repo" }
   },
 
   // ---- Services --------------------------------------------------------------------------
@@ -1877,6 +1946,9 @@ export function homeStarterConfig(mode: WorkspaceMode): string {
     //             ${HOST_FOLDER_TARGET}, for handing files back and forth.
     // Git repos in mount/ are frozen either way (their git settings read-only in the sandbox).
     "mode": "${mode}"
+    // The repos "devc-sbx clone" clones into the workspace when they are missing, each with its
+    // path there:
+    // ,"repos": { "OWNER/REPO": "tools/REPO" }
   }
 
   // A repo name, and any value under "services", may use \${localEnv:NAME}, set in this home's

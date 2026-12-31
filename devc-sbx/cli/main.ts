@@ -4,6 +4,7 @@
 import { PROG } from './prog.ts';
 import {
   build,
+  clone,
   connection,
   defaultDeps,
   type Deps,
@@ -42,6 +43,7 @@ Commands:
                                       line with the config
   build   [--path P] [--name NAME]
                                       rebuild a sandbox (up, replacing a running one)
+  clone   [NAME]                      clone the repos in workspace.repos a sandbox lacks
   down    [NAME]                      stop a sandbox (its volumes and state are kept)
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
   status  [NAME]                      show a sandbox, its workspace and its policy
@@ -69,6 +71,7 @@ const USAGE_LINE: Record<string, string> = {
     `Usage: ${PROG} init --global | ${PROG} init (--host | --volume) [--path P]`,
   up: `Usage: ${PROG} up [--path P] [--name NAME]`,
   build: `Usage: ${PROG} build [--path P] [--name NAME]`,
+  clone: `Usage: ${PROG} clone [NAME]`,
   down: `Usage: ${PROG} down [NAME]`,
   rm: `Usage: ${PROG} rm [NAME] [--yes]`,
   status: `Usage: ${PROG} status [NAME]`,
@@ -136,6 +139,14 @@ Needs Docker running, and "gh auth login" for GitHub.`,
 Like up, but replaces a running sandbox. Use it after changing agents, git, image,
 workspace target, services added or removed, a service's credential.target, or
 devc.jsonc, or after adding or removing repos in the home's mount/.`,
+  clone: `${USAGE_LINE.clone}
+
+Clones, in a running sandbox, each repo in the config's workspace.repos that is not in
+its workspace yet, at the path given there. What is already there is never changed: a
+checkout of another repo is reported and left as it is. Cloning goes through the proxy,
+so a private repo must also be listed under services.github.repos.
+
+Exits 1 when a repo could not be cloned; the others still are.`,
   down: `${USAGE_LINE.down}
 
 Stops a sandbox and removes its containers. Volumes and state are kept;
@@ -223,6 +234,7 @@ const FLAGS: Record<string, string[]> = {
   init: ['--global', '--host', '--volume', '--path'],
   up: ['--path', '--name'],
   build: ['--path', '--name'],
+  clone: [],
   down: [],
   rm: ['--yes'],
   status: [],
@@ -235,7 +247,7 @@ const FLAGS: Record<string, string[]> = {
 };
 
 /** Commands whose one argument is a NAME. */
-const TAKES_NAME = ['down', 'rm', 'status', 'exec', 'connection'];
+const TAKES_NAME = ['clone', 'down', 'rm', 'status', 'exec', 'connection'];
 /** Commands whose one argument is a SERVICE (the sandbox is then --name). */
 const TAKES_SERVICE = ['policy'];
 
@@ -394,6 +406,8 @@ export async function run(
       return await up(d, p.path, { name: p.name });
     case 'build':
       return await build(d, p.path, { name: p.name });
+    case 'clone':
+      return await clone(d, p.name);
     case 'down':
       return await down(d, p.name);
     case 'rm':

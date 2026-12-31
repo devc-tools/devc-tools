@@ -43,6 +43,7 @@ Commands:
                                       (PATH: mount that folder; none: a volume of its own)
   build   [PATH] [--name NAME]
                                       rebuild a sandbox (up, replacing a running one)
+  clone   [NAME]                      clone the repos in workspace.repos a sandbox lacks
   down    [NAME]                      stop a sandbox (its volumes and state are kept)
   rm      [NAME] [--yes]              remove a sandbox with its volumes and state
   status  [NAME]                      show a sandbox, its workspace and its policy
@@ -356,6 +357,33 @@ Rebuilt: default
 
   devc-sbx exec         open a shell
 ```
+
+## clone
+
+Clones what `workspace.repos` lists and the workspace lacks, one at a time, in the running sandbox
+(git's own output on stderr; on a terminal, git gets it). It reads the config as it is now, never
+touches what is there, and goes on after a failure; Ctrl-C stops the rest. Exit 1 when a repo is
+still missing or something that is no git repo is in its place.
+
+```
+$ devc-sbx clone
+Cloning acme/api into /workspaces/tools/api…                         # stderr
+Repos: default
+  cloned acme/api at /workspaces/tools/api
+  left as it is: /workspaces/web (origin https://github.com/me/web), not acme/web
+  not cloned: acme/docs at /workspaces/docs (something else is there)
+  12 repos already there
+                                                                     # exit 1
+$ devc-sbx up                        # and build: only a count
+Up: default
+  …
+  workspace.repos: 3 of 14 not cloned
+
+  devc-sbx exec         open a shell
+  devc-sbx clone        clone the missing repos
+```
+
+Without `workspace.repos`: exit 2 saying what to add. A sandbox that is not running: as `exec`.
 
 ## down
 

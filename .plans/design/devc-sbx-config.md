@@ -35,7 +35,11 @@ Principles:
   "git": { "name": "Your Name", "email": "you@example.com" },
   "herdr": "prompt",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
-  "workspace": { "target": "/workspaces", "maxRepos": 500 },
+  "workspace": {
+    "target": "/workspaces",
+    "maxRepos": 500,
+    "repos": { "owner/repo": "tools/repo" }
+  },
 
   "services": {
     "github": {
@@ -135,6 +139,13 @@ its repos present at `up` with their git config, hooks and worktree links read-o
   each frozen repo lacking them, and warns about the rest.
 - `maxRepos`: the most repos and worktrees `up` freezes in a home's `mount/`; more is refused.
   A whole number, 1 or more; default `500`.
+- `repos` (agreed 2026-12-31): the repos the workspace should hold, `"owner/repo": "<path>"`, the
+  checkout's own path relative to the workspace (`"tools/api"`). Default none. Exact names only.
+  Refused (exit 2): an absolute path, a trailing `/`, `.`, `..` or `.git` in it, one repo twice
+  (names ignore case), one path twice or inside another. `devc-sbx clone` clones the missing ones
+  in the sandbox; `up` and `build` only count them and never clone. It gives no access: that is
+  `services.github.repos` (or `egress`, for a public repo). The global and home maps merge by
+  key. Changing it changes nothing in a sandbox by itself: no `config changed:`, no `needs build:`.
 
 `workspace.source` (devc-sbx-homes) is removed: an unknown key.
 

@@ -109,7 +109,11 @@ this order.
   "git": { "name": "Your Name", "email": "you@example.com" }, // optional
   "herdr": "prompt", // the default: up asks before adding the Herdr machine; "auto", "off"
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu", // optional
-  "workspace": { "target": "/workspaces", "maxRepos": 500 }, // the defaults; see "The workspace"
+  "workspace": {
+    "target": "/workspaces", // the default; see "The workspace"
+    "maxRepos": 500, // the default
+    "repos": { "your-name/your-repo": "tools/your-repo" } // optional; see "Cloning your repos"
+  },
 
   // ---- Services ----
   "services": {
@@ -270,7 +274,8 @@ this order.
     `services.claude`, `api.atlassian.com` and the site with `services.jira`,
     `logging.googleapis.com` and the listed Maven repos' hosts with `services.gcloud`, `api.cloudflare.com` with `services.cloudflare`, a custom service's `hosts`): the service's own rules govern those, and an allowlist need not list them.
 - **`workspace`**: where the workspace is in the sandbox (`target`), the most repos and
-  worktrees `up` freezes in a home's `mount/` (`maxRepos`, default 500), and, in a
+  worktrees `up` freezes in a home's `mount/` (`maxRepos`, default 500), the repos
+  `devc-sbx clone` puts in it (`repos`; see [Cloning your repos](#cloning-your-repos-devc-sbx-clone)), and, in a
   [sandbox home](#sandbox-homes)'s config only, its `mode` (`"host"` or `"volume"`, required
   there; `devc-sbx init` writes it); see [the workspace](#the-workspace-host-or-volume).
 - **`git`**: the name and email for commits made in the sandbox. Without it, your own git config's
@@ -1321,6 +1326,7 @@ devc-sbx up [--path P] [--name NAME]
                                     with the config
 devc-sbx build [--path P] [--name NAME]
                                     rebuild a sandbox (up, replacing a running one)
+devc-sbx clone [NAME]               clone the repos in workspace.repos a sandbox lacks
 devc-sbx down [NAME]                stop a sandbox (its volumes and state are kept)
 devc-sbx rm [NAME] [--yes]          remove a sandbox with its volumes and state (asks first)
 devc-sbx status [NAME]              a sandbox, its workspace, its policy and what it does not match yet
@@ -1366,7 +1372,7 @@ failing command).
 ### Output
 
 Results go to stdout, under a heading naming the sandbox: `Up:`, `Already up:`, `Rebuilt:`,
-`Down:`, `Not running:`, `Removed:`, `Status:`. Progress (`Pulling the proxy image <ref>…` or, from a checkout,
+`Repos:`, `Down:`, `Not running:`, `Removed:`, `Status:`. Progress (`Pulling the proxy image <ref>…` or, from a checkout,
 `Building the proxy image (first run only)…`, `Starting the sandbox…`, the image and devcontainer build logs) goes to stderr, as do
 warnings (`devc-sbx: warning: …`) and errors (`devc-sbx: …`), so `devc-sbx up | cat` shows only
 the result. What to run next is a blank line and `command   note` rows:
@@ -1549,6 +1555,8 @@ cloning inside the sandbox through the proxy:
 devc-sbx exec -- git clone https://github.com/<owner>/<repo> /workspaces/<repo>
 ```
 
+or list the repos once and let [`devc-sbx clone`](#cloning-your-repos-devc-sbx-clone) do it.
+
 Nothing in the volume is ever read on your computer, so nothing there is frozen. The home's
 `mount/` is mounted at `/host`, writable, for the agent to hand you files (a report, a patch);
 the agent's note says to work in the workspace, not in `/host`. Repos you put in `mount/` are
@@ -1559,6 +1567,37 @@ sandbox is running, each repo in the volume with unpushed commits, branches neve
 uncommitted files under `not pushed:` (`not pushed: unknown (the sandbox is not running)`
 otherwise). `devc-sbx rm` deletes the volume after showing the same list. With
 `workspace.target` `"host"`, `up` refuses a volume sandbox (exit 2): `"host"` is for host mode.
+
+### Cloning your repos: `devc-sbx clone`
+
+List the repos a sandbox works on, each with its folder in the workspace, usually in the home's
+`.devc-sbx/config.jsonc`:
+
+```jsonc
+"workspace": {
+  "mode": "volume",
+  "repos": {
+    "acme/site": "site", // /workspaces/site
+    "acme/api": "tools/api", // /workspaces/tools/api
+    "acme/cli": "tools/cli"
+  }
+}
+```
+
+`devc-sbx clone` then clones, in the running sandbox, each one that is missing, so a sandbox made
+again after `devc-sbx rm` is `devc-sbx up` and `devc-sbx clone`. Run it whenever the list grows:
+
+- **It never changes what is there.** A checkout already at the path is left alone, whatever its
+  branch or state; one of another repo is reported (`left as it is: …`). Something that is not a
+  git repo is reported as `not cloned` (exit 1); an empty folder is cloned into.
+- **`up` and `build` do not clone.** They say how many are missing
+  (`workspace.repos: 3 of 14 not cloned`) and show the command.
+- **The list gives no access.** Cloning goes through the proxy: a private repo must also be under
+  `services.github.repos` (a pattern such as `"acme/*"` will do), and `devc-sbx up` run since you
+  added it there. A repo that fails does not stop the others (exit 1 at the end).
+- The path is the checkout's own (`"tools/api"`, not `"tools/"`), relative to the workspace. A
+  repo is cloned from `https://github.com/<owner>/<repo>`, on its default branch.
+- In host mode the clones land in `mount/`, and are frozen from the next `devc-sbx build`.
 
 ### Where `mount/` is in the sandbox: `workspace.target`
 

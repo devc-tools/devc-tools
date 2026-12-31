@@ -470,7 +470,8 @@ export function buildItems(
 /**
  * `applied` after `up` brought the running sandbox in line with `config`: the live keys take
  * the new values; the build keys keep what the container was built with. `herdr` and
- * `workspace.maxRepos` change what `up` does, not the sandbox: the new values.
+ * `workspace.maxRepos` change what `up` does, and `workspace.repos` what `clone` does, not the
+ * sandbox: the new values.
  */
 export function appliedAfterLive(
   applied: Applied,
@@ -509,7 +510,11 @@ export function appliedAfterLive(
       ...was,
       egress: config.egress,
       herdr: config.herdr,
-      workspace: { ...was.workspace, maxRepos: config.workspace.maxRepos },
+      workspace: {
+        ...was.workspace,
+        maxRepos: config.workspace.maxRepos,
+        repos: config.workspace.repos,
+      },
       services: {
         github: now.github,
         ...(claude === undefined ? {} : { claude }),

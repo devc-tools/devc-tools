@@ -30,7 +30,14 @@ export function hintLines(rows: Hint[]): string[] {
 }
 
 /** The commands a hint or message names a sandbox for. */
-export type NamedCommand = 'up' | 'build' | 'down' | 'exec' | 'status' | 'rm';
+export type NamedCommand =
+  | 'up'
+  | 'build'
+  | 'clone'
+  | 'down'
+  | 'exec'
+  | 'status'
+  | 'rm';
 
 /**
  * `devc-sbx <cmd>` with the sandbox's name as `cmd` needs it from the current folder: left out
@@ -77,6 +84,7 @@ export const HEADING = {
   rebuilt: 'Rebuilt:',
   down: 'Down:',
   notRunning: 'Not running:',
+  repos: 'Repos:',
   removed: 'Removed:',
   status: 'Status:',
 } as const;
